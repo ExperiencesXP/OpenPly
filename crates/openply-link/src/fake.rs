@@ -296,6 +296,40 @@ impl Backend for FakeBackend {
         Ok(results)
     }
 
+    fn add(&self, games: &[Value]) -> Result<Vec<PushResult>, RequestError> {
+        let mut results = Vec::with_capacity(games.len());
+        for entry in games {
+            results.push(match crate::finished::read(entry, 0) {
+                Ok(game) => {
+                    let id = game.id.to_string();
+                    let mut map = self.games.lock().expect("games lock");
+                    let known = map.contains_key(&id);
+                    map.entry(id.clone()).or_insert(StoredAnalysis {
+                        profile: self.description.profiles[0].clone(),
+                        depth: 0,
+                        complete: false,
+                        evals: Vec::new(),
+                    });
+                    PushResult {
+                        game_id: Some(id),
+                        status: if known {
+                            UpsertStatus::Duplicate
+                        } else {
+                            UpsertStatus::Inserted
+                        },
+                        error: None,
+                    }
+                }
+                Err(error) => PushResult {
+                    game_id: None,
+                    status: UpsertStatus::Failed,
+                    error: Some(error),
+                },
+            });
+        }
+        Ok(results)
+    }
+
     fn has(&self, game_ids: &[String]) -> Result<Vec<GamePresence>, RequestError> {
         let games = self.games.lock().expect("games lock");
         Ok(game_ids

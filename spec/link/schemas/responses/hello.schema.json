@@ -122,7 +122,8 @@
           "insights.summary",
           "app.open",
           "live.sealed",
-          "game.status"
+          "game.status",
+          "archive.add"
         ]
       }
     },

@@ -3,7 +3,8 @@
 //!
 //! Two host names are supported:
 //!
-//! * [`NativeHost::OpenPly`] — `openply_link`, the name v2 extensions connect to.
+//! * [`NativeHost::OpenPly`] — `openply_link`, the name OpenPly's own extension and other v2
+//!   clients connect to.
 //! * [`NativeHost::LegacyCompat`] — `openskak_desktop`, the name OpenSkak 1.0.0 asks for. Taking
 //!   that name over replaces the user's existing Node host, so it is a separate, explicit choice
 //!   (see `spec/link/README.md`).
@@ -12,7 +13,8 @@
 //! touches another's:
 //!
 //! * Firefox reads `allowed_extensions` (Gecko ids); Chromium browsers read `allowed_origins`
-//!   (`chrome-extension://<id>/`). Both list exactly one caller, never a wildcard.
+//!   (`chrome-extension://<id>/`). Both list OpenPly's own extension plus at most one optional
+//!   client (OpenSkak), never a wildcard.
 //! * Windows registers each manifest under the browser's own `HKCU\…\NativeMessagingHosts\<name>`
 //!   key; macOS and Linux register by file location in the browser's user-level directory.
 //!
@@ -25,17 +27,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-/// Gecko id of the only extension allowed to talk to the host (OpenSkak's `public/manifest.json`).
+/// Gecko id of OpenPly's own extension (`extension/manifest.json`).
+pub const OPENPLY_EXTENSION_ID: &str = "openply-link@experiencesxp.github.io";
+
+/// Gecko id of OpenSkak, an optional client that keeps working beside OpenPly's own extension.
 pub const EXTENSION_ID: &str = "openskak@experiencesxp.github.io";
 
-/// The Chromium extension id of a published OpenSkak build.
+/// The Chromium id of OpenPly's own extension.
 ///
-/// OpenSkak ships for Firefox only today: its manifest has no `key` and there is no store listing,
-/// so no Chromium id is stable enough to pin. Until one is, a Chromium-family registration needs an
-/// id the user enters in settings (an unpacked or development build), validated by
-/// [`ChromiumExtensionId::parse`]. Set this when a signed build exists; settings then uses it by
-/// default.
-pub const PINNED_CHROMIUM_EXTENSION_ID: Option<&str> = None;
+/// It follows from the public `key` in `extension/manifest.json`, so an unpacked copy has this id
+/// on every machine. A store assigns its own key: when the extension is published, put the store's
+/// public key in the manifest and its id here (`docs/ply-link-publishing.md`).
+pub const PINNED_CHROMIUM_EXTENSION_ID: Option<&str> = Some("bgoidknfdhghjoalddjpgemgnloibjde");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeHost {
@@ -216,7 +219,7 @@ impl ChromiumExtensionId {
         }
     }
 
-    /// The pinned id of a published OpenSkak build, when there is one.
+    /// The id of OpenPly's own extension.
     pub fn pinned() -> Option<ChromiumExtensionId> {
         PINNED_CHROMIUM_EXTENSION_ID.and_then(|id| ChromiumExtensionId::parse(id).ok())
     }
@@ -243,13 +246,29 @@ impl ChromiumExtensionId {
     }
 }
 
-/// Who may connect: the one dialect-specific allowlist entry a manifest carries.
+/// Who may connect, in the dialect the browser reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AllowedCallers {
     /// Firefox `allowed_extensions`.
     Extensions(Vec<String>),
     /// Chromium `allowed_origins`.
     Origins(Vec<ChromiumExtensionId>),
+}
+
+/// The Gecko ids a Firefox manifest for `host` allows; the first one is required.
+fn firefox_callers(host: NativeHost) -> &'static [&'static str] {
+    match host {
+        NativeHost::OpenPly => &[OPENPLY_EXTENSION_ID, EXTENSION_ID],
+        NativeHost::LegacyCompat => &[EXTENSION_ID],
+    }
+}
+
+/// The Chromium id every manifest for `host` must allow.
+fn required_origin(host: NativeHost) -> Option<ChromiumExtensionId> {
+    match host {
+        NativeHost::OpenPly => ChromiumExtensionId::pinned(),
+        NativeHost::LegacyCompat => None,
+    }
 }
 
 /// The manifest a browser reads. `type` is always `stdio`: the host is a local binary.
@@ -262,13 +281,18 @@ pub struct HostManifest {
 }
 
 impl HostManifest {
-    /// The Firefox manifest (allows [`EXTENSION_ID`]).
+    /// The Firefox manifest. The OpenSkak 1.0.0 name only ever serves OpenSkak.
     pub fn new(host: NativeHost, executable: &Path) -> HostManifest {
         HostManifest {
             name: host.name().to_string(),
             description: host.description().to_string(),
             path: executable.to_path_buf(),
-            allowed: AllowedCallers::Extensions(vec![EXTENSION_ID.to_string()]),
+            allowed: AllowedCallers::Extensions(
+                firefox_callers(host)
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect(),
+            ),
         }
     }
 
@@ -286,7 +310,8 @@ impl HostManifest {
         }
     }
 
-    /// The manifest `browser` reads. A Chromium browser needs `extension`, or the pinned id.
+    /// The manifest `browser` reads. For a Chromium browser `extension` names an optional second
+    /// client (an OpenSkak build); the OpenSkak 1.0.0 host name needs it.
     pub fn for_browser(
         browser: BrowserTarget,
         host: NativeHost,
@@ -296,11 +321,19 @@ impl HostManifest {
         match browser.format() {
             ManifestFormat::Firefox => Ok(HostManifest::new(host, executable)),
             ManifestFormat::Chromium => {
-                let id = extension
-                    .cloned()
-                    .or_else(ChromiumExtensionId::pinned)
+                let mut callers: Vec<ChromiumExtensionId> =
+                    required_origin(host).into_iter().collect();
+                if let Some(id) = extension
+                    && !callers.contains(id)
+                {
+                    callers.push(id.clone());
+                }
+                let first = callers
+                    .first()
                     .ok_or(InstallError::MissingExtensionId(browser.label()))?;
-                Ok(HostManifest::chromium(host, executable, &id))
+                let mut manifest = HostManifest::chromium(host, executable, first);
+                manifest.allowed = AllowedCallers::Origins(callers);
+                Ok(manifest)
             }
         }
     }
@@ -546,7 +579,7 @@ pub enum InstallError {
         "a Chromium extension id is exactly 32 letters from a to p, as chrome://extensions shows it"
     )]
     InvalidExtensionId,
-    #[error("{0} needs the OpenSkak extension id: enter it in settings first")]
+    #[error("{0} needs an extension id for this host name")]
     MissingExtensionId(&'static str),
     #[error("the host path must be absolute: {0}")]
     RelativeExecutable(PathBuf),
@@ -562,23 +595,70 @@ pub struct InstallReport {
     pub registry_key: Option<String>,
 }
 
+/// Why a manifest that exists does not connect the browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem {
+    /// The manifest file is not JSON.
+    Unreadable,
+    /// The manifest names another host.
+    OtherHost,
+    /// The manifest does not allow OpenPly's extension (older registrations allow OpenSkak only).
+    ExtensionMissing,
+    /// The manifest allows something OpenPly would never write, such as a wildcard.
+    ExtensionUnknown,
+    /// The program the manifest points at is gone.
+    ProgramMissing,
+    /// Windows: the registry key could not be read, is missing or points elsewhere.
+    Registry,
+}
+
+impl Problem {
+    /// Stable code for the app, which words it in the user's language.
+    pub fn code(self) -> &'static str {
+        match self {
+            Problem::Unreadable => "unreadable",
+            Problem::OtherHost => "other_host",
+            Problem::ExtensionMissing => "extension_missing",
+            Problem::ExtensionUnknown => "extension_unknown",
+            Problem::ProgramMissing => "program_missing",
+            Problem::Registry => "registry",
+        }
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Problem::Unreadable => "the manifest is not valid JSON",
+            Problem::OtherHost => "the manifest registers a different host",
+            Problem::ExtensionMissing => "the manifest does not allow the OpenPly extension",
+            Problem::ExtensionUnknown => "the manifest allows an extension OpenPly does not know",
+            Problem::ProgramMissing => "the host binary the manifest points at is missing",
+            Problem::Registry => "the registry key is missing or points at another manifest",
+        })
+    }
+}
+
 /// One browser's registration as it is on disk right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserStatus {
     pub browser: BrowserTarget,
     /// The browser has a profile for this user (it has been run at least once).
     pub detected: bool,
-    /// The manifest exists, names this host, allowlists OpenSkak only, points at a binary that is
-    /// still there and, on Windows, is the one the registry key points at.
+    /// The manifest exists, names this host, allows OpenPly's extension and nothing unknown, points
+    /// at a binary that is still there and, on Windows, is the one the registry key points at.
     pub installed: bool,
     /// Where the manifest is (or would be written).
     pub manifest_path: PathBuf,
     /// The registry key, when installed on Windows.
     pub registry_key: Option<String>,
-    /// The Chromium extension id an installed Chromium manifest allows.
+    /// The Chromium extension id the manifest allows: the optional second client when there is one,
+    /// else OpenPly's own. Also set for a manifest with a problem, so a repair can keep the client.
     pub extension_id: Option<String>,
+    /// The program the manifest starts.
+    pub program: Option<PathBuf>,
     /// Why a manifest that exists does not count as installed.
-    pub problem: Option<String>,
+    pub problem: Option<Problem>,
 }
 
 /// Registers, removes and reads back the host for one platform layout.
@@ -753,6 +833,7 @@ impl<'a> Installer<'a> {
             manifest_path: manifest_path.clone(),
             registry_key: None,
             extension_id: None,
+            program: None,
             problem: None,
         };
         let text = match std::fs::read_to_string(&manifest_path) {
@@ -760,20 +841,25 @@ impl<'a> Installer<'a> {
             // No manifest: simply not installed.
             Err(_) => return status,
         };
-        match self.check_manifest(browser, host, &manifest_path, &text) {
-            Ok(extension_id) => {
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        status.extension_id = chromium_client(browser, host, &value);
+        status.program = value
+            .get("path")
+            .and_then(|path| path.as_str())
+            .map(PathBuf::from);
+        match self.check_manifest(browser, host, &manifest_path, &value) {
+            Ok(()) => {
                 status.installed = true;
-                status.extension_id = extension_id;
                 status.registry_key = self.registry_key(browser, host);
             }
             Err(problem) => {
                 tracing::warn!(
                     browser = browser.id(),
                     manifest = %manifest_path.display(),
-                    problem,
+                    %problem,
                     "the Ply Link manifest is present but not usable"
                 );
-                status.problem = Some(problem.to_string());
+                status.problem = Some(problem);
             }
         }
         status
@@ -787,66 +873,65 @@ impl<'a> Installer<'a> {
             .collect()
     }
 
-    /// `Ok(chromium id)` when the manifest is ours and usable; otherwise why not.
+    /// `Ok` when the manifest is ours and usable; otherwise why not.
     fn check_manifest(
         &self,
         browser: BrowserTarget,
         host: NativeHost,
         manifest_path: &Path,
-        text: &str,
-    ) -> Result<Option<String>, &'static str> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|_| "the manifest is not valid JSON")?;
-        if value.get("name").and_then(|name| name.as_str()) != Some(host.name()) {
-            return Err("the manifest registers a different host");
+        value: &serde_json::Value,
+    ) -> Result<(), Problem> {
+        if !value.is_object() {
+            return Err(Problem::Unreadable);
         }
-        let extension_id = match browser.format() {
+        if value.get("name").and_then(|name| name.as_str()) != Some(host.name()) {
+            return Err(Problem::OtherHost);
+        }
+        match browser.format() {
             ManifestFormat::Firefox => {
-                let allowed = value
-                    .get("allowed_extensions")
-                    .and_then(|list| list.as_array());
-                let only_openskak = allowed.is_some_and(|list| {
-                    !list.is_empty() && list.iter().all(|id| id.as_str() == Some(EXTENSION_ID))
-                });
-                if !only_openskak {
-                    return Err("the manifest does not allow exactly the OpenSkak extension");
+                let known = firefox_callers(host);
+                let allowed = callers(value, "allowed_extensions");
+                if allowed.iter().any(|id| !known.contains(id)) {
+                    return Err(Problem::ExtensionUnknown);
                 }
-                None
+                if !allowed.contains(&known[0]) {
+                    return Err(Problem::ExtensionMissing);
+                }
             }
             ManifestFormat::Chromium => {
-                let origins = value
-                    .get("allowed_origins")
-                    .and_then(|list| list.as_array())
-                    .ok_or("the manifest has no allowed_origins")?;
-                let ids: Option<Vec<ChromiumExtensionId>> = origins
-                    .iter()
-                    .map(|origin| origin.as_str().and_then(ChromiumExtensionId::from_origin))
+                let allowed: Option<Vec<ChromiumExtensionId>> = callers(value, "allowed_origins")
+                    .into_iter()
+                    .map(ChromiumExtensionId::from_origin)
                     .collect();
-                match ids.as_deref() {
-                    Some([id]) => Some(id.as_str().to_string()),
-                    _ => return Err("the manifest does not allow exactly one extension"),
+                let allowed = allowed.ok_or(Problem::ExtensionUnknown)?;
+                let required = required_origin(host);
+                if allowed.is_empty() || required.as_ref().is_some_and(|id| !allowed.contains(id)) {
+                    return Err(Problem::ExtensionMissing);
+                }
+                if allowed.len() > 1 + usize::from(required.is_some()) {
+                    return Err(Problem::ExtensionUnknown);
                 }
             }
-        };
+        }
         let binary = value
             .get("path")
             .and_then(|path| path.as_str())
             .map(Path::new);
         if !binary.is_some_and(Path::is_file) {
-            return Err("the host binary the manifest points at is missing");
+            return Err(Problem::ProgramMissing);
         }
         if let Some(key) = self.registry_key(browser, host) {
             let registered = self
                 .registry
                 .default_value(&key)
-                .map_err(|_| "the registry key could not be read")?;
+                .map_err(|_| Problem::Registry)?;
             let ours = registered
                 .is_some_and(|value| same_windows_path(&value, &manifest_path.to_string_lossy()));
             if !ours {
-                return Err("the registry key is missing or points at another manifest");
+                return Err(Problem::Registry);
             }
         }
-        Ok(extension_id)
+        Ok(())
     }
 
     fn is_absolute(&self, path: &Path) -> bool {
@@ -865,6 +950,35 @@ impl<'a> Installer<'a> {
         }
         false
     }
+}
+
+/// The allowlist under `key`. An entry that is not a string reads as empty, which nothing allows.
+fn callers<'v>(manifest: &'v serde_json::Value, key: &str) -> Vec<&'v str> {
+    manifest
+        .get(key)
+        .and_then(|list| list.as_array())
+        .map(|list| list.iter().map(|id| id.as_str().unwrap_or("")).collect())
+        .unwrap_or_default()
+}
+
+/// See [`BrowserStatus::extension_id`].
+fn chromium_client(
+    browser: BrowserTarget,
+    host: NativeHost,
+    manifest: &serde_json::Value,
+) -> Option<String> {
+    if browser.format() != ManifestFormat::Chromium {
+        return None;
+    }
+    let ids: Vec<ChromiumExtensionId> = callers(manifest, "allowed_origins")
+        .into_iter()
+        .filter_map(ChromiumExtensionId::from_origin)
+        .collect();
+    let own = required_origin(host);
+    ids.iter()
+        .find(|id| own.as_ref() != Some(id))
+        .or(ids.first())
+        .map(|id| id.as_str().to_string())
 }
 
 /// Windows paths compare case-insensitively and either slash separates.
@@ -909,7 +1023,7 @@ mod tests {
         assert_eq!(value["type"], "stdio");
         assert_eq!(
             value["allowed_extensions"],
-            serde_json::json!([EXTENSION_ID])
+            serde_json::json!([OPENPLY_EXTENSION_ID, EXTENSION_ID])
         );
         assert_eq!(
             value["path"],
@@ -947,7 +1061,7 @@ mod tests {
     }
 
     #[test]
-    fn for_browser_picks_the_dialect_and_needs_an_id_for_chromium() {
+    fn for_browser_picks_the_dialect_and_always_allows_the_openply_extension() {
         let exe = Path::new("/opt/openply-link");
         let firefox =
             HostManifest::for_browser(BrowserTarget::Firefox, NativeHost::OpenPly, exe, None)
@@ -974,24 +1088,32 @@ mod tests {
             let manifest =
                 HostManifest::for_browser(browser, NativeHost::OpenPly, exe, Some(&dev_id()))
                     .unwrap();
-            assert_eq!(manifest.allowed, AllowedCallers::Origins(vec![dev_id()]));
-            if PINNED_CHROMIUM_EXTENSION_ID.is_none() {
-                assert!(matches!(
-                    HostManifest::for_browser(browser, NativeHost::OpenPly, exe, None),
-                    Err(InstallError::MissingExtensionId(_))
-                ));
+            let own = ChromiumExtensionId::pinned().unwrap();
+            assert_eq!(
+                manifest.allowed,
+                AllowedCallers::Origins(vec![own.clone(), dev_id()])
+            );
+            for extension in [None, Some(&own)] {
+                let manifest =
+                    HostManifest::for_browser(browser, NativeHost::OpenPly, exe, extension)
+                        .unwrap();
+                assert_eq!(manifest.allowed, AllowedCallers::Origins(vec![own.clone()]));
             }
         }
     }
 
     #[test]
-    fn the_pinned_id_if_any_is_valid() {
-        if let Some(id) = PINNED_CHROMIUM_EXTENSION_ID {
-            assert!(ChromiumExtensionId::parse(id).is_ok(), "pinned id {id}");
-            assert_eq!(ChromiumExtensionId::pinned().unwrap().as_str(), id);
-        } else {
-            assert_eq!(ChromiumExtensionId::pinned(), None);
-        }
+    fn the_shipped_extension_has_the_ids_the_host_allows() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../extension/manifest.json")).unwrap();
+        assert_eq!(
+            manifest["browser_specific_settings"]["gecko"]["id"],
+            OPENPLY_EXTENSION_ID
+        );
+        // The Chromium id is derived from `key`; `extension/tests` checks that they match.
+        let id = PINNED_CHROMIUM_EXTENSION_ID.unwrap();
+        assert_eq!(ChromiumExtensionId::pinned().unwrap().as_str(), id);
+        assert!(include_str!("../../../extension/tests/manifest.test.mjs").contains(id));
     }
 
     #[test]
@@ -1051,7 +1173,10 @@ mod tests {
         let manifest = HostManifest::new(NativeHost::LegacyCompat, Path::new("/opt/openply-link"));
         let value = manifest.to_json();
         assert_eq!(value["name"], "openskak_desktop");
-        assert_eq!(value["allowed_extensions"][0], EXTENSION_ID);
+        assert_eq!(
+            value["allowed_extensions"],
+            serde_json::json!([EXTENSION_ID])
+        );
     }
 
     #[test]
@@ -1413,15 +1538,17 @@ mod tests {
     }
 
     #[test]
-    fn chromium_install_without_an_id_writes_nothing() {
-        if PINNED_CHROMIUM_EXTENSION_ID.is_some() {
-            return;
-        }
+    fn the_openskak_name_needs_an_id_on_chromium_and_writes_nothing_without() {
         let sandbox = sandbox();
         let registry = MemoryRegistry::new();
         let installer = Installer::new(Platform::Windows, sandbox.dirs.clone(), &registry);
         let error = installer
-            .install(BrowserTarget::Edge, NativeHost::OpenPly, &sandbox.exe, None)
+            .install(
+                BrowserTarget::Edge,
+                NativeHost::LegacyCompat,
+                &sandbox.exe,
+                None,
+            )
             .unwrap_err();
         assert!(matches!(
             error,
@@ -1429,7 +1556,7 @@ mod tests {
         ));
         assert!(
             !installer
-                .manifest_path(BrowserTarget::Edge, NativeHost::OpenPly)
+                .manifest_path(BrowserTarget::Edge, NativeHost::LegacyCompat)
                 .exists()
         );
         assert!(registry.snapshot().is_empty());
@@ -1459,59 +1586,76 @@ mod tests {
         let path = installer.manifest_path(BrowserTarget::Chrome, NativeHost::OpenPly);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let exe = sandbox.exe.to_string_lossy().to_string();
+        let own = ChromiumExtensionId::pinned().unwrap().origin();
+        let dev = dev_id().origin();
+        let manifest = |allowed: serde_json::Value| {
+            serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
+                "allowed_origins": allowed})
+        };
+        let mut other_host = manifest(serde_json::json!([own]));
+        other_host["name"] = "other".into();
+        let mut moved = manifest(serde_json::json!([own]));
+        moved["path"] = "/nowhere/openply-link".into();
+        let mut firefox_dialect = manifest(serde_json::json!([]));
+        firefox_dialect["allowed_extensions"] = serde_json::json!([OPENPLY_EXTENSION_ID]);
         let cases = [
-            ("not json".to_string(), "not valid JSON"),
+            ("not json".to_string(), Problem::Unreadable),
+            (other_host.to_string(), Problem::OtherHost),
+            (moved.to_string(), Problem::ProgramMissing),
+            (firefox_dialect.to_string(), Problem::ExtensionMissing),
             (
-                serde_json::json!({"name": "other", "path": exe, "type": "stdio",
-                    "allowed_origins": [dev_id().origin()]})
-                .to_string(),
-                "different host",
+                manifest(serde_json::json!(["chrome-extension://*/"])).to_string(),
+                Problem::ExtensionUnknown,
             ),
             (
-                serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
-                    "allowed_origins": ["chrome-extension://*/"]})
-                .to_string(),
-                "exactly one extension",
+                manifest(serde_json::json!([own, dev, dev])).to_string(),
+                Problem::ExtensionUnknown,
             ),
             (
-                serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
-                    "allowed_origins": [dev_id().origin(), dev_id().origin()]})
-                .to_string(),
-                "exactly one extension",
+                manifest(serde_json::json!([own, 7])).to_string(),
+                Problem::ExtensionUnknown,
             ),
+            // What earlier versions wrote: OpenSkak only.
             (
-                serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
-                    "allowed_extensions": [EXTENSION_ID]})
-                .to_string(),
-                "no allowed_origins",
-            ),
-            (
-                serde_json::json!({"name": "openply_link", "path": "/nowhere/openply-link",
-                    "type": "stdio", "allowed_origins": [dev_id().origin()]})
-                .to_string(),
-                "binary",
+                manifest(serde_json::json!([dev])).to_string(),
+                Problem::ExtensionMissing,
             ),
         ];
         for (text, expected) in cases {
             std::fs::write(&path, &text).unwrap();
             let status = installer.status(BrowserTarget::Chrome, NativeHost::OpenPly);
             assert!(!status.installed, "{text}");
-            let problem = status.problem.unwrap_or_default();
-            assert!(problem.contains(expected), "{text}: {problem}");
+            assert_eq!(status.problem, Some(expected), "{text}");
         }
+        assert_eq!(
+            installer
+                .status(BrowserTarget::Chrome, NativeHost::OpenPly)
+                .extension_id
+                .as_deref(),
+            Some(DEV_ID),
+            "a repair can keep the client that was allowed before"
+        );
 
-        // Firefox must allow exactly the OpenSkak Gecko id.
         let firefox = installer.manifest_path(BrowserTarget::Firefox, NativeHost::OpenPly);
         std::fs::create_dir_all(firefox.parent().unwrap()).unwrap();
-        std::fs::write(
-            &firefox,
-            serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
-                "allowed_extensions": [EXTENSION_ID, "other@example.com"]})
-            .to_string(),
-        )
-        .unwrap();
-        let status = installer.status(BrowserTarget::Firefox, NativeHost::OpenPly);
-        assert!(!status.installed);
+        for (allowed, expected) in [
+            (
+                serde_json::json!([OPENPLY_EXTENSION_ID, "other@example.com"]),
+                Some(Problem::ExtensionUnknown),
+            ),
+            (
+                serde_json::json!([EXTENSION_ID]),
+                Some(Problem::ExtensionMissing),
+            ),
+            (serde_json::json!([OPENPLY_EXTENSION_ID]), None),
+        ] {
+            let text = serde_json::json!({"name": "openply_link", "path": exe, "type": "stdio",
+                "allowed_extensions": allowed});
+            std::fs::write(&firefox, text.to_string()).unwrap();
+            let status = installer.status(BrowserTarget::Firefox, NativeHost::OpenPly);
+            assert_eq!(status.problem, expected, "{text}");
+            assert_eq!(status.installed, expected.is_none());
+        }
     }
 
     #[test]
@@ -1544,7 +1688,7 @@ mod tests {
             .unwrap();
         let status = installer.status(BrowserTarget::Brave, NativeHost::OpenPly);
         assert!(!status.installed);
-        assert!(status.problem.unwrap().contains("registry"));
+        assert_eq!(status.problem, Some(Problem::Registry));
 
         registry.delete(&key).unwrap();
         assert!(

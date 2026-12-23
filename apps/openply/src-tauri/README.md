@@ -238,13 +238,16 @@ decision). Turning it off, or saving other settings while it is on, needs no ack
 ## Ply Link host
 
 `install_link_host` / `uninstall_link_host` call `openply_link::manifest` for `openply_link` and are
-only ever reached from an explicit settings action. The binary is looked up next to the app
-(`openply-link.exe`), overridable with `OPENPLY_LINK_PATH`.
+only ever reached from an explicit settings action. The registered program is `openply-link` when it
+lies next to the app (a development build) or `OPENPLY_LINK_PATH` names it, else the app itself:
+`main.rs` recognises the arguments a browser passes and serves the host instead of opening a window.
+An installed app therefore ships no second binary. An AppImage registers the image file.
 
 `link_host_status` reads that registration back from disk, so settings can show the state without
-installing anything first. `installed` means the manifest parses, names `openply_link` and still
-points at a binary that exists; a manifest whose executable moved is reported as not installed, and
-`registry_key` is only filled in on Windows when the registration is live.
+installing anything first. A manifest that exists but does not work is reported with a `problem`
+code, and `registry_key` is only filled in on Windows when the registration is live.
+`check_link_host` starts the registered program the way the browser does and reports what it
+answered. The codes are listed in [spec/link](../../../spec/link/README.md#status).
 
 ## Window
 

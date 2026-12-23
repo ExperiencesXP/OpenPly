@@ -64,6 +64,8 @@ pub trait Backend: Send + Sync + 'static {
     /// Stop the analysis with this request id (the stream still ends with `done{cancelled:true}`).
     fn cancel(&self, request_id: &str);
     fn push(&self, envelope: &Value) -> Result<Vec<protocol::PushResult>, RequestError>;
+    /// Store finished games the user chose to send (see [`crate::finished`]).
+    fn add(&self, games: &[Value]) -> Result<Vec<protocol::PushResult>, RequestError>;
     fn has(&self, game_ids: &[String]) -> Result<Vec<GamePresence>, RequestError>;
     fn analysis(&self, game_id: &str) -> Result<AnalysisPayload, RequestError>;
     fn insights(&self, limit: usize) -> Result<InsightSummary, RequestError>;
@@ -223,6 +225,10 @@ impl Server {
                 ),
             ),
             "archive.push" => match self.require_v2().and_then(|_| self.answer_push(map)) {
+                Ok(()) => return,
+                Err(error) => error,
+            },
+            "archive.add" => match self.require_v2().and_then(|_| self.answer_add(map)) {
                 Ok(()) => return,
                 Err(error) => error,
             },
@@ -427,6 +433,14 @@ impl Server {
         let request_id = self.required_id(map)?;
         let envelope = protocol::parse_push(map)?;
         let results = self.backend.push(&envelope)?;
+        self.send(protocol::archive_ack_frame(&request_id, &results));
+        Ok(())
+    }
+
+    fn answer_add(&self, map: &Map<String, Value>) -> Result<(), RequestError> {
+        let request_id = self.required_id(map)?;
+        let games = protocol::parse_add(map)?;
+        let results = self.backend.add(&games)?;
         self.send(protocol::archive_ack_frame(&request_id, &results));
         Ok(())
     }

@@ -320,10 +320,20 @@ export interface LinkBrowserStatus {
   installed: boolean;
   manifest_path: string;
   registry_key: string | null;
-  /** The Chromium extension id an installed Chromium manifest allows. */
+  /** The second extension a Chromium manifest allows, else OpenPly's own. */
   extension_id: string | null;
-  /** Why a manifest that exists is not usable. */
+  /** Why a manifest that exists is not usable, as a stable code (see `checkFacts`). */
   problem: string | null;
+}
+
+/** What the connection check found for one browser. */
+export interface LinkCheckReport {
+  browser: LinkBrowserId;
+  ok: boolean;
+  /** `ok`, a manifest `problem`, or why the host did not answer (see `checkFacts`). */
+  code: string;
+  /** The operating system's own message, when there is one. */
+  detail: string | null;
 }
 
 /** A backup written from Settings → Backup. */
@@ -362,7 +372,7 @@ export interface LinkHostReport {
   registry_key: string | null;
   /** Every supported browser, Firefox first. */
   browsers: LinkBrowserStatus[];
-  /** The published OpenSkak Chromium id, when one is pinned; otherwise settings asks for one. */
+  /** The Chromium id of OpenPly's own extension. */
   pinned_chromium_extension_id: string | null;
 }
 
@@ -545,11 +555,13 @@ export interface AppSource extends ReviewSource {
   restartApp?(): Promise<void>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
-  /** Registers the host for one browser (Firefox when omitted). `extensionId` is the OpenSkak Chromium id. */
+  /** Registers the host for one browser (Firefox when omitted). `extensionId` is a second Chromium extension to allow. */
   installLinkHost(browser?: LinkBrowserId, extensionId?: string): Promise<LinkHostReport>;
   /** Removes one browser's registration (Firefox when omitted). */
   uninstallLinkHost(browser?: LinkBrowserId): Promise<LinkHostReport>;
   linkHostStatus(): Promise<LinkHostReport>;
+  /** Starts the registered host the way the browser does and reports what it answered. */
+  checkLinkHost(browser: LinkBrowserId): Promise<LinkCheckReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
   /** The queue itself changed: games added, started, finished or cancelled; paused or resumed. */

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "description": "__MSG_description__",
+  "version": "0.1.0",
+  "default_locale": "en",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwILe4xwS4kmdCzRBgSSHODGZeduQOMJwmCHeNps60klGhG9cvhcdfj6VdCSLmpAN82OZWmzw/Yif0N326XJEzosv269L8gFJWR70UzeNpyuGceXY3aK+eIkDO1hIKd8GDVcFL5AA7Y0wVk/zPpz34kSX8VHddgyDCy8WYFnI2+1Ex+0EOD45o5fz7Z9qHq147qOC2RBWhlDFq3CfGHWrgBanDrcj6sDUPFG51wi+eR1stI+fFCf8q/PxUk7lsh+sD8qwV6eArc7cTSTJv27sIYbRJE1SHW1J9IPKv2/67BKw5kX6+kjBp5yFW/RPQJHSdTj/ktLhdgUj/D8XmrXn9wIDAQAB",
+  "homepage_url": "https://github.com/ExperiencesXP/OpenPly",
+  "icons": { "32": "icons/32.png", "128": "icons/128.png" },
+  "action": {
+    "default_title": "OpenPly",
+    "default_popup": "popup.html",
+    "default_icon": { "32": "icons/32.png", "128": "icons/128.png" }
+  },
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
+  },
+  "minimum_chrome_version": "120",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "openply-link@experiencesxp.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["websiteContent"] }
+    }
+  }
+}
