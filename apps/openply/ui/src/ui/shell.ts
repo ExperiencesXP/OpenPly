@@ -253,7 +253,7 @@ export class Shell {
         },
         viewInsights: () => {
           this.insights.showBrilliants();
-          this.navigate({ name: 'insights' });
+          this.navigate({ name: 'insights', view: 'tactics' });
         },
       });
     } catch {
@@ -323,7 +323,7 @@ export class Shell {
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
     this.opening.setActive(route.name === 'opening' ? route.opening : null);
-    this.insights.setActive(route.name === 'insights');
+    this.insights.setActive(route.name === 'insights', route.name === 'insights' ? route.view : undefined);
     this.train.setActive(route.name === 'train', route.name === 'train' ? route : undefined);
     if (route.name === 'train' && route.section === 'practice' && route.repertoireId) {
       window.dispatchEvent(new CustomEvent('openply:practice', { detail: { repertoireId: route.repertoireId, fen: route.fen } }));
