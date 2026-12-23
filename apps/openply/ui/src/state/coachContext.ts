@@ -1,7 +1,7 @@
 import type { CoachChatRequest } from '../data/appTypes';
 import { retryEligible, type CoachNote, type ReviewBundle } from '../data/types';
 import { t } from '../i18n';
-import { coachTogether, latestAnswer, lineActions, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
+import { coachTogether, fromSeat, latestAnswer, lineActions, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
 import { gameMoveLabel } from '../logic/guide';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -93,9 +93,9 @@ export function gameTalk(bundle: ReviewBundle): BuiltInReply[] {
 /** What the built-in coach can answer about the move or game on the screen. */
 function builtIn(s: AppState, target: CoachTarget): CoachChatView['builtIn'] {
   if (!s.bundle || !coachMayAnswer(s)) return undefined;
-  if (target.request.scope === 'game') return { replies: gameTalk(s.bundle), cls: 'best' };
+  if (target.request.scope === 'game') return { replies: fromSeat(gameTalk(s.bundle), s.bundle), cls: 'best' };
   const note = target.about.ply ? shownNote(s, target.about.ply) : null;
-  return { replies: note?.replies ?? [], cls: note?.class ?? 'best' };
+  return { replies: fromSeat(note?.replies ?? [], s.bundle, target.about.ply ?? undefined), cls: note?.class ?? 'best' };
 }
 
 /**

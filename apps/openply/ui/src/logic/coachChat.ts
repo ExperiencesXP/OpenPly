@@ -1,5 +1,5 @@
 import type { AppSource, CoachChatReply, CoachChatRequest, CoachChatTurn, CoachProgressEvent, CoachSkill, ReplySegment } from '../data/appTypes';
-import type { MoveClass, ReviewSettings, Span } from '../data/types';
+import type { Color, MoveClass, ReviewBundle, ReviewSettings, Span } from '../data/types';
 import { t, type MessageKey } from '../i18n';
 import { en } from '../i18n/messages';
 
@@ -28,6 +28,8 @@ export interface BuiltInReply {
   next?: BuiltInReply[];
   /** The move the question names. */
   about?: { san: string; uci: string; ply: number } | null;
+  /** Not about a move of the reader's own, so the question must not say "I" (see `fromSeat`). */
+  other?: boolean;
 }
 
 export interface CoachChatMessage {
@@ -166,9 +168,27 @@ export function pushUserTurn(state: CoachChatState, question: string, about: Coa
   };
 }
 
+/**
+ * The questions as the reader would put them: marked where the move is not their own. `ply` is the
+ * move the conversation belongs to; without one, each question goes by the move it names.
+ */
+export function fromSeat(
+  replies: BuiltInReply[],
+  bundle: { game: Pick<ReviewBundle['game'], 'user_color'>; analysis: { plies: readonly { ply: number; color: Color }[] } },
+  ply?: number,
+): BuiltInReply[] {
+  const owner = bundle.game.user_color;
+  return replies.map((reply) => {
+    const at = ply ?? reply.about?.ply;
+    const mover = at === undefined ? owner : bundle.analysis.plies.find((p) => p.ply === at)?.color;
+    return { ...reply, other: !owner || mover !== owner, ...(reply.next ? { next: fromSeat(reply.next, bundle, ply) } : {}) };
+  });
+}
+
 /** What an offered question says, or null when this version has no words for it. */
 export function builtInQuestion(reply: BuiltInReply): string | null {
-  const key = `coachVoice.ask.${reply.question}`;
+  const other = `coachVoice.askOther.${reply.question}`;
+  const key = reply.other && Object.hasOwn(en, other) ? other : `coachVoice.ask.${reply.question}`;
   if (!Object.hasOwn(en, key)) return null;
   const text = t(key as MessageKey, { san: reply.about?.san ?? '', ply: reply.about?.ply ?? '' });
   // Wording that names a move is useless without one.

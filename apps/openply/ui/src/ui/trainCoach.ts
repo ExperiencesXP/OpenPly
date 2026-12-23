@@ -1,7 +1,7 @@
 import type { AppSource } from '../data/appTypes';
 import { DEFAULT_SETTINGS, type CoachNote, type ReviewSettings } from '../data/types';
 import { onLocaleChange, t as tr } from '../i18n';
-import { CoachConversation, coachTogether, latestAnswer, lineActions, type CoachAbout, type CoachAction } from '../logic/coachChat';
+import { CoachConversation, coachTogether, fromSeat, latestAnswer, lineActions, type BuiltInReply, type CoachAbout, type CoachAction } from '../logic/coachChat';
 import { gameMoveLabel } from '../logic/guide';
 import { traceLine } from '../logic/lineStudy';
 import type { Route } from '../logic/router';
@@ -49,7 +49,7 @@ export class TrainCoachPanel implements TrainCoach {
   private exercise: CoachExercise | null = null;
   private lastKey = '';
   /** The stored note on the move played in the game, and what the coach calls that move. */
-  private note: { key: string; note: CoachNote; about: CoachAbout } | null = null;
+  private note: { key: string; note: CoachNote; replies: BuiltInReply[]; about: CoachAbout } | null = null;
 
   constructor(private readonly host: HTMLElement, private readonly deps: Deps) {
     this.chat = new CoachConversation(deps.source, () => this.paint());
@@ -105,7 +105,7 @@ export class TrainCoachPanel implements TrainCoach {
       const at = bundle.positions[ply - 1];
       const note = bundle.coach[ply - 1];
       if (key !== this.lastKey || !move || !note || !at || place(at.fen_before) !== place(fen)) return;
-      this.note = { key, note, about: { key, label: gameMoveLabel(bundle, { ply, san: move.san, color: ply % 2 ? 'w' : 'b' }) } };
+      this.note = { key, note, replies: fromSeat(note.replies ?? [], bundle, ply), about: { key, label: gameMoveLabel(bundle, { ply, san: move.san, color: ply % 2 ? 'w' : 'b' }) } };
       this.open();
     } catch {
       // The game is gone or was never analysed: there is nothing to recall.
@@ -121,7 +121,7 @@ export class TrainCoachPanel implements TrainCoach {
       .flatMap((part, i): CoachNote['why'] => (i ? [{ kind: 'text', text: ' ' }, ...part] : [...part, { kind: 'text', text: '.' }]));
     this.chat.set({
       ...this.chat.state,
-      messages: [{ role: 'assistant', text: this.plain(answer, note), about, builtIn: { reply: { question: 'note', answer, next: note.replies ?? [] }, cls: note.class } }],
+      messages: [{ role: 'assistant', text: this.plain(answer, note), about, builtIn: { reply: { question: 'note', answer, next: known.replies }, cls: note.class } }],
     });
   }
 

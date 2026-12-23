@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CoachChatReply, ReplySegment } from '../data/appTypes';
-import { DEFAULT_SETTINGS } from '../data/types';
+import { DEFAULT_SETTINGS, type Color } from '../data/types';
 import { t } from '../i18n';
 import {
   applyCoachProgress,
   builtInOffers,
   builtInQuestion,
   coachTogether,
+  fromSeat,
   tellBuiltIn,
   type BuiltInReply,
   chatHistory,
@@ -156,9 +157,23 @@ describe('the built-in part of the conversation', () => {
   it('works without follow-ups and skips questions it has no words for', () => {
     const odd = { question: 'from_the_future', answer: [{ kind: 'text' as const, text: 'x' }] };
     expect(builtInQuestion(odd)).toBeNull();
+    expect(builtInQuestion({ ...say('why', 'Because.'), other: true }), 'no wording of its own for the other side').toBe(builtInQuestion(say('why', 'Because.')));
     expect(builtInQuestion({ ...odd, question: 'constructor' })).toBeNull();
     expect(builtInOffers([], [odd, say('why', 'Because.'), { question: 'plan', answer: [] }], 'k').map((r) => r.question)).toEqual(['why']);
     expect(tell(emptyCoachChat(), odd).messages).toEqual([]);
+  });
+
+  it('marks the questions that are not about a move of the reader, follow-ups too', () => {
+    const plies = [{ ply: 1, color: 'w' as const }, { ply: 2, color: 'b' as const }];
+    const game = (user_color: Color | null) => ({ game: { user_color }, analysis: { plies } });
+    const chain = [say('why', 'a', [say('plan', 'b')])];
+    const sides = (user: Color | null, ply?: number, replies = chain) =>
+      fromSeat(replies, game(user), ply).flatMap((r) => [r.other, ...(r.next ?? []).map((n) => n.other)]);
+    expect(sides('w', 1)).toEqual([false, false]);
+    expect(sides('w', 2)).toEqual([true, true]);
+    expect(sides(null, 1), 'nobody\'s own game').toEqual([true, true]);
+    expect(sides('w'), 'about the whole game').toEqual([false, false]);
+    expect(sides('w', undefined, [{ ...say('why', 'a'), about: { san: 'e5', uci: 'e7e5', ply: 2 } }])).toEqual([true]);
   });
 
   it('answers at once while the model is still thinking, and survives its failure', () => {
