@@ -157,6 +157,8 @@ export interface QueueSnapshot {
   activeGames?: QueueEntry[];
   queued: QueueEntry[];
   queuedCount: number;
+  /** Games that run although the queue is paused; absent when there are none. */
+  letThrough?: string[];
   /** Measured milliseconds per searched position at each rung; null until that rung was timed. */
   msPerPosition: (number | null)[];
   /** Configured concurrent worker count when greater than 1. */
@@ -527,8 +529,11 @@ export interface AppSource extends ReviewSource {
   gradeBranchMove?(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }>;
 
   requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome>;
-  /** Move a waiting game to the front without interrupting the active game. */
-  prioritiseAnalysis(id: string): Promise<boolean>;
+  /**
+   * Give a game priority without interrupting the active one. `asked` when the user pressed
+   * Prioritise, else because its review opened; the queue settings decide what each does.
+   */
+  prioritiseAnalysis(id: string, asked?: boolean): Promise<boolean>;
   /** Many games in one round trip; the queue still runs them one at a time, in order. */
   requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport>;
   cancelAnalysis(id: string): Promise<boolean>;

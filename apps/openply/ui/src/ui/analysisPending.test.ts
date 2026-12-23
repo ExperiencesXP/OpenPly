@@ -61,6 +61,31 @@ describe('pending analysis bar', () => {
     expect(html).toContain('aria-valuenow="30"');
   });
 
+  it('says when the pause holds the game and what Prioritise will do', async () => {
+    const entry = { id: 'game-1', target: 'deep' as const, positions: 80, firstRung: 0 };
+    const paused = { paused: true, active: null, queued: [entry], queuedCount: 1, msPerPosition: [null, null, null] };
+    const s = await state({ analysisQueue: paused });
+    const html = renderAnalysisPending(s);
+    expect(html).toContain('Queue paused · position 1 of 1');
+    expect(html).toContain('the rest of the queue stays paused');
+    s.settings = { ...s.settings, queue_prioritise_paused: 'wait' };
+    expect(renderAnalysisPending(s)).toContain('Move this game to the front');
+
+    // Stopped halfway: offered as long as it does something, and not once the game runs again.
+    const pending = {
+      ...s.pending!,
+      phase: 'running' as const,
+      progress: { gameId: 'game-1', pass: 0, index: 11, total: 40, depth: 12, status: 'running' as const, passes: 2 },
+    };
+    const halfway = { ...s, pending, analysisQueue: { ...paused, active: entry, queued: [], queuedCount: 0 } };
+    expect(pendingBarModel(halfway)).toMatchObject({ held: true, prioritise: false });
+    halfway.settings = { ...s.settings, queue_prioritise_paused: 'run' };
+    expect(pendingBarModel(halfway)).toMatchObject({ held: true, prioritise: true });
+    expect(renderAnalysisPending(halfway)).toContain('Queue paused · 12 / 40 positions done');
+    const released = { ...halfway, analysisQueue: { ...halfway.analysisQueue, letThrough: ['game-1'] } };
+    expect(pendingBarModel(released)).toMatchObject({ held: false, prioritise: false });
+  });
+
   it('stays hidden when there is no pending game', async () => {
     const s = await state({ pending: null });
     expect(renderAnalysisPending(s)).toBe('');

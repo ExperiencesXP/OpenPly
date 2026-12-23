@@ -662,10 +662,15 @@ pub async fn request_analysis(
     .await
 }
 
-/// Move a waiting game to the front without interrupting the running game.
+/// Move a waiting game to the front without interrupting the running game. `asked` is set
+/// when the user pressed Prioritise, unset when a review was opened: the settings tell them apart.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn prioritise_analysis(state: Shared<'_>, id: String) -> Result<bool, AppError> {
-    Ok(state.prioritise_analysis(&id))
+pub async fn prioritise_analysis(
+    state: Shared<'_>,
+    id: String,
+    asked: Option<bool>,
+) -> Result<bool, AppError> {
+    Ok(state.prioritise_analysis(&id, asked.unwrap_or(false)))
 }
 
 /// Queue many games in one round trip; the queue still runs them one at a time.

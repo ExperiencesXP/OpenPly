@@ -13,6 +13,7 @@ import {
   rungOf,
   targetDepth,
   toggled,
+  heldByPause,
 } from './queue';
 
 const entry = (id: string, over: Partial<QueueEntry> = {}): QueueEntry => ({ id, target: 'deep', positions: 60, firstRung: 0, ...over });
@@ -163,6 +164,19 @@ describe('queue panel', () => {
     expect(v.detail).toBe('');
     expect(v.paused).toBe(true);
     expect(activeFraction(entry('a'), undefined)).toBe(0);
+  });
+
+  it('follows the game that runs while the rest of the queue is paused', () => {
+    const s = snap({ paused: true, active: entry('a'), activeGames: [entry('a'), entry('b')], queued: [entry('x')] });
+    expect(queueView(s, live(), 0)).toMatchObject({ paused: true, running: 2, searching: 0, current: null });
+    const through = { ...s, letThrough: ['b'] };
+    const v = queueView(through, live({ ...ev({ pass: 0, index: 29, depth: 12 }), gameId: 'b' }), 0)!;
+    expect(v).toMatchObject({ paused: true, running: 2, searching: 1, current: 'b' });
+    expect(queueView({ ...s, letThrough: ['a', 'b'] }, live(), 0)).toMatchObject({ searching: 2, current: null });
+    expect(v.detail).toContain('depth 12');
+    expect(heldByPause(through, 'a')).toBe(true);
+    expect(heldByPause(through, 'b')).toBe(false);
+    expect(heldByPause({ ...s, paused: false }, 'a')).toBe(false);
   });
 
   it('shows a queue that is only waiting (paused before the first game started)', () => {

@@ -51,7 +51,9 @@ use crate::queue::{
     Runner, SettingsSource, Size, Worker,
 };
 use crate::sealed_live::{SEALED_LIVE_WARNING, SealedLiveWarning, gate};
-use crate::settings::{AnalysisDepth, Settings};
+use crate::settings::{
+    AnalysisDepth, QueueOnOpen, QueueOnPause, QueueOnStart, QueuePrioritisePaused, Settings,
+};
 
 /// Environment override for the `openply-link` binary the settings can register.
 pub const LINK_EXE_ENV: &str = "OPENPLY_LINK_PATH";
@@ -558,9 +560,14 @@ impl Backend {
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
         // What the previous run left in the queue; re-queued once the queue exists.
-        let resume = crate::link_queue::saved_resume_state(&archive);
+        let mut resume = crate::link_queue::saved_resume_state(&archive);
         let archive = Arc::new(Mutex::new(archive));
         let settings = Arc::new(SettingsCache::load(archive.clone()));
+        match settings.get().queue_on_start {
+            QueueOnStart::Keep => {}
+            QueueOnStart::Resume => resume.paused = false,
+            QueueOnStart::Pause => resume.paused |= !resume.jobs.is_empty(),
+        }
         engine.set_threads(resolve_threads(
             settings.get().engine_threads.or(Some(threads)),
             max_threads(),
@@ -1273,8 +1280,29 @@ impl Backend {
             .request_sized(id, target.unwrap_or(settings.analysis_depth), size))
     }
 
-    pub fn prioritise_analysis(&self, id: &str) -> bool {
-        self.queue.prioritise(id)
+    /// Give a game priority: `asked` when the user pressed Prioritise, else because its review was
+    /// opened. The settings decide what each of them does, above all while the queue is paused.
+    pub fn prioritise_analysis(&self, id: &str, asked: bool) -> bool {
+        let settings = self.settings.get();
+        if !asked {
+            match settings.queue_on_open {
+                QueueOnOpen::Keep => return false,
+                QueueOnOpen::Front => return self.queue.prioritise(id),
+                QueueOnOpen::Prioritise => {}
+            }
+        }
+        match settings.queue_prioritise_paused {
+            QueuePrioritisePaused::Run => self.queue.run_next(id),
+            QueuePrioritisePaused::Wait => self.queue.prioritise(id),
+            QueuePrioritisePaused::Resume => {
+                // Released first, so that no other game can start in between.
+                let released = self.queue.run_next(id);
+                if released && self.queue.snapshot().paused {
+                    self.queue.set_paused(false);
+                }
+                released
+            }
+        }
     }
 
     /// Queue many games with one call. The queue still runs one game at a time, in the order
@@ -1329,7 +1357,10 @@ impl Backend {
 
     /// Hold the queue: no new game starts and the engine searches no new position.
     pub fn pause_analysis(&self) {
-        self.queue.set_paused(true);
+        match self.settings.get().queue_on_pause {
+            QueueOnPause::Stop => self.queue.set_paused(true),
+            QueueOnPause::Finish => self.queue.pause_after_running(),
+        }
     }
 
     pub fn resume_analysis(&self) {
@@ -3975,14 +4006,47 @@ pub(crate) mod tests {
     fn prioritising_analysis_only_accepts_a_waiting_game() {
         let (_dir, backend, game) = with_fixture_game();
         let id = game.id.as_str();
-        assert!(!backend.prioritise_analysis(id));
+        assert!(!backend.prioritise_analysis(id, false));
         backend.request_analysis(id, None).unwrap();
 
-        assert!(backend.prioritise_analysis(id));
+        assert!(backend.prioritise_analysis(id, false));
         assert_eq!(backend.analysis_queue().queued[0].id, id);
-        assert!(!backend.prioritise_analysis("chesscom:missing"));
+        assert!(!backend.prioritise_analysis("chesscom:missing", false));
         assert!(backend.cancel_analysis(id));
-        assert!(!backend.prioritise_analysis(id));
+        assert!(!backend.prioritise_analysis(id, false));
+    }
+
+    #[test]
+    fn the_settings_decide_what_priority_means_while_paused() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        backend.request_analysis(id, None).unwrap();
+        backend.pause_analysis();
+        // (setting for opening, setting for Prioritise, pressed?) -> (changed, let through, paused)
+        use QueueOnOpen as Open;
+        use QueuePrioritisePaused as Ask;
+        for (on_open, on_ask, asked, expected) in [
+            (Open::Front, Ask::Run, true, (true, true, true)),
+            (Open::Front, Ask::Wait, true, (true, false, true)),
+            (Open::Front, Ask::Resume, true, (true, false, false)),
+            (Open::Front, Ask::Run, false, (true, false, true)),
+            (Open::Prioritise, Ask::Run, false, (true, true, true)),
+            (Open::Keep, Ask::Run, false, (false, false, true)),
+        ] {
+            backend.resume_analysis();
+            backend.pause_analysis();
+            let mut settings = backend.get_settings();
+            settings.queue_on_open = on_open;
+            settings.queue_prioritise_paused = on_ask;
+            backend.set_settings(settings, None).unwrap();
+            let changed = backend.prioritise_analysis(id, asked);
+            let queue = backend.analysis_queue();
+            assert_eq!(
+                (changed, queue.let_through == [id], queue.paused),
+                expected,
+                "{on_open:?} {on_ask:?} {asked}"
+            );
+        }
     }
 
     #[test]

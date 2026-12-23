@@ -13,7 +13,7 @@
 //! while it waited is recognised by its own cancel channel, so cancelling and re-requesting a game
 //! can never run it twice. Pausing holds the worker between games and the engine between positions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -119,6 +119,9 @@ pub struct QueueSnapshot {
     /// Waiting games in the order they will run (capped; see `queued_count`).
     pub queued: Vec<QueueEntry>,
     pub queued_count: usize,
+    /// Games the user prioritised while the queue was paused: they run all the same.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub let_through: Vec<String>,
     /// Measured milliseconds per searched position at each rung of the ladder; `None` until the
     /// rung has been timed in this session. The UI turns these into an ETA.
     pub ms_per_position: [Option<u32>; 3],
@@ -190,6 +193,7 @@ pub struct AnalyseRequest<'a> {
 
 /// Positions to re-search for the boundary re-check (see [`Runner::recheck`]).
 pub struct RecheckRequest<'a> {
+    pub game_id: &'a str,
     pub fens: &'a [String],
     pub depth: u16,
     pub multipv: u16,
@@ -300,33 +304,97 @@ impl Jobs {
     fn put_back(&mut self, job: Job) {
         self.buffered.insert(0, job);
     }
+
+    /// The job of one particular game, when it has arrived.
+    fn take(&mut self, id: &str) -> Option<Job> {
+        while let Ok(job) = self.receiver.try_recv() {
+            self.buffered.push(job);
+        }
+        let index = self.buffered.iter().position(|job| job.id.as_str() == id)?;
+        Some(self.buffered.remove(index))
+    }
+
+    /// Wait for one more job without starting it. `false` once no more can come.
+    async fn receive(&mut self) -> bool {
+        match self.receiver.recv().await {
+            Some(job) => {
+                self.buffered.push(job);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Whether the queue is held, and which games run all the same.
+#[derive(Debug, Clone, Default)]
+struct Hold {
+    paused: bool,
+    let_through: BTreeSet<String>,
 }
 
 /// The queue's pause switch. While it is on, the worker starts no new game and the engine searches
-/// no new position; a search already running finishes.
+/// no new position; a search already running finishes. A game the user prioritises during the pause
+/// is let through, and the pause goes on for all the others.
 #[derive(Debug, Clone)]
-pub struct PauseGate(Arc<watch::Sender<bool>>);
+pub struct PauseGate(Arc<watch::Sender<Hold>>);
 
 impl Default for PauseGate {
     fn default() -> PauseGate {
-        PauseGate(Arc::new(watch::channel(false).0))
+        PauseGate(Arc::new(watch::channel(Hold::default()).0))
     }
 }
 
 impl PauseGate {
-    pub fn set(&self, paused: bool) {
-        self.0.send_replace(paused);
+    /// Returns whether this changed anything.
+    pub fn set(&self, paused: bool) -> bool {
+        self.0.send_if_modified(|hold| {
+            if hold.paused == paused {
+                return false;
+            }
+            *hold = Hold {
+                paused,
+                let_through: BTreeSet::new(),
+            };
+            true
+        })
     }
 
     pub fn is_paused(&self) -> bool {
-        *self.0.borrow()
+        self.0.borrow().paused
     }
 
-    /// Resolves as soon as the gate is open (at once when it already is).
-    pub async fn wait_resumed(&self) {
-        let mut receiver = self.0.subscribe();
-        while *receiver.borrow_and_update() {
-            if receiver.changed().await.is_err() {
+    /// Run this game although the queue is paused. `false` when the queue is not paused.
+    fn let_through(&self, id: &str) -> bool {
+        self.0.send_if_modified(|hold| {
+            if hold.paused {
+                hold.let_through.insert(id.to_string());
+            }
+            hold.paused
+        })
+    }
+
+    /// The game is over: if it is queued again it waits like the others.
+    fn forget(&self, id: &str) {
+        self.0.send_if_modified(|hold| hold.let_through.remove(id));
+    }
+
+    /// Whether the game was prioritised during the current pause.
+    pub fn lets_through(&self, id: &str) -> bool {
+        self.0.borrow().let_through.contains(id)
+    }
+
+    /// Whether the pause applies to this game.
+    pub fn holds(&self, id: &str) -> bool {
+        let hold = self.0.borrow();
+        hold.paused && !hold.let_through.contains(id)
+    }
+
+    /// Resolves as soon as the game may run (at once when it already may).
+    pub async fn wait_open_for(&self, id: &str) {
+        let mut changes = self.0.subscribe();
+        while self.holds(id) {
+            if changes.changed().await.is_err() {
                 return;
             }
         }
@@ -402,6 +470,34 @@ impl QueueState {
         self.entries.get(id).map(|entry| entry.target)
     }
 
+    /// The next waiting game to run although the queue is paused, while fewer than `limit` do.
+    fn next_let_through(&self, limit: usize) -> Option<String> {
+        let running = self
+            .active
+            .iter()
+            .filter(|id| self.pause.lets_through(id))
+            .count();
+        if running >= limit {
+            return None;
+        }
+        self.pending
+            .iter()
+            .map(GameId::as_str)
+            .find(|id| self.pause.lets_through(id))
+            .map(str::to_string)
+    }
+
+    /// Whether another game competes for the engines with the one just started: any other game,
+    /// or only the ones let through while the queue is paused.
+    fn has_company(&self, id: &str) -> bool {
+        let paused = self.paused();
+        self.active
+            .iter()
+            .map(String::as_str)
+            .chain(self.pending.iter().map(GameId::as_str))
+            .any(|other| other != id && (!paused || self.pause.lets_through(other)))
+    }
+
     fn is_progressive(&self, id: &str) -> bool {
         self.progressive.get(id).copied().unwrap_or(true)
     }
@@ -451,6 +547,14 @@ impl QueueState {
                 .filter_map(|id| entry(id.as_str()))
                 .collect(),
             queued_count: self.pending.len(),
+            let_through: self
+                .active
+                .iter()
+                .map(String::as_str)
+                .chain(self.pending.iter().map(GameId::as_str))
+                .filter(|id| self.pause.lets_through(id))
+                .map(str::to_string)
+                .collect(),
             ms_per_position: self
                 .rung_ms
                 .map(|ms| ms.map(|ms| ms.round().max(1.0) as u32)),
@@ -476,6 +580,7 @@ impl QueueState {
         self.entries.remove(id);
         self.progressive.remove(id);
         self.base_rung.remove(id);
+        self.pause.forget(id);
         self.set_status(id, status);
     }
 
@@ -708,6 +813,25 @@ impl AnalysisQueue {
         waiting
     }
 
+    /// [`AnalysisQueue::prioritise`] as the user's explicit wish: while the queue is paused the
+    /// game runs now, whether it was waiting or held halfway, and the rest stays paused. `false`
+    /// when there was nothing to change.
+    pub fn run_next(&self, id: &str) -> bool {
+        let released = {
+            let state = lock(&self.state);
+            state.target_of(id).is_some()
+                && state.status(id) != Some(AnalysisPhase::Cancelled)
+                && !state.pause.lets_through(id)
+                && state.pause.let_through(id)
+        };
+        // Announces the change itself when the game was still waiting.
+        let moved = self.prioritise(id);
+        if released && !moved {
+            self.notify();
+        }
+        released || moved
+    }
+
     /// Stop a queued or running game. `false` when it was not in the queue at all.
     pub fn cancel(&self, id: &str) -> bool {
         let cancelled = self.cancel_one(id);
@@ -739,6 +863,19 @@ impl AnalysisQueue {
     /// progress resume where they stopped.
     pub fn set_paused(&self, paused: bool) {
         lock(&self.state).pause.set(paused);
+        self.notify();
+    }
+
+    /// Pause once the games already running are done.
+    pub fn pause_after_running(&self) {
+        {
+            let state = lock(&self.state);
+            if state.pause.set(true) {
+                for id in &state.active {
+                    state.pause.let_through(id);
+                }
+            }
+        }
         self.notify();
     }
 
@@ -903,6 +1040,8 @@ impl Worker {
 
         let mut in_flight: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
         let mut channel_closed = false;
+        let mut receiving = true;
+        let mut gate_changes = gate.0.subscribe();
 
         loop {
             while in_flight.try_join_next().is_some() {}
@@ -910,14 +1049,19 @@ impl Worker {
             let max_workers = runner.concurrency().max(1);
             lock(&context.state).set_workers(max_workers);
 
+            gate_changes.mark_unchanged();
             if gate.is_paused() {
-                if in_flight.is_empty() {
-                    gate.wait_resumed().await;
-                } else {
-                    tokio::select! {
-                        () = gate.wait_resumed() => {}
-                        _ = in_flight.join_next() => {}
-                    }
+                // Held games keep their place but leave the engine idle, so they do not count
+                // against the limit.
+                let next = lock(&context.state).next_let_through(max_workers);
+                if let Some(job) = next.and_then(|id| jobs.take(&id)) {
+                    start_job(&context, &runner, &mut in_flight, job, max_workers);
+                    continue;
+                }
+                tokio::select! {
+                    _ = gate_changes.changed() => {}
+                    Some(_) = in_flight.join_next() => {}
+                    more = jobs.receive(), if receiving => receiving = more,
                 }
                 continue;
             }
@@ -931,18 +1075,18 @@ impl Worker {
             }
 
             if in_flight.len() >= max_workers {
-                let _ = in_flight.join_next().await;
+                tokio::select! {
+                    _ = in_flight.join_next() => {}
+                    _ = gate_changes.changed() => {}
+                }
                 continue;
             }
 
-            let next_job = if in_flight.is_empty() {
-                jobs.next(&context.state).await
-            } else {
-                tokio::select! {
-                    biased;
-                    _ = in_flight.join_next() => continue,
-                    job = jobs.next(&context.state) => job,
-                }
+            let next_job = tokio::select! {
+                biased;
+                _ = gate_changes.changed() => continue,
+                Some(_) = in_flight.join_next() => continue,
+                job = jobs.next(&context.state) => job,
             };
 
             let Some(job) = next_job else {
@@ -955,60 +1099,52 @@ impl Worker {
                 continue;
             }
 
-            let id = job.id.as_str().to_string();
-            let settings = context.settings.settings();
-            let claim = {
-                let mut state = lock(&context.state);
-                // Cancelled while it waited (and possibly requested again since, which queued a fresh job).
-                if *job.cancel.borrow() {
-                    None
-                } else {
-                    let target = state.target_of(&id).unwrap_or(settings.analysis_depth);
-                    let progressive = state.is_progressive(&id);
-                    state.begin(&id);
-                    let other_waiting = !state.pending.is_empty();
-                    let max_engines = if in_flight.is_empty() && !other_waiting {
-                        max_workers
-                    } else {
-                        1
-                    };
-                    Some((target, progressive, max_engines))
-                }
-            };
-            let Some((target, progressive, max_engines)) = claim else {
-                continue;
-            };
-
-            if max_workers == 1 {
-                // Single-worker path runs inline (zero extra task overhead, deterministic ordering).
-                handle_job(
-                    &context,
-                    runner.as_ref(),
-                    job,
-                    settings,
-                    target,
-                    progressive,
-                    max_engines,
-                )
-                .await;
-            } else {
-                let job_context = context.clone();
-                let job_runner = Arc::clone(&runner);
-                in_flight.spawn(async move {
-                    handle_job(
-                        &job_context,
-                        job_runner.as_ref(),
-                        job,
-                        settings,
-                        target,
-                        progressive,
-                        max_engines,
-                    )
-                    .await;
-                });
-            }
+            start_job(&context, &runner, &mut in_flight, job, max_workers);
         }
     }
+}
+
+/// Claim a job and run it as a task of its own, so that a game the pause holds halfway never keeps
+/// the worker from starting a prioritised one.
+fn start_job(
+    context: &Context,
+    runner: &Arc<dyn Runner>,
+    in_flight: &mut tokio::task::JoinSet<()>,
+    job: Job,
+    max_workers: usize,
+) {
+    let id = job.id.as_str().to_string();
+    let settings = context.settings.settings();
+    let (target, progressive, max_engines) = {
+        let mut state = lock(&context.state);
+        // Cancelled while it waited (and possibly requested again since, which queued a fresh job).
+        if *job.cancel.borrow() {
+            return;
+        }
+        let target = state.target_of(&id).unwrap_or(settings.analysis_depth);
+        let progressive = state.is_progressive(&id);
+        state.begin(&id);
+        let max_engines = if state.has_company(&id) {
+            1
+        } else {
+            max_workers
+        };
+        (target, progressive, max_engines)
+    };
+    let context = context.clone();
+    let runner = Arc::clone(runner);
+    in_flight.spawn(async move {
+        handle_job(
+            &context,
+            runner.as_ref(),
+            job,
+            settings,
+            target,
+            progressive,
+            max_engines,
+        )
+        .await;
+    });
 }
 
 /// Everything the progress handler needs to know about the run in flight.
@@ -1523,6 +1659,7 @@ async fn recheck_boundaries(
 
     let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<usize>();
     let request = RecheckRequest {
+        game_id: run.game.id.as_str(),
         fens: &fens,
         max_engines: run.max_engines,
         depth,
@@ -2951,6 +3088,214 @@ mod tests {
         harness.idle().await;
         assert!(!harness.queue.snapshot().paused);
         assert_eq!(harness.log.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_prioritised_game_runs_while_the_queue_stays_paused() {
+        let harness = harness(Settings::default(), None);
+        harness.add_game("chesscom:b1");
+        harness.queue.set_paused(true);
+        let first = harness.id();
+        harness.queue.request(&first, Fast);
+        harness.queue.request("chesscom:b1", Fast);
+
+        assert!(
+            harness.queue.prioritise("chesscom:b1"),
+            "moved to the front"
+        );
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(
+            harness.log.calls.load(Ordering::SeqCst),
+            0,
+            "still held there"
+        );
+
+        assert!(harness.queue.run_next("chesscom:b1"));
+        wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(lock(&harness.log.games).clone(), vec!["chesscom:b1"]);
+        let snapshot = harness.queue.snapshot();
+        assert!(snapshot.paused && snapshot.active.is_none());
+        assert!(snapshot.let_through.is_empty());
+        assert_eq!(snapshot.queued[0].id, first);
+
+        // Asked for again, it waits like any other game.
+        harness.queue.request("chesscom:b1", Maximum);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 1);
+        harness.queue.set_paused(false);
+        harness.idle().await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn prioritising_nothing_or_a_cancelled_game_changes_nothing() {
+        let harness = harness(Settings::default(), None);
+        assert!(!harness.queue.run_next("chesscom:missing"));
+        harness.queue.set_paused(true);
+        assert!(!harness.queue.run_next("chesscom:missing"));
+        harness.queue.request(&harness.id(), Fast);
+        harness.queue.cancel(&harness.id());
+        assert!(!harness.queue.run_next(&harness.id()));
+        assert!(harness.queue.snapshot().let_through.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_pause_holds_every_game_again() {
+        let gate = PauseGate::default();
+        assert!(gate.set(true));
+        assert!(gate.let_through("a"));
+        assert!(!gate.set(true), "already paused: the choice stands");
+        assert!(!gate.holds("a") && gate.holds("b"));
+        gate.set(false);
+        assert!(!gate.holds("b"));
+        assert!(!gate.let_through("b"), "nothing to be let through");
+        gate.set(true);
+        assert!(gate.holds("a") && gate.holds("b"));
+    }
+
+    /// An engine that takes a moment for every position.
+    #[cfg(unix)]
+    fn slow_engine(dir: &Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("slow-engine");
+        std::fs::write(
+            &path,
+            "#!/bin/sh\nwhile read -r line; do case \"$line\" in\n  uci) echo 'id name slow 1'; echo uciok ;;\n  isready) echo readyok ;;\n  go*) sleep 0.04; echo 'info depth 30 multipv 1 score cp 10 nodes 1 pv e2e4'; echo 'bestmove e2e4' ;;\n  quit) exit 0 ;;\nesac; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Thirty-two plies: more than any pool searches before a test gets to pause it.
+    #[cfg(unix)]
+    fn long_game() -> Game {
+        use shakmaty::{Chess, EnPassantMode, fen::Fen, uci::UciMove};
+        let mut game = testing::game();
+        game.id = GameId("chesscom:long".to_string());
+        game.alternate_ids = Vec::new();
+        game.external_id = None;
+        game.url = None;
+        let mut board = Chess::default();
+        game.moves = [
+            "a2a3", "a7a6", "b2b3", "b7b6", "c2c3", "c7c6", "d2d3", "d7d6", "e2e3", "e7e6", "f2f3",
+            "f7f6", "g2g3", "g7g6", "h2h3", "h7h6", "a3a4", "a6a5", "b3b4", "b6b5", "c3c4", "c6c5",
+            "d3d4", "d6d5", "e3e4", "e6e5", "f3f4", "f6f5", "g3g4", "g6g5", "h3h4", "h6h5",
+        ]
+        .into_iter()
+        .zip(1..)
+        .map(|(uci, ply)| {
+            let played = uci
+                .parse::<UciMove>()
+                .unwrap()
+                .to_move(&board)
+                .expect("a legal move");
+            let san = shakmaty::san::SanPlus::from_move_and_play_unchecked(&mut board, played);
+            openply_core::MoveRecord {
+                ply,
+                san: san.to_string(),
+                uci: uci.to_string(),
+                fen_after: Fen::from_position(&board, EnPassantMode::Legal).to_string(),
+                clock_ms: None,
+                think_ms: None,
+            }
+        })
+        .collect();
+        game
+    }
+
+    /// The queue on the app's own engine pool, with `workers` engines.
+    #[cfg(unix)]
+    fn harness_with_pool(workers: u16) -> Harness {
+        let mut harness = harness(Settings::default(), None);
+        let engine = Arc::new(EngineState::new());
+        engine.choose(Some(slow_engine(harness._dir.path())));
+        let (queue, jobs, state) = AnalysisQueue::new(harness.sink.clone());
+        let worker = Worker {
+            archive: harness.archive.clone(),
+            runner: Box::new(crate::engine::EngineRunner::new(
+                engine.clone(),
+                workers,
+                32,
+            )),
+            events: harness.sink.clone(),
+            settings: Arc::new(FixedSettings(Settings::default())),
+            state: state.clone(),
+            engine: engine.clone(),
+        };
+        tokio::spawn(worker.run(jobs));
+        harness.queue = queue;
+        harness.state = state;
+        harness.engine = engine;
+        harness
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_game_held_halfway_does_not_block_the_prioritised_one() {
+        for workers in [1, 2, 4] {
+            let mut harness = harness_with_pool(workers);
+            harness.add_game("chesscom:b1");
+            harness.game = long_game();
+            lock(&harness.archive).upsert_game(&harness.game).unwrap();
+            let first = harness.id();
+            // Alone, the first game borrows every engine of the pool.
+            harness.queue.request(&first, Maximum);
+            wait_for(AnalysisPhase::Running, &harness.sink).await;
+            harness.queue.set_paused(true);
+            harness.queue.request("chesscom:b1", Fast);
+            assert!(harness.queue.run_next("chesscom:b1"));
+            for _ in 0..600 {
+                if lock(&harness.state).target_of("chesscom:b1").is_none() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            let snapshot = harness.queue.snapshot();
+            assert!(snapshot.paused, "{workers} workers");
+            assert_eq!(snapshot.queued_count, 0, "{workers} workers: it ran");
+            assert_eq!(
+                snapshot
+                    .active_games
+                    .iter()
+                    .map(|entry| &entry.id)
+                    .collect::<Vec<_>>(),
+                [&first],
+                "{workers} workers: the first game is still held"
+            );
+
+            // The held game can be let through as well.
+            assert!(harness.queue.run_next(&first));
+            assert!(!harness.queue.run_next(&first), "only once");
+            harness.idle().await;
+            assert!(harness.queue.snapshot().paused);
+            let failed = |event: &AnalysisProgress| {
+                matches!(
+                    event.status,
+                    AnalysisPhase::Failed | AnalysisPhase::Cancelled
+                )
+            };
+            assert!(!harness.sink.events().iter().any(failed));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn pausing_after_the_running_games_starts_no_other() {
+        let harness = harness_with_pool(1);
+        harness.add_game("chesscom:b1");
+        let first = harness.id();
+        harness.queue.request(&first, Fast);
+        wait_for(AnalysisPhase::Running, &harness.sink).await;
+        harness.queue.request("chesscom:b1", Fast);
+        harness.queue.pause_after_running();
+        assert_eq!(harness.queue.snapshot().let_through, [first.as_str()]);
+        wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let snapshot = harness.queue.snapshot();
+        assert!(snapshot.paused && snapshot.active.is_none());
+        assert_eq!(snapshot.queued[0].id, "chesscom:b1");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

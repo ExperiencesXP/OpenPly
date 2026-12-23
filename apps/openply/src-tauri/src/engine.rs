@@ -467,6 +467,11 @@ impl SharedPool {
         if self.is_configured(&*self.inner.read().await, path) {
             return;
         }
+        if self.state.is_paused() {
+            // Games held by the pause finish only after it, and a prioritised game runs now: it
+            // stays on the engine they started with when there are any.
+            return self.reconfigure_if_idle(path).await;
+        }
         let guard = self.inner.write().await;
         self.reconfigure(guard, path).await;
     }
@@ -595,16 +600,20 @@ impl SharedPool {
         }
     }
 
-    async fn wait_while_paused(&self, cancel: &mut watch::Receiver<bool>) -> EngineResult<()> {
+    async fn wait_while_paused(
+        &self,
+        game_id: &str,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> EngineResult<()> {
         let Some(gate) = self.state.pause_gate() else {
             return Ok(());
         };
-        while gate.is_paused() {
+        while gate.holds(game_id) {
             if *cancel.borrow() {
                 return Err(EngineError::Cancelled);
             }
             tokio::select! {
-                () = gate.wait_resumed() => {}
+                () = gate.wait_open_for(game_id) => {}
                 changed = cancel.changed() => {
                     if changed.is_err() || *cancel.borrow() {
                         return Err(EngineError::Cancelled);
@@ -650,9 +659,12 @@ impl SharedPool {
     }
 
     /// Acquire between `1` and `max_engines` slots from the pool under a shared read guard.
-    /// Waits for at least one slot if all are currently busy, honouring cancellation.
+    /// Waits for at least one slot if all are currently busy, honouring cancellation. A game
+    /// prioritised during a pause shares the slots of the games the pause holds: they search
+    /// nothing meanwhile, and the lock on each engine keeps them apart once they go on.
     async fn lease_slots(
         self: &Arc<Self>,
+        game_id: &str,
         max_engines: usize,
         path: PathBuf,
         cancel: &mut watch::Receiver<bool>,
@@ -668,6 +680,21 @@ impl SharedPool {
             let guard = Arc::new(self.inner.clone().read_owned().await);
             let layout = guard.layout;
             let total_threads = guard.configured_threads;
+            let path = if self.state.is_paused() {
+                guard.configured_path.clone().unwrap_or(path.clone())
+            } else {
+                path.clone()
+            };
+            let lease = |slot: &Arc<EngineSlot>, shared: bool| SlotLease {
+                pool: Arc::clone(self),
+                _guard: Arc::clone(&guard),
+                slot: Arc::clone(slot),
+                shared,
+                game_id: game_id.to_string(),
+                layout,
+                total_threads,
+                path: path.clone(),
+            };
             let mut acquired = Vec::new();
             for slot in &guard.slots {
                 if acquired.len() >= want {
@@ -683,15 +710,16 @@ impl SharedPool {
                     )
                     .is_ok()
                 {
-                    acquired.push(SlotLease {
-                        pool: Arc::clone(self),
-                        _guard: Arc::clone(&guard),
-                        slot: Arc::clone(slot),
-                        layout,
-                        total_threads,
-                        path: path.clone(),
-                    });
+                    acquired.push(lease(slot, false));
                 }
+            }
+            if acquired.is_empty()
+                && self
+                    .state
+                    .pause_gate()
+                    .is_some_and(|gate| gate.lets_through(game_id))
+            {
+                acquired.extend(guard.slots.iter().take(want).map(|slot| lease(slot, true)));
             }
             if !acquired.is_empty() {
                 return Ok(acquired);
@@ -765,6 +793,9 @@ struct SlotLease {
     pool: Arc<SharedPool>,
     _guard: Arc<tokio::sync::OwnedRwLockReadGuard<PoolInner>>,
     slot: Arc<EngineSlot>,
+    /// The slot belongs to a game the pause holds, and stays its own afterwards.
+    shared: bool,
+    game_id: String,
     layout: PoolLayout,
     total_threads: u16,
     path: PathBuf,
@@ -772,9 +803,11 @@ struct SlotLease {
 
 impl Drop for SlotLease {
     fn drop(&mut self) {
-        self.slot
-            .leased
-            .store(false, std::sync::atomic::Ordering::Release);
+        if !self.shared {
+            self.slot
+                .leased
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
         self.pool.slot_released.notify_waiters();
     }
 }
@@ -827,7 +860,7 @@ impl SlotLease {
     ) -> EngineResult<PositionEval> {
         loop {
             // A paused queue holds the engine idle between positions; a cancel still gets through.
-            self.pool.wait_while_paused(cancel).await?;
+            self.pool.wait_while_paused(&self.game_id, cancel).await?;
             // Yield at position boundaries if an interactive branch search is waiting for a slot.
             self.pool.wait_for_branch_priority(cancel).await?;
 
@@ -1193,7 +1226,7 @@ impl Runner for EngineRunner {
             let workers = request.max_engines.min(request.fens.len());
             let leases = self
                 .pool
-                .lease_slots(workers, path.to_path_buf(), &mut cancel)
+                .lease_slots(request.game_id, workers, path.to_path_buf(), &mut cancel)
                 .await?;
             recheck_positions_parallel(
                 leases,
@@ -1224,7 +1257,12 @@ impl Runner for EngineRunner {
             self.pool.reconfigure_if_needed(Some(path)).await;
             let mut leases = self
                 .pool
-                .lease_slots(request.max_engines.max(1), path.to_path_buf(), &mut cancel)
+                .lease_slots(
+                    request.game.id.as_str(),
+                    request.max_engines.max(1),
+                    path.to_path_buf(),
+                    &mut cancel,
+                )
                 .await?;
             leases[0].ensure_started().await?;
             let profile = self
@@ -1382,13 +1420,18 @@ mod tests {
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
 
         // Open: no waiting.
-        assert!(shared.wait_while_paused(&mut cancel_rx).await.is_ok());
+        assert!(
+            shared
+                .wait_while_paused("chesscom:a", &mut cancel_rx)
+                .await
+                .is_ok()
+        );
 
         // Paused: the wait does not return until the gate opens.
         gate.set(true);
         let held = tokio::time::timeout(
             std::time::Duration::from_millis(60),
-            shared.wait_while_paused(&mut cancel_rx),
+            shared.wait_while_paused("chesscom:a", &mut cancel_rx),
         )
         .await;
         assert!(held.is_err(), "still waiting while paused");
@@ -1397,13 +1440,18 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
             opener.set(false);
         });
-        assert!(shared.wait_while_paused(&mut cancel_rx).await.is_ok());
+        assert!(
+            shared
+                .wait_while_paused("chesscom:a", &mut cancel_rx)
+                .await
+                .is_ok()
+        );
 
         // Paused and cancelled: the cancel wins.
         gate.set(true);
         cancel_tx.send(true).unwrap();
         assert!(matches!(
-            shared.wait_while_paused(&mut cancel_rx).await,
+            shared.wait_while_paused("chesscom:a", &mut cancel_rx).await,
             Err(EngineError::Cancelled)
         ));
     }
@@ -1733,7 +1781,7 @@ mod tests {
         let (_cancel, mut cancelled) = watch::channel(false);
         let lease = runner
             .pool
-            .lease_slots(1, second, &mut cancelled)
+            .lease_slots("chesscom:a", 1, second, &mut cancelled)
             .await
             .unwrap();
         state.choose(Some(scripted_engine(dir.path(), "third", 33)));

@@ -17,6 +17,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub const KEY_ANALYSIS_DEPTH: &str = "analysis_depth";
+pub const KEY_QUEUE_ON_PAUSE: &str = "queue.on_pause";
+pub const KEY_QUEUE_PRIORITISE_PAUSED: &str = "queue.prioritise_paused";
+pub const KEY_QUEUE_ON_OPEN: &str = "queue.on_open";
+pub const KEY_QUEUE_ON_START: &str = "queue.on_start";
 pub const KEY_ARROWS: &str = "arrows";
 pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
 pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
@@ -108,6 +112,54 @@ impl AnalysisDepth {
             AnalysisDepth::Maximum => 3,
         }
     }
+}
+
+/// What happens to the games being analysed when the user pauses the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueOnPause {
+    /// They stop after the position being searched and go on from there later.
+    #[default]
+    Stop,
+    /// They finish first; no other game starts.
+    Finish,
+}
+
+/// What Prioritise does while the queue is paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueuePrioritisePaused {
+    /// Analyse that game now; the others stay paused.
+    #[default]
+    Run,
+    /// Resume the queue with that game first.
+    Resume,
+    /// Move it to the front, where it waits for the queue to be resumed.
+    Wait,
+}
+
+/// What opening a game that still has to be analysed does to its place in the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueOnOpen {
+    /// It is next, once the queue runs.
+    #[default]
+    Front,
+    /// The same as pressing Prioritise.
+    Prioritise,
+    /// It keeps its turn.
+    Keep,
+}
+
+/// The queue's state after OpenPly starts with games left over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueOnStart {
+    /// Paused only if it was paused when OpenPly closed.
+    #[default]
+    Keep,
+    Resume,
+    Pause,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -296,6 +348,18 @@ pub struct Settings {
     pub risky_layer: Option<bool>,
     /// User labels per canonical class id; a missing entry means chess.com's default name.
     pub class_labels: BTreeMap<MoveClass, String>,
+    /// See [`QueueOnPause`].
+    #[serde(default)]
+    pub queue_on_pause: QueueOnPause,
+    /// See [`QueuePrioritisePaused`].
+    #[serde(default)]
+    pub queue_prioritise_paused: QueuePrioritisePaused,
+    /// See [`QueueOnOpen`].
+    #[serde(default)]
+    pub queue_on_open: QueueOnOpen,
+    /// See [`QueueOnStart`].
+    #[serde(default)]
+    pub queue_on_start: QueueOnStart,
     /// Explicit engine binary. `None` = use discovery.
     #[serde(default)]
     pub engine_path: Option<String>,
@@ -407,6 +471,10 @@ impl Default for Settings {
             turning_point_layer: false,
             risky_layer: Some(false),
             class_labels: BTreeMap::new(),
+            queue_on_pause: QueueOnPause::default(),
+            queue_prioritise_paused: QueuePrioritisePaused::default(),
+            queue_on_open: QueueOnOpen::default(),
+            queue_on_start: QueueOnStart::default(),
             engine_path: None,
             engine_compare_path: None,
             engine_depths: None,
@@ -464,6 +532,10 @@ impl std::fmt::Debug for Settings {
             .field("engine_compare_path", &self.engine_compare_path)
             .field("engine_depths", &self.engine_depths)
             .field("engine_threads", &self.engine_threads)
+            .field("queue_on_pause", &self.queue_on_pause)
+            .field("queue_prioritise_paused", &self.queue_prioritise_paused)
+            .field("queue_on_open", &self.queue_on_open)
+            .field("queue_on_start", &self.queue_on_start)
             .field("sealed_live", &self.sealed_live)
             .field("cloud_evals", &self.cloud_evals)
             .field("cloud_import_evals", &self.cloud_import_evals)
@@ -557,6 +629,11 @@ impl Settings {
         if let Some(value) = read(archive, KEY_CLASS_LABELS) {
             settings.class_labels = value;
         }
+        settings.queue_on_pause = read(archive, KEY_QUEUE_ON_PAUSE).unwrap_or_default();
+        settings.queue_prioritise_paused =
+            read(archive, KEY_QUEUE_PRIORITISE_PAUSED).unwrap_or_default();
+        settings.queue_on_open = read(archive, KEY_QUEUE_ON_OPEN).unwrap_or_default();
+        settings.queue_on_start = read(archive, KEY_QUEUE_ON_START).unwrap_or_default();
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
         settings.engine_compare_path = read(archive, KEY_ENGINE_COMPARE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
@@ -666,6 +743,19 @@ impl Settings {
                 serde_json::to_value(self.risky_layer.unwrap_or(false))?,
             ),
             (KEY_CLASS_LABELS, serde_json::to_value(&self.class_labels)?),
+            (
+                KEY_QUEUE_ON_PAUSE,
+                serde_json::to_value(self.queue_on_pause)?,
+            ),
+            (
+                KEY_QUEUE_PRIORITISE_PAUSED,
+                serde_json::to_value(self.queue_prioritise_paused)?,
+            ),
+            (KEY_QUEUE_ON_OPEN, serde_json::to_value(self.queue_on_open)?),
+            (
+                KEY_QUEUE_ON_START,
+                serde_json::to_value(self.queue_on_start)?,
+            ),
             (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
             (KEY_ENGINE_DEPTHS, serde_json::to_value(self.engine_depths)?),
             (
@@ -1293,6 +1383,33 @@ mod tests {
             Settings::load(&archive).engine_compare_path.as_deref(),
             Some("C:/Chess/lc0/lc0.exe")
         );
+    }
+
+    #[test]
+    fn queue_choices_round_trip_and_default_to_the_plain_behaviour() {
+        let (_dir, archive) = archive();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.queue_on_pause, QueueOnPause::Stop);
+        assert_eq!(loaded.queue_prioritise_paused, QueuePrioritisePaused::Run);
+        assert_eq!(loaded.queue_on_open, QueueOnOpen::Front);
+        assert_eq!(loaded.queue_on_start, QueueOnStart::Keep);
+        Settings {
+            queue_on_pause: QueueOnPause::Finish,
+            queue_prioritise_paused: QueuePrioritisePaused::Resume,
+            queue_on_open: QueueOnOpen::Prioritise,
+            queue_on_start: QueueOnStart::Pause,
+            ..Settings::default()
+        }
+        .save(&archive)
+        .unwrap();
+        let loaded = Settings::load(&archive);
+        assert_eq!(loaded.queue_on_pause, QueueOnPause::Finish);
+        assert_eq!(
+            loaded.queue_prioritise_paused,
+            QueuePrioritisePaused::Resume
+        );
+        assert_eq!(loaded.queue_on_open, QueueOnOpen::Prioritise);
+        assert_eq!(loaded.queue_on_start, QueueOnStart::Pause);
     }
 
     #[test]

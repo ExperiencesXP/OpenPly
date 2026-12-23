@@ -8,6 +8,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Analysis queue settings:** Choose what pausing does to a running game, what Prioritise does while the
+  queue is paused, whether opening a waiting game moves it up, and how the queue starts with OpenPly
+  (Settings → Analysis).
 - **Coach personalities:** Choose Classic, Mentor, Tactician, Strategist or Competitor in Settings →
   Review. They differ in what they notice first and how they talk; the analysis behind them is the
   same. Ask Coach and reworded notes use the chosen one too.
@@ -46,6 +49,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   least accurate games and says so.
 
 ### Changed
+- **Tricky badge:** The purple !? is now a round badge like the other move labels, on the board, in the
+  move list, in the coach's note and in the summary.
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
   coach card, including after a retry, in place of "Add to training" in the More menu. The card says
   whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
@@ -88,6 +93,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Prioritise while paused:** Prioritising a game while the analysis queue is paused now analyses it, and
+  the rest stays paused. It also works when another game was stopped halfway.
+- **Flickering move label:** The label on the board no longer flickers while the AI coach is thinking.
 - **Ply Link host:** Installed copies of OpenPly can now answer the browser extension themselves. The
   separate program this needed was never part of the installers.
 - **Ask Coach answers:** An answer that arrives after you opened another game no longer appears in that
