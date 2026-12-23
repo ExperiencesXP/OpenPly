@@ -262,7 +262,7 @@ Train without Ask Coach.
 **Done when** a session has a beginning, a middle and an end in the coach's own words, in all three
 languages.
 
-## Lane K: upgrading from 0.2.0
+## Lane K: upgrading from 0.2.0 (merged)
 
 **Owns:** `tools/release` and new upgrade tests.
 
@@ -283,7 +283,7 @@ Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
 ## Lane L: a safe first start
 
 **Owns:** `src-tauri/src/archive_backup.rs`, `crates/openply-core/src/backup.rs`, `ui/src/ui/backupSettings.ts`,
-`.github/workflows/release*` and `tools/release`. Starts from lane K (pull request 182).
+`.github/workflows/release*` and `tools/release`.
 
 Lane K proved that the upgrade loses nothing and left three things open.
 
@@ -350,5 +350,5 @@ to an example game to a training session by talking to it.
 
 ## Order
 
-A to F, H, I, J and T are merged. The orchestrator merges K. G, L and M run in parallel. The candidate
+A to F, H to K and T are merged. G, L and M run in parallel. The candidate
 follows after a full check and a trial install.
