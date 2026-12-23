@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use openply_core::{Game, GameAnalysis, GameEvals, MoveClass};
+use openply_core::{Game, GameAnalysis, GameEvals, MoveClass, PositionEval};
 use shakmaty::Position;
 
 use crate::copy::tests::BAD_GRAMMAR;
@@ -60,6 +60,9 @@ fn conversations_read_like_conversations() {
     }
 }
 
+/// 24.Rxd4 and what followed on the board.
+const ROOK_LINE: &[&str] = &["d1d4", "c5d4", "e1e7", "a7b6", "f4d4", "b6a5", "b2b4"];
+
 /// Kasparov against Topalov, Wijk aan Zee 1999: 44 moves, graded like a club game, with a slip of
 /// some size every few moves.
 fn long_game() -> (Game, GameAnalysis) {
@@ -99,7 +102,7 @@ fn long_game() -> (Game, GameAnalysis) {
         .into_iter()
         .map(|(ply, class, before, after)| Script::new(ply, class, before, after))
         .collect();
-    scripts.push(Script::new(47, MoveClass::Brilliant, 0.66, 0.68));
+    scripts.push(Script::new(47, MoveClass::Brilliant, 0.66, 0.68).best("d1d4", ROOK_LINE));
     scripts.push(Script::new(71, MoveClass::Great, 0.90, 0.90));
     for ply in (9..=87).filter(|ply| ply % 7 == 0) {
         if !scripts.iter().any(|s| s.ply == ply) {
@@ -509,4 +512,63 @@ fn close_alternatives_share_the_verdict_on_the_move_played() {
         }
     }
     assert!(seen > 0);
+}
+
+/// A Brilliant move with its engine lines stored is as much worth talking about as a mistake.
+#[test]
+fn a_brilliant_move_starts_a_conversation_under_every_personality() {
+    let (game, analysis) = long_game();
+    let line = |score: i32, pv: &[&str]| openply_core::Line {
+        uci: pv[0].to_string(),
+        score: openply_core::Score::Cp(score),
+        pv: pv.iter().map(|uci| uci.to_string()).collect(),
+        depth: 16,
+        nodes: None,
+    };
+    let (_, _, mut evals) = testkit::preview_game(1);
+    let empty = PositionEval {
+        lines: Vec::new(),
+        ..evals.positions[0].clone()
+    };
+    evals.positions = vec![empty; game.moves.len() + 1];
+    evals.positions[46].fen = game.moves[45].fen_after.clone();
+    evals.positions[46].lines = vec![
+        line(200, ROOK_LINE),
+        line(20, &["a5c6", "a8c6", "d5c6", "d6c6"]),
+    ];
+    for persona in CoachPersona::ALL {
+        let voice = CoachVoice {
+            persona,
+            ..CoachVoice::default()
+        };
+        let notes = coach_notes_with_evals(&game, &analysis, Some(&evals), voice);
+        let note = notes.iter().find(|note| note.ply == 47).unwrap();
+        let mut out = format!(
+            "== {}: {} {}\n",
+            persona.name(),
+            plain(&note.why),
+            plain(&note.aside)
+        );
+        show(&note.replies, 1, &mut out);
+        println!("{out}");
+        let mut asked = Vec::new();
+        testkit::walk(&note.replies, &mut |reply, _| {
+            asked.push(reply.question);
+            // The line after the move expects another reply than the one before it, and has the say.
+            if reply.question == CoachQuestion::Plan {
+                let text = plain(&reply.answer);
+                assert!(
+                    text.contains("b4") && !text.contains(" cxd4 Re7+"),
+                    "{text}"
+                );
+            }
+        });
+        for question in [
+            CoachQuestion::Plan,
+            CoachQuestion::LookFor,
+            CoachQuestion::Alternatives,
+        ] {
+            assert!(asked.contains(&question), "{persona:?} {question:?}");
+        }
+    }
 }

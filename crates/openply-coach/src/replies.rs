@@ -231,9 +231,23 @@ fn look_for(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     say(ctx, varier, key, &slots)
 }
 
+/// The engine's main line from this position. The searches before and after a move can expect
+/// different replies. Once the engine's own move is on the board the later one counts, because the
+/// other answers take the reply from there.
+fn main_line(ctx: &PlyCtx) -> Vec<String> {
+    let played = ctx.best_pv.first() == Some(&ctx.uci);
+    match ctx.next_line.first() {
+        Some(reply) if played && ctx.best_pv.get(1) != Some(reply) => std::iter::once(&ctx.uci)
+            .chain(&ctx.next_line)
+            .cloned()
+            .collect(),
+        _ => ctx.best_pv.clone(),
+    }
+}
+
 /// The engine's main line from this position, in words where the line has a clear point.
 fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
-    let line = crate::ply::san_line(&ctx.before, &ctx.best_pv, PLAN_MOVES);
+    let line = crate::ply::san_line(&ctx.before, &main_line(ctx), PLAN_MOVES);
     if line.len() < 2 {
         return None;
     }
@@ -478,18 +492,13 @@ fn what_worked(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
     for idea in ideas.into_iter().filter(|idea| idea.rank >= 40).take(3) {
         told.add(&mut answer, idea.spans);
     }
+    let main = main_line(ctx);
     let on_line = ctx.best_pv.first() == Some(&ctx.uci);
     if on_line
-        && let Some(row) = line_balance(
-            ctx,
-            &ctx.before,
-            &ctx.best_pv,
-            PLAN_MOVES,
-            "at the end of it",
-        )
-        && ctx.best_pv.len() > 1
+        && let Some(row) = line_balance(ctx, &ctx.before, &main, PLAN_MOVES, "at the end of it")
+        && main.len() > 1
     {
-        let line = crate::ply::san_line(&ctx.before, &ctx.best_pv, PLAN_MOVES);
+        let line = crate::ply::san_line(&ctx.before, &main, PLAN_MOVES);
         copy::push_sentence(
             &mut answer,
             vec![Span::Text {

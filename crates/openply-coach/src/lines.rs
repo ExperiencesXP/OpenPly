@@ -346,7 +346,7 @@ fn shared(key: &str) -> Pool {
         ],
         "talk_clock_after" => &[
             "{count} of the moves that cost something came after that.",
-            "After that point the moves that cost something numbered {count}.",
+            "After that point came {count} of the costly moves.",
             "Of the costly moves, {count} came with the clock that low.",
         ],
         "talk_clock_clean" => &[
