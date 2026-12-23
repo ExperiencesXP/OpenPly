@@ -156,6 +156,9 @@ jobs:
           OPENPLY_GIT_DIRTY: "false"
         run: |
           ../ui/node_modules/.bin/tauri build --ci --bundles deb appimage -- --locked
+      # Before the checksums: a candidate such as 0.3.0-1 must sort below the final 0.3.0.
+      - name: Make a candidate's .deb older than the final release
+        run: bash tools/release/deb-version.sh target/release/bundle/deb/*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-linux
