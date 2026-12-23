@@ -100,7 +100,7 @@ export class PracticeSession {
   lastCoachStatus: string | null = null;
 
   private chess: Chess;
-  private readonly initialFen: string;
+  readonly initialFen: string;
   private readonly startedAt: number;
   private readonly exactRequested: boolean;
   private readonly maia: MaiaClient | null;
