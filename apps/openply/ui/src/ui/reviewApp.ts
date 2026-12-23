@@ -27,6 +27,8 @@ import { reviewLines } from '../logic/lineStudy';
 import { openLineStudy } from './lineStudy';
 import { CoachCard } from './coach';
 import { CoachChatDrawer } from './coachChat';
+import { coachAiConfigured } from '../logic/coachChat';
+import { coachMayAnswer, reviewCoachView } from '../state/coachContext';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
 import { GuideBar } from './guideBar';
@@ -222,11 +224,16 @@ export class ReviewApp {
       this.$('coachChat'),
       {
         toggle: (open) => this.ctl.toggleCoachChat(open),
-        ask: (question, model) => void this.ctl.askCoach(question, 'position', null, model),
+        ask: (question, model) => void this.ctl.askCoach(question, model),
         clear: () => this.ctl.clearCoachChat(),
         playLine: (fen, line, label) => this.ctl.playCoachLine(fen, line, label),
+        goTo: (about) => this.ctl.goToCoachTopic(about),
+        act: (action) => {
+          if (action.kind === 'retry') this.ctl.practiceMove(action.ply);
+          else if (action.kind === 'train') void this.ctl.addToTraining(action.ply);
+        },
       },
-      { scope: 'position', box: 'review', placeholder: tr('boardView.reviewApp.askAboutThisMoveOrThe') },
+      { scope: 'position', box: 'review', placeholder: () => tr('boardView.reviewApp.askAboutThisMoveOrThe') },
     );
     this.summary = new SummaryView(this.$('summary'), ctl);
     this.bookmarks = new ReviewBookmarks(
@@ -401,7 +408,8 @@ export class ReviewApp {
     this.graph.update(s);
     this.strip.update(s);
     // Before the move list, which scrolls to the current move in the height the guide leaves it.
-    this.guide.update(s);
+    const canAsk = !!this.source.coachChat && coachMayAnswer(s);
+    this.guide.update(s, canAsk && coachAiConfigured(s.settings));
     if (L.mode === 'rail') this.moveList.update(s);
     else this.moveStrip.update(s);
     if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle);
@@ -411,7 +419,7 @@ export class ReviewApp {
     this.renderTools(s);
     this.renderSessionBar(s);
     this.renderDrawer(s);
-    this.coachChat.update(s.coachChat, s.settings, s.screen === 'review' && !!this.source.coachChat && !isSpoilerHidden(s) && !isJournalBlind(s));
+    this.coachChat.update(s.coachChat, s.settings, canAsk, reviewCoachView(s, !!this.source.addTrainingPuzzle));
     if (s.exportOpen && !this.exportDialog.dialog.open) this.exportDialog.open(s.bundle);
     else if (!s.exportOpen && this.exportDialog.dialog.open) this.exportDialog.dialog.close();
 
@@ -797,6 +805,10 @@ export class ReviewApp {
         break;
       case 'openGuide': ctl.openGuide(); break;
       case 'closeGuide': ctl.closeGuide(); break;
+      case 'guideAskCoach':
+        ctl.toggleCoachChat(true);
+        this.coachChat.focus();
+        break;
       case 'guideSide': ctl.setGuideSide(d['side'] === 'w' || d['side'] === 'b' ? d['side'] : null); break;
       case 'backSummary': ctl.backToSummary(); break;
       case 'clearFilter': ctl.clearFilter(); break;

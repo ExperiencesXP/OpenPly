@@ -29,7 +29,7 @@ import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
 import { ShareImageDialog } from './shareImage';
 import { CoachChatDrawer } from './coachChat';
-import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
+import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, latestAnswer, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
 import { scrollBehavior } from './motion';
 import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 import { regradeAll } from '../logic/gradingUpdate';
@@ -152,8 +152,11 @@ export class InsightsView {
           this.chatToken++;
           this.setChat(resetCoachChatMessages(this.chat));
         },
+        act: (action) => {
+          if (action.kind === 'game') this.deps.go({ name: 'review', gameId: action.gameId });
+        },
       },
-      { scope: 'archive', box: 'insights', placeholder: 'Ask about your games, e.g. “What should I work on first?”' },
+      { scope: 'archive', box: 'insights', placeholder: () => tr('coachChat.placeholderArchive') },
     );
     this.els.filters.innerHTML = renderFilters(this.filters);
     this.paintAccuracyMethod();
@@ -228,7 +231,11 @@ export class InsightsView {
   private paintChat(): void {
     const settings = this.deps.getSettings?.();
     if (!this.chatDrawer || !settings) return;
-    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat);
+    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat, {
+      about: null,
+      starters: [tr('coachChat.ask.archiveFirst'), tr('coachChat.ask.archiveStrength'), tr('coachChat.ask.archiveGame')],
+      actions: (latestAnswer(this.chat)?.games ?? []).map((game) => ({ kind: 'game', gameId: game.id, label: briefLabel(this.report?.games[game.id], game.label) })),
+    });
   }
 
   /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
