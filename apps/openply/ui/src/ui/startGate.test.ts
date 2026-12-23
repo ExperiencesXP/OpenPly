@@ -49,6 +49,7 @@ describe('the start gate', () => {
     expect(failed).toContain('Your archive could not be opened');
     expect(failed).toContain('puzzle &lt;archive&gt;');
     expect(failed).toContain('data-start="try_again"');
+    expect(failed).toContain('role="alert"');
     for (const gone of ['has not been changed', 'without_copy', 'could not be copied']) expect(failed).not.toContain(gone);
     const again = startGateHtml({ failure: full, busy: null, error: null, touched: true });
     expect(again).toContain('you cannot go back');

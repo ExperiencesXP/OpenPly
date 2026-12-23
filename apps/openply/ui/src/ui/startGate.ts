@@ -27,7 +27,7 @@ export function startGateHtml({ failure, busy, error, touched }: StartGateState)
   const off = busy ? 'disabled' : '';
   const status = busy === 'try_again' && error == null ? t('upgrade.copying') : busy ? t('upgrade.opening') : '';
   const text = error != null
-    ? `<p>${esc(t('upgrade.openFailedText', { folder: failure.folder }))}</p>
+    ? `<p role="alert">${esc(t('upgrade.openFailedText', { folder: failure.folder }))}</p>
         <p class="up-detail">${esc(t('upgrade.detail', { detail: error }))}</p>`
     : `<p>${esc(t('upgrade.intro'))}</p>
         <p><b>${esc(copyFailureText(failure))}</b></p>
