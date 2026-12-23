@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FixtureSource } from '../data/fixtureSource';
 import { COACH_PERSONAS, DEFAULT_SETTINGS, type CoachNote, type ReviewBundle } from '../data/types';
 import { setLanguage, t } from '../i18n';
+import { computeLayout } from '../logic/layout';
 import { keyToAction } from '../logic/keyboard';
 import type { Controller } from '../state/actions';
 import { initialState, type AppState } from '../state/store';
@@ -43,6 +44,14 @@ describe('coach card dialogue', () => {
     const plan = renderCoach(state, true, true, true, 'plan').html;
     expect(plan).toContain('data-coach-reply="why" aria-expanded="false"');
     expect(plan).toMatch(/coach-answer">Start with <span class="sp sp-move"[^>]*data-hover-uci="b8c6"/);
+  });
+
+  it('asks from the scrolling footer when the card is stacked', async () => {
+    const html = renderCoach({ ...(await setup()), layout: computeLayout(390, 844, false) }, true, true, true, 'why').html;
+    const [body, footer] = html.split('<footer class="coach-actions">') as [string, string];
+    expect(body).toContain('coach-answer');
+    expect(body).not.toContain('data-coach-reply');
+    expect(footer).toContain('data-coach-reply="why" aria-expanded="true"');
   });
 
   it('adds nothing for notes written before the coach could answer', async () => {

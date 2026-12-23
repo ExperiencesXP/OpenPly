@@ -3,7 +3,17 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin: 8px 0 4px;
+}
+.coach-actions .coach-replies {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+/* The stacked card is a line or two high: make room while an answer is open. */
+.app[data-layout='stack'] .coach:has(.coach-answer) {
+  flex: none;
+  height: calc(var(--coach-h) + 72px);
 }
 .coach-body .coach-answer {
   margin-top: 8px;

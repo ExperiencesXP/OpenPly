@@ -53,13 +53,15 @@ export function coachPersonaPicker(current: CoachPersona): string {
  * What the reader can ask back. The answers come with the note, from the stored analysis: opening
  * one never starts a search. `CoachCard` owns which one is open.
  */
-function renderReplies(note: CoachNote, settings: ReviewSettings, open: CoachQuestion | null): string {
-  if (!note.replies?.length) return '';
+function renderReplies(note: CoachNote, settings: ReviewSettings, open: CoachQuestion | null): { questions: string; answer: string } {
+  if (!note.replies?.length) return { questions: '', answer: '' };
   const shown = note.replies.find((r) => r.question === open);
   const buttons = note.replies.map((r) =>
     `<button class="chip-btn" data-coach-reply="${r.question}" aria-expanded="${r === shown}"><span>${escapeHtml(tr(`coachVoice.ask.${r.question}`))}</span></button>`).join('');
-  return `<div class="coach-replies" role="group" aria-label="${escapeHtml(tr('coachVoice.askTheCoach'))}">${buttons}</div>` +
-    (shown ? `<p class="coach-answer">${spansToHtml(shown.answer, note.class, settings)}</p>` : '');
+  return {
+    questions: `<div class="coach-replies" role="group" aria-label="${escapeHtml(tr('coachVoice.askTheCoach'))}">${buttons}</div>`,
+    answer: shown ? `<p class="coach-answer">${spansToHtml(shown.answer, note.class, settings)}</p>` : '',
+  };
 }
 
 function evalChip(s: AppState): string {
@@ -386,7 +388,10 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   }
   if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
-  parts.push(renderReplies(note, s.settings, openReply));
+  // The stacked card has room for a line or two of text: ask from its scrolling footer instead.
+  const stacked = s.layout.mode === 'stack';
+  const replies = renderReplies(note, s.settings, openReply);
+  parts.push(stacked ? replies.answer : replies.questions + replies.answer);
   if (local && p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
     const reply = plyPosition(s, p.ply + 1);
     const line = reply?.lines[0];
@@ -438,10 +443,11 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   // A cloud grade has no stored analysis to build a drill from.
   const handoff = local ? trainHandoff(s, p, canTrain) : '';
   // The stacked footer is one scrolling row: lead with the handoff so it is never off-screen.
-  if (handoff) acts.splice(s.layout.mode === 'stack' ? 0 : acts.length, 0, handoff);
+  if (handoff) acts.splice(stacked ? 0 : acts.length, 0, handoff);
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
+  if (stacked) acts.splice(handoff ? 1 : 0, 0, replies.questions);
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'));
   acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
@@ -469,7 +475,9 @@ export class CoachCard {
       const at = replyKey(this.last[0]);
       const open = this.reply?.at === at && this.reply.question === question;
       this.reply = open ? null : { at, question };
+      const row = this.el.querySelector('.coach-actions')?.scrollLeft ?? 0;
       this.update(...this.last);
+      this.el.querySelector('.coach-actions')?.scrollTo({ left: row });
       this.el.querySelector<HTMLElement>(`[data-coach-reply="${question}"]`)?.focus({ preventScroll: true });
       this.el.querySelector('.coach-answer')?.scrollIntoView({ block: 'nearest' });
     });
