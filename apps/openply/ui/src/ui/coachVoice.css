@@ -130,6 +130,11 @@
 .coach-card:has(> .coach-body > .is-talking:not([hidden])) .coach-actions .chip-btn {
   flex: none;
 }
+@media (max-height: 700px) {
+  .app[data-layout='stack'] .stage:has(.coach-body > .is-talking:not([hidden])) .review-tools-bar {
+    display: none;
+  }
+}
 /* Until then the questions wait in the footer, on a row of their own that the move list pays for. */
 .coach-body > .coach-chat:not(.is-talking) {
   display: none;
