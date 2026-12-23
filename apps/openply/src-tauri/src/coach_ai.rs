@@ -16,6 +16,7 @@
 
 use std::time::{Duration, Instant};
 
+use openply_coach::CoachPersona;
 use openply_coach::grounding::{
     ArchiveFacts, ChatMessage, ChatTurn, CoachSkill, GameFacts, GamePly, GroundedBrief,
     GroundedClaim, GroundedPrinciple, GroundingContext, MAX_BRIEFS, MAX_CLAIMS, PositionFacts,
@@ -1033,7 +1034,13 @@ pub async fn chat(
         }
     };
     if rewrite {
-        let reply = rewritten_note(&config, &context, request.language.as_deref()).await?;
+        let reply = rewritten_note(
+            &config,
+            &context,
+            settings.coach_persona,
+            request.language.as_deref(),
+        )
+        .await?;
         return Ok(CoachChatReply {
             reply,
             context,
@@ -1042,7 +1049,12 @@ pub async fn chat(
             games: Vec::new(),
         });
     }
-    let messages = assemble_messages(&context, &request.history, &request.question);
+    let messages = assemble_messages(
+        &context,
+        settings.coach_persona,
+        &request.history,
+        &request.question,
+    );
     report(CoachProgress::Skills {
         skills: coach_skills(&context),
     });
@@ -1069,12 +1081,13 @@ pub async fn chat(
 async fn rewritten_note(
     config: &CoachAiConfig,
     context: &GroundingContext,
+    persona: CoachPersona,
     language: Option<&str>,
 ) -> Result<ValidatedReply, AppError> {
     let GroundingContext::Position(facts) = context else {
         return Err(AppError::Invalid("only a move has a note".to_string()));
     };
-    let messages = rewrite_messages(facts, language_name(language))
+    let messages = rewrite_messages(facts, persona, language_name(language))
         .ok_or_else(|| AppError::Invalid("this move has no note to rewrite".to_string()))?;
     let answer = tokio::time::timeout(REWRITE_TIMEOUT, complete(config, &messages, |_| {}))
         .await
@@ -2039,6 +2052,59 @@ mod tests {
             ..CoachChatRequest::default()
         };
         assert!(chat(&backend, missing, |_| {}).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_question_speaks_with_the_chosen_personality() {
+        use openply_coach::grounding::tone_instruction;
+        let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let ask = |scope| CoachChatRequest {
+            scope,
+            question: "What matters here?".into(),
+            ..move_request(&game)
+        };
+        let requests = || {
+            [
+                ask(CoachChatScope::Position),
+                CoachChatRequest {
+                    game_id: None,
+                    ply: None,
+                    fen: Some(openply_core::START_FEN.into()),
+                    exercise: Some(FinishedExercise {
+                        solution: vec!["g1f3".into()],
+                        solved: true,
+                    }),
+                    ..ask(CoachChatScope::Position)
+                },
+                ask(CoachChatScope::Game),
+                ask(CoachChatScope::Archive),
+                CoachChatRequest {
+                    task: CoachTask::RewriteNote,
+                    ..move_request(&game)
+                },
+            ]
+        };
+        for persona in [CoachPersona::Classic, CoachPersona::Tactician] {
+            for request in requests() {
+                let body = serde_json::json!({ "message": { "content": "[[Qh4#]] ends it." } });
+                let (url, server) = mock_endpoint(200, body.to_string()).await;
+                let settings = Settings {
+                    coach_persona: persona,
+                    coach_ai_rewrite_notes: Some(true),
+                    ..ollama_settings(&url)
+                };
+                backend.set_settings(settings, None).unwrap();
+                chat(&backend, request, |_| {}).await.unwrap();
+                let raw = server.await.unwrap();
+                for other in CoachPersona::ALL {
+                    assert_eq!(
+                        raw.matches(tone_instruction(other)).count(),
+                        usize::from(other == persona),
+                        "{persona:?}, {other:?}: {raw}"
+                    );
+                }
+            }
+        }
     }
 
     #[tokio::test]

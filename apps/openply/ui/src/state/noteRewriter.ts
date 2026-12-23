@@ -31,7 +31,7 @@ export function richNoteKey(s: AppState): string | null {
   const p = plyAnalysis(s);
   const note = plyNote(s);
   if (!p || !note || !(note.why.length || note.better.length)) return null;
-  return JSON.stringify([bundle.game.id, s.ply, p.class, note.why, note.better, settings.coach_ai_provider, coachAiDefaultModel(settings), documentLanguage()]);
+  return JSON.stringify([bundle.game.id, s.ply, p.class, note.why, note.better, settings.coach_persona ?? 'classic', settings.coach_ai_provider, coachAiDefaultModel(settings), documentLanguage()]);
 }
 
 /**

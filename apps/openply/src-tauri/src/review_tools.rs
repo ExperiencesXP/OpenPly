@@ -829,6 +829,8 @@ fn build_rated_candidate_explanation(
         deeper,
         arrows,
         buttons,
+        aside: Vec::new(),
+        replies: Vec::new(),
         retry_available: false,
     };
 

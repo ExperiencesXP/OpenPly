@@ -10,10 +10,15 @@ use crate::Span;
 use crate::actor::Perspective;
 use crate::copy::{self, Slots, Varier};
 use crate::helpers::{self, piece_name};
+use crate::persona::{self, CoachDetail, CoachPersona};
 use crate::ply::PlyCtx;
 
 /// A change in winning chances below this many percentage points is not worth a sentence.
 const NOTABLE_SWING_PCT: i64 = 5;
+
+/// A think this long, or a clock this low, is worth the Competitor's attention.
+const NOTABLE_THINK_MS: u64 = 20_000;
+const NOTABLE_CLOCK_MS: u64 = 60_000;
 
 fn text(value: impl Into<String>) -> Span {
     Span::Text { text: value.into() }
@@ -103,12 +108,22 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
     let Some((key, pool, slots)) = chosen else {
         return Vec::new();
     };
+    // A brief coach says what it cost only when it cost a lot.
+    if ctx.voice.detail == CoachDetail::Brief
+        && !matches!(
+            ctx.class,
+            MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder
+        )
+    {
+        return Vec::new();
+    }
+    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
     let usable: Vec<&'static str> = pool
         .iter()
         .copied()
         .filter(|t| copy::render(t, &slots).is_some())
         .collect();
-    let hash = copy::hash(&ctx.game_id, ctx.ply, 0x4000_0004);
+    let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x4000_0004);
     let Some(rendered) = varier
         .pick(key, &usable, hash)
         .and_then(|t| copy::render(t, &slots))
@@ -293,6 +308,84 @@ pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     }
     if !has_time_clause && let Some(row) = clock_row(ctx) {
         rows.push(row);
+    }
+    rows
+}
+
+/// The board facts this personality brings up first. All of them are rows the "More" section can
+/// show too; a personality only decides which come first and which it leaves alone.
+pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
+    let change = PositionChange::played(ctx);
+    let change = change.as_ref();
+    let error = ctx.class.retry_eligible();
+    // Only a retreat can explain an error, and only a better post can explain a good move.
+    // A move that gives a pawn or a square away is described in the note itself. For a good move a
+    // retreat or a weak pawn would read as criticism, so those rows stay in "More".
+    let activity = || activity_row(ctx).filter(|_| error != is_more_active(ctx));
+    let structure = || {
+        pawn_structure(ctx.after.board(), ctx.to)
+            .filter(|_| error || !is_weak_pawn(ctx.after.board(), ctx.to))
+    };
+    let king = || king_row(ctx).filter(|_| error);
+    // Only a move that changes the figures makes them worth repeating.
+    let material = || {
+        ctx.before
+            .board()
+            .role_at(ctx.to)
+            .map(|_| material_row(ctx))
+    };
+    let development = || {
+        let home = ctx.moved.color.relative_rank(Rank::First);
+        development_row(ctx).filter(|_| {
+            !error && ctx.from.rank() == home && home_minor(ctx.moved.role, ctx.from.file())
+        })
+    };
+    let clock = || {
+        clock_row(ctx).filter(|_| {
+            ctx.think_ms.is_some_and(|ms| ms >= NOTABLE_THINK_MS)
+                || ctx.clock_ms.is_some_and(|ms| ms < NOTABLE_CLOCK_MS)
+        })
+    };
+    let threat = || crate::ply::threat_row(ctx).filter(|_| error);
+    let rows: Vec<Option<Vec<Span>>> = match persona {
+        CoachPersona::Classic => vec![activity(), structure(), development(), material()],
+        CoachPersona::Mentor => vec![
+            threat(),
+            king(),
+            development(),
+            change.and_then(attack_idea),
+            activity(),
+        ],
+        CoachPersona::Tactician => vec![
+            threat(),
+            change.and_then(check_row),
+            change.and_then(attack_idea),
+            change.and_then(capture_row),
+        ],
+        CoachPersona::Strategist => vec![structure(), king(), activity(), development()],
+        CoachPersona::Competitor => vec![clock(), error.then(|| chances_row(ctx)), material()],
+    };
+    rows.into_iter().flatten().collect()
+}
+
+/// Rows that start with their own label ("clock: ...") and state a figure, not a reason.
+pub(crate) fn is_labelled(row: &[Span]) -> bool {
+    matches!(row.first(), Some(Span::Text { text }) if [
+        "clock: ",
+        "development: ",
+        "material",
+        "winning chances",
+    ]
+    .iter()
+    .any(|label| text.starts_with(label)))
+}
+
+/// The numbers behind a note, for the answer to "Why?".
+pub(crate) fn why_rows(ctx: &PlyCtx) -> Vec<Vec<Span>> {
+    let mut rows: Vec<Vec<Span>> = cause_row(ctx).into_iter().collect();
+    if ctx.class.retry_eligible() {
+        rows.extend(crate::ply::threat_row(ctx));
+        rows.push(chances_row(ctx));
     }
     rows
 }
@@ -936,6 +1029,20 @@ fn reach(board: &Board, sq: Square) -> usize {
         return 0;
     };
     (board.attacks_from(sq) & !board.by_color(color)).count()
+}
+
+/// Doubled, or isolated without being passed.
+fn is_weak_pawn(board: &Board, sq: Square) -> bool {
+    let Some(color) = board.color_at(sq) else {
+        return false;
+    };
+    let ours = board.pawns() & board.by_color(color);
+    (ours & file_mask(sq.file())).count() > 1
+        || (ours & neighbour_files(sq.file())).is_empty() && !is_front_passed_pawn(board, color, sq)
+}
+
+fn is_more_active(ctx: &PlyCtx) -> bool {
+    reach(ctx.after.board(), ctx.to) > reach(ctx.before.board(), ctx.from)
 }
 
 fn activity_row(ctx: &PlyCtx) -> Option<Vec<Span>> {

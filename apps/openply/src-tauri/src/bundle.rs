@@ -7,8 +7,7 @@
 
 use openply_analysis::book::OpeningBook;
 use openply_coach::{
-    CoachAddressing, CoachNote, Span, coach_notes_with_addressing,
-    game_summary_line_with_addressing,
+    CoachNote, CoachVoice, Span, coach_notes_with_voice, game_summary_line_with_voice,
 };
 use openply_core::{Game, GameAnalysis, GameEvals, Opening, PositionEval, Score};
 use openply_practice::repertoire::RepertoireDeviation;
@@ -78,22 +77,22 @@ pub fn build_bundle(
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
 ) -> ReviewBundle {
-    build_bundle_with_addressing(game, analysis, evals, CoachAddressing::You)
+    build_bundle_with_voice(game, analysis, evals, CoachVoice::default())
 }
 
-/// Build the bundle using the requested player-addressing style for coach notes and the summary.
-pub fn build_bundle_with_addressing(
+/// Build the bundle with the chosen coach speaking in the notes and the summary.
+pub fn build_bundle_with_voice(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-    addressing: CoachAddressing,
+    voice: CoachVoice,
 ) -> ReviewBundle {
     ReviewBundle {
         game: game.clone(),
         repertoire_deviation: None,
         analysis: analysis.clone(),
-        coach: coach_notes_with_addressing(game, analysis, addressing),
-        summary_line: game_summary_line_with_addressing(game, analysis, addressing),
+        coach: coach_notes_with_voice(game, analysis, voice),
+        summary_line: game_summary_line_with_voice(game, analysis, voice),
         positions: build_positions(game, analysis, evals),
         openings: opening_history(game),
         principles: openply_principles::evaluate(game, analysis),

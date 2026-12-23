@@ -9,13 +9,18 @@ use super::{
     ValidatedReply, previous_word, shape, system_prompt, tokens, truncate_chars, validate_reply,
 };
 use super::{MAX_TURN_CHARS, MoveCheck};
+use crate::persona::CoachPersona;
 
 /// Characters a rewritten note may have. A longer one no longer reads as a note.
 const MAX_REWRITE_CHARS: usize = 900;
 
 /// The messages that ask for a rewrite, or `None` when there is no graded move with a note.
 /// `language` is the English name of the language to write in; `None` keeps the note's own.
-pub fn rewrite_messages(facts: &PositionFacts, language: Option<&str>) -> Option<Vec<ChatMessage>> {
+pub fn rewrite_messages(
+    facts: &PositionFacts,
+    persona: CoachPersona,
+    language: Option<&str>,
+) -> Option<Vec<ChatMessage>> {
     let note = facts.coach_note.as_deref()?;
     let ply = facts.ply.as_ref()?;
     let language = language
@@ -33,7 +38,10 @@ pub fn rewrite_messages(facts: &PositionFacts, language: Option<&str>) -> Option
     Some(vec![
         ChatMessage {
             role: "system".to_string(),
-            content: system_prompt(&GroundingContext::Position(Box::new(facts.clone()))),
+            content: system_prompt(
+                &GroundingContext::Position(Box::new(facts.clone())),
+                persona,
+            ),
         },
         ChatMessage {
             role: "user".to_string(),

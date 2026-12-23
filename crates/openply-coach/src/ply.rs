@@ -9,6 +9,8 @@ use crate::copy::{self, Slots, Varier};
 use crate::explain::ideas::{self, Candidate};
 use crate::helpers::{self, piece_name};
 use crate::motifs::{self, Motif};
+use crate::persona::{self, CoachDetail, CoachPersona, CoachVoice};
+use crate::replies;
 use crate::{Arrow, ArrowColor, CoachNote, Span, VisualAction, VisualButton};
 
 /// A move played in under this long is "fast".
@@ -24,6 +26,8 @@ const COMFORTABLE_EP: f64 = 0.65;
 #[derive(Debug)]
 pub(crate) struct PlyCtx {
     pub game_id: String,
+    /// Who is speaking, and how much.
+    pub voice: CoachVoice,
     pub ply: u16,
     pub class: MoveClass,
     pub phase: Phase,
@@ -114,6 +118,7 @@ pub(crate) fn context(
     index: usize,
     next: Option<&PlyAnalysis>,
     perspective: &Perspective,
+    voice: CoachVoice,
 ) -> Option<PlyCtx> {
     let fen_before = if index == 0 {
         game.initial_fen.clone()
@@ -220,6 +225,7 @@ pub(crate) fn context(
 
     Some(PlyCtx {
         game_id: game.id.as_str().to_string(),
+        voice,
         ply: ply.ply,
         class: ply.class,
         phase: ply.phase,
@@ -291,7 +297,7 @@ fn checked_pv(pos: &Chess, first: Option<&String>, line: &[String]) -> Vec<Strin
         .collect()
 }
 
-fn san_line(pos: &Chess, line: &[String], limit: usize) -> Vec<String> {
+pub(crate) fn san_line(pos: &Chess, line: &[String], limit: usize) -> Vec<String> {
     let mut san = Vec::new();
     let mut current = pos.clone();
     for uci in line.iter().take(limit) {
@@ -433,7 +439,13 @@ impl PlyCtx {
     }
 }
 
-pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
+/// `story` writes the sentence that ties this move to the rest of the game. It is told whether the
+/// note already talks about the clock.
+pub(crate) fn build(
+    ctx: &PlyCtx,
+    varier: &mut Varier,
+    story: impl FnOnce(bool, &mut Varier) -> Vec<Span>,
+) -> CoachNote {
     let situation = situation(ctx);
     let header = vec![
         Span::Move {
@@ -475,7 +487,11 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         Vec::new()
     };
     let time = time_clause(ctx, varier);
+    let mut aside = story(!time.is_empty(), varier);
+    let lenses = lens(ctx, idea.as_deref(), !aside.is_empty(), !time.is_empty());
+    push_lens(ctx, &mut aside, &lenses, varier);
     let mut deeper = deeper(ctx, !time.is_empty());
+    deeper.retain(|row| !lenses.contains(row));
     if let Some(idea) = &idea {
         deeper.retain(|row| row != idea);
     }
@@ -532,6 +548,10 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         }
     }
 
+    let mut shown: Vec<&[Span]> = lenses.iter().map(Vec::as_slice).collect();
+    shown.extend(idea.as_deref());
+    let replies = replies::build(ctx, &shown, varier);
+
     CoachNote {
         ply: ctx.ply,
         class: ctx.class,
@@ -540,9 +560,11 @@ pub(crate) fn build(ctx: &PlyCtx, varier: &mut Varier) -> CoachNote {
         better,
         missed,
         time,
+        aside,
         deeper,
         arrows,
         buttons,
+        replies,
         retry_available: ctx.class.retry_eligible() && ctx.has_better_move(),
     }
 }
@@ -558,6 +580,7 @@ fn why(
     candidate: Option<&Candidate>,
 ) -> (Vec<Span>, Option<Vec<Span>>) {
     let (key, pool, slots) = why_pool(ctx, situation);
+    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
     let idea = candidate
         .filter(|v| key != "why_mate_threat" || v.concept == "sacrifice")
         .map(|v| v.spans.clone())
@@ -572,7 +595,7 @@ fn why(
     let mut spans = if let Some(idea) = &idea {
         idea.clone()
     } else {
-        let hash = copy::hash(&ctx.game_id, ctx.ply, 0x1000_0001);
+        let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x1000_0001);
         let usable: Vec<&'static str> = pool
             .iter()
             .copied()
@@ -583,6 +606,10 @@ fn why(
         };
         copy::render(template, &slots).unwrap_or_default()
     };
+    if let Some(mut opener) = opener(ctx, varier) {
+        copy::push_sentence(&mut opener, spans);
+        spans = opener;
+    }
     // A mate says why it is mate: what guards the checker, what pins a defender, what covers each
     // square the king could have run to.
     if let Some(mate) = &ctx.mate {
@@ -605,6 +632,87 @@ fn why(
         copy::push(&mut spans, span);
     }
     (spans, idea)
+}
+
+/// A short opening line before the reason, on the moves that matter: serious errors, and Great and
+/// Brilliant moves.
+fn opener(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+    if ctx.voice.detail == CoachDetail::Brief {
+        return None;
+    }
+    let key = match ctx.class {
+        MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder => "open_error",
+        MoveClass::Brilliant | MoveClass::Great => "open_praise",
+        _ => return None,
+    };
+    // "Look at the captures" is poor advice for an error without a direct punishment.
+    let quiet = key == "open_error" && ctx.punish.is_none() && ctx.mate_reply.is_none();
+    let pool = persona::pool(ctx.voice.persona, "open_error_quiet")
+        .filter(|_| quiet)
+        .or_else(|| persona::pool(ctx.voice.persona, key))?;
+    let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x7000_0007);
+    copy::say(varier, key, pool, &ctx.actor_slots(), hash)
+}
+
+/// The board facts this personality points out next to the reason. At normal length that is one
+/// fact, mostly on moves that matter or have no concrete reason yet, and only when the note does not
+/// already look back at the game. A detailed coach adds two to every move.
+fn lens(
+    ctx: &PlyCtx,
+    idea: Option<&[Span]>,
+    has_story: bool,
+    has_time_clause: bool,
+) -> Vec<Vec<Span>> {
+    if ctx.is_mate || matches!(ctx.class, MoveClass::Book | MoveClass::Forced) {
+        return Vec::new();
+    }
+    let limit = match ctx.voice.detail {
+        CoachDetail::Brief => 0,
+        CoachDetail::Normal => {
+            let matters = ctx.class.retry_eligible()
+                || matches!(ctx.class, MoveClass::Brilliant | MoveClass::Great);
+            // Every other routine move with a concrete reason gets a remark too, so the coach
+            // stays present without commenting on everything.
+            let turn = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0xa000_000a)
+                .is_multiple_of(2);
+            let wanted = (matters || idea.is_none() || turn) && !has_story;
+            usize::from(ctx.voice.persona != CoachPersona::Classic && wanted)
+        }
+        CoachDetail::Detailed => 2,
+    };
+    // The why sentence already names the reply that wins material or mates.
+    let named_reply = ctx.punish.is_some() || ctx.mate_reply.is_some();
+    let threat = threat_row(ctx).filter(|_| named_reply);
+    crate::explain::facts(ctx, ctx.voice.persona)
+        .into_iter()
+        .filter(|fact| Some(fact.as_slice()) != idea && Some(fact) != threat.as_ref())
+        .filter(|fact| !(has_time_clause && is_clock_fact(fact)))
+        .take(limit)
+        .collect()
+}
+
+fn is_clock_fact(fact: &[Span]) -> bool {
+    matches!(fact.first(), Some(Span::Text { text }) if text.starts_with("clock: "))
+}
+
+/// Adds the lens facts to the aside, the first one with this personality's lead-in.
+fn push_lens(ctx: &PlyCtx, aside: &mut Vec<Span>, lenses: &[Vec<Span>], varier: &mut Varier) {
+    for (index, fact) in lenses.iter().enumerate() {
+        let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x8000_0008);
+        let lead = persona::pool(ctx.voice.persona, "lens")
+            .filter(|_| index == 0 && !crate::explain::is_labelled(fact))
+            .and_then(|pool| copy::say(varier, "lens", pool, &Slots::default(), hash));
+        let sentence = match lead {
+            Some(mut lead) => {
+                for span in fact {
+                    copy::push(&mut lead, span.clone());
+                }
+                lead
+            }
+            None => fact.clone(),
+        };
+        copy::push_sentence(aside, sentence);
+    }
 }
 
 /// "It looked like a sacrifice, but Nxf6 recaptures and the king on e7 and the rook on h8 still
@@ -747,7 +855,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
                             slots.n = u64::from(moves.unsigned_abs());
                             ("why_miss_mate", copy::WHY_MISS_MATE, slots)
                         }
-                        _ => ("why_miss_mate", copy::WHY_MISS_MATE_IN_ONE, slots),
+                        _ => ("why_miss_mate_in_one", copy::WHY_MISS_MATE_IN_ONE, slots),
                     }
                 } else if ctx.mate_available {
                     // A forced mate was there, but the engine's move is not recorded.
@@ -773,7 +881,7 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
                     slots.san2 = Some(reply);
                     (WHY_MATE_IN_ONE_KEY, copy::WHY_MATE_IN_ONE_ALLOWED, slots)
                 }
-                None => ("why_mate", copy::WHY_MATE_ALLOWED, slots),
+                None => ("why_mate_allowed", copy::WHY_MATE_ALLOWED, slots),
             },
             Cause::Endgame => ("why_endgame", copy::WHY_ENDGAME, slots),
             Cause::Light => ("why_inaccuracy", copy::WHY_INACCURACY, slots),
@@ -864,13 +972,15 @@ fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
         Score::Mate(moves) if moves > 1 => Some(vec![Span::Text {
             text: format!("It starts a forced mate in {moves}."),
         }]),
-        _ => candidate.map(|v| v.spans.clone()),
+        _ => candidate
+            .filter(|_| ctx.voice.detail != CoachDetail::Brief)
+            .map(|v| v.spans.clone()),
     };
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
         &mut spans,
         Span::Text {
-            text: " was better.".to_string(),
+            text: ctx.voice.persona.better_verdict().to_string(),
         },
     );
     if let Some(mut explanation) = explanation {
@@ -888,6 +998,9 @@ fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
         for span in explanation {
             copy::push(&mut spans, span);
         }
+    }
+    if !ctx.voice.persona.quotes_scores() && ctx.voice.detail != CoachDetail::Detailed {
+        return spans;
     }
     copy::push(
         &mut spans,
@@ -912,17 +1025,10 @@ fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
 
 fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     let slots = base_slots(ctx);
-    let hash = copy::hash(&ctx.game_id, ctx.ply, 0x3000_0003);
+    let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x3000_0003);
     let pick = |key: &'static str, pool: &'static [&'static str], varier: &mut Varier| {
-        let usable: Vec<&'static str> = pool
-            .iter()
-            .copied()
-            .filter(|t| copy::render(t, &slots).is_some())
-            .collect();
-        varier
-            .pick(key, &usable, hash)
-            .and_then(|t| copy::render(t, &slots))
-            .unwrap_or_default()
+        let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
+        copy::say(varier, key, pool, &slots, hash).unwrap_or_default()
     };
 
     if let Some(clock) = ctx.clock_ms
@@ -935,6 +1041,10 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
             }];
         }
         return pick("time_scramble", copy::TIME_SCRAMBLE, varier);
+    }
+    // Beyond real time trouble, a brief coach and the Strategist leave the clock alone.
+    if ctx.voice.detail == CoachDetail::Brief || ctx.voice.persona == CoachPersona::Strategist {
+        return Vec::new();
     }
     if let Some(think) = ctx.think_ms
         && think <= FAST_THINK_MS
@@ -999,7 +1109,7 @@ fn is_tactical(id: &str) -> bool {
     matches!(id, "skewer" | "trapped_piece")
 }
 
-fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+pub(crate) fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     let other = ctx.other();
     if let Some(motif) = motifs::contains(&ctx.threat_motifs, "mate_threat") {
         let mut spans = vec![Span::Text {

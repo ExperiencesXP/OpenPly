@@ -1,33 +1,61 @@
-//! One sentence for the top of the summary screen: who was better and when, where the game
-//! turned, and how it ended.
+//! The summary at the top of the summary screen: who was better and when, where the game turned and
+//! how it ended, then what stood out over the whole game.
 
 use openply_core::{Color, Game, GameAnalysis, GameResult};
 
 use crate::Span;
-use crate::actor::{CoachAddressing, Perspective};
+use crate::actor::Perspective;
 use crate::copy::{self, Slots};
+use crate::persona::{self, CoachDetail, CoachVoice};
+use crate::story::Story;
 
 /// Minimum expected-points swing (white's point of view) for a ply to count as the turning point.
 const TURNING_POINT_SWING: f64 = 0.15;
 /// Above this average expected score the lead is worth calling.
 const LEANING_EP: f64 = 0.58;
 
+/// The result line, followed by one thing that stood out (none for a brief coach, up to three for
+/// a detailed one).
 pub(crate) fn summary_line(
     game: &Game,
     analysis: &GameAnalysis,
-    addressing: CoachAddressing,
+    voice: impl Into<CoachVoice>,
 ) -> Vec<Span> {
+    let voice = voice.into();
     if analysis.plies.len() < 4 {
         return vec![Span::Text {
             text: "this game is too short to summarise.".to_string(),
         }];
     }
 
-    let perspective = Perspective::for_game(game, addressing);
+    let perspective = Perspective::for_game(game, voice.addressing);
+    let mut line = result_line(game, analysis, &perspective, voice);
+    let limit = match voice.detail {
+        CoachDetail::Brief => 0,
+        CoachDetail::Normal => 1,
+        CoachDetail::Detailed => 3,
+    };
+    if limit > 0 {
+        let hash = copy::hash(game.id.as_str(), 0, 0x9000_0009);
+        for highlight in
+            Story::new(game, analysis).highlights(voice.persona, &perspective, limit, hash)
+        {
+            copy::push_sentence(&mut line, highlight);
+        }
+    }
+    line
+}
+
+fn result_line(
+    game: &Game,
+    analysis: &GameAnalysis,
+    perspective: &Perspective,
+    voice: CoachVoice,
+) -> Vec<Span> {
     let white_ep = white_expected_scores(analysis);
     let mut slots = Slots {
-        leader: leader_text(&white_ep, &perspective),
-        ending: ending_text(game, &perspective),
+        leader: leader_text(&white_ep, perspective),
+        ending: ending_text(game, perspective),
         ..Slots::default()
     };
 
@@ -43,21 +71,13 @@ pub(crate) fn summary_line(
     slots.n = move_number(game, ply);
 
     let hash = copy::hash(game.id.as_str(), 0, 0x4000_0004);
-    let usable: Vec<&'static str> = copy::SUMMARY
-        .iter()
-        .copied()
-        .filter(|t| copy::render(t, &slots).is_some())
-        .collect();
-    let mut varier = copy::Varier::default();
-    let template = varier
-        .pick("summary", &usable, hash)
-        .unwrap_or(copy::SUMMARY[0]);
-    copy::render(template, &slots).unwrap_or_default()
+    let pool = persona::pool(voice.persona, "summary").unwrap_or(copy::SUMMARY);
+    copy::say(&mut copy::Varier::default(), "summary", pool, &slots, hash).unwrap_or_default()
 }
 
 /// The move number of 1-based `ply`, counted from the start position's fullmove number and side to
 /// move, so a game set up from a FEN with Black to move (or at move 30) is numbered correctly.
-fn move_number(game: &Game, ply: u16) -> u64 {
+pub(crate) fn move_number(game: &Game, ply: u16) -> u64 {
     let fields: Vec<&str> = game.initial_fen.split_whitespace().collect();
     let black_first = fields.get(1) == Some(&"b");
     let start = fields
@@ -67,6 +87,14 @@ fn move_number(game: &Game, ply: u16) -> u64 {
         .unwrap_or(1);
     let offset = u64::from(ply.saturating_sub(1)) + u64::from(black_first);
     start + offset / 2
+}
+
+/// The ply the summary names as the turning point, when the game has one.
+pub(crate) fn turning_ply(analysis: &GameAnalysis) -> Option<u16> {
+    if analysis.plies.len() < 4 {
+        return None;
+    }
+    turning_point(analysis, &white_expected_scores(analysis)).map(|(ply, _, _)| ply)
 }
 
 /// White's expected score after every ply, so one series describes the whole game.
@@ -174,7 +202,7 @@ fn termination_reason(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit;
+    use crate::{CoachAddressing, testkit};
 
     #[test]
     fn a_short_game_gets_a_plain_line() {
