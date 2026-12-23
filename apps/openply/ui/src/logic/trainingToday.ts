@@ -3,6 +3,7 @@ import type { Claim, ClaimFamily, InsightsReport } from '../data/insightsTypes';
 import type { Puzzle } from '../data/puzzleTypes';
 import { claimCause } from './blunderCauses';
 import type { BlunderCause, Color, Phase } from '../data/types';
+import type { SessionFacts } from './puzzleCoach';
 
 export interface TrainingFocus {
   title: string;
@@ -20,6 +21,14 @@ export type TrainingExercise =
   | { kind: 'puzzle'; puzzle: Puzzle; reason?: 'due' | 'weak' | 'wildcard' | 'warmup' }
   | { kind: 'lesson'; lesson: PracticeLesson }
   | { kind: 'position'; fen: string; color: Color; title: string };
+
+/** Lichess tags for a puzzle's length, source or evaluation. They name nothing to look for. */
+const EMPTY_THEMES = new Set(['short', 'long', 'veryLong', 'oneMove', 'master', 'masterVsMaster', 'superGM',
+  'crushing', 'advantage', 'equality', 'middlegame', 'mate', 'brilliant', 'great']);
+
+export function teachesTheme(theme: string): boolean {
+  return !EMPTY_THEMES.has(theme);
+}
 
 let nextFocus: TrainingFocus | undefined;
 
@@ -90,6 +99,19 @@ async function examplePosition(source: AppSource, focus?: TrainingFocus): Promis
     }
   }
   return null;
+}
+
+/** The puzzles from the player's own games that are not there as a due review. */
+function ownMistakes(exercises: readonly TrainingExercise[]): Pick<SessionFacts, 'mistakes' | 'opponent'> {
+  const own = exercises.flatMap((item) =>
+    item.kind === 'puzzle' && item.puzzle.origin && item.reason !== 'due' ? [item.puzzle.origin] : []);
+  const opponent = own.find((origin) => origin.opponent)?.opponent;
+  return { mistakes: own.length, ...(opponent ? { opponent } : {}) };
+}
+
+/** What the coach knows about a session for one blunder cause. */
+export function causeFacts(exercises: readonly TrainingExercise[]): SessionFacts {
+  return { attempts: 0, due: 0, ...ownMistakes(exercises), lesson: false, endgame: false, waiting: false, focus: true };
 }
 
 /** The session for a blunder-cause claim: the matching positions and nothing else, so no due
@@ -190,7 +212,7 @@ export async function planToday(source: AppSource, focus?: TrainingFocus) {
   const pool = starters.filter(p => p.source === 'lichess_starter' && !queue.has(p.id))
     .sort((a, b) => Number(recent.has(a.id)) - Number(recent.has(b.id))
       || band(a) - band(b) || b.popularity - a.popularity);
-  const weak = rates.filter(r => r.rate < 0.8 && r.attempts > 0)
+  const weak = rates.filter(r => r.rate < 0.8 && r.attempts > 0 && teachesTheme(r.theme))
     .sort((a, b) => a.rate - b.rate || b.attempts - a.attempts)
     .find(r => pool.some(p => p.themes.includes(r.theme)));
   if (weak) {
@@ -206,12 +228,25 @@ export async function planToday(source: AppSource, focus?: TrainingFocus) {
     }
     exercises.push({ kind: 'puzzle', puzzle: quick, reason: 'wildcard' });
   }
+  const focusMatched = position !== null || relatedPuzzles.length > 0 || (prioritiseConversion && lesson !== undefined);
+  const inSession = (test: (item: TrainingExercise) => boolean) => exercises.filter(test).length;
+  const dueNow = inSession((item) => item.kind === 'repertoire' || (item.kind === 'puzzle' && item.reason === 'due'));
+  const coach: SessionFacts = {
+    attempts: stats?.attempts ?? history.length,
+    due: dueNow,
+    ...ownMistakes(exercises),
+    ...(weak ? { weak: weak.theme } : {}),
+    lesson: lesson !== undefined,
+    endgame: !focus && prioritiseConversion && (lesson?.category === 'pawn_endings' || lesson?.category === 'rook_endings'),
+    waiting: due.length + openingItems.length > dueNow,
+    focus: focus !== undefined && focusMatched,
+  };
   return {
-    exercises, rates, streak: stats?.current_streak ?? 0,
+    exercises, rates, coach, streak: stats?.current_streak ?? 0,
     ...drills,
     reviewCount: reviews.reduce((sum, items) => sum + items.length, 0),
     puzzleCount: puzzles.length,
     lessonCount: unfinished.length,
-    focusMatched: position !== null || relatedPuzzles.length > 0 || (prioritiseConversion && lesson !== undefined),
+    focusMatched,
   };
 }
