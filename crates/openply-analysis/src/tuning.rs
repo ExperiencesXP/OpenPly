@@ -1,4 +1,4 @@
-//! Every number the move classifier turns on, in one place (rules `openply-grading-16`).
+//! Every number the move classifier turns on, in one place (rules `openply-grading-17`).
 //!
 //! [`GradeTuning::default`] *is* the shipped rule. A parity sweep (`examples/parity_sweep.rs`)
 //! varies knobs through [`GradeTuning::set`] without recompiling, which is how the rule is refit
@@ -140,6 +140,9 @@ pub struct GradeTuning {
     pub great_check_max_capture_gain: f64,
     /// `Great`: a check evasion with at least this many legal replies is routine at low EP.
     pub great_check_min_legal_moves: f64,
+    /// `Great`: such an evasion is critical after all when the second move loses more than this much
+    /// EP (exclusive) and another king move is legal.
+    pub great_check_save_gap_ep: f64,
     /// `Miss`: the move must lose more than this much EP (exclusive)...
     pub miss_min_loss_ep: f64,
     /// ...but at most this much more than the opponent's error gave...
@@ -223,6 +226,7 @@ impl Default for GradeTuning {
             great_obvious_capture_min: f64::from(grade::GREAT_OBVIOUS_CAPTURE_MIN),
             great_check_max_capture_gain: f64::from(grade::GREAT_CHECK_MAX_CAPTURE_GAIN),
             great_check_min_legal_moves: f64::from(grade::GREAT_CHECK_MIN_LEGAL_MOVES),
+            great_check_save_gap_ep: grade::GREAT_CHECK_SAVE_GAP_EP,
             miss_min_loss_ep: grade::MISS_MIN_LOSS_EP,
             miss_overshoot_max_ep: grade::MISS_OVERSHOOT_MAX_EP,
             miss_overshoot_material_ep: grade::MISS_OVERSHOOT_MATERIAL_EP,
@@ -286,6 +290,7 @@ impl GradeTuning {
         "beginner_find_gain",
         "great_check_max_capture_gain",
         "great_check_min_legal_moves",
+        "great_check_save_gap_ep",
         "miss_min_loss_ep",
         "miss_overshoot_max_ep",
         "miss_overshoot_material_ep",
@@ -341,6 +346,7 @@ impl GradeTuning {
             "great_obvious_capture_min" => &mut self.great_obvious_capture_min,
             "great_check_max_capture_gain" => &mut self.great_check_max_capture_gain,
             "great_check_min_legal_moves" => &mut self.great_check_min_legal_moves,
+            "great_check_save_gap_ep" => &mut self.great_check_save_gap_ep,
             "miss_min_loss_ep" => &mut self.miss_min_loss_ep,
             "miss_overshoot_max_ep" => &mut self.miss_overshoot_max_ep,
             "miss_overshoot_material_ep" => &mut self.miss_overshoot_material_ep,

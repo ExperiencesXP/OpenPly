@@ -29,7 +29,7 @@ fn candidate(f: &MoveFacts, allow_save: bool, require_conversion: bool) -> Grade
         && f.in_check
         && f.engine_choice
         && f.ep_before < t.great_max_ep - 1e-9
-        && f.ep_before - second > 0.20 + 1e-9
+        && f.ep_before - second > t.great_check_save_gap_ep + 1e-9
     {
         t.great_check_min_legal_moves = f64::from(f.legal_moves) + 1.0;
     }
@@ -72,9 +72,10 @@ fn main() {
         assert_eq!(labels.len(), analysis.plies.len());
         for p in &analysis.plies {
             let i = usize::from(p.ply);
-            // Switch off both changes for the grading-16 comparisons.
+            // Switch off every grading-17 change for the grading-16 comparisons.
             let mut original = facts[i - 1].clone();
             original.other_king_reply = false;
+            original.only_king_move = false;
             original.delivers_mate = false;
             let f = &original;
             let classify = |save, conversion| {
@@ -93,7 +94,7 @@ fn main() {
             } else {
                 baseline
             };
-            if !facts[i - 1].delivers_mate {
+            if !facts[i - 1].delivers_mate && !facts[i - 1].only_king_move {
                 assert_eq!(p.class, evasion);
             }
             println!(

@@ -98,6 +98,13 @@ information is missing. In an undecided position, waive the routine check-evasio
 exclusion for the engine's literal first choice if this flag is set and the runner-up
 loses strictly more than 0.20 EP (1e-9 slack). All other Great conditions still apply.
 
+Set `only_king_move` if the move answers a check with the king's only legal move. This
+excludes it from Great whatever the evaluation or the number of blocks. Use false when the
+legal moves are unavailable: a false `other_king_reply` alone does not prove it.
+
+`engine_choice` is the engine's literal first choice. When a case omits it, it equals
+`is_engine_best`, which also covers ties.
+
 Set `delivers_mate` only if the resulting board is checkmate. This excludes the move
 from Great while preserving earlier classifications such as Forced or Brilliant.
 A forced mate in an engine line alone leaves Great available. Use false when

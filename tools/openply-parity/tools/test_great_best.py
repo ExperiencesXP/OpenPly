@@ -36,6 +36,24 @@ class GreatBestTests(unittest.TestCase):
             self.assertEqual(row["refined"], row["reference"])
         self.assertEqual((block["refined"], escape["refined"]), ("great", "best"))
 
+    def test_only_king_move_is_never_great_but_a_real_choice_is(self):
+        cases = {}
+        for split in ("heldout", "dev-more"):
+            with gzip.open(SPEC / f"obf-{split}-games.json.gz") as source:
+                cases.update((c["name"], c) for c in json.load(source)["cases"])
+        examples = {
+            ("obf-heldout-048", 69): ("Kg2", "great", "best"),  # two replies
+            ("obf-dev-more-049", 55): ("Kg1", "great", "best"),  # four replies, already won
+            ("obf-heldout-022", 30): ("Bd7", "best", "great"),  # a block, and the king could move
+            ("obf-heldout-166", 41): ("Kg2", "best", "great"),  # five king moves, gap just over 0.20
+        }
+        rows = replay([cases[name] for name, _ in examples])
+        by_ply = {(r["game"], int(r["ply"])): r for r in rows}
+        for key, expected in examples.items():
+            row = by_ply[key]
+            self.assertEqual((row["san"], row["baseline"], row["refined"]), expected)
+            self.assertEqual(row["refined"], row["reference"])
+
     def test_delivered_mate_uses_the_board_even_without_a_san_suffix(self):
         with gzip.open(SPEC / "obf-dev-subset-games.json.gz") as source:
             case = next(c for c in json.load(source)["cases"] if c["name"] == "obf-dev-232")

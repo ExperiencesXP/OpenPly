@@ -613,6 +613,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         legal_moves: 20,
         in_check: false,
         other_king_reply: false,
+        only_king_move: false,
         delivers_mate: false,
         king_move: false,
         in_book: false,
