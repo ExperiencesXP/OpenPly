@@ -18,6 +18,8 @@ export function themeLabel(theme: string): string {
 
 interface PanelOptions {
   title: string;
+  guide?: string;
+  schedule?: string;
   stats: PuzzleStats;
   settings: ReviewSettings;
   drill: string;
@@ -121,6 +123,8 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
     ${played.length ? line(state, options) : ''}
     ${drill && origin ? `<p class="drill-original">${tr('training.puzzles.originalGrade')} <strong>${esc(classLabel(settings, origin.mistake_class))}</strong></p>${drill}` : ''}
     ${!active && !failed && !drill ? `<div class="puzzle-reveal"><strong>${puzzle.rating}</strong><span>${tr('training.puzzles.puzzleRating')}</span><div>${puzzle.themes.slice(0, 6).map(theme => `<span class="puzzle-theme-chip">${esc(themeLabel(theme))}</span>`).join('')}</div></div>` : ''}
+    ${active && options.guide ? `<p>${esc(options.guide)}</p>` : ''}
+    <p data-puzzle-schedule role="status">${esc(options.schedule ?? '')}</p>
     <footer>${source}</footer>
   </section>`;
 }

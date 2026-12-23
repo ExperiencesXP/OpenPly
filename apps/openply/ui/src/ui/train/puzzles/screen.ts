@@ -1,5 +1,5 @@
 import { comboLabel, puzzleTone, toggleSounds } from '../../../logic/puzzleFeedback';
-import { t as tr } from '../../../i18n';
+import { formatDayMonth, t as tr } from '../../../i18n';
 import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
@@ -54,6 +54,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let checking = false;
   let includeOpponent = false;
   let recorded = false;
+  let schedule = '';
   let notice = '';
   let busy = false;
   let version = 0;
@@ -191,6 +192,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       solve = startPuzzle(mode === 'mistakes' ? asDrill(puzzle) : puzzle);
       if (mode === 'mistakes') solve.message = tr('training.puzzles.improveOnTheOriginalMoveAs', { value: solve.orientation === 'white' ? tr('summary.white') : tr('summary.black') });
       recorded = false;
+      schedule = '';
       notice = '';
       busy = false;
       side.scrollTop = 0;
@@ -258,7 +260,12 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     puzzleTone(solved);
     const current = solve;
     try {
-      await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
+      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
+      if (!disposed && solve?.puzzle === current.puzzle && result.due_at) {
+        schedule = tr('laneE.returns', { value: formatDayMonth(result.due_at) });
+        const status = side.querySelector('[data-puzzle-schedule]');
+        if (status) status.textContent = schedule;
+      }
       await refreshRating();
       if (!disposed && solve) {
         const rating = side.querySelector('[data-puzzle-rating]');
@@ -565,6 +572,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     return solvePanel(solve, {
       title: mode === 'daily' ? tr('training.puzzles.daily', { value: localDate() }) : mode === 'themes' ? themeLabel(selectedTheme)
         : mode === 'mistakes' ? tr('training.puzzles.yourMistakes') : tr('training.puzzles.rated'),
+      guide: mode === 'rated' ? tr('laneE.guide') : undefined,
+      schedule,
       canChangeTheme: mode === 'themes',
       stats, settings: settings(), replying, ply: displayedPly(solve),
       drill: mode === 'mistakes' && solve.puzzle.origin ? drillSettings() : '',

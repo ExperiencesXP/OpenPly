@@ -1,6 +1,7 @@
 import type { Catalog } from './messages';
 
 export const es = {
+  'laneE.guide': "El modo puntuado se adapta a tu nivel. Elige Temas para practicar un patrón o Tus errores para repasar una partida.",
   'laneE.mix': "Tu sesión variada",
   'laneE.time': "Unos 5–15 minutos · A tu ritmo",
   'laneE.route': "En esta sesión",

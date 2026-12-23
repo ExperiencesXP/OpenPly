@@ -1,7 +1,7 @@
 import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
-import { getLocale, t as tr, tn } from '../../../i18n';
+import { formatDayMonth, t as tr, tn } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
@@ -82,12 +82,17 @@ class TodayView {
     if (!fen || this.busy || this.attempted) return;
     const input = this.host.querySelector<HTMLInputElement>('.puzzle-entry input');
     const uci = parsePuzzleInput(fen, input?.value ?? '');
-    if (uci) void this.run(() => this.move(uci));
+    if (uci) void this.run(() => this.move(uci)).then(() => this.focusMove());
     else {
       this.feedback = tr('training.puzzles.thatIsNotALegalMove');
       this.paint();
+      this.focusMove();
     }
   };
+
+  private focusMove(): void {
+    if (!this.disposed) this.host.querySelector<HTMLElement>('.puzzle-entry input, [data-today-action="again"], [data-today-action="next"]')?.focus?.();
+  }
 
   private onClick = (event: Event): void => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-today-action]');
@@ -108,6 +113,7 @@ class TodayView {
           this.feedback = this.puzzle.message;
           this.attempted = false;
           this.paint();
+          this.focusMove();
         }
         break;
       case 'start': void this.startExercise(); break;
@@ -209,7 +215,7 @@ class TodayView {
 
   private schedule(title: string, due: number | null): void {
     if (!due) return;
-    const value = new Date(due).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
+    const value = formatDayMonth(due);
     this.returns.push(`${title} · ${tr('laneE.returns', { value })}`);
   }
 
@@ -274,7 +280,7 @@ class TodayView {
         case 'puzzle':
           this.puzzle = startPuzzle(exercise.puzzle);
           this.chess = new Chess(this.puzzle.fen);
-          this.feedback = this.puzzle.message;
+          this.feedback = tr('training.puzzles.findTheBestMoveStartBy');
           break;
         case 'position':
         case 'lesson':
@@ -328,7 +334,7 @@ class TodayView {
         this.attempted = true;
       }
       this.puzzle = next;
-      this.chess = new Chess(next.fen);
+      this.chess = new Chess(next.status === 'failed' ? next.played.at(-1)?.after ?? next.fen : next.fen);
       this.feedback = next.message;
     } else if (this.practice) {
       await this.practice.play(uci);

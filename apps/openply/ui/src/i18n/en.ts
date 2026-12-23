@@ -1,6 +1,7 @@
 import type { Message } from './messages';
 
 export const en = {
+  'laneE.guide': "Rated matches your level. Choose Themes to practise one pattern, or Your mistakes to revisit a game.",
   'laneE.mix': "Your daily mix",
   'laneE.time': "About 5–15 minutes · Go at your own pace",
   'laneE.route': "In this session",

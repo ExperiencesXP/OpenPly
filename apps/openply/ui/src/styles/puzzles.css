@@ -275,7 +275,8 @@
 @media (prefers-reduced-motion: reduce) {
   .puzzle-board-box.is-correct, .puzzle-board-box.is-wrong { animation: none; }
 }
-@container (max-width: 940px) {
+.puzzle-solve [data-puzzle-schedule]:empty { display: none; }
+@container train-conversation (max-width: 940px) {
   .puzzle-stage {
     grid-template-columns: minmax(0, 1fr) minmax(240px, 34%);
     gap: var(--sp-3);

@@ -79,7 +79,7 @@
   #view-train .train-head, #view-train .train-tabs { grid-column: 1 / -1; }
   #view-train .train-body:has(+ .train-coach .coach-chat:not([hidden]) .cc-body:not([hidden])) {
     display: block;
-    container-type: inline-size;
+    container: train-conversation / inline-size;
   }
   #view-train .train-coach:has(.cc-body:not([hidden])) {
     max-height: none;

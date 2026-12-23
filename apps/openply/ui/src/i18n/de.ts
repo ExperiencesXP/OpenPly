@@ -1,6 +1,7 @@
 import type { Catalog } from './messages';
 
 export const de = {
+  'laneE.guide': "Gewertete Aufgaben passen zu deiner Spielstärke. Übe unter Themen ein bestimmtes Muster oder gehe unter Deine Fehler eine Partie durch.",
   'laneE.mix': "Deine Tagesrunde",
   'laneE.time': "Etwa 5–15 Minuten · In deinem Tempo",
   'laneE.route': "In dieser Runde",
