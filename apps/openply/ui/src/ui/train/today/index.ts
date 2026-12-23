@@ -1,12 +1,14 @@
 import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
-import { formatDayMonth, t as tr, tn } from '../../../i18n';
+import { formatDayMonth, t as tr, tn, type MessageKey } from '../../../i18n';
+import { en } from '../../../i18n/messages';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
-import { parsePuzzleInput, retryDecision, playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
-import { planCause, planToday, requestWoodpecker, takeTodayFocus, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
+import { SessionReactions, sessionClosing, sessionOpening, toggleTrainingCoach, trainingCoachOn, trainingVoice, type SessionFacts, type TrainingEvent } from '../../../logic/puzzleCoach';
+import { parsePuzzleInput, retryDecision, retryPuzzle, playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { causeFacts, planCause, planToday, requestWoodpecker, takeTodayFocus, teachesTheme, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
 import { PracticeBoard } from '../practice/board';
@@ -36,6 +38,16 @@ function sessionRoute(exercises: TrainingExercise[]): string {
     `<li><strong>× ${count}</strong><span>${escapeHtml(title)}</span></li>`).join('');
 }
 
+/** Puzzles names only the themes it offers as a filter; Today can meet any of them. */
+function themeName(theme: string): string {
+  const key = `todayCoach.theme.${theme}`;
+  return key in en ? tr(key as MessageKey) : themeLabel(theme);
+}
+
+function themeNames(themes: readonly string[]): string {
+  return themes.filter(teachesTheme).slice(0, 2).map(themeName).join(' · ');
+}
+
 function mountToday(host: HTMLElement, deps: TrainSectionDeps): () => void {
   const view = new TodayView(host, deps);
   void view.load();
@@ -61,7 +73,19 @@ class TodayView {
   private solved = 0;
   private rates: ThemeSolveRate[] = [];
   private changes = new Map<string, { attempts: number; solved: number }>();
-  private returns: string[] = [];
+  private returns: { title: string; due: number }[] = [];
+  private facts: SessionFacts | undefined;
+  private reactions = new SessionReactions();
+  private coachLine = '';
+  /** When the current exercise is due again. */
+  private due: number | null = null;
+  /** Exercises that were answered right or wrong, right on the first try, and due ones still known. */
+  private tally = { answered: 0, right: 0, kept: 0 };
+  /** The prepared move of an answered repertoire position. */
+  private answer = '';
+  private solvedReview = false;
+  /** A puzzle solved already is being played again for fun: nothing more to say about it. */
+  private replaying = false;
   private learned: string[] = [];
 
   constructor(private readonly host: HTMLElement, private readonly deps: TrainSectionDeps) {
@@ -102,6 +126,11 @@ class TodayView {
         requestWoodpecker(Number(button.dataset['set']));
         this.deps.go({ name: 'train', section: 'woodpecker' });
         break;
+      case 'coach':
+        toggleTrainingCoach();
+        button.setAttribute('aria-pressed', String(trainingCoachOn()));
+        this.paintOpening();
+        break;
       case 'sounds':
         toggleSounds();
         button.setAttribute('aria-pressed', String(soundsOn()));
@@ -112,6 +141,7 @@ class TodayView {
           this.chess = new Chess(this.puzzle.fen);
           this.feedback = this.puzzle.message;
           this.attempted = false;
+          this.coachLine = '';
           this.paint();
           this.focusMove();
         }
@@ -144,6 +174,10 @@ class TodayView {
     this.learned = [];
     this.rates = [];
     this.finished = false;
+    this.facts = undefined;
+    this.reactions = new SessionReactions();
+    this.tally = { answered: 0, right: 0, kept: 0 };
+    this.deps.coach?.hide();
     if (this.focus?.cause !== undefined) return this.loadCause(this.focus);
     try {
       const plan = await planToday(this.deps.source, this.focus);
@@ -151,6 +185,7 @@ class TodayView {
       this.plan = plan;
       this.rates = plan.rates;
       this.streak = plan.streak;
+      this.facts = plan.exercises.length ? plan.coach : undefined;
       this.host.innerHTML = `<section class="training-today">
         <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.today.today')}</p>
         <h2 tabindex="-1">${this.focus ? escapeHtml(this.focus.title) : tr('laneE.mix')}</h2>
@@ -159,11 +194,13 @@ class TodayView {
         </div><div class="drill-actions">
         ${plan.exercises.length ? `<button class="btn-primary" data-today-action="start">${tn('training.today.start', plan.exercises.length)}</button>` : `<p>${tr('training.today.newRepertoireReviewsAndMistakePuzzles')}</p>`}
         </div></header>
+        ${this.coachHtml()}
         <div class="today-grid">
         <section class="practice-panel"><h3>${tr('laneE.route')}</h3>
         <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
         <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
-        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('laneE.sounds')}</button></div>
+        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('laneE.sounds')}</button>
+        <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button></div>
         </section><div>
         <dl class="training-counts practice-panel">
         <div><dt>${tr('training.today.repertoireMovesDue')}</dt><dd>${plan.reviewCount}</dd></div>
@@ -180,6 +217,7 @@ class TodayView {
         <div class="drill-actions"><a class="chip-btn" href="#/train/practice">${tr('training.today.manageRepertoireAndLessons')}</a>
         <a class="chip-btn" href="#/train/puzzles">${tr('training.today.findPuzzlesFromYourMistakes')}</a></div>
         </div></div></section>`;
+      this.paintOpening();
     } catch (error) {
       if (this.disposed) return;
       this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
@@ -190,8 +228,12 @@ class TodayView {
     const header = `<header><h2 tabindex="-1">${escapeHtml(focus.title)}</h2></header>`;
     const exits = `<div class="training-actions"><button class="chip-btn" data-today-action="reload">${tr('training.today.backToToday')}</button><a class="chip-btn" href="#/insights">${tr('nav.insights')}</a></div>`;
     try {
-      const drill = await planCause(this.deps.source, focus);
+      const [drill, rates] = await Promise.all([
+        planCause(this.deps.source, focus),
+        this.deps.source.puzzleThemeRates?.().catch(() => []) ?? [],
+      ]);
       if (this.disposed) return;
+      this.rates = rates;
       this.plan = drill ?? undefined;
       if (!drill) {
         this.host.innerHTML = `<section class="training-today">${header}<p role="status">${tr('training.today.causeUnsupported')}</p>${exits}</section>`;
@@ -200,9 +242,13 @@ class TodayView {
       const missing = drill.unavailable > 0
         ? `<p>${tn('training.today.causeUnavailable', drill.games, { value: drill.unavailable })}</p>` : '';
       const body = drill.exercises.length
-        ? `<p>${tn('training.today.causeReady', drill.exercises.length)}</p>${missing}<button class="btn-primary" data-today-action="start">${tn('training.today.start', drill.exercises.length)}</button>`
+        ? `<p>${tn('training.today.causeReady', drill.exercises.length)}</p>${missing}${this.coachHtml()}<button class="btn-primary" data-today-action="start">${tn('training.today.start', drill.exercises.length)}</button>`
         : `<p role="status">${tr('training.today.causeEmpty')}</p><p>${tr('training.today.causeEmptyHint')}</p>${missing}`;
       this.host.innerHTML = `<section class="training-today">${header}${body}${exits}</section>`;
+      if (drill.exercises.length) {
+        this.facts = causeFacts(drill.exercises);
+        this.paintOpening();
+      }
     } catch (error) {
       if (this.disposed) return;
       this.host.innerHTML = `<section class="training-today" role="alert">${header}<h3>${tr('training.today.todayCouldNotLoad')}</h3><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="retry">${tr('insights.tryAgain')}</button>${exits}</section>`;
@@ -214,9 +260,47 @@ class TodayView {
   }
 
   private schedule(title: string, due: number | null): void {
-    if (!due) return;
-    const value = formatDayMonth(due);
-    this.returns.push(`${title} · ${tr('laneE.returns', { value })}`);
+    this.due = due ?? null;
+    if (due) this.returns.push({ title, due });
+  }
+
+  private get voice() {
+    return trainingVoice(this.deps.getSettings?.());
+  }
+
+  /** Empty and hidden until the coach has something to say. */
+  private coachHtml(): string {
+    const avatar = this.deps.getSettings?.().coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : '';
+    return `<div class="today-coach" hidden>${avatar}<div><strong>${tr('settings.coach')}</strong><p role="status"></p></div></div>`;
+  }
+
+  private paintCoach(): void {
+    const card = this.host.querySelector<HTMLElement>('.today-coach');
+    const text = this.host.querySelector<HTMLElement>('.today-coach p');
+    if (!card || !text) return;
+    const line = trainingCoachOn() ? this.coachLine : '';
+    card.hidden = !line;
+    // Only a new line is written, so a screen reader hears each one once.
+    if (text.textContent !== line) text.textContent = line;
+  }
+
+  private paintOpening(): void {
+    this.coachLine = this.facts ? sessionOpening(this.facts, this.voice, themeName) : '';
+    this.paintCoach();
+  }
+
+  private react(event: TrainingEvent): void {
+    if (this.replaying) return;
+    const idea = this.puzzle ? themeNames(this.puzzle.puzzle.themes) : '';
+    this.coachLine = this.reactions.next(event, this.voice, idea, this.due);
+  }
+
+  /** One exercise with a right and a wrong answer, counted once. */
+  private count(right: boolean, due: boolean): void {
+    this.tally.answered++;
+    if (!right) return;
+    this.tally.right++;
+    if (due) this.tally.kept++;
   }
 
   private async record(state: PuzzleSolveState): Promise<void> {
@@ -227,28 +311,54 @@ class TodayView {
     puzzleTone(solved);
     this.streak = solved ? this.streak + 1 : 0;
     if (solved) this.solved++;
-    for (const theme of state.puzzle.themes) {
+    this.count(solved, this.exercise?.kind === 'puzzle' && this.exercise.reason === 'due');
+    for (const theme of state.puzzle.themes.filter(teachesTheme)) {
       const row = this.changes.get(theme) ?? { attempts: 0, solved: 0 };
       row.attempts++;
       if (solved) row.solved++;
       this.changes.set(theme, row);
     }
-    const label = state.puzzle.themes.slice(0, 2).map(themeLabel).join(' · ') || exerciseTitle(this.exercise!);
+    const label = themeNames(state.puzzle.themes) || exerciseTitle(this.exercise!);
     this.schedule(label, result.due_at);
   }
 
-  private recap(): string {
-    const themes = [...this.changes].map(([key, delta]) => {
-      const previous = this.rates.find(row => row.theme === key);
-      const before = previous ? Math.round(previous.rate * 100) + '%' : tr('laneE.first');
-      const after = Math.round(100 * ((previous?.solved ?? 0) + delta.solved) / ((previous?.attempts ?? 0) + delta.attempts));
-      return `<li>${escapeHtml(themeLabel(key))} · ${before} → ${after}% (${delta.solved}/${delta.attempts})</li>`;
+  /** Every theme of the session, with its solve rate before and after in percent. */
+  private themeChanges() {
+    return [...this.changes].map(([theme, delta]) => {
+      const previous = this.rates.find(row => row.theme === theme);
+      return {
+        theme, delta,
+        before: previous ? Math.round(previous.rate * 100) : null,
+        after: Math.round(100 * ((previous?.solved ?? 0) + delta.solved) / ((previous?.attempts ?? 0) + delta.attempts)),
+      };
     });
-    const list = (items: string[]) => items.map(item => `<li>${escapeHtml(item)}</li>`).join('');
-    return `<p>${tr('laneE.solved', { value: this.solved })}</p>
-      <ul>${list(this.learned)}</ul>
-      ${themes.length ? `<h3>${tr('laneE.themes')}</h3><ul>${themes.join('')}</ul>` : ''}
-      ${this.returns.length ? `<h3>${tr('laneE.next')}</h3><ul>${list(this.returns)}</ul>` : ''}`;
+  }
+
+  private closing(): string {
+    const improved = this.themeChanges()
+      .flatMap(({ theme, before, after }) => before !== null && after > before ? [{ theme, before, after }] : [])
+      .sort((a, b) => (b.after - b.before) - (a.after - a.before))[0];
+    return sessionClosing({
+      exercises: this.index, attempted: this.completed, ...this.tally,
+      returns: this.returns.map(item => item.due), ...(improved ? { improved } : {}),
+    }, this.voice, themeName);
+  }
+
+  private recap(): string {
+    const card = (title: string, rows: string[]) => rows.length
+      ? `<section class="practice-panel"><h3>${title}</h3><ul>${rows.map(row => `<li>${row}</li>`).join('')}</ul></section>` : '';
+    const row = (label: string, value: string) => `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`;
+    return `<div class="today-recap">
+      ${card(tr('todayCoach.result'), [
+        escapeHtml(tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })),
+        escapeHtml(tr('laneE.solved', { value: this.solved })),
+      ])}
+      ${card(tr('todayCoach.practised'), this.learned.map(item => escapeHtml(item)))}
+      ${card(tr('laneE.themes'), this.themeChanges().map(({ theme, delta, before, after }) =>
+        row(themeName(theme), `${before === null ? tr('laneE.first') : `${before}%`} → ${after}% (${delta.solved}/${delta.attempts})`)))}
+      ${card(tr('laneE.next'), [...this.returns].sort((a, b) => a.due - b.due)
+        .map(({ title, due }) => row(title, formatDayMonth(due))))}
+    </div>`;
   }
 
   private async startExercise(): Promise<void> {
@@ -260,16 +370,26 @@ class TodayView {
     this.recorded = false;
     this.feedback = '';
     this.attempted = false;
+    this.coachLine = '';
+    this.due = null;
+    this.answer = '';
+    this.replaying = false;
+    this.deps.coach?.hide();
     const exercise = this.exercise;
     if (!exercise) {
       this.finished = true;
-      this.host.innerHTML = `<section class="training-today"><h2 tabindex="-1">${tr('training.today.sessionComplete')}</h2><p>${tr('training.today.attemptedOfExercises', { value: this.completed, value2: this.index })}</p>${this.recap()}<button class="btn-primary" data-today-action="reload">${tr('training.today.backToToday')}</button></section>`;
+      this.host.innerHTML = `<section class="training-today"><header class="practice-home-head"><div><p class="practice-kicker">${tr('training.today.today')}</p>
+        <h2 tabindex="-1">${tr('training.today.sessionComplete')}</h2></div>
+        <div class="drill-actions"><button class="btn-primary" data-today-action="reload">${tr('training.today.backToToday')}</button></div></header>
+        ${this.coachHtml()}${this.recap()}</section>`;
+      this.coachLine = this.closing();
+      this.paintCoach();
       this.host.querySelector<HTMLElement>('h2')?.focus?.();
       return;
     }
     this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><progress aria-label="${tr('laneE.route')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.today.trainingChessboard')}"></div>
-        <aside class="practice-coach"><p class="practice-kicker">${escapeHtml(reason(exercise))}</p><p class="today-combo"></p><p class="training-instruction"></p><p class="training-feedback" role="status"></p><div class="training-actions"></div></aside></div></section>`;
+        <aside class="practice-coach"><p class="practice-kicker">${escapeHtml(reason(exercise))}</p><p class="today-combo"></p><p class="training-instruction"></p><p class="training-feedback" role="status"></p>${this.coachHtml()}<div class="training-actions"></div></aside></div></section>`;
     this.host.querySelector<HTMLElement>('h2')?.focus?.();
     await this.run(async () => {
       switch (exercise.kind) {
@@ -322,6 +442,10 @@ class TodayView {
       const review = match ?? exercise.reviews[0]!;
       const schedule = await this.deps.source.practiceReviewMove(exercise.repertoire.id, review.fen, review.uci, !!match);
       this.schedule(exercise.repertoire.name, schedule.due_at);
+      this.count(!!match, true);
+      this.answer = review.uci;
+      this.solvedReview = !!match;
+      this.react(match ? 'solved' : 'shown');
       const answer = playUci(review.fen, review.uci);
       this.learned.push(exercise.repertoire.name + ' · ' + (match ? move.move.san : answer?.move.san ?? review.uci));
       this.chess = (match ? move : answer)?.chess ?? this.chess;
@@ -330,9 +454,11 @@ class TodayView {
     } else if (this.puzzle) {
       const next = playPuzzleMove(this.puzzle, uci);
       if (next.status !== 'active') {
+        const first = !this.recorded;
         await this.record(next);
         this.attempted = true;
-      }
+        this.react(next.status === 'failed' ? 'missed' : first ? 'solved' : 'retried');
+      } else this.coachLine = '';
       this.puzzle = next;
       this.chess = new Chess(next.status === 'failed' ? next.played.at(-1)?.after ?? next.fen : next.fen);
       this.feedback = next.message;
@@ -349,6 +475,9 @@ class TodayView {
     await this.practice.finish();
     this.feedback = this.practice.feedback;
     this.learned.push(exerciseTitle(this.exercise!) + ' · ' + this.feedback);
+    // Only a lesson has a goal to meet. A freely played position is neither right nor wrong.
+    if (this.practice.lesson) this.count(this.practice.succeeded, false);
+    this.react('played');
     this.attempted = true;
   }
 
@@ -360,6 +489,45 @@ class TodayView {
     this.chess = new Chess(next.fen);
     this.feedback = next.played.map(step => step.san).join(' ');
     this.attempted = true;
+    this.react('shown');
+  }
+
+  /** Ask Coach joins once nothing is left to give away; a failed puzzle can still be retried. */
+  private paintAskCoach(): void {
+    const { coach } = this.deps;
+    const { exercise, puzzle, practice } = this;
+    if (!coach) return;
+    if (!exercise || this.busy || !this.attempted || !trainingCoachOn() || puzzle?.status === 'failed') coach.hide();
+    else if (puzzle) {
+      const { puzzle: { id, moves, origin }, startFen, setupMove, status } = puzzle;
+      coach.show({
+        key: `puzzle:${id}`,
+        fen: startFen,
+        solution: setupMove ? moves.slice(1) : moves,
+        solved: status === 'solved',
+        gameId: origin?.game_id ?? null,
+        ply: origin?.ply ?? null,
+        again: () => this.replay(),
+      });
+    } else if (exercise.kind === 'repertoire') {
+      const { fen } = exercise.reviews[0]!;
+      coach.show({ key: `repertoire:${exercise.repertoire.id}:${fen}`, fen, solution: [this.answer], solved: this.solvedReview });
+    } else if (practice?.review) {
+      coach.show({ key: `practice:${practice.review.game_id}`, fen: practice.initialFen, solution: [], solved: true });
+    }
+  }
+
+  /** Play a finished puzzle again. The first attempt stays the one that counts. */
+  private replay(): void {
+    if (!this.puzzle || this.busy) return;
+    this.replaying ||= this.puzzle.status === 'solved';
+    this.puzzle = retryPuzzle(this.puzzle);
+    this.chess = new Chess(this.puzzle.fen);
+    this.feedback = this.puzzle.message;
+    this.attempted = false;
+    this.coachLine = '';
+    this.paint();
+    this.focusMove();
   }
 
   private paint(): void {
@@ -370,6 +538,8 @@ class TodayView {
     const instruction = this.host.querySelector<HTMLElement>('.training-instruction');
     if (!exercise || !feedback || !actions || !instruction) return;
     feedback.textContent = this.feedback;
+    this.paintCoach();
+    this.paintAskCoach();
     const { practice, chess, puzzle } = this;
     const combo = this.host.querySelector<HTMLElement>('.today-combo');
     if (combo && puzzle) combo.textContent = comboLabel(this.streak);

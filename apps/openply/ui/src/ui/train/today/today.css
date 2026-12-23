@@ -34,7 +34,28 @@
 .training-actions form { flex: 1 0 100%; }
 .training-today .practice-board { max-width: calc(100dvh - 260px); }
 .training-today .practice-coach p { margin-bottom: var(--sp-3); }
+/* The coach's word on the session: before, during and after. */
+.today-coach {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-3) var(--sp-4);
+  margin-bottom: var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--surface-3);
+}
+.today-coach[hidden] { display: none; }
+.today-coach strong { color: var(--primary-text); font-size: var(--fs-sm); }
+.today-coach p, .training-today .practice-coach .today-coach p { margin: 0; max-width: 70ch; }
+.today-recap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--sp-4); align-items: start; }
+.today-recap .practice-panel { margin: 0; }
+.today-recap ul { list-style: none; padding: 0; margin: 0; }
+.today-recap li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); padding-block: var(--sp-2); }
+.today-recap li + li { border-top: 1px solid var(--border); }
+.today-recap li strong { font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
+  .today-coach { padding: var(--sp-2) var(--sp-3); }
+
   .training-today { padding: var(--sp-3); }
   .today-grid { display: block; }
   .training-today .practice-panel { padding: var(--sp-3); }
