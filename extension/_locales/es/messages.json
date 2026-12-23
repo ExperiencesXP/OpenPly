@@ -1,0 +1,131 @@
+{
+  "name": {
+    "message": "OpenPly"
+  },
+  "description": {
+    "message": "Envía tus partidas terminadas de Chess.com y Lichess a OpenPly en este ordenador y abre sus análisis."
+  },
+  "checking": {
+    "message": "Comprobando…"
+  },
+  "connected": {
+    "message": "Conectado a OpenPly en este ordenador."
+  },
+  "retry": {
+    "message": "Reintentar"
+  },
+  "open": {
+    "message": "Abrir en OpenPly"
+  },
+  "send": {
+    "message": "Enviar a OpenPly"
+  },
+  "no_game_title": {
+    "message": "No hay ninguna partida en esta página"
+  },
+  "no_game_text": {
+    "message": "Abre una partida terminada en Chess.com o Lichess y vuelve a pulsar este botón."
+  },
+  "page_unfinished_title": {
+    "message": "Esta partida aún no tiene resultado"
+  },
+  "page_unfinished_text": {
+    "message": "OpenPly solo mira partidas terminadas. Vuelve cuando esta haya acabado."
+  },
+  "page_variant_title": {
+    "message": "Es una variante de ajedrez"
+  },
+  "page_variant_text": {
+    "message": "OpenPly solo analiza ajedrez estándar."
+  },
+  "page_missing_title": {
+    "message": "Partida no encontrada"
+  },
+  "page_missing_text": {
+    "message": "El sitio no tiene un registro público de esta partida."
+  },
+  "page_unreadable_title": {
+    "message": "No se pudo leer esta partida"
+  },
+  "page_unreadable_text": {
+    "message": "El sitio respondió de una forma que esta versión no entiende. Aún puedes importar la partida en OpenPly."
+  },
+  "page_failed_title": {
+    "message": "El sitio no respondió"
+  },
+  "page_failed_text": {
+    "message": "Recarga la página e inténtalo de nuevo. ($1)"
+  },
+  "state_not_archived_title": {
+    "message": "Terminada, no está en OpenPly"
+  },
+  "state_not_archived_text": {
+    "message": "Envíala para guardarla y analizarla allí."
+  },
+  "state_archived_title": {
+    "message": "En OpenPly"
+  },
+  "state_archived_text": {
+    "message": "Aún sin analizar."
+  },
+  "state_queued_title": {
+    "message": "En OpenPly"
+  },
+  "state_queued_text": {
+    "message": "El análisis está en marcha."
+  },
+  "state_review_ready_title": {
+    "message": "Analizada en OpenPly"
+  },
+  "state_review_ready_text": {
+    "message": "El análisis está listo."
+  },
+  "error_not_registered_title": {
+    "message": "OpenPly no está conectado"
+  },
+  "error_not_registered_text": {
+    "message": "En OpenPly, abre Ajustes, Ply Link, y pulsa Instalar o Reparar para este navegador. Después, inténtalo de nuevo."
+  },
+  "error_forbidden_title": {
+    "message": "OpenPly no reconoce esta extensión"
+  },
+  "error_forbidden_text": {
+    "message": "En OpenPly, abre Ajustes, Ply Link, y pulsa Reparar para este navegador. Si no ayuda, esta copia de la extensión tiene otro ID."
+  },
+  "error_stopped_title": {
+    "message": "OpenPly dejó de responder"
+  },
+  "error_stopped_text": {
+    "message": "Usa la comprobación de conexión de OpenPly en Ajustes, Ply Link. ($1)"
+  },
+  "error_silent_title": {
+    "message": "OpenPly no respondió"
+  },
+  "error_silent_text": {
+    "message": "Puede que esté ocupado. Inténtalo de nuevo o usa la comprobación de conexión en Ajustes, Ply Link."
+  },
+  "error_outdated_title": {
+    "message": "OpenPly necesita una actualización"
+  },
+  "error_outdated_text": {
+    "message": "Esta extensión necesita una versión más reciente de OpenPly."
+  },
+  "error_archive_title": {
+    "message": "OpenPly no pudo abrir su biblioteca"
+  },
+  "error_archive_text": {
+    "message": "Inicia OpenPly una vez y comprueba que tus partidas están ahí. Después, inténtalo de nuevo."
+  },
+  "error_refused_title": {
+    "message": "OpenPly no pudo hacerlo"
+  },
+  "error_refused_text": {
+    "message": "$1"
+  },
+  "error_unexpected_title": {
+    "message": "Algo salió mal"
+  },
+  "error_unexpected_text": {
+    "message": "$1"
+  }
+}
