@@ -18,16 +18,20 @@
 //! * [`backend`] — the shipped backend (archive, engines, sealed store, deep links).
 //! * [`manifest`] — host registration for Firefox and the Chromium family (Chrome, Edge, Brave,
 //!   Chromium): `openply_link`, plus the `openskak_desktop` alias.
+//! * [`host`] — running as the host, from `openply-link` or from the desktop app.
+//! * [`check`] — the connection check behind Settings.
 //! * [`deep_link`] — `openply://` validation and launching.
 //! * [`queue_marker`] — the app's analysis-queue snapshot, read for `game.status`.
 //! * [`finished`] — `archive.add` entries turned into archive records.
 //! * [`fake`] — an in-memory backend for tests and the golden transcripts.
 
 pub mod backend;
+pub mod check;
 pub mod deep_link;
 pub mod fake;
 pub mod finished;
 pub mod framing;
+pub mod host;
 pub mod manifest;
 pub mod protocol;
 pub mod queue_marker;
