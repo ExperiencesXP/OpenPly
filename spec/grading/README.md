@@ -90,6 +90,17 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
 
+### Material in lost positions in `openply-grading-17`
+
+Below 0.05 classifier EP, a loss of two or more material units can turn a
+small loss into a Mistake. Compare the played line with the saved best
+line from the same board, using the existing seven-ply material window
+for each. When the best line also sheds at least as much, set the cost
+for this penalty to zero and keep the ordinary band. A missing best
+continuation cannot waive the penalty. A best line that loses less leaves
+the full penalty in place. The [paired trials](../../docs/grading-17-trials.md)
+show where the rule helps and where it misses real Mistakes.
+
 ### Great eligibility in `openply-grading-17`
 
 Set `other_king_reply` if a legal king move other than the move under review exists

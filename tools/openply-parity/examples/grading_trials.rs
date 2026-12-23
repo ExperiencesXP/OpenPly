@@ -78,20 +78,32 @@ fn replay(case: Case) {
     .unwrap();
     assert_eq!(case.labels.len(), analysis.plies.len());
     for (i, p) in analysis.plies.iter().enumerate() {
-        let f = &facts[i];
+        // Reconstruct the pre-trial cost from the played line alone. The
+        // production grader now discounts material shared with the best line.
+        let mut original = facts[i].clone();
+        if original.ep_before < tuning.shed_max_ep
+            && original.material_lost == Some(0)
+            && let Some(reply) = case.evals.positions[i + 1].best()
+        {
+            let mut pv = vec![p.uci.clone()];
+            pv.extend_from_slice(&reply.pv);
+            original.material_lost = material::shed(&position(&case, i), &pv);
+        }
+        let f = &original;
         let root = &case.evals.positions[i];
         let classify =
             |candidate: MoveFacts| classify_with_root(&candidate, &tuning, root, &p.uci).class;
-        let mut threat = p.class;
-        let mut shared = p.class;
-        let mut damage = p.class;
+        let baseline = classify(original.clone());
+        let mut threat = baseline;
+        let mut shared = baseline;
+        let mut damage = baseline;
         if let Some(material) = ignored(&case, i, f) {
             threat = classify(MoveFacts {
                 sacrificed_material: material,
                 ..f.clone()
             });
         }
-        if p.class == MoveClass::Mistake
+        if baseline == MoveClass::Mistake
             && f.ep_before < tuning.shed_max_ep
             && let Some(lost) = f.material_lost
             && lost > 0
@@ -103,7 +115,7 @@ fn replay(case: Case) {
                 ..f.clone()
             });
         }
-        if p.class == MoveClass::Miss
+        if baseline == MoveClass::Miss
             && let Some(best) = root.best()
             && let Some(reply) = case.evals.positions[i + 1].best()
             && let [take, answer, ..] = reply.pv.as_slice()
@@ -119,12 +131,13 @@ fn replay(case: Case) {
                 });
             }
         }
+        assert_eq!(shared, p.class, "{} ply {}", case.name, p.ply);
         println!(
             "{},{},{},{},{},{},{}",
             case.name,
             p.ply,
             case.labels[&usize::from(p.ply)],
-            p.class.id(),
+            baseline.id(),
             threat.id(),
             shared.id(),
             damage.id()
