@@ -22,6 +22,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Calculation totals from before are kept and marked as undated. Deleting a game deletes its results.
 - **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
   panels around it, in Review, Analysis and Insights.
+- **Ask Coach in more places:** It is now in Train once an exercise is finished, in the game summary and
+  in the key-moments guide. It suggests questions, says which move or game an answer is about, and
+  offers to show the line, retry, train the position or open the game.
+- **Notes in your model's words:** An opt-in setting lets your model reword the coach's notes. The
+  built-in note stays if the model is slow, fails or names a move that does not check out.
+- **Coach AI setup:** Settings can find Ollama on this computer and test the connection.
 - **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
   Insights now open games. Where the report does not say which games a chart counted, it offers your
   least accurate games and says so.
@@ -57,6 +63,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
   theory in the opening, middlegame plans until the endgame, endgame technique after that.
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
+- **Ask Coach in Spanish and German:** Ask Coach and its settings are translated, and its errors say what
+  to do. It is hidden while you retry or guess a move in Review.
 - **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
   positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
 - **Insights:** It now opens on up to three things to work on and whether you are improving. Openings,
@@ -64,6 +72,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Ask Coach answers:** An answer that arrives after you opened another game no longer appears in that
+  game.
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
   it highlighted instead of Updates, including after the window is resized.
 - **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.

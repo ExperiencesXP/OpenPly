@@ -84,7 +84,7 @@ not use it") and always sounds the same.
 **Done when** the same game reads clearly differently under each personality, and every claim still
 comes from the analysis.
 
-## Lane C: the AI coach everywhere
+## Lane C: the AI coach everywhere (merged)
 
 **Owns:** `src-tauri/src/coach_ai.rs`, `crates/openply-coach/src/grounding*`, `ui/src/ui/coachChat.ts`,
 `ui/src/logic/coachChat.ts`, `ui/src/ui/coachAiSettings.ts`, and the places where these are mounted.
