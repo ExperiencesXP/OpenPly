@@ -62,7 +62,7 @@ export function messageHtml(m: CoachChatMessage, msgIndex: number, chips: boolea
   if (m.role === 'user') return `<li class="cc-msg is-user"><p><b>${escapeHtml(tr('coachChat.you'))}</b> ${escapeHtml(m.text)}</p></li>`;
   const body = m.builtIn
     // Moves light up on the board only where the card is beside it.
-    ? inline ? spansToHtml(m.builtIn.reply.answer, m.builtIn.cls, settings) : escapeHtml(spansToPlain(m.builtIn.reply.answer, m.builtIn.cls, settings))
+    ? inline || m.builtIn.reply.answer.every((span) => span.kind === 'text') ? spansToHtml(m.builtIn.reply.answer, m.builtIn.cls, settings) : escapeHtml(spansToPlain(m.builtIn.reply.answer, m.builtIn.cls, settings))
     : (m.segments ?? [{ kind: 'text', text: m.text }]).map((seg, i) => segmentHtml(seg, i, msgIndex, chips)).join('');
   const about = m.about && !(inline && m.about.key === now?.key) ? aboutHtml(m.about, msgIndex, now) : '';
   const meta = [whoHtml(m), about].filter(Boolean).join(' ');
@@ -337,6 +337,10 @@ export class CoachChatDrawer {
   private paintProvider(): void {
     if (!this.settings) return;
     const provider = this.toggleBtn.querySelector('.cc-provider') as HTMLElement;
+    if (!coachAiConfigured(this.settings)) {
+      provider.textContent = '';
+      return;
+    }
     // With a picker the model is shown there; the label then only names a local model's host.
     provider.textContent = this.modelSelect.hidden
       ? coachAiProviderLabel(this.settings, this.model)

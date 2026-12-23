@@ -63,10 +63,15 @@ function pick(r: InsightsReport, state: CoachChatState, question: string, view: 
   return tellBuiltIn(now.state, reply!, text(reply), 'best', now.shown.about!);
 }
 
+/** The answer to one question about the first finding of the view. */
+const about = (r: InsightsReport, question: string, voice: Parameters<typeof insightsReplies>[2] = NORMAL, view: InsightsViewName = 'overview') => {
+  const [first] = insightsReplies(r, view, voice);
+  return find(insightsReplies(r, view, voice, first!.subject), question);
+};
+
 const numbers = (s: string): string[] => s.replace(/\u2212/g, '-').match(/\d+(?:[.,]\d+)*/g) ?? [];
 
 describe('every number comes from the report', () => {
-  const walk = (list: BuiltInReply[]): BuiltInReply[] => list.flatMap((x) => [x, ...walk(x.next ?? [])]);
   // What the coach's own wording says without looking it up: the size of the accuracy windows, the
   // 95% interval and the age at which a finding counts as old. All three are fixed in the report's code.
   const FIXED = ['20', '95', '90'];
@@ -76,12 +81,12 @@ describe('every number comes from the report', () => {
         const r = report(n, mode);
         for (const persona of COACH_PERSONAS) for (const detail of ['brief', 'normal', 'detailed'] as const) for (const view of INSIGHTS_VIEWS) {
           for (const subject of [undefined, ...r.claims.map((c) => c.id)]) {
-            for (const reply of walk(insightsReplies(r, view, { persona, detail }, subject))) {
-              const about = r.claims.filter((c) => reply.basis!.includes(JSON.stringify(c.id)));
+            for (const reply of insightsReplies(r, view, { persona, detail }, subject)) {
+              const used = r.claims.filter((c) => reply.basis!.includes(JSON.stringify(c.id)));
               const known = new Set([
                 ...FIXED, String(r.games_analysed), String(Math.max(0, r.min_established_n - r.games_analysed)),
                 ...(['recent_accuracy', 'previous_accuracy'] as const).map((k) => r.summary[k]?.toFixed(1) ?? ''),
-                ...about.flatMap((c) => [
+                ...used.flatMap((c) => [
                   c.title, c.body, c.action, String(c.n), String(c.needs_more), String(c.game_ids.length),
                   formatEffect(c), formatInterval(c) ?? '', formatImpact(c.impact?.rating_points) ?? '',
                 ].flatMap(numbers)),
@@ -113,27 +118,27 @@ describe('what the coach claims about a finding', () => {
     const weak = claim({ status: 'emerging', n: 9, needs_more: 11 });
     const r = withClaims([weak]);
     for (const persona of COACH_PERSONAS) for (const detail of ['brief', 'normal', 'detailed'] as const) {
-      const first = insightsReplies(r, 'overview', { persona, detail })[0]!;
-      expect(text(first)).toContain('only an early sign');
-      expect(text(find(first.next, 'why'))).toContain('only an early sign');
-      expect(text(find(first.next, 'train'))).toContain('only an early sign');
-      expect(text(find(first.next, 'sure'))).toContain('Not sure yet. Data behind it: 9 games.');
-      expect(text(find(first.next, 'sure'))).toContain('11 games');
+      const voice = { persona, detail };
+      expect(text(insightsReplies(r, 'overview', voice)[0])).toContain('only an early sign');
+      expect(text(about(r, 'why', voice))).toContain('only an early sign');
+      expect(text(about(r, 'train', voice))).toContain('only an early sign');
+      expect(text(about(r, 'sure', voice))).toContain('Not sure yet. Data behind it: 9 games.');
+      expect(text(about(r, 'sure', voice))).toContain('11 games');
     }
-    const firm = insightsReplies(withClaims([claim({})]), 'overview', FULL)[0]!;
-    expect(text(firm)).not.toContain('early sign');
-    expect(text(find(firm.next, 'sure'))).toMatch(/^Fairly sure\. Data behind it: 41 games\..*check against chance/);
+    const firm = withClaims([claim({})]);
+    expect(text(insightsReplies(firm, 'overview', FULL)[0])).not.toContain('early sign');
+    expect(text(about(firm, 'sure', FULL))).toMatch(/^Fairly sure\. Data behind it: 41 games\..*check against chance/);
   });
 
   it('asks for more games when there are moves enough but from too few games', () => {
     const r = withClaims([claim({ status: 'emerging', n: 240, n_unit: 'moves', needs_more: 8 })]);
-    expect(text(find(insightsReplies(r, 'overview', NORMAL)[0]!.next, 'sure'))).toContain('Data behind it: 240 moves.');
-    expect(text(find(insightsReplies(r, 'overview', NORMAL)[0]!.next, 'sure'))).toMatch(/established: 8 games\.$/);
+    expect(text(about(r, 'sure', NORMAL))).toContain('Data behind it: 240 moves.');
+    expect(text(about(r, 'sure', NORMAL))).toMatch(/established: 8 games\.$/);
   });
 
   it('does not call a counted value a tested one', () => {
     const r = withClaims([claim({ basis: 'descriptive', unit: 'share', effect: 0.42, ci_low: 0.36, ci_high: 0.48, q_value: null })]);
-    const sure = text(find(insightsReplies(r, 'overview', FULL)[0]!.next, 'sure'));
+    const sure = text(about(r, 'sure', FULL));
     expect(sure).toContain('has not tested');
     expect(sure).not.toContain('chance');
     expect(sure).toContain('42%');
@@ -152,14 +157,13 @@ describe('what the coach claims about a finding', () => {
 
   it('never says a weakness is improving unless the report resolved it', () => {
     const open = withClaims([claim({})]);
-    expect(text(find(insightsReplies(open, 'overview', NORMAL)[0]!.next, 'better'))).toMatch(/^Not as far as the report can see/);
+    expect(text(about(open, 'better', NORMAL))).toMatch(/^Not as far as the report can see/);
     const counted = withClaims([claim({ basis: 'descriptive' })]);
-    expect(text(find(insightsReplies(counted, 'overview', NORMAL)[0]!.next, 'better'))).toMatch(/can’t say/);
+    expect(text(about(counted, 'better', NORMAL))).toMatch(/can’t say/);
     const closed = withClaims([claim({ status: 'resolved', impact: null, action: '' })]);
-    const talk = insightsReplies(closed, 'tactics', NORMAL)[0]!;
-    expect(text(talk)).toContain('the gap has closed');
-    expect(text(find(talk.next, 'better'))).toMatch(/^Yes\./);
-    expect(find(talk.next, 'train')).toBeUndefined();
+    expect(text(insightsReplies(closed, 'tactics', NORMAL)[0])).toContain('the gap has closed');
+    expect(text(about(closed, 'better', NORMAL, 'tactics'))).toMatch(/^Yes\./);
+    expect(about(closed, 'train', NORMAL, 'tactics')).toBeUndefined();
   });
 
   it('compares accuracy without overstating it', () => {
@@ -213,7 +217,7 @@ describe('the conversation', () => {
     const r = report(60);
     const top = r.claims.find((c) => c.id === r.focus[0]!.claim_id)!;
     let chat = pick(r, emptyCoachChat(), 'first');
-    expect(screen(r, chat).offers.map((o) => o.question)).toEqual(['why', 'games', 'sure']);
+    expect(screen(r, chat).offers.map((o) => o.question)).toEqual(['why', 'games', 'after']);
     chat = pick(r, chat, 'games');
     expect(screen(r, chat).shown.actions).toEqual(top.example_ids.slice(0, 3).map((id) => ({ kind: 'game', gameId: id, label: briefLabel(r.games[id], id) })));
     for (const id of top.example_ids.slice(0, 3)) expect(chat.messages.at(-1)!.text).toContain(briefLabel(r.games[id], id));
@@ -246,7 +250,7 @@ describe('the conversation', () => {
     expect(now.state.messages.map((m) => !!m.stale)).toEqual([true, true, true, true]);
     expect(now.shown.actions).toEqual([]);
     expect(chatHistory(now.state)).toEqual([]);
-    expect(now.offers.some((o) => o.question === 'sure' && text(o).includes('12 games'))).toBe(true);
+    expect(pick(later, now.state, 'sure').messages.at(-1)!.text).toContain('Data behind it: 12 games.');
     // Back to what it was: the answer stands again.
     expect(insightsTalk(now.state, r, ALL).messages.some((m) => m.stale)).toBe(false);
   });
@@ -269,10 +273,9 @@ describe('the conversation', () => {
   it('speaks the language of the interface', () => {
     const r = withClaims([claim({})]);
     setLanguage('de');
-    const [first] = insightsReplies(r, 'overview', NORMAL);
-    expect(first!.ask).toBe('Woran sollte ich zuerst arbeiten?');
-    expect(text(find(first!.next, 'sure'))).toContain('41 Partien');
+    expect(insightsReplies(r, 'overview', NORMAL)[0]!.ask).toBe('Woran sollte ich zuerst arbeiten?');
+    expect(text(about(r, 'sure'))).toContain('41 Partien');
     setLanguage('es');
-    expect(text(find(insightsReplies(r, 'overview', NORMAL)[0]!.next, 'sure'))).toContain('41 partidas');
+    expect(text(about(r, 'sure'))).toContain('41 partidas');
   });
 });

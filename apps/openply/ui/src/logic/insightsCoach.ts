@@ -216,7 +216,7 @@ function parts(talk: Talk, c: Claim): BuiltInReply[] {
   });
 }
 
-/** Put a finding on the table; the questions about it follow. */
+/** Put a finding on the table: from here on the questions are about it (see `insightsReplies`). */
 function present(talk: Talk, question: 'first' | 'stands' | 'after' | 'well', c: Claim): BuiltInReply {
   const title = findingTitle(c);
   const lead = question === 'first' || question === 'well'
@@ -225,7 +225,6 @@ function present(talk: Talk, question: 'first' | 'stands' | 'after' | 'well', c:
   const answer = compose(talk, [lead, caveat(c)], [findingBody(c), impactText(c)]);
   return reply(talk, question, `insightsCoach.ask.${question}`, answer, [...(question === 'first' || question === 'after' ? ['@focus'] : []), c.id], {
     subject: c.id,
-    next: parts(talk, c),
     ...(canTrain(c) ? { train: c.id } : {}),
   });
 }
@@ -255,26 +254,25 @@ function progress(talk: Talk): BuiltInReply | null {
 
 /**
  * What the reader can ask on one view of the report. `subject` is the finding the conversation is
- * on: the questions about it and the one for the next finding come first.
+ * on. The questions about it are the follow-ups, and every third place leads on to something else.
  */
 export function insightsReplies(r: InsightsReport, view: InsightsViewName, voice: TrainingVoice, subject?: string): BuiltInReply[] {
   const talk = { r, voice };
   const items = agenda(r, view);
-  const out: (BuiltInReply | null)[] = [];
+  const [first] = items;
   const open = subject ? r.claims.find((c) => c.id === subject) : undefined;
-  if (open) {
-    out.push(...parts(talk, open));
-    const at = items.indexOf(open);
-    const following = at < 0 ? undefined : items[at + 1];
-    if (following) out.push(present(talk, 'after', following));
-  }
-  const first = items[0];
+  const following = open && items[items.indexOf(open) + 1];
   const top = first ? present(talk, view === 'overview' ? 'first' : 'stands', first) : view === 'overview' ? nothingFirst(talk) : null;
   const strong = strength(r, view);
   const well = strong && strong !== first ? present(talk, 'well', strong) : null;
   const trend = view === 'overview' || view === 'progress' ? progress(talk) : null;
-  out.push(...(view === 'progress' ? [trend, top, well] : [top, well, trend]));
-  return out.filter((x) => x !== null);
+  const after = following && following !== first ? present(talk, 'after', following) : null;
+  const other = [after, ...(view === 'progress' ? [trend, top, well] : [top, well, trend])].filter((x) => x != null);
+  if (!open) return other;
+  const own = parts(talk, open);
+  const out: BuiltInReply[] = [];
+  while (own.length || other.length) out.push(...own.splice(0, 2), ...other.splice(0, 1));
+  return out;
 }
 
 /* ------------------------------------------------------------- the conversation around it */
