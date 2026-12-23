@@ -28,6 +28,7 @@ import { openLineStudy } from './lineStudy';
 import { CoachCard } from './coach';
 import { CoachChatDrawer } from './coachChat';
 import { coachAiConfigured } from '../logic/coachChat';
+import { NoteRewriter } from '../state/noteRewriter';
 import { coachMayAnswer, reviewCoachView } from '../state/coachContext';
 import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
@@ -263,6 +264,8 @@ export class ReviewApp {
 
     this.bindEvents();
     this.store.subscribe((s) => this.render(s));
+    const rewriter = new NoteRewriter(this.store, this.source);
+    this.store.subscribe((s) => rewriter.follow(this.active ? s : null));
     bindLabels(this.host, () => this.render(this.store.state));
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.host);
@@ -805,6 +808,9 @@ export class ReviewApp {
         break;
       case 'openGuide': ctl.openGuide(); break;
       case 'closeGuide': ctl.closeGuide(); break;
+      case 'toggleRichNote':
+        this.store.set({ richNotesHidden: !this.store.state.richNotesHidden });
+        break;
       case 'guideAskCoach':
         ctl.toggleCoachChat(true);
         this.coachChat.focus();

@@ -1,7 +1,9 @@
+import type { AppSource, CoachConnectionTest } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
-import { coachAiConfigured, coachAiDefaultModel, coachAiPinned, DEFAULT_LOCAL_MODEL } from '../logic/coachChat';
+import { formatDecimal, t as tr, tn } from '../i18n';
+import { coachAiConfigured, coachAiDefaultModel, coachAiPinned, coachErrorText, DEFAULT_LOCAL_MODEL } from '../logic/coachChat';
 import { escapeHtml } from './icons';
-import { row, seg } from './settings';
+import { row, seg, toggle } from './settings';
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 /** The local server's default model (re-exported under its historical name). */
@@ -24,26 +26,133 @@ export interface CoachModelsState {
   models: string[];
 }
 
+/** The two checks the user can run here. Neither saves anything. */
+export interface CoachSetupState {
+  /** "Find Ollama on this computer": the models it lists, once asked. */
+  find: { loading: boolean; models: string[] | null } | null;
+  test: { provider: CoachAiServer; loading: boolean; result: CoachConnectionTest | null; error: string | null } | null;
+}
+
+/** Ollama runs these on its own servers, whatever the URL (`coach_ai::is_cloud_model`). */
+export function isCloudModel(model: string): boolean {
+  return /:(.*-)?cloud$/i.test(model.trim());
+}
+
+/** Finding a local server and testing the connection: each contacts a server only when clicked. */
+export class CoachAiSetup {
+  state: CoachSetupState = { find: null, test: null };
+  private ticket = 0;
+
+  constructor(private readonly source: Pick<AppSource, 'coachListModels' | 'coachTestConnection'>, private readonly changed: () => void) {}
+
+  private set(patch: Partial<CoachSetupState>): void {
+    this.state = { ...this.state, ...patch };
+    this.changed();
+  }
+
+  /** The provider, URL or model changed: an earlier answer no longer describes it. */
+  forget(): void {
+    this.ticket++;
+    this.state = { find: null, test: null };
+  }
+
+  async find(): Promise<void> {
+    if (!this.source.coachListModels || this.state.find?.loading) return;
+    const ticket = ++this.ticket;
+    this.set({ find: { loading: true, models: null } });
+    let models: string[] | null = null;
+    try {
+      models = (await this.source.coachListModels({ provider: 'ollama', url: DEFAULT_OLLAMA_URL })).models;
+    } catch {
+      // Not running, or not Ollama: the section says how to get it.
+    }
+    if (ticket === this.ticket) this.set({ find: { loading: false, models } });
+  }
+
+  async test(provider: CoachAiServer, url: string, apiKey: string): Promise<void> {
+    if (!this.source.coachTestConnection || this.state.test?.loading) return;
+    const ticket = ++this.ticket;
+    this.set({ test: { provider, loading: true, result: null, error: null } });
+    try {
+      const result = await this.source.coachTestConnection({ provider, url: url || null, apiKey: apiKey || null });
+      if (ticket === this.ticket) this.set({ test: { provider, loading: false, result, error: null } });
+    } catch (e) {
+      if (ticket === this.ticket) this.set({ test: { provider, loading: false, result: null, error: e instanceof Error ? e.message : String(e) } });
+    }
+  }
+}
+
+/** Switch Coach AI on with a model the local Ollama listed. */
+export function useOllamaPatch(model: string): Partial<ReviewSettings> {
+  return { coach_ai_provider: 'ollama', coach_ai_ollama_url: DEFAULT_OLLAMA_URL, coach_ai_ollama_model: model.trim() };
+}
+
+function findBlock(st: ReviewSettings, setup: CoachSetupState | null, desktop: boolean): string {
+  const find = setup?.find ?? null;
+  const command = `ollama pull ${DEFAULT_LOCAL_MODEL}`;
+  const current = st.coach_ai_provider === 'ollama' ? coachAiDefaultModel(st) : '';
+  let status = '';
+  if (find?.loading) status = `<p class="set-hint" role="status">${escapeHtml(tr('coachAi.finding'))}</p>`;
+  else if (find && !find.models) status = `<p class="set-hint is-wrong" role="status">${escapeHtml(tr('coachAi.notFound'))}</p>`;
+  else if (find?.models && !find.models.length) status = `<p class="set-hint" role="status">${withCode(tr('coachAi.foundEmpty', { command: '\0' }), [command])}</p>`;
+  else if (find?.models) {
+    status = `<p class="set-hint" role="status">${escapeHtml(tn('coachAi.found', find.models.length))}</p>
+      <ul class="ca-model-list">${find.models.map((m) => `<li class="ca-model">
+        <span class="ca-model-name" title="${escapeHtml(m)}">${escapeHtml(m)}</span>
+        ${isCloudModel(m) ? `<span class="set-hint">${escapeHtml(tr('coachAi.cloudModel'))}</span>` : ''}
+        <button class="chip-btn" type="button" data-action="useOllamaModel" data-value="${escapeHtml(m)}" aria-label="${escapeHtml(tr('coachAi.use', { model: m }))}"${m === current ? ' disabled' : ''}>${escapeHtml(tr('coachAi.useShort'))}</button>
+      </li>`).join('')}</ul>`;
+  }
+  return `<div class="set-row is-stack" data-coach-find>
+    <div class="ca-models-actions"><button class="chip-btn" type="button" data-action="findOllama"${find?.loading || !desktop ? ' disabled' : ''}>${escapeHtml(tr('coachAi.find'))}</button></div>
+    <span class="set-hint">${escapeHtml(tr('coachAi.findHint', { url: DEFAULT_OLLAMA_URL }))}</span>
+    ${status}
+  </div>`;
+}
+
+function testBlock(st: ReviewSettings, setup: CoachSetupState | null, desktop: boolean): string {
+  const test = setup?.test && setup.test.provider === st.coach_ai_provider ? setup.test : null;
+  const ready = desktop && coachAiConfigured(st) && !test?.loading;
+  let status = '';
+  if (test?.error) status = `<p class="set-hint is-wrong" role="status">${escapeHtml(coachErrorText(test.error))}</p>`;
+  else if (test?.result) {
+    const { model, elapsed_ms, on_this_computer } = test.result;
+    const text = `${tr('coachAi.testOk', { model, seconds: formatDecimal(elapsed_ms / 1000, 1) })} ${tr(on_this_computer ? 'coachAi.testLocal' : 'coachAi.testRemote')}`;
+    status = `<p class="set-hint is-ok" role="status">${escapeHtml(text)}</p>`;
+  }
+  return `<div class="set-row is-stack" data-coach-test>
+    <div class="ca-models-actions"><button class="chip-btn" type="button" data-action="testCoachAi"${ready ? '' : ' disabled'}>${escapeHtml(tr(test?.loading ? 'coachAi.testing' : 'coachAi.test'))}</button></div>
+    <span class="set-hint">${escapeHtml(tr('coachAi.testHint'))}</span>
+    ${status}
+  </div>`;
+}
+
+/** Escaped text whose `\0` marks become code samples. */
+function withCode(text: string, samples: string[]): string {
+  let i = 0;
+  return escapeHtml(text).replace(/\0/g, () => `<code>${escapeHtml(samples[i++] ?? '')}</code>`);
+}
+
 function validUrl(raw: string, label: string): string | null | { error: string } {
   const v = raw.trim();
   if (!v) return null;
   try {
     const parsed = new URL(v);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { error: `${label} must start with http:// or https://.` };
-    if (parsed.username || parsed.password) return { error: 'Put the API key in its own field, not in the URL.' };
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { error: tr('coachAi.urlScheme', { field: label }) };
+    if (parsed.username || parsed.password) return { error: tr('coachAi.urlKey') };
     return v;
   } catch {
-    return { error: `${label} is not a valid URL.` };
+    return { error: tr('coachAi.urlInvalid', { field: label }) };
   }
 }
 
 /** Validate the connection form; returns the settings patch to save or a message. The key is optional. */
 export function coachAiPatch(values: CoachAiFormValues): { ok: true; patch: Partial<ReviewSettings> } | { ok: false; message: string } {
   if (values.provider === 'off') return { ok: true, patch: {} };
-  const url = validUrl(values.url, values.provider === 'ollama' ? 'The server URL' : 'The base URL');
+  const url = validUrl(values.url, tr(values.provider === 'ollama' ? 'coachAi.serverUrl' : 'coachAi.baseUrl'));
   if (url && typeof url === 'object') return { ok: false, message: url.error };
   if (values.provider === 'ollama') return { ok: true, patch: { coach_ai_ollama_url: url ?? DEFAULT_OLLAMA_URL } };
-  if (!url) return { ok: false, message: 'An OpenAI-compatible endpoint needs a base URL.' };
+  if (!url) return { ok: false, message: tr('coachAi.urlMissing') };
   const patch: Partial<ReviewSettings> = { coach_ai_base_url: url };
   // An empty key field leaves the saved key alone (Clear removes it explicitly).
   if (values.apiKey.trim()) patch.coach_ai_api_key = values.apiKey.trim();
@@ -96,30 +205,30 @@ function modelsBlock(st: ReviewSettings, provider: CoachAiServer, models: CoachM
       const name = escapeHtml(m);
       return `<li class="ca-model${isPinned ? ' is-pinned' : ''}">
         <span class="ca-model-name" title="${name}">${name}</span>
-        <label class="ca-model-opt" title="${isDefault ? 'The default is always offered' : 'Offer this model in every Ask Coach box'}"><input type="checkbox" data-action="pinCoachModel" value="${name}"${isPinned ? ' checked' : ''}${isDefault ? ' disabled' : ''}> Pin</label>
-        <label class="ca-model-opt"><input type="radio" name="caDefault-${provider}" data-action="defaultCoachModel" value="${name}"${isDefault ? ' checked' : ''}> Default</label>
+        <label class="ca-model-opt" title="${escapeHtml(tr(isDefault ? 'coachAi.pinDefault' : 'coachAi.pinHint'))}"><input type="checkbox" data-action="pinCoachModel" value="${name}"${isPinned ? ' checked' : ''}${isDefault ? ' disabled' : ''}> ${escapeHtml(tr('coachAi.pin'))}</label>
+        <label class="ca-model-opt"><input type="radio" name="caDefault-${provider}" data-action="defaultCoachModel" value="${name}"${isDefault ? ' checked' : ''}> ${escapeHtml(tr('coachAi.default'))}</label>
       </li>`;
     })
     .join('');
   const loading = models?.provider === provider && models.loading;
   const status = models?.provider === provider
     ? models.loading
-      ? '<p class="set-hint" role="status">Looking for models…</p>'
+      ? `<p class="set-hint" role="status">${escapeHtml(tr('coachAi.looking'))}</p>`
       : models.error
-        ? `<p class="set-hint is-wrong" role="status">${escapeHtml(models.error)}</p>`
-        : `<p class="set-hint" role="status">${models.models.length ? `Found ${models.models.length} model${models.models.length === 1 ? '' : 's'}. Pin the ones each Ask Coach box should offer.` : 'The server lists no models.'}</p>`
+        ? `<p class="set-hint is-wrong" role="status">${escapeHtml(coachErrorText(models.error))}</p>`
+        : `<p class="set-hint" role="status">${escapeHtml(models.models.length ? tn('coachAi.foundModels', models.models.length) : tr('coachAi.noModels'))}</p>`
     : '';
   return `<div class="set-row is-stack ca-models" data-coach-models>
-    <div class="set-text"><span class="set-label">Models</span><span class="set-hint">Each Ask Coach box can switch between the default and the pinned models.</span></div>
+    <div class="set-text"><span class="set-label">${escapeHtml(tr('coachAi.models'))}</span><span class="set-hint">${escapeHtml(tr('coachAi.modelsHint'))}</span></div>
     <div class="ca-models-actions">
-      <button class="chip-btn" type="button" data-action="discoverCoachModels"${loading || !desktop ? ' disabled' : ''}>${loading ? 'Discovering…' : 'Discover models'}</button>
+      <button class="chip-btn" type="button" data-action="discoverCoachModels"${loading || !desktop ? ' disabled' : ''}>${escapeHtml(tr(loading ? 'coachAi.discovering' : 'coachAi.discover'))}</button>
     </div>
     ${status}
-    ${rows ? `<ul class="ca-model-list">${rows}</ul>` : '<p class="set-hint">No models yet. Discover them from the server, or add one by name.</p>'}
+    ${rows ? `<ul class="ca-model-list">${rows}</ul>` : `<p class="set-hint">${escapeHtml(tr('coachAi.modelsEmpty'))}</p>`}
     <div class="ca-model-add">
-      <label class="sr-only" for="caAddModel">Add a model by name</label>
-      <input id="caAddModel" class="set-input" type="text" spellcheck="false" autocomplete="off" placeholder="Add a model by name">
-      <button class="chip-btn" type="button" data-action="addCoachModel">Add</button>
+      <label class="sr-only" for="caAddModel">${escapeHtml(tr('coachAi.addName'))}</label>
+      <input id="caAddModel" class="set-input" type="text" spellcheck="false" autocomplete="off" placeholder="${escapeHtml(tr('coachAi.addName'))}">
+      <button class="chip-btn" type="button" data-action="addCoachModel">${escapeHtml(tr('coachAi.add'))}</button>
     </div>
   </div>`;
 }
@@ -130,18 +239,21 @@ export function coachAiSection(
   msg: { ok: boolean; text: string } | null,
   desktop: boolean,
   models: CoachModelsState | null = null,
+  setup: CoachSetupState | null = null,
 ): string {
   const provider = st.coach_ai_provider ?? 'off';
   const norm: ReviewSettings = { ...st, coach_ai_provider: provider };
   const keySaved = Boolean(st.coach_ai_api_key?.trim());
   const privacy = provider === 'off'
-    ? 'Off. No language model is ever contacted.'
+    ? tr('coachAi.privacyOff')
     : provider === 'ollama'
-      ? 'Local. Questions and the verified facts about the position or game (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs and principles) are sent only to the server at the URL below. With the default localhost URL nothing leaves this computer.'
-      : `Remote. Your question and the verified facts about the position, game or your insights (FEN, board observations, opening book matches, legal moves, engine lines, grades, motifs, principles, established claims and game labels with opponent names) are sent to the endpoint below, under its own privacy policy. The API key is never shown again, never logged and sent only to that endpoint. ${st.secrets_in_keychain ? 'A pasted key is stored in your system keychain.' : 'A pasted key is stored in your local archive because no system keychain is available.'}`;
+      ? tr('coachAi.privacyLocal')
+      : `${tr('coachAi.privacyRemote')} ${tr(st.secrets_in_keychain ? 'coachAi.keyInKeychain' : 'coachAi.keyInArchive')}`;
   const status = provider !== 'off' && !coachAiConfigured(st)
-    ? '<p class="set-hint pad is-wrong">Not ready yet: save a base URL, then discover models and choose a default.</p>'
-    : '';
+    ? `<p class="set-hint pad is-wrong">${escapeHtml(tr('coachAi.notReady'))}</p>`
+    : provider === 'ollama' && isCloudModel(coachAiDefaultModel(norm))
+      ? `<p class="set-hint pad is-wrong">${escapeHtml(tr('coachAi.cloudWarn', { model: coachAiDefaultModel(norm) }))}</p>`
+      : '';
   let fields = '';
   if (provider === 'ollama') {
     const def = coachAiDefaultModel(norm);
@@ -149,11 +261,11 @@ export function coachAiSection(
     <form class="set-form" data-form="coachAi" autocomplete="off">
       <input type="hidden" name="provider" value="ollama">
       <div class="set-row is-stack">
-        <label class="set-label" for="caUrl">Server URL</label>
+        <label class="set-label" for="caUrl">${escapeHtml(tr('coachAi.serverUrl'))}</label>
         <input id="caUrl" class="set-input" name="url" type="url" spellcheck="false" value="${escapeHtml(st.coach_ai_ollama_url ?? DEFAULT_OLLAMA_URL)}" placeholder="${DEFAULT_OLLAMA_URL}">
-        <span class="set-hint">Any Ollama-compatible local server. With Ollama: run <code>ollama pull ${escapeHtml(def)}</code> and keep it running.</span>
+        <span class="set-hint">${withCode(tr('coachAi.serverHint', { command: '\0' }), [`ollama pull ${def}`])}</span>
       </div>
-      <div class="set-actions"><button class="chip-btn" type="submit" data-primary>Save</button></div>
+      <div class="set-actions"><button class="chip-btn" type="submit" data-primary>${escapeHtml(tr('coachAi.save'))}</button></div>
     </form>
     ${modelsBlock(st, 'ollama', models, desktop)}`;
   } else if (provider === 'openai') {
@@ -161,29 +273,33 @@ export function coachAiSection(
     <form class="set-form" data-form="coachAi" autocomplete="off">
       <input type="hidden" name="provider" value="openai">
       <div class="set-row is-stack">
-        <label class="set-label" for="caUrl">Base URL</label>
+        <label class="set-label" for="caUrl">${escapeHtml(tr('coachAi.baseUrl'))}</label>
         <input id="caUrl" class="set-input" name="url" type="url" spellcheck="false" value="${escapeHtml(st.coach_ai_base_url ?? '')}" placeholder="https://api.example.com/v1">
-        <label class="set-label" for="caKey">API key${keySaved ? ' (saved)' : ''}</label>
-        <input id="caKey" class="set-input" name="api_key" type="password" spellcheck="false" autocomplete="new-password" value="" placeholder="${keySaved ? 'Saved — type a new key to replace it' : 'Optional for local servers'}">
-        <span class="set-hint">Leave empty to use <code>OPENPLY_COACH_AI_API_KEY</code> or <code>OPENAI_API_KEY</code>. A key saved here overrides the environment.</span>
-        ${keySaved ? '<button class="chip-btn" type="button" data-action="clearCoachAiKey">Clear saved key</button>' : ''}
+        <label class="set-label" for="caKey">${escapeHtml(tr(keySaved ? 'coachAi.keySaved' : 'coachAi.key'))}</label>
+        <input id="caKey" class="set-input" name="api_key" type="password" spellcheck="false" autocomplete="new-password" value="" placeholder="${escapeHtml(tr(keySaved ? 'coachAi.keyReplace' : 'coachAi.keyOptional'))}">
+        <span class="set-hint">${withCode(tr('coachAi.keyEnv', { first: '\0', second: '\0' }), ['OPENPLY_COACH_AI_API_KEY', 'OPENAI_API_KEY'])}</span>
+        ${keySaved ? `<button class="chip-btn" type="button" data-action="clearCoachAiKey">${escapeHtml(tr('coachAi.clearKey'))}</button>` : ''}
       </div>
-      <div class="set-actions"><button class="chip-btn" type="submit" data-primary>Save</button></div>
+      <div class="set-actions"><button class="chip-btn" type="submit" data-primary>${escapeHtml(tr('coachAi.save'))}</button></div>
     </form>
     ${modelsBlock(st, 'openai', models, desktop)}`;
   }
+  const on = provider !== 'off';
   return `<section>
-    <h3>Coach AI <span class="set-badge">Optional</span></h3>
-    <p class="set-hint pad">An opt-in chat (“Ask Coach”) in Review, the Analysis board and Insights. The model uses chess theory to explain board positions, opening book moves and engine lines. Its interpretations can be wrong. OpenPly checks moves for legality and makes engine lines clickable. Insights answers use the selected report. It never replaces the deterministic coach.</p>
-    ${desktop ? '' : '<p class="set-hint pad">Coach AI needs the desktop app; the browser preview cannot reach a model.</p>'}
-    ${row('Provider', seg(norm, 'coach_ai_provider', [
-      { value: 'off', label: 'Off', title: 'No language model (default)' },
-      { value: 'ollama', label: 'Local', title: 'A model running on this computer' },
-      { value: 'openai', label: 'OpenAI-compatible', title: 'Your own endpoint and API key' },
-    ], 'Coach AI provider'))}
+    <h3>Coach AI <span class="set-badge">${escapeHtml(tr('coachAi.optional'))}</span></h3>
+    <p class="set-hint pad">${escapeHtml(tr('coachAi.intro'))}</p>
+    ${desktop ? '' : `<p class="set-hint pad">${escapeHtml(tr('coachAi.desktopOnly'))}</p>`}
+    ${row(tr('coachAi.provider'), seg(norm, 'coach_ai_provider', [
+      { value: 'off', label: tr('coachAi.off'), title: tr('coachAi.offHint') },
+      { value: 'ollama', label: tr('coachAi.local'), title: tr('coachAi.localHint') },
+      { value: 'openai', label: tr('coachAi.openai'), title: tr('coachAi.openaiHint') },
+    ], tr('coachAi.providerLabel')))}
     <p class="set-hint pad" data-coach-ai-privacy>${escapeHtml(privacy)}</p>
     ${status}
+    ${provider === 'openai' ? '' : findBlock(st, setup, desktop)}
     ${fields}
+    ${on ? testBlock(st, setup, desktop) : ''}
+    ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_rewrite_notes', tr('coachAi.rewrite'), tr('coachAi.rewriteHint')) : ''}
     ${msg ? `<p class="set-hint pad ${msg.ok ? 'is-ok' : 'is-wrong'}" role="status">${escapeHtml(msg.text)}</p>` : ''}
   </section>`;
 }
