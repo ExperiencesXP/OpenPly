@@ -42,6 +42,8 @@ export interface Puzzle {
 }
 
 export interface PuzzleQuery {
+  id?: string;
+  unscheduled?: boolean;
   source?: PuzzleSource;
   theme?: string;
   min_rating?: number;

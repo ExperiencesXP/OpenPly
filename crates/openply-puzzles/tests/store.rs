@@ -109,3 +109,29 @@ fn daily_is_deterministic_and_full_database_removal_keeps_the_starter() {
     assert_eq!(store.counts().unwrap().starter, 300);
     assert_eq!(store.counts().unwrap().downloaded, 0);
 }
+
+#[test]
+fn exact_lookup_and_spaced_recall_for_starter_misses() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
+    let puzzles = starter_puzzles().unwrap();
+    store.import_puzzles(&puzzles).unwrap();
+    let id = &puzzles.last().unwrap().id;
+    let mut query = PuzzleQuery {
+        id: Some(id.clone()),
+        limit: 1,
+        ..PuzzleQuery::default()
+    };
+    assert_eq!(&store.list(&query).unwrap()[0].id, id);
+    let miss = store.record_attempt(id, false, 0, "today").unwrap();
+    assert_eq!(miss.due_at, Some(DAY));
+    query.unscheduled = true;
+    assert!(store.list(&query).unwrap().is_empty());
+    query.unscheduled = false;
+    query.due_before = Some(DAY - 1);
+    assert!(store.list(&query).unwrap().is_empty());
+    query.due_before = Some(DAY);
+    assert_eq!(store.list(&query).unwrap().len(), 1);
+    store.record_attempt(id, true, DAY, "today").unwrap();
+    assert!(store.list(&query).unwrap().is_empty());
+}
