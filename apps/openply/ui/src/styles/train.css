@@ -87,3 +87,10 @@
     padding: var(--sp-2) var(--sp-3);
   }
 }
+
+/* Beside an open conversation there is no room for a board and its card in one row: the card goes under the board. */
+@container train-conversation (max-width: 780px) {
+  #view-train .practice-board-layout { grid-template-columns: minmax(0, 1fr); }
+  #view-train .practice-board { max-width: min(100%, max(360px, 100dvh - 410px)); margin-inline: auto; }
+  #view-train .practice-coach { max-height: none; }
+}
