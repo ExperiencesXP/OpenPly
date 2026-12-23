@@ -41,7 +41,7 @@ impl CoachSkill {
                 "For tactics, check forcing replies first. Geometric attacks and legal captures alone do not prove a material gain. Claim a forced outcome only with supporting evidence."
             }
             CoachSkill::GameReview => {
-                "FACTS.game describes the whole game this position comes from: every move with its grade, the key moments with the engine's best move, accuracy and the coach's summary. Use it for questions about the game as a whole. When you name a move from another moment of the game, put its move number in front, like 14...[[Qxb2]]."
+                "FACTS.game describes the whole game (without a position, FACTS itself does): every move with its grade, the key moments with the engine's best move, accuracy and the coach's summary. Use it for questions about the game as a whole. When you name a move from another moment of the game, put its move number in front, like 14...[[Qxb2]]."
             }
             CoachSkill::ArchivePatterns => {
                 "Answer ONLY from the FACTS. If evidence is missing, say so. These FACTS describe the player's whole archive, not one position. Only established_claims are statistically established: present anything else as a count, not a pattern. Avoid naming specific moves; there is no board to check them against."
@@ -54,6 +54,7 @@ impl CoachSkill {
 pub fn coach_skills(context: &GroundingContext) -> Vec<CoachSkill> {
     let facts = match context {
         GroundingContext::Position(facts) => facts,
+        GroundingContext::Game(_) => return vec![CoachSkill::GameReview],
         GroundingContext::Archive(_) => return vec![CoachSkill::ArchivePatterns],
     };
     let mut skills = Vec::new();
