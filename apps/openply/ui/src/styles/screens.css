@@ -579,9 +579,10 @@
 }
 .lb-row {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: var(--sp-2) var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
   background: var(--surface-2);
@@ -590,12 +591,13 @@
 .lb-row.is-warn {
   border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
 }
-.lb-main {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/* The facts and the check result take the row's full width below the name and buttons. */
+.lb-more {
+  flex: 1 0 100%;
   min-width: 0;
-  flex: 1 1 auto;
+}
+.lb-more .set-msg {
+  margin-bottom: 0;
 }
 .lb-head {
   display: flex;
@@ -630,58 +632,6 @@
   color: var(--text-faint);
   border-style: dashed;
 }
-.lb-badge.is-wip {
-  color: var(--text-muted);
-  background: var(--surface-3);
-  border-style: dashed;
-  border-color: var(--border-strong);
-  letter-spacing: 0.04em;
-}
-.set-nav a.is-wip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  color: var(--text-faint);
-}
-.set-wip {
-  font-size: var(--fs-2xs);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  border: 1px dashed var(--border-strong);
-  color: var(--text-muted);
-  background: var(--surface-2);
-}
-.set-card.is-wip {
-  background: var(--surface-2);
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
-.link-wip h3 {
-  color: var(--text-faint);
-}
-.link-wip .set-msg,
-.link-wip .field input:disabled,
-.link-wip .chip-btn:disabled {
-  background: var(--surface-3);
-  color: var(--text-muted);
-  border-color: var(--border-strong);
-}
-.link-wip .field input:disabled,
-.link-wip .chip-btn:disabled {
-  cursor: not-allowed;
-}
-.lb-row.is-wip {
-  background: var(--surface-3);
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
-.lb-row.is-wip .lb-name {
-  color: var(--text-muted);
-}
 .lb-detail {
   font-size: var(--fs-xs);
   color: var(--text-muted);
@@ -691,8 +641,9 @@
   color: var(--warn);
 }
 .lb-control {
-  flex: none;
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
   align-items: center;
   min-height: 32px;
 }

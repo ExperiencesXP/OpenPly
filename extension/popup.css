@@ -1,0 +1,82 @@
+/* Values from apps/openply/ui/src/styles/tokens.css, so the popup looks like the app. */
+:root {
+  color-scheme: dark;
+  --bg: #302e2b;
+  --text: #f2f1ef;
+  --text-muted: #cdccc8;
+  --border: #3d3b37;
+  --primary: #81b64c;
+  --primary-hover: #95c75f;
+  --on-primary: #10200a;
+  --focus: #9cd16a;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #ebe9e5;
+    --text: #2a2825;
+    --text-muted: #4d4a45;
+    --border: #dcd9d3;
+    --focus: #4f8a1f;
+  }
+}
+body {
+  width: 300px;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}
+main {
+  padding: 16px;
+}
+h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#title {
+  font-weight: 650;
+}
+#text,
+#host {
+  color: var(--text-muted);
+}
+#text:not(:empty) {
+  margin-top: 4px;
+}
+#host:not(:empty) {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+button {
+  width: 100%;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--primary-hover);
+}
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

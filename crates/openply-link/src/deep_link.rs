@@ -5,7 +5,7 @@
 //! four documented shapes in `PLAN.md` §3.1, and only ever handed to the OS opener as a single
 //! argument — never through a shell.
 
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 /// Route hosts the app understands.
 pub const ROUTES: [&str; 4] = ["game", "player", "insights", "import"];
@@ -139,14 +139,41 @@ pub fn opener_command(url: &str) -> (&'static str, Vec<String>) {
     }
 }
 
+/// Starts the opener so that it, and the app it starts, outlive this host.
+///
+/// Firefox on Windows runs a native host in a job and ends every process in it when the extension
+/// disconnects. Leaving the job keeps OpenPly open after the extension's popup closes.
+#[cfg(windows)]
+fn spawn_detached(command: &mut Command) -> std::io::Result<Child> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    command
+        .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
+        .spawn()
+        // A job may forbid leaving it; opening the app is still worth a try.
+        .or_else(|_| command.creation_flags(0).spawn())
+}
+
+/// Starts the opener in its own process group, so signals to this host do not reach the app.
+#[cfg(unix)]
+fn spawn_detached(command: &mut Command) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0).spawn()
+}
+
 /// Hands a validated route to the OS opener. The child is detached: the link host must not wait
 /// on the desktop app.
 pub fn open(route: &str) -> Result<String, String> {
     let canonical = normalise(route)?;
     let (program, args) = opener_command(&canonical);
-    Command::new(program)
+    let mut command = Command::new(program);
+    // stdout belongs to the protocol: nothing the opener or the app prints may reach the browser.
+    command
         .args(&args)
-        .spawn()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    spawn_detached(&mut command)
         .map_err(|error| format!("could not start the deep-link opener: {error}"))?;
     Ok(canonical)
 }

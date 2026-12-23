@@ -33,7 +33,8 @@
             "insights.summary",
             "app.open",
             "live.sealed",
-            "game.status"
+            "game.status",
+            "archive.add"
           ],
           "features": { "archive": false, "sealedLive": false },
           "description": {

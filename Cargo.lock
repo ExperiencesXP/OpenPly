@@ -3132,6 +3132,7 @@ dependencies = [
  "openply-analysis",
  "openply-core",
  "openply-engine",
+ "openply-import",
  "openply-insights",
  "rusqlite",
  "serde",

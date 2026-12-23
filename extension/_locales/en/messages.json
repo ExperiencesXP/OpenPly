@@ -1,0 +1,131 @@
+{
+  "name": {
+    "message": "OpenPly"
+  },
+  "description": {
+    "message": "Send your finished Chess.com and Lichess games to OpenPly on this computer, and open their reviews."
+  },
+  "checking": {
+    "message": "Checking…"
+  },
+  "connected": {
+    "message": "Connected to OpenPly on this computer."
+  },
+  "retry": {
+    "message": "Try again"
+  },
+  "open": {
+    "message": "Open in OpenPly"
+  },
+  "send": {
+    "message": "Send to OpenPly"
+  },
+  "no_game_title": {
+    "message": "No game on this page"
+  },
+  "no_game_text": {
+    "message": "Open a finished game on Chess.com or Lichess, then click this button again."
+  },
+  "page_unfinished_title": {
+    "message": "This game has no result yet"
+  },
+  "page_unfinished_text": {
+    "message": "OpenPly only looks at finished games. Come back when this one is over."
+  },
+  "page_variant_title": {
+    "message": "This is a chess variant"
+  },
+  "page_variant_text": {
+    "message": "OpenPly reviews standard chess only."
+  },
+  "page_missing_title": {
+    "message": "Game not found"
+  },
+  "page_missing_text": {
+    "message": "The site has no public record of this game."
+  },
+  "page_unreadable_title": {
+    "message": "Could not read this game"
+  },
+  "page_unreadable_text": {
+    "message": "The site answered in a way this version does not understand. You can still import the game in OpenPly."
+  },
+  "page_failed_title": {
+    "message": "The site did not answer"
+  },
+  "page_failed_text": {
+    "message": "Reload the page and try again. ($1)"
+  },
+  "state_not_archived_title": {
+    "message": "Finished, not in OpenPly"
+  },
+  "state_not_archived_text": {
+    "message": "Send it to keep it and review it there."
+  },
+  "state_archived_title": {
+    "message": "In OpenPly"
+  },
+  "state_archived_text": {
+    "message": "Not reviewed yet."
+  },
+  "state_queued_title": {
+    "message": "In OpenPly"
+  },
+  "state_queued_text": {
+    "message": "The review is on its way."
+  },
+  "state_review_ready_title": {
+    "message": "Reviewed in OpenPly"
+  },
+  "state_review_ready_text": {
+    "message": "The review is ready."
+  },
+  "error_not_registered_title": {
+    "message": "OpenPly is not connected"
+  },
+  "error_not_registered_text": {
+    "message": "In OpenPly, open Settings, Ply Link, and press Install or Repair for this browser. Then try again."
+  },
+  "error_forbidden_title": {
+    "message": "OpenPly does not know this extension"
+  },
+  "error_forbidden_text": {
+    "message": "In OpenPly, open Settings, Ply Link, and press Repair for this browser. If that does not help, this copy of the extension has a different ID."
+  },
+  "error_stopped_title": {
+    "message": "OpenPly stopped answering"
+  },
+  "error_stopped_text": {
+    "message": "Use the connection check in OpenPly under Settings, Ply Link. ($1)"
+  },
+  "error_silent_title": {
+    "message": "OpenPly did not answer"
+  },
+  "error_silent_text": {
+    "message": "It may be busy. Try again, or use the connection check under Settings, Ply Link."
+  },
+  "error_outdated_title": {
+    "message": "OpenPly needs an update"
+  },
+  "error_outdated_text": {
+    "message": "This extension needs a newer version of OpenPly."
+  },
+  "error_archive_title": {
+    "message": "OpenPly could not open its library"
+  },
+  "error_archive_text": {
+    "message": "Start OpenPly once and check that your games are there. Then try again."
+  },
+  "error_refused_title": {
+    "message": "OpenPly could not do that"
+  },
+  "error_refused_text": {
+    "message": "$1"
+  },
+  "error_unexpected_title": {
+    "message": "Something went wrong"
+  },
+  "error_unexpected_text": {
+    "message": "$1"
+  }
+}

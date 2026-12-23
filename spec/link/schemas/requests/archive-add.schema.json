@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExperiencesXP/OpenPly/spec/link/schemas/requests/archive-add.schema.json",
+  "title": "archive.add (extension -> host)",
+  "description": "Finished games the user chose to send. Each is a complete PGN, or PGN headers with UCI moves, so the client needs no chess library. A game without a final result, or that names no chess.com or Lichess game, is reported as failed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "requestId",
+    "games"
+  ],
+  "properties": {
+    "type": {
+      "const": "archive.add"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "games": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pgn"
+            ],
+            "properties": {
+              "pgn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 262144
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "headers",
+              "moves"
+            ],
+            "properties": {
+              "headers": {
+                "type": "object",
+                "description": "PGN tag pairs. Result must be a final result; Link or Site must be the URL of the game.",
+                "required": [
+                  "Result"
+                ],
+                "maxProperties": 64,
+                "propertyNames": {
+                  "pattern": "^[A-Za-z0-9_]{1,64}$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 1024
+                }
+              },
+              "moves": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2000,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-h][1-8][a-h][1-8][qrbn]?$"
+                }
+              },
+              "clocksMs": {
+                "type": "array",
+                "description": "Time left after each move, in order; may be shorter than moves.",
+                "maxItems": 2000,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

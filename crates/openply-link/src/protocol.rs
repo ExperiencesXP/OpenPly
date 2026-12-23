@@ -49,7 +49,7 @@ pub const MAX_INSIGHT_GAME_IDS: usize = 50;
 
 /// Capabilities advertised in the v2 `hello`, in the order they appear in `PLAN.md` §3.2, then
 /// additive capabilities in the order they were added (`spec/link/README.md` §2).
-pub const CAPABILITIES: [&str; 8] = [
+pub const CAPABILITIES: [&str; 9] = [
     "engine",
     "archive.push",
     "archive.query",
@@ -58,6 +58,7 @@ pub const CAPABILITIES: [&str; 8] = [
     "app.open",
     "live.sealed",
     "game.status",
+    "archive.add",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1199,6 +1200,20 @@ pub fn parse_push(map: &Map<String, Value>) -> Result<Value, RequestError> {
         }
         Some(_) => Err(RequestError::invalid("envelope must be an object")),
         None => Err(RequestError::invalid("envelope is required")),
+    }
+}
+
+/// `archive.add {games}`. Only the list is checked here: an entry that cannot be read fails on its
+/// own, like one of `archive.push`.
+pub fn parse_add(map: &Map<String, Value>) -> Result<Vec<Value>, RequestError> {
+    check_fields(map, &["type", "requestId", "id", "games"])?;
+    match map.get("games") {
+        Some(Value::Array(games)) if games.len() > MAX_PUSH_GAMES => Err(RequestError::new(
+            ErrorCode::TooLarge,
+            format!("archive.add carries at most {MAX_PUSH_GAMES} games per message"),
+        )),
+        Some(Value::Array(games)) if !games.is_empty() => Ok(games.clone()),
+        _ => Err(RequestError::invalid("games must be a non-empty array")),
     }
 }
 
