@@ -121,6 +121,9 @@ pub const SHED_MIN_MATERIAL: u32 = 2;
 /// lose nothing by the curve are Mistakes as often as those that lose a little (95 of 154 against
 /// 49 of 87).
 pub const SHED_MIN_LOSS_EP: f64 = -1.0;
+/// ...as long as the engine's own score falls by at least this much. The curve is flat there, but
+/// centipawns still tell a thrown-in piece from one the position had already lost.
+pub const SHED_MIN_LOSS_CP: f64 = 60.0;
 /// In a position that is losing but not yet lost, the same happens from an Inaccuracy-sized loss:
 /// 33 of 60 such moves are Mistakes in the development labels, 8 Inaccuracies.
 pub const SHED_LOSING_MIN_LOSS_EP: f64 = GOOD_MAX_EP;
@@ -340,6 +343,9 @@ pub struct MoveFacts {
     /// the best line also loses at least that much. With no reply line (`None`), a large
     /// loss is a Blunder on its evaluation alone.
     pub material_lost: Option<u32>,
+    /// Centipawns the move cost, with forced mates counted as 1,500 and nothing beyond that. For
+    /// lost positions, where expected points hardly move. `None` when unknown.
+    pub cp_lost: Option<f64>,
     /// Expected points after the second-best engine move, if multi-PV gave one.
     pub ep_second_best: Option<f64>,
     /// Net pawn units offered now by a legal exchange, after the move's own gains.
@@ -541,7 +547,8 @@ fn classify_checked(
 /// Evaluation alone cannot tell a Blunder from a Mistake. Chess.com reserves Blunder for a big
 /// loss that costs material (or allows mate, handled earlier); a big loss with the material still
 /// level is a Mistake. The mirror case is a lost position, where EP has no room left to fall: a
-/// piece thrown in there reads as a tiny loss, and chess.com still calls it a Mistake. In a losing
+/// piece thrown in there reads as a tiny loss, and chess.com still calls it a Mistake, if the raw
+/// score falls too (a piece the position had already lost costs nothing more). In a losing
 /// position an Inaccuracy-sized loss is enough.
 fn material_class(
     facts: &MoveFacts,
@@ -556,7 +563,9 @@ fn material_class(
     (band != MoveClass::Mistake
         && !is_beginner(facts, t)
         && lost >= t.shed_min_material
-        && ((facts.ep_before < t.shed_max_ep && loss > t.shed_min_loss_ep + EDGE_EPS)
+        && ((facts.ep_before < t.shed_max_ep
+            && loss > t.shed_min_loss_ep + EDGE_EPS
+            && facts.cp_lost.is_none_or(|cp| cp >= t.shed_min_loss_cp))
             || (facts.ep_before < t.losing_below_ep
                 && loss > t.shed_losing_min_loss_ep + EDGE_EPS)))
         .then_some(MoveClass::Mistake)
@@ -855,6 +864,7 @@ mod tests {
             ep_after,
             search_loss: None,
             material_lost: None,
+            cp_lost: None,
             ep_second_best: None,
             sacrificed_material: 0,
             refuted_sacrifice: false,

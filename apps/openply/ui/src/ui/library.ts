@@ -1395,8 +1395,12 @@ export class LibraryView {
       return;
     }
     const snap = this.deps.queue.snapshot;
-    const who = v.running === 1 && snap?.active ? this.titleOf(snap.active.id) : '';
-    const headline = v.paused
+    const who = v.current ? this.titleOf(v.current) : v.running === 1 && snap?.active ? this.titleOf(snap.active.id) : '';
+    // Paused, but a game was prioritised or still finishes.
+    const working = !v.paused || v.searching > 0;
+    const headline = v.paused && working
+      ? tr('libraryView.library.analysingWhilePaused')
+      : v.paused
       ? v.running > 0
         ? tr('libraryView.library.pausedGameOf', { value: v.position, value2: formatCount(v.total) })
         : tr('libraryView.library.waiting', { games: formatLibraryCount(v.total) })
@@ -1406,11 +1410,11 @@ export class LibraryView {
           ? tr('libraryView.library.analysingGameOf', { value: v.position, value2: formatCount(v.total) })
           : tr('libraryView.library.startingTheNextOfGames', { value: formatCount(v.total) });
     const pct = Math.round(v.fraction * 100);
-    const eta = v.paused ? tr('libraryView.library.pausedTheEngineIsIdle') : v.etaMs != null ? tr('libraryView.library.left', { value: formatEta(v.etaMs) }) : tr('libraryView.library.estimatingTheTimeLeft');
-    const lead = v.paused ? icons.pause(15) : '<i class="an-spin" aria-hidden="true"></i>';
-    const html = `<div class="lq-lead${v.paused ? ' is-paused' : ''}" aria-hidden="true">${lead}</div>
+    const eta = v.paused ? tr(working ? 'libraryView.library.restIsPaused' : 'libraryView.library.pausedTheEngineIsIdle') : v.etaMs != null ? tr('libraryView.library.left', { value: formatEta(v.etaMs) }) : tr('libraryView.library.estimatingTheTimeLeft');
+    const lead = !working ? icons.pause(15) : '<i class="an-spin" aria-hidden="true"></i>';
+    const html = `<div class="lq-lead${working ? '' : ' is-paused'}" aria-hidden="true">${lead}</div>
       <div class="lq-body">
-        <div class="lq-line"><b class="lq-head">${escapeHtml(headline)}</b>${who ? `<span class="lq-who">${escapeHtml(who)}</span>` : ''}${v.detail && !v.paused ? `<span class="lq-detail">${escapeHtml(v.detail)}</span>` : ''}</div>
+        <div class="lq-line"><b class="lq-head">${escapeHtml(headline)}</b>${who ? `<span class="lq-who">${escapeHtml(who)}</span>` : ''}${v.detail && working ? `<span class="lq-detail">${escapeHtml(v.detail)}</span>` : ''}</div>
         <div class="lq-bar" role="progressbar" aria-label="${tr('engine.queue.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
         <div class="lq-foot"><span class="lq-pct">${pct}%</span><span class="lq-eta">${escapeHtml(eta)}</span></div>
       </div>

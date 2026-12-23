@@ -27,10 +27,19 @@ const GLYPHS: Record<MoveClass, string> = {
   forced: `<path d="M7 12h9.2M12.6 8l4 4-4 4" stroke="${WHITE}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
 };
 
+function badge(name: string, glyph: string, size: number, title: string | undefined): string {
+  const t = title ? `<title>${escapeHtml(title)}</title>` : '';
+  return `<svg class="badge badge-${name}" width="${size}" height="${size}" viewBox="0 0 24 24" role="img" aria-label="${escapeHtml(title ?? name)}">${t}<circle cx="12" cy="12" r="11.2" fill="var(--c-${name})"/>${glyph}</svg>`;
+}
+
 /** Filled circle badge with a glyph. `size` is the rendered edge in px. */
 export function classBadge(cls: MoveClass, size = 20, title?: string): string {
-  const t = title ? `<title>${escapeHtml(title)}</title>` : '';
-  return `<svg class="badge badge-${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" role="img" aria-label="${escapeHtml(title ?? cls)}">${t}<circle cx="12" cy="12" r="11.2" fill="var(--c-${cls})"/>${GLYPHS[cls]}</svg>`;
+  return badge(cls, GLYPHS[cls], size, title);
+}
+
+/** Tricky (!?) is a second marker beside the move's class, drawn like the class badges. */
+export function trickyBadge(size = 20, title?: string): string {
+  return badge('tricky', excl(7.9, 0.88) + ques(15.4, 0.88), size, title);
 }
 
 export function escapeHtml(s: string): string {

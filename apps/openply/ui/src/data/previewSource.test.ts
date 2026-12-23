@@ -286,6 +286,41 @@ describe('PreviewSource analysis queue', () => {
     expect(last.msPerPosition[2]).toBeNull();
   });
 
+  it('runs a prioritised game while the queue stays paused, as the settings say', async () => {
+    const src = new PreviewSource(40, 0);
+    const [a, b, c] = (await src.listLibrary({ limit: 40 })).filter((r) => !r.analysed).map((r) => r.id) as [string, string, string];
+    const events: AnalysisProgress[] = [];
+    await src.onAnalysisProgress((p) => events.push(p));
+    const complete = () => events.filter((e) => e.status === 'complete').map((e) => e.gameId);
+    await src.requestAnalysisBatch([a, b, c], 'fast');
+    await vi.advanceTimersByTimeAsync(700);
+    await src.pauseAnalysis();
+
+    expect(await src.prioritiseAnalysis(c)).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(complete()).toEqual([]);
+    expect(await src.prioritiseAnalysis(c, true)).toBe(true);
+    expect(await src.analysisQueue()).toMatchObject({ paused: true, active: { id: c }, letThrough: [c] });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(complete()).toEqual([c]);
+    expect(await src.analysisQueue()).toMatchObject({ paused: true, active: { id: a }, queuedCount: 1 });
+
+    // The game the pause stopped halfway goes on as well when it is asked for.
+    expect(await src.prioritiseAnalysis(a, true)).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(complete()).toEqual([c, a]);
+
+    await src.setSettings({ ...(await src.getSettings()), queue_prioritise_paused: 'wait' });
+    expect(await src.prioritiseAnalysis(b, true)).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(complete()).toEqual([c, a]);
+    await src.setSettings({ ...(await src.getSettings()), queue_prioritise_paused: 'resume' });
+    expect(await src.prioritiseAnalysis(b, true)).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(complete()).toEqual([c, a, b]);
+    expect((await src.analysisQueue()).paused).toBe(false);
+  });
+
   it('pauses between positions, resumes where it stopped and cancels everything', async () => {
     const src = new PreviewSource(40, 0);
     const rows = (await src.listLibrary({ limit: 40 })).filter((r) => !r.analysed).slice(0, 3);

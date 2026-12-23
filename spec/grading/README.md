@@ -101,6 +101,14 @@ continuation cannot waive the penalty. A best line that loses less leaves
 the full penalty in place. The [paired trials](../../docs/grading-17-trials.md)
 show where the rule helps and where it misses real Mistakes.
 
+### Losses near a band edge in `openply-grading-17`
+
+After a reply that was the engine's first choice, the loss is the mean of the search after the move
+and the search after the reply. The search before the opponent's move adds a fifth of the starting
+value when it scored that move. In a lost position the material penalty also needs a drop of
+60 centipawns. In `short-game.json` this moves the band under ply 4 (Nc6, Book) from Excellent to
+Good. See the [report](../../docs/grading-17-errors.md).
+
 ### Great eligibility in `openply-grading-17`
 
 Set `other_king_reply` if a legal king move other than the move under review exists

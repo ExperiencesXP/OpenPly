@@ -164,6 +164,7 @@ the reference grader's internal decisions are unavailable.
 ## Reproduction
 
 The candidates were frozen at `a0c1997` before scoring the fresh panels.
+Counts here predate the [later loss rules](grading-17-errors.md).
 The current example reconstructs the earlier classifier inputs and
 checks the shipped predictions. From the repository root with the
 [Python test dependencies](../tools/ci/requirements.txt) installed, run

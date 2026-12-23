@@ -139,6 +139,11 @@ export function activeEntries(snapshot: QueueSnapshot): QueueEntry[] {
   return snapshot.active ? [snapshot.active] : [];
 }
 
+/** Whether the pause applies to this game; one the user prioritised meanwhile runs all the same. */
+export function heldByPause(snapshot: QueueSnapshot | null | undefined, id: string): boolean {
+  return snapshot?.paused === true && !snapshot.letThrough?.includes(id);
+}
+
 /** Milliseconds the whole queue still needs; null while any needed rung has not been timed yet. */
 export function etaMs(snapshot: QueueSnapshot, live: Live): number | null {
   const active = activeEntries(snapshot);
@@ -191,6 +196,10 @@ export interface QueueView {
   /** Number of games currently running in parallel. */
   running: number;
   paused: boolean;
+  /** Games being searched: while the queue is paused, only those let through. */
+  searching: number;
+  /** The game being searched when it is just one, also while the rest of the queue is paused. */
+  current: string | null;
   /** Share of the whole run that is done, 0..1. */
   fraction: number;
   etaMs: number | null;
@@ -210,13 +219,16 @@ export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: 
   const running = active.length;
   const total = finished + running + waiting;
   const share = active.reduce((sum, entry) => sum + activeFraction(entry, live.get(entry.id)), 0);
+  // While the queue is paused, only the games let through are searched.
+  const searched = active.filter((entry) => !heldByPause(snapshot, entry.id));
+  const shown = searched.length > 0 ? searched : active;
   let detail = '';
-  if (running > 1) {
-    const first = active[0]!;
+  if (shown.length > 1) {
+    const first = shown[0]!;
     const p = live.get(first.id);
-    detail = [`${running} in parallel`, p?.depth ? `depth ${p.depth}` : ''].filter(Boolean).join(' · ');
-  } else if (running === 1) {
-    const first = active[0]!;
+    detail = [`${shown.length} in parallel`, p?.depth ? `depth ${p.depth}` : ''].filter(Boolean).join(' · ');
+  } else if (shown.length === 1) {
+    const first = shown[0]!;
     const p = live.get(first.id);
     if (p && p.status !== 'queued') {
       const last = rungOf(first.target);
@@ -231,6 +243,8 @@ export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: 
     position: Math.min(total, finished + (running > 0 ? 1 : 0)),
     running,
     paused: snapshot.paused,
+    searching: searched.length,
+    current: searched.length === 1 ? searched[0]!.id : null,
     fraction: total > 0 ? Math.min(1, (finished + share) / total) : 0,
     etaMs: etaMs(snapshot, live),
     detail,

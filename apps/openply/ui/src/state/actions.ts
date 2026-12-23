@@ -32,7 +32,7 @@ import { clampPly, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
 import { buildPlayoutComparison } from '../logic/playout';
 import { PracticeSession } from '../logic/practice';
-import { targetDepth } from '../logic/queue';
+import { heldByPause, targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
 import { isSpoilerHidden as isReplayHidden, recordSpoilerChoice } from '../logic/spoilerFree';
 import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState, stepThreatState, type ThreatTab } from '../logic/threat';
@@ -937,8 +937,13 @@ export class Controller {
     const id = this.s.gameId;
     if (!id) return;
     try {
-      const waiting = await this.source.prioritiseAnalysis(id);
-      this.toast(waiting ? 'Prioritised to run next' : 'This game is already running');
+      const effect = heldByPause(this.s.analysisQueue, id) ? this.s.settings.queue_prioritise_paused ?? 'run' : null;
+      const changed = await this.source.prioritiseAnalysis(id, true);
+      this.toast(!changed ? 'This game is already running'
+        : effect === 'run' ? tr('boardView.analysisPending.toastRunNow')
+          : effect === 'resume' ? tr('boardView.analysisPending.toastResumed')
+            : effect === 'wait' ? tr('boardView.analysisPending.toastFrontPaused')
+              : 'Prioritised to run next');
       await this.refreshAnalysisQueue();
     } catch (e) {
       this.toast(`Could not prioritise the analysis: ${errorText(e)}`);

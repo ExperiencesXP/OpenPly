@@ -318,6 +318,14 @@ export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
 export type CoachAddressing = 'you' | 'colors' | 'names';
 export const COACH_PERSONAS = ['classic', 'mentor', 'tactician', 'strategist', 'competitor'] as const;
 export type CoachPersona = (typeof COACH_PERSONAS)[number];
+/** What happens to the games being analysed when the queue is paused. */
+export type QueueOnPause = 'stop' | 'finish';
+/** What Prioritise does while the queue is paused. */
+export type QueuePrioritisePaused = 'run' | 'resume' | 'wait';
+/** What opening a game that still has to be analysed does to its place in the queue. */
+export type QueueOnOpen = 'front' | 'prioritise' | 'keep';
+/** The queue's state after a start with games left over. */
+export type QueueOnStart = 'keep' | 'resume' | 'pause';
 export type CoachDetail = 'brief' | 'normal' | 'detailed';
 export type GameOwnerScope = 'archive' | 'session';
 export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
@@ -362,6 +370,10 @@ export interface ReviewSettings {
   risky_layer?: boolean | null;
   /** User labels per canonical class id; missing = chess.com default. */
   class_labels: Partial<Record<MoveClass, string>>;
+  queue_on_pause?: QueueOnPause;
+  queue_prioritise_paused?: QueuePrioritisePaused;
+  queue_on_open?: QueueOnOpen;
+  queue_on_start?: QueueOnStart;
   /** Desktop shell only: explicit engine binary, `null`/absent = discovery. */
   engine_path?: string | null;
   /** Desktop shell only: second UCI engine for Analysis board comparison. */
@@ -485,6 +497,10 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   turning_point_layer: false,
   risky_layer: false,
   class_labels: {},
+  queue_on_pause: 'stop',
+  queue_prioritise_paused: 'run',
+  queue_on_open: 'front',
+  queue_on_start: 'keep',
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,

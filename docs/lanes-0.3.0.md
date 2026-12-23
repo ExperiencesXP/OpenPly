@@ -31,7 +31,7 @@ a schema upgrade, and the Insights chart fixes.
    `cargo fmt`, Clippy with `-D warnings` and the workspace tests. For UI lanes, attach before and
    after screenshots at 1280x860 and 390x750. State what you did not run.
 
-## Lane A: move grading
+## Lane A: move grading (merged)
 
 **Owns:** `crates/openply-analysis`, `tools/openply-parity`, `spec/grading`, `docs/grading-*`.
 
@@ -131,7 +131,7 @@ the brief, in Focus next and in All findings.
 **Done when** the first screen at 1280x860 answers the question without scrolling, and no existing
 information is lost.
 
-## Lane E: puzzles and training
+## Lane E: puzzles and training (merged)
 
 **Owns:** `ui/src/ui/train/index.ts`, `registry.ts`, `today`, `puzzles`, `woodpecker`,
 `ui/src/logic/puzzle*.ts`, `ui/src/logic/trainingToday.ts`, `ui/src/styles/puzzles.css` and `train.css`,
@@ -185,20 +185,117 @@ end to end with a fake page, with OpenSkak not installed.
 Archive schema 18, and results from Clock, Calculation and Blunder
 Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`), so do not add another.
 
-## Lane G: consistent design (after B to F are merged)
+## Lane H: more to say
+
+**Owns:** `crates/openply-coach` except `grounding*`, `ui/src/i18n/coach.ts`, and the coach fields in
+`src-tauri/src/bundle.rs` and `ui/src/data/types.ts`.
+
+The coach answers three fixed questions per move, and there the talk ends. Make it a conversation the
+reader steers, still built in, offline and drawn only from the stored analysis.
+
+- Let answers lead on. After "Why?" the reader might ask "What if I had played Nf3?", "What was my
+  opponent threatening?", "How do I see this next time?" or "Did I do this before in this game?".
+  Offer only questions that have a real answer, two or three at a time, up to three steps deep.
+- Give good moves something to talk about too: what made a Brilliant or Great work, what the
+  alternatives were, and what to do next.
+- Add a talk about the whole game: where it turned, what went well, the one thing to work on, and the
+  moment most worth replaying. Each answer names its moves so the reader can jump there.
+- Let the five personalities steer differently: which question comes first, what they follow up on, and
+  how they react to a comeback, a streak or time trouble. Add enough lines that a 40-move game does not
+  repeat itself.
+- Keep the promises in `crates/openply-coach/src/lib.rs`, and test every question under every
+  personality. The bundle must stay quick to build and not grow by more than half.
+
+**Contract with lane I.** Both lanes build to this, and neither changes it alone:
+
+- `CoachReply` gains `next: Vec<CoachReply>` (serde default, empty), the questions that follow it.
+- `CoachQuestion` gains variants in snake case. Lane H adds the visible wording for each to
+  `ui/src/i18n/coach.ts`. The UI skips a question it has no wording for.
+- `CoachReply` gains `about: Option<CoachAbout>` for the move a question names
+  (`{ san, uci, ply }`), so the wording can say "What if I had played {san}?".
+- The game bundle gains `talk: Vec<CoachReply>` (serde default, empty) for the whole game.
+
+**Done when** a reader can spend a few minutes on one key move and on the summary without a model, and
+no answer repeats or contradicts another.
+
+## Lane I: one coach
+
+**Owns:** `ui/src/ui/coach.ts`, `coachChat.ts`, `trainCoach.ts`, `coachAiSettings.ts`, `coachVoice.css`,
+`ui/src/logic/coachChat.ts`, `src-tauri/src/coach_ai.rs` and `crates/openply-coach/src/grounding*`.
+
+The coach card and Ask Coach are two things in two places. Make them one coach: the same name,
+personality and conversation, which works without a model and gets better with one.
+
+- Put the coach's note, its questions and the answers in one conversation. Tapping a question adds
+  the question and its built-in answer to it, with the follow-ups from `next` below. Use `talk` in the
+  summary. Work with today's `replies` until lane H is merged.
+- Without a model, the reader still gets the whole conversation, only not free questions. Say so once,
+  in plain words, with a link to the setup. Never pretend to understand a typed question.
+- With a model, typed questions continue the same conversation. Send it the built-in answers already
+  shown, so it builds on them and does not contradict them.
+- Mark who said what: built in, or the model by name. If the model is slow, fails or names a move that
+  does not check out, the built-in answer stays and the reader can go on.
+- Add a setting to keep the two apart, as today. Leave the model off by default. Keep the key handling,
+  the local-only checks, move validation and the rule that screenshot positions never leave the computer.
+- Leave the text room at 1280x860 and 390x750. The conversation must not cover the board.
+
+**Done when** a reader who never configures a model does not notice anything missing, and one who does
+never has to choose which coach to ask.
+
+## Lane J: the coach in training
+
+**Owns:** `ui/src/ui/train/today`, `ui/src/logic/trainingToday.ts` and `puzzleCoach.ts`.
+
+Today picks good exercises, but nobody talks the player through them, and it is the only part of
+Train without Ask Coach.
+
+- Open with a word from the coach on why this session looks as it does, from due reviews, recent
+  mistakes and weak themes. React to how it goes, and close with what improved and what comes back.
+- Connect Ask Coach through `ui/trainCoach.ts`, as the other sections do, only once nothing is left to
+  give away. Do not edit that file, which lane I owns.
+- Use the chosen personality and length. With the coach turned off, Today stays quiet.
+- Lay out the recap in cards, and leave out themes that teach nothing, such as "Short", "One Move" and
+  "Master".
+- Never scold for a miss or a day off. Do not change how leaving or skipping an exercise works, which
+  is separate work.
+
+**Done when** a session has a beginning, a middle and an end in the coach's own words, in all three
+languages.
+
+## Lane K: upgrading from 0.2.0
+
+**Owns:** `tools/release` and new upgrade tests.
+
+Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
+
+- Build archives with the code of tag `v0.2.0`: empty, small, and large (thousands of analysed games,
+  puzzles, repertoires, training results, settings, tags and notes). Commit the generator, and only a
+  small fixture.
+- Open each with the current code. Compare every table before and after, check that the automatic copy
+  is made and can be restored, and that a full disk, a read-only folder or a stop halfway through loses
+  nothing.
+- Regrade the stored games under grading 17 and record how long the upgrade and the first start take.
+- Check on Linux that a package built from `main` installs over 0.2.0 and starts, as far as the container allows.
+- Fix what breaks in a small, separate commit, and say so at the top of the pull request.
+
+**Done when** the upgrade is covered by a test in CI and the report says plainly what was not tried.
+
+## Lane G: consistent design (after H, I and J are merged)
 
 **Owns:** `ui/src/styles` and shared components.
 
 - Compare every screen in both themes at 1280, 1024, 768 and 390px. List the differences in headings,
   spacing, buttons, tabs, cards, empty states, links and wording, then fix them in shared styles.
-- Known: Review's tool chips are cut to "Com…" and "Thr…" at 1280px, Today uses the browser's default
-  link colour, tabs differ between Train and Puzzles, and some text is English only. That includes the
-  finding titles and texts in Insights, which come from Rust.
+- Known: Review's tool chips are cut to "Com…" and "Thr…" at 1280px, tabs differ
+  between Train and Puzzles, and some text is English only. That includes the finding titles and texts
+  in Insights, which come from Rust.
 - The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
   buttons leave little room for text. Give the text more space.
+- After a missed exercise in Today, "Try again" and "Continue" look equally important.
+- Rename the `laneE.*` texts in `ui/src/i18n` to `training.*` names and sort them in.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order
 
-A to F run in parallel. The orchestrator merges T, A, F, B, C, D and E, then
-runs G. The candidate follows after a full check and a trial install.
+A to F and T are merged. H, I, J and K run in parallel. The orchestrator merges K, H, I and J, then runs
+G. The candidate follows after a full check and a trial install.

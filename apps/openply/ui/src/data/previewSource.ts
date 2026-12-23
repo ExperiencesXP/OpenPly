@@ -268,6 +268,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private passesDone = new Map<string, number>();
   private waiting: QueueEntry[] = [];
   private running: RunningJob | null = null;
+  /** A game the pause stopped halfway, while one prioritised meanwhile runs. */
+  private parked: RunningJob | null = null;
+  private letThrough = new Set<string>();
   private paused = false;
   private resumeWaiters: (() => void)[] = [];
   /** Milliseconds per position the replay used at each rung, like the shell's measured pace. */
@@ -719,7 +722,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       current.moves.some((move, i) => move.uci !== updated.moves[i]?.uci);
     const invalidated = positionsChanged || current.white.rating !== updated.white.rating ||
       current.black.rating !== updated.black.rating || current.time_control.raw !== updated.time_control.raw;
-    if (invalidated && (this.running?.id === id || this.waiting.some((job) => job.id === id))) {
+    if (invalidated && (this.running?.id === id || this.parked?.id === id || this.waiting.some((job) => job.id === id))) {
       throw new Error("Wait for this game's analysis to finish or cancel it before saving these changes.");
     }
     const opening = positionsChanged
@@ -1364,7 +1367,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   /** Queue one game; no events besides its own `queued`, so a batch can send one queue event. */
   private enqueue(id: string, target: AnalysisDepth): RequestOutcome {
     const g = this.find(id);
-    if (this.running?.id === id) return 'already_running';
+    if (this.running?.id === id || this.parked?.id === id) return 'already_running';
     const waiting = this.waiting.find((w) => w.id === id);
     if (waiting) {
       if (rungOf(target) > rungOf(waiting.target)) waiting.target = target;
@@ -1391,14 +1394,32 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  async prioritiseAnalysis(id: string): Promise<boolean> {
+  async prioritiseAnalysis(id: string, asked = false): Promise<boolean> {
     await this.ready;
+    const { queue_on_open: onOpen = 'front', queue_prioritise_paused: whilePaused = 'run' } = await this.getSettings();
+    if (!asked && onOpen === 'keep') return false;
     const index = this.waiting.findIndex((entry) => entry.id === id);
-    if (index < 0) return false;
-    const [entry] = this.waiting.splice(index, 1);
-    this.waiting.unshift(entry!);
+    if (index >= 0) this.waiting.unshift(...this.waiting.splice(index, 1));
+    const known = index >= 0 || this.running?.id === id || this.parked?.id === id;
+    const released = known && this.held(id) && whilePaused !== 'wait' && (asked || onOpen === 'prioritise');
+    if (released && whilePaused === 'resume') {
+      await this.resumeAnalysis();
+    } else if (released) {
+      this.letThrough.add(id);
+      this.wake();
+    }
     this.emitQueue();
-    return true;
+    this.pump();
+    return index >= 0 || released;
+  }
+
+  private held(id: string): boolean {
+    return this.paused && !this.letThrough.has(id);
+  }
+
+  /** Let every replay check again whether it may go on. */
+  private wake(): void {
+    this.resumeWaiters.splice(0).forEach((w) => w());
   }
 
   async requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
@@ -1423,14 +1444,26 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   /** Start the next waiting game when the worker is free and the queue is not paused. */
   private pump(): void {
-    if (this.running || this.paused) return;
-    const next = this.waiting.shift();
-    if (!next) return;
+    const index = this.waiting.findIndex((entry) => !this.held(entry.id));
+    if (index < 0) return;
+    if (this.running) {
+      // Only a game held by the pause makes room for a prioritised one.
+      if (this.parked || !this.held(this.running.id)) return;
+      this.parked = this.running;
+    }
+    const next = this.waiting.splice(index, 1)[0]!;
     const job: RunningJob = { ...next, cancelled: false };
     this.running = job;
     this.emitQueue();
     void this.replay(job).finally(() => {
-      if (this.running === job) this.running = null;
+      this.letThrough.delete(job.id);
+      if (this.parked === job) {
+        this.parked = null;
+      } else if (this.running === job) {
+        this.running = this.parked;
+        this.parked = null;
+        this.wake();
+      }
       this.emitQueue();
       this.pump();
     });
@@ -1438,7 +1471,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   /** A pause-aware, cancel-aware wait: false when the job was cancelled meanwhile. */
   private async tick(job: RunningJob, ms: number): Promise<boolean> {
-    while (this.paused && !job.cancelled) await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
+    while ((this.held(job.id) || this.parked === job) && !job.cancelled) await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
     if (job.cancelled) return false;
     await new Promise((resolve) => globalThis.setTimeout(resolve, ms));
     return !job.cancelled;
@@ -1482,37 +1515,42 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private stop(id: string): boolean {
-    if (this.running?.id === id) {
-      if (this.running.cancelled) return false;
-      this.running.cancelled = true;
-      const waiters = this.resumeWaiters.splice(0);
-      waiters.forEach((w) => w());
+    const job = [this.running, this.parked].find((running) => running?.id === id);
+    if (job) {
+      if (job.cancelled) return false;
+      job.cancelled = true;
+      this.wake();
       this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'cancelled' });
       return true;
     }
     const at = this.waiting.findIndex((w) => w.id === id);
     if (at < 0) return false;
     this.waiting.splice(at, 1);
+    this.letThrough.delete(id);
     this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'cancelled' });
     return true;
   }
 
   async cancelAllAnalysis(): Promise<number> {
-    const ids = [...(this.running ? [this.running.id] : []), ...this.waiting.map((w) => w.id)];
+    const ids = [this.running, this.parked].flatMap((job) => (job ? [job.id] : [])).concat(this.waiting.map((w) => w.id));
     const stopped = ids.filter((id) => this.stop(id)).length;
     if (stopped > 0) this.emitQueue();
     return stopped;
   }
 
   async pauseAnalysis(): Promise<void> {
-    this.paused = true;
+    if (!this.paused) {
+      this.paused = true;
+      this.letThrough.clear();
+      if (this.running && (await this.getSettings()).queue_on_pause === 'finish') this.letThrough.add(this.running.id);
+    }
     this.emitQueue();
   }
 
   async resumeAnalysis(): Promise<void> {
     this.paused = false;
-    const waiters = this.resumeWaiters.splice(0);
-    waiters.forEach((w) => w());
+    this.letThrough.clear();
+    this.wake();
     this.emitQueue();
     this.pump();
   }
@@ -1522,10 +1560,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private snapshot(): QueueSnapshot {
-    const active = this.running ? { id: this.running.id, target: this.running.target, positions: this.running.positions, firstRung: this.running.firstRung } : null;
+    const activeGames = [this.running, this.parked].flatMap((job) => (job ? [{ id: job.id, target: job.target, positions: job.positions, firstRung: job.firstRung }] : []));
     return {
       paused: this.paused,
-      active,
+      active: activeGames[0] ?? null,
+      ...(activeGames.length > 1 ? { activeGames } : {}),
+      ...(this.letThrough.size > 0 ? { letThrough: [...this.letThrough] } : {}),
       queued: this.waiting.map((w) => ({ ...w })),
       queuedCount: this.waiting.length,
       msPerPosition: [...this.rungMs],

@@ -6,7 +6,7 @@ import type { Controller } from '../state/actions';
 import { boardModel, type BoardModel } from '../state/boardModel';
 import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
-import { badgeLayer, boardBadge } from './boardBadge';
+import { BadgeLayer } from './boardBadge';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
 import { boardAnimation } from './motion';
@@ -16,7 +16,7 @@ export class BoardView {
   private cg: Api;
   private overlay: BoardOverlay;
   private fit: BoardFit;
-  private badgeEl: HTMLElement;
+  private badge = new BadgeLayer();
   private promoEl: HTMLElement;
   private lastKey = '';
   private lastPosKey = '';
@@ -29,7 +29,6 @@ export class BoardView {
   ) {
     root.innerHTML = `<div class="cg-host"></div><div class="promo-layer"></div>`;
     const host = root.querySelector('.cg-host') as HTMLElement;
-    this.badgeEl = badgeLayer();
     this.promoEl = root.querySelector('.promo-layer') as HTMLElement;
     this.cg = Chessground(host, {
       coordinates: true,
@@ -46,7 +45,7 @@ export class BoardView {
       drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
       // Use the same pixel-rounded board box as Chessground's squares.
-      events: { insert: ({ container }) => container.appendChild(this.badgeEl) },
+      events: { insert: ({ container }) => container.appendChild(this.badge.el) },
     });
     this.overlay = new BoardOverlay(host);
     // Keeps Chessground's squares on the painted grid whenever the box or display scale changes.
@@ -131,7 +130,7 @@ export class BoardView {
       this.cg.cancelMove();
     }
     this.root.classList.toggle('is-interactive', interactive);
-    this.badgeEl.innerHTML = boardBadge(m.badge, m.orientation);
+    this.badge.show(m.badge, m.orientation, posKey);
     this.renderPromotion(s);
   }
 

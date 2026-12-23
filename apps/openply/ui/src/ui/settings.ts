@@ -124,6 +124,32 @@ export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }
   </section>`;
 }
 
+/** What pausing, prioritising, opening a game and restarting do to the analysis queue. */
+export function queueSection(st: ReviewSettings): string {
+  return `<section>
+    <h3>${tr('settings.queue')}</h3>
+    ${row(tr('settings.queueOnPause'), seg(st, 'queue_on_pause', [
+      { value: 'stop', label: tr('settings.queueOnPauseStop') },
+      { value: 'finish', label: tr('settings.queueOnPauseFinish') },
+    ], tr('settings.queueOnPause')), tr('settings.queueOnPauseHelp'))}
+    ${row(tr('settings.queuePrioritise'), seg(st, 'queue_prioritise_paused', [
+      { value: 'run', label: tr('settings.queuePrioritiseRun') },
+      { value: 'resume', label: tr('settings.queuePrioritiseResume') },
+      { value: 'wait', label: tr('settings.queuePrioritiseWait') },
+    ], tr('settings.queuePrioritise')), tr('settings.queuePrioritiseHelp'))}
+    ${row(tr('settings.queueOnOpen'), seg(st, 'queue_on_open', [
+      { value: 'front', label: tr('settings.queueOnOpenFront') },
+      { value: 'prioritise', label: tr('settings.queueOnOpenPrioritise') },
+      { value: 'keep', label: tr('settings.queueOnOpenKeep') },
+    ], tr('settings.queueOnOpen')), tr('settings.queueOnOpenHelp'))}
+    ${row(tr('settings.queueOnStart'), seg(st, 'queue_on_start', [
+      { value: 'keep', label: tr('settings.queueOnStartKeep') },
+      { value: 'resume', label: tr('settings.queueOnStartResume') },
+      { value: 'pause', label: tr('settings.queueOnStartPause') },
+    ], tr('settings.queueOnStart')), tr('settings.queueOnStartHelp'))}
+  </section>`;
+}
+
 /**
  * Lichess cloud evaluations: the one opt-in that sends anything off this machine. The text says
  * exactly what is sent and what the realistic gain is (openings only).

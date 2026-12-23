@@ -166,6 +166,7 @@ mod tests {
             active_games: active.iter().map(|id| entry(id)).collect(),
             queued: queued.iter().map(|id| entry(id)).collect(),
             queued_count: queued.len(),
+            let_through: Vec::new(),
             ms_per_position: [None; 3],
             workers: 1,
         }

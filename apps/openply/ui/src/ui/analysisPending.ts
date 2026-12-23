@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { heldByPause } from '../logic/queue';
 import { passLabel } from '../logic/refine';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
@@ -9,6 +10,8 @@ export interface PendingBarModel {
   queuePosition: number | null;
   queueCount: number;
   prioritise: boolean;
+  /** The queue is paused and this game waits for it. */
+  held: boolean;
   done: number;
   total: number;
   percent: number | null;
@@ -38,11 +41,15 @@ export function pendingBarModel(s: AppState): PendingBarModel | null {
   const percent = running && total > 0 ? Math.round((done / total) * 100) : null;
   const pace = progress ? queue?.msPerPosition[progress.pass] : null;
   const eta = running && pace != null ? etaText(Math.max(0, total - done) * pace) : null;
+  const held = heldByPause(queue, pending.id);
+  // Also offered to a game the pause stopped halfway, where it can do more than change the order.
+  const stopped = held && pending.phase === 'running' && s.settings.queue_prioritise_paused !== 'wait';
   return {
     phase: pending.phase,
     queuePosition: queueIndex >= 0 ? queueIndex + 1 : null,
     queueCount: queue?.queuedCount ?? 0,
-    prioritise: queueIndex >= 0,
+    prioritise: queueIndex >= 0 || stopped,
+    held,
     done,
     total,
     percent,
@@ -64,7 +71,9 @@ export function renderAnalysisPending(s: AppState): string {
   if (model.phase === 'queued') {
     detail = model.queuePosition == null
       ? tr('boardView.analysisPending.waitingInTheAnalysisQueue')
-      : tr('boardView.analysisPending.queuePositionOf', { value: model.queuePosition, value2: model.queueCount });
+      : tr(model.held ? 'boardView.analysisPending.pausedQueuePositionOf' : 'boardView.analysisPending.queuePositionOf', { value: model.queuePosition, value2: model.queueCount });
+  } else if (model.phase === 'running' && model.held) {
+    detail = tr('boardView.analysisPending.pausedAtPosition', { value: model.done, value2: model.total });
   } else if (model.phase === 'running') {
     detail = tr('boardView.analysisPending.positionsPassDepth', { value: model.done, value2: model.total, value3: model.pass, value4: model.depth || '…', value5: model.eta ? ` ${tr('boardView.analysisPending.eta', { value: model.eta })}` : '' });
   } else if (model.phase === 'noengine') {
@@ -74,8 +83,12 @@ export function renderAnalysisPending(s: AppState): string {
   } else if (model.phase === 'cancelled') {
     detail = tr('boardView.analysisPending.analysisCancelledYouCanStillExplore');
   }
+  const effect = model.held ? s.settings.queue_prioritise_paused ?? 'run' : 'wait';
+  const hint = tr(effect === 'run' ? 'boardView.analysisPending.runThisGameNow'
+    : effect === 'resume' ? 'boardView.analysisPending.resumeWithThisGame'
+      : 'boardView.analysisPending.moveThisGameToTheFront');
   const prioritise = model.prioritise
-    ? `<button class="chip-btn" data-action="prioritiseAnalysis" title="${tr('boardView.analysisPending.moveThisGameToTheFront')}">${icons.chevronUp(14)}<span>${tr('boardView.analysisPending.prioritise')}</span></button>`
+    ? `<button class="chip-btn" data-action="prioritiseAnalysis" title="${hint}">${icons.chevronUp(14)}<span>${tr('boardView.analysisPending.prioritise')}</span></button>`
     : '';
   const retry = ['failed', 'cancelled', 'noengine'].includes(model.phase)
     ? `<button class="chip-btn" data-action="retryAnalysis" data-primary>${icons.retry(14)}<span>${tr('insights.tryAgain')}</span></button>`
