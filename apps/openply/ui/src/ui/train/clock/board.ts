@@ -6,6 +6,7 @@ import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
+import { boardAnimation } from '../../motion';
 
 export interface ClockBoardArrow {
   orig: string;
@@ -55,7 +56,7 @@ export class ClockBoard {
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
-      animation: { enabled: true, duration: 180 },
+      animation: boardAnimation(180),
       highlight: { lastMove: false, check: true },
       movable: {
         free: false,
