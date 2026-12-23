@@ -2,27 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { buildPreviewInsights, type PreviewFact } from '../data/previewInsights';
 import type { BrilliantMove, InsightsReport, PrincipleInsight } from '../data/insightsTypes';
 import { PRINCIPLE_IDS, PRINCIPLE_LABELS } from '../data/types';
-import { DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewKind, wireFilter } from '../logic/insightsModel';
+import { claimView, DEFAULT_INSIGHTS_FILTERS, DEFAULT_OPENING_SORT, viewClaims, viewKind, wireFilter } from '../logic/insightsModel';
+import { INSIGHTS_VIEWS, type InsightsViewName } from '../logic/router';
 import {
   insightsSections,
   renderAccuracyMethod,
   renderAnalysedBar,
   renderBody,
+  renderBetter,
   renderBrilliants,
-  renderCoachBrief,
+  renderConversion,
   renderConversionLadder,
+  renderDepths,
   renderFilters,
   renderFindings,
-  renderFocus,
   renderGameBands,
   renderGate,
   renderOpenings,
-  renderOverview,
+  renderHighlights,
   renderPrinciples,
+  renderPriorities,
   renderProgress,
   renderSkillProfile,
   renderTacticsMotifs,
   renderTime,
+  renderViewLinks,
   type RenderState,
 } from './insightsRender';
 
@@ -73,6 +77,10 @@ function state(r: InsightsReport | null, over: Partial<RenderState> = {}): Rende
   };
 }
 
+/** Every view of a report, one after the other. */
+const allViews = (r: InsightsReport, over: Partial<RenderState> = {}): string => INSIGHTS_VIEWS.map((view) => renderBody(state(r, { ...over, view }))).join('\n');
+const inView = (r: InsightsReport, view: InsightsViewName, over: Partial<RenderState> = {}): string => renderBody(state(r, { ...over, view }));
+
 describe('view states', () => {
   it('loading shows a status message, not an empty page', () => {
     const html = renderBody(state(null));
@@ -92,7 +100,7 @@ describe('view states', () => {
     const html = renderBody(state(report(30, 'empty')));
     expect(html).toContain('No games to learn from yet');
     expect(html).toContain('data-action="go-import"');
-    expect(html).not.toContain('Focus next');
+    expect(html).not.toContain('What should I work on?');
   });
 
   it('filters that match nothing offer to clear them', () => {
@@ -113,9 +121,28 @@ describe('view states', () => {
     expect(html).toContain('data-action="analyse-rest"');
     expect((html.match(/data-action="analyse-rest"/g) ?? []).length).toBe(1);
     expect(renderAnalysedBar(s)).not.toContain('analyse-rest');
-    expect(html).toContain('Results by opening');
-    expect(html).not.toContain('Accuracy by phase');
-    expect(html).not.toContain('class="ins-chart"');
+    expect(inView(r, 'openings')).toContain('Results by opening');
+    expect(inView(r, 'progress')).toContain('data-chart="rating"');
+    for (const view of ['tactics', 'time'] as const) {
+      const waiting = inView(r, view);
+      expect(waiting).toContain('needs analysed games');
+      expect((waiting.match(/data-action="analyse-rest"/g) ?? []).length).toBe(1);
+      expect(waiting).not.toContain('Accuracy by phase');
+    }
+  });
+
+  it('while the first games are analysed, the bar has the controls and the card no second button', () => {
+    const s = state(report(30, 'unanalysed'), { analyse: { running: true, finished: 1, failed: 0, total: 30, pending: 3 } });
+    expect(renderBody(s)).not.toContain('data-action="analyse-rest"');
+    expect(renderAnalysedBar(s)).toContain('data-action="stop-analyse"');
+  });
+
+  it('a failed refresh says that the report on screen is the earlier one', () => {
+    const html = renderBody(state(report(60), { error: 'database is <locked>' }));
+    expect(html).toContain('this is the earlier report');
+    expect(html).toContain('database is &lt;locked&gt;');
+    expect(html).toContain('data-action="reload"');
+    expect(html).toContain('What should I work on?');
   });
 
   it('says there is no engine yet when it is missing', () => {
@@ -127,7 +154,7 @@ describe('view states', () => {
 describe('too few games', () => {
   const r = report(12, 'few');
   it('tells how many more analysed games the gate needs', () => {
-    const gate = renderGate(r, true);
+    const gate = renderGate(r);
     expect(r.games_analysed).toBeLessThan(20);
     expect(gate).toContain(`${r.games_analysed} games analysed`);
     expect(gate).toContain(`${20 - r.games_analysed} more games`);
@@ -137,12 +164,15 @@ describe('too few games', () => {
     expect(r.claims.filter((c) => c.status === 'established')).toEqual([]);
   });
   it('an emerging claim says how many more it needs', () => {
-    const html = renderFindings(r, state(r));
+    const html = allViews(r);
     if (r.claims.length > 0) expect(html).toMatch(/more (games|moves|losses|blunders) needed before this can be established/);
   });
-  it('the focus section explains itself when there is nothing to rank', () => {
+  it('says that priorities from few games are early leads', () => {
+    if (r.focus.length > 0) expect(renderPriorities(r, state(r))).toContain('Early leads only');
+  });
+  it('the priorities explain themselves when there is nothing to rank', () => {
     const none = { ...r, focus: [], claims: [] };
-    expect(renderFocus(none, state(none))).toContain('more would let a pattern be established');
+    expect(renderPriorities(none, state(none))).toContain('more would let a pattern be established');
   });
 });
 
@@ -159,7 +189,7 @@ describe('move classifications', () => {
     const report = buildPreviewInsights(games, { color: 'w', speed: 'rapid' }, NOW, '', games.length);
     expect(report.move_class_counts).toEqual({ book: 2, best: 30, excellent: 27, good: 41 });
 
-    const s = state(report, { classLabels: { book: 'Theory' } });
+    const s = state(report, { view: 'tactics', classLabels: { book: 'Theory' } });
     const section = insightsSections(s).find(({ id }) => id === 'classifications');
     expect(section?.html).toContain('100 classified moves');
     expect(section?.html).toContain('conic-gradient(var(--c-best) 0% 30%,var(--ins-class-excellent) 30% 57%');
@@ -172,7 +202,7 @@ describe('move classifications', () => {
 
   it('fills the pie when every move has the same classification', () => {
     const r = { ...report(1), move_class_counts: { forced: 1 } };
-    const section = insightsSections(state(r)).find(({ id }) => id === 'classifications');
+    const section = insightsSections(state(r, { view: 'tactics' })).find(({ id }) => id === 'classifications');
     expect(section?.html).toContain('style="background:var(--c-forced)"');
     expect(section?.html).toContain('<span>Forced</span><b>100%</b>');
   });
@@ -181,10 +211,10 @@ describe('move classifications', () => {
 describe('a full report', () => {
   const r = report(240);
   const s = state(r);
-  const html = renderBody(s);
+  const html = allViews(r);
 
-  it('has every section', () => {
-    for (const heading of ['Focus next', 'Progress', 'Results by opening', 'Moves and errors', 'Time and conversion', 'Colour, speed and hour', 'All findings']) {
+  it('has every section in one of the views', () => {
+    for (const heading of ['What should I work on?', 'Is it getting better?', 'Your skills', 'Tactics motif collection', 'Principles', 'Game quality bands', 'Brilliant moves', 'Recurring positions', 'Conversion ladder', 'Errors against the clock', 'Accuracy by phase', 'Progress', 'Results by opening', 'Moves and errors', 'Time and conversion', 'Colour, speed and hour', 'How findings are tested']) {
       expect(html).toContain(heading);
     }
     expect(html).toContain('data-chart="accuracy"');
@@ -192,7 +222,7 @@ describe('a full report', () => {
   });
 
   it('every claim card shows its sample size and links its games to Review', () => {
-    const findings = renderFindings(r, s);
+    const findings = html;
     expect(r.claims.length).toBeGreaterThan(0);
     for (const c of r.claims) {
       expect(findings).toContain(`data-claim="${c.id}"`);
@@ -202,10 +232,20 @@ describe('a full report', () => {
     expect(findings).toContain('95% interval');
   });
 
+  it('shows each finding once across all views, and in the view of its subject', () => {
+    for (const c of r.claims) expect(html.split(`data-claim="${c.id}"`)).toHaveLength(2);
+    for (const view of INSIGHTS_VIEWS) {
+      for (const c of viewClaims(r, view)) {
+        expect(claimView(c)).toBe(view);
+        expect(inView(r, view)).toContain(`data-claim="${c.id}"`);
+      }
+    }
+  });
+
   it('shows all games of a claim when it is expanded', () => {
-    const c = r.claims.find((x) => x.game_ids.length > 6) as NonNullable<(typeof r.claims)[number]>;
-    const closed = renderFindings(r, s);
-    const open = renderFindings(r, state(r, { expanded: new Set([`cl:${c.id}`]) }));
+    const c = viewClaims(r, 'tactics').find((x) => x.game_ids.length > 6) as NonNullable<(typeof r.claims)[number]>;
+    const closed = renderFindings(r, state(r, { view: 'tactics' }));
+    const open = renderFindings(r, state(r, { view: 'tactics', expanded: new Set([`cl:${c.id}`]) }));
     expect((open.match(/class="gchip"/g) ?? []).length).toBeGreaterThan((closed.match(/class="gchip"/g) ?? []).length);
     expect(open).toContain('Show fewer');
   });
@@ -217,22 +257,39 @@ describe('a full report', () => {
     }
   });
 
-  it('the focus cards are ranked and each links example games', () => {
+  it('opens on at most three ranked priorities, each with evidence, games and one action', () => {
     expect(r.focus.length).toBeGreaterThan(0);
-    const focus = renderFocus(r, s);
-    expect(focus).toContain('data-rank="1"');
-    expect(focus).toContain('Example games');
-    expect(focus).toContain('about +');
+    const cards = renderPriorities(r, s).split('<article').slice(1);
+    expect(cards.length).toBeLessThanOrEqual(3);
+    cards.forEach((card, i) => {
+      expect(card).toContain(`data-rank="${i + 1}"`);
+      expect(card).toContain('class="ins-status" data-status=');
+      expect(card).toContain('Example games');
+      expect(card).toContain('class="gchip"');
+      expect(card).toContain('What to do');
+      expect(card.match(/data-primary/g)).toHaveLength(1);
+    });
+    expect(renderPriorities(r, s)).toContain('about +');
+    const four = { ...r, focus: [...r.focus, { ...r.focus[0]!, rank: 4, claim_id: 'gone' }] };
+    expect(renderPriorities(four, s).split('<article')).toHaveLength(4);
+  });
+
+  it('starts from the weakest skill area when no finding stands out', () => {
+    const none = { ...r, focus: [], claims: [], coach_brief: { ...r.coach_brief!, top_bottleneck: 'Clock (40/100)', next_focus: 'Tighten clock.' } };
+    const html = renderPriorities(none, state(none));
+    expect(html).toContain('Nothing stands out');
+    expect(html).toContain('Clock (40/100)');
+    expect(html).toContain('Tighten clock.');
   });
 
   it('filters the findings by kind', () => {
-    const weak = renderFindings(r, state(r, { claimFilter: 'weakness' }));
-    expect(weak).not.toContain('data-kind="strength"><header');
+    const weak = renderFindings(r, state(r, { view: 'tactics', claimFilter: 'weakness' }));
+    expect(weak).not.toMatch(/<article[^>]*data-kind="strength"/);
     expect(weak).toContain('aria-pressed="true"');
   });
 
   it('escapes opponent names', () => {
-    const everything = renderBody(state(report(240), { expanded: new Set(report(240).claims.map((c) => `cl:${c.id}`)) }));
+    const everything = allViews(r, { expanded: new Set(r.claims.map((c) => `cl:${c.id}`)) });
     expect(everything).not.toContain('<img src=x');
     expect(everything).toContain('&lt;img');
   });
@@ -386,7 +443,7 @@ describe('requested insights UX', () => {
         },
       },
     };
-    const html = renderTime(r);
+    const html = renderConversion(r);
     expect(html).toContain('From winning positions (36 games)');
     expect(html).toContain('You scored 43.1%');
     expect(html).toContain('15.5 / 36');
@@ -475,13 +532,12 @@ describe('the principles panel', () => {
     started_at: NOW - DAY,
   };
 
-  it('sits after the focus area and before the long findings', () => {
-    const html = renderBody(state(withPrinciples({})));
+  it('sits after the findings and the move charts', () => {
+    const html = inView(withPrinciples({}), 'tactics');
     const at = (s: string) => html.indexOf(s);
-    expect(at('id="insFocusH"')).toBeGreaterThan(-1);
-    expect(at('id="insPrH"')).toBeGreaterThan(at('id="insFocusH"'));
-    expect(at('id="insPrH"')).toBeLessThan(at('id="insOpenH"'));
-    expect(at('id="insPrH"')).toBeLessThan(at('id="insFindH"'));
+    expect(at('id="insFindH"')).toBeGreaterThan(-1);
+    expect(at('id="insMovesH"')).toBeGreaterThan(at('id="insFindH"'));
+    expect(at('id="insPrH"')).toBeGreaterThan(at('id="insMovesH"'));
   });
 
   it('shows all eight cards in two phase groups', () => {
@@ -585,7 +641,7 @@ describe('recurring positions and stored depths', () => {
     const r = buildPreviewInsights(games, {}, NOW, '', 3);
     expect(r.recurring_positions).toHaveLength(1);
     expect(r.recurring_positions?.[0].games).toBe(2);
-    const html = renderBody(state(r));
+    const html = inView(r, 'openings');
     expect(html).toContain('Recurring positions');
     expect(html).toContain('#/review/chesscom%3A100?ply=29');
     expect(html).toContain('#/review/chesscom%3A101?ply=35');
@@ -600,25 +656,28 @@ describe('recurring positions and stored depths', () => {
     games[1].analysisDepth = 18;
     games[2].analysisDepth = 18;
     const r = buildPreviewInsights(games, {}, NOW, '', 4);
-    const html = renderAnalysedBar(state(r));
-    expect(html).toContain('Depth 12 <b>1</b>');
-    expect(html).toContain('Depth 18 <b>2</b>');
-    expect(html).toContain('Analyse 1 more');
+    expect(renderDepths(r)).toContain('Depth 12 <b>1</b>');
+    expect(renderDepths(r)).toContain('Depth 18 <b>2</b>');
+    expect(renderDepths(r)).toContain('1 game has only a fast pass');
+    expect(renderAnalysedBar(state(r))).toContain('Analyse 1 more');
   });
 });
 
-describe('section sidebar and overview', () => {
-  it('lists every rendered section once, in page order, with a matching anchor', () => {
-    const s = state(report(120));
-    const sections = insightsSections(s);
-    const ids = sections.map((x) => x.id);
-    expect(ids[0]).toBe('overview');
-    expect(ids).toContain('focus');
-    expect(ids).toContain('openings');
-    expect(ids[ids.length - 1]).toBe('findings');
-    expect(new Set(ids).size).toBe(ids.length);
+describe('views', () => {
+  const r = report(240);
+
+  it('links every view by its own address and marks the open one', () => {
+    const html = renderViewLinks('time');
+    for (const href of ['#/insights', '#/insights/openings', '#/insights/tactics', '#/insights/time', '#/insights/progress']) expect(html).toContain(`href="${href}"`);
+    expect(html).toMatch(/data-ins-view="time" aria-current="page"/);
+    expect(html.match(/aria-current/g)).toHaveLength(1);
+  });
+
+  it('lists the sections of a long view once, in page order, with matching anchors', () => {
+    const s = state(r, { view: 'tactics' });
+    const ids = insightsSections(s).map((x) => x.id);
+    expect(ids).toEqual(['findings', 'moves', 'motifs', 'principles', 'quality', 'brilliants']);
     const html = renderBody(s);
-    expect(html).toContain('class="ins-nav"');
     let last = -1;
     for (const id of ids) {
       expect(html).toContain(`data-ins-jump="${id}"`);
@@ -626,67 +685,74 @@ describe('section sidebar and overview', () => {
       expect(at).toBeGreaterThan(last);
       last = at;
     }
+    expect(html).toMatch(/data-ins-jump="findings" class="is-current"/);
+    expect(inView(r, 'tactics', { section: 'principles' })).toMatch(/data-ins-jump="principles" class="is-current"/);
+    expect(inView(r, 'tactics', { section: 'gone' })).toMatch(/data-ins-jump="findings" class="is-current"/);
+    expect(renderBody(state(r))).not.toContain('class="ins-nav"');
   });
 
-  it('highlights the current section, defaulting to the overview', () => {
-    const r = report(120);
-    expect(renderBody(state(r))).toMatch(/<a href="#ins-s-overview" data-ins-jump="overview" class="is-current"/);
-    expect(renderBody(state(r, { section: 'openings' }))).toMatch(/data-ins-jump="openings" class="is-current"/);
-    expect(renderBody(state(r, { section: 'gone' }))).toMatch(/data-ins-jump="overview" class="is-current"/);
+  it('says whether play is improving, or that it is too early', () => {
+    const with_ = (recent: number | null, previous: number | null) => {
+      const x = { ...r, summary: { ...r.summary, recent_accuracy: recent, previous_accuracy: previous } };
+      return renderBetter(x, state(x));
+    };
+    expect(with_(80, 77)).toContain('up 3.0 points');
+    expect(with_(75, 77)).toContain('down 2.0 points');
+    expect(with_(77, 77)).toContain('holding level');
+    expect(with_(77, null)).toContain('Too early to say');
+    expect(with_(80, 77)).toContain('href="#/insights/progress"');
+    expect(with_(80, 77)).toContain(`${r.summary.wins} won`);
   });
 
-  it('leaves analysis-only sections out of the sidebar when nothing is analysed', () => {
-    const r = buildPreviewInsights(facts(30, 1_000_000).map((f) => ({ ...f, analysed: false })), {}, NOW, '', 30);
-    const ids = insightsSections(state(r)).map((x) => x.id);
-    expect(ids).not.toContain('progress');
-    expect(ids).not.toContain('moves');
-    expect(ids).not.toContain('classifications');
-    expect(ids).toContain('overview');
-    expect(renderBody(state(r))).toContain('Your games are not analysed yet');
+  it('points from the overview to the other findings without repeating them', () => {
+    const html = renderHighlights(r, state(r));
+    const total = INSIGHTS_VIEWS.reduce((n, view) => n + viewClaims(r, view).length, 0);
+    expect(total).toBe(r.claims.length - r.focus.length);
+    const counted = [...html.matchAll(/(\d+) more findings?:/g)].reduce((n, m) => n + Number(m[1]), 0);
+    expect(counted).toBe(total);
+    for (const c of r.claims) expect(html).not.toContain(c.title);
   });
 
-  it('shows the record, accuracy, rating and coverage, and links the top priority', () => {
-    const r = report(120);
-    const html = renderOverview(r, state(r));
-    expect(html).toContain('Record');
-    expect(html).toContain('Accuracy');
-    expect(html).toContain('rating');
-    expect(html).toContain('Analysed');
-    const sm = r.summary;
-    expect(html).toContain(`${sm.wins} won`);
-    if (r.focus[0]) {
-      expect(html).toContain('Top priority');
-      expect(html).toContain('data-ins-jump="focus"');
-    }
-    expect(html).not.toContain('<img src=x');
+  it('keeps an opened disclosure open when it is drawn again', () => {
+    expect(renderBody(state(r))).toContain('data-more="method">');
+    expect(renderBody(state(r, { expanded: new Set(['more:method']) }))).toContain('data-more="method" open>');
+  });
+
+  it('charts without games of their own lead to games all the same', () => {
+    const none = { ...r, claims: [], focus: [] };
+    const html = inView(none, 'tactics');
+    for (const key of ['phases', 'causes']) expect(html).toMatch(new RegExp(`data-more="${key}">.*?Your least accurate games.*?class="gchip"`, 's'));
+    expect(renderTime(none, state(none))).toMatch(/data-more="pressure">.*?class="gchip"/s);
+    expect(inView(r, 'progress')).toMatch(/data-more="split:color:w">.*?class="gchip"/s);
+  });
+
+  it('uses plain words', () => {
+    expect(allViews(r)).not.toMatch(/5-axis|chess dna|bottleneck/i);
+    const few = report(12, 'few');
+    expect(allViews(few)).not.toMatch(/5-axis|chess dna|bottleneck/i);
   });
 });
 
-describe('cross-game supercoach sections', () => {
-  it('renders the 5-axis Skill Profile, Peer Cohort benchmark, and Coach Brief at the top of Insights', () => {
+describe('skills and patterns across games', () => {
+  it('shows the five skill areas and the peer comparison, each area linked to its view', () => {
     const r = report(120);
     const html = renderBody(state(r));
-    expect(html).toContain('5-Axis Skill Profile');
+    expect(html).toContain('Your skills');
     expect(html).toContain('class="dna-svg"');
     expect(html).toContain('You vs typical');
-    expect(html).toContain('Coach brief');
-    expect(html.indexOf('id="insBriefH"')).toBeLessThan(html.indexOf('id="insOverH"'));
-    expect(html.indexOf('id="insDnaH"')).toBeLessThan(html.indexOf('id="insOverH"'));
     for (const axis of ['Openings', 'Tactics', 'Blunder Control', 'Conversion', 'Clock']) {
-      expect(html).toContain(axis);
+      expect(html).toContain(`aria-label="Open ${axis}"`);
     }
+    expect(html).toContain('data-ins-target="conversion"');
   });
 
-  it('marks the 5-axis Skill Profile and Coach Brief provisional for 5..19 analysed games', () => {
+  it('marks the skills provisional for 5..19 analysed games', () => {
     const r = report(12, 'few');
     expect(r.games_analysed).toBeGreaterThanOrEqual(5);
     expect(r.games_analysed).toBeLessThan(20);
-    const briefHtml = renderCoachBrief(r);
-    const dnaHtml = renderSkillProfile(r);
-    expect(briefHtml).toContain('data-provisional="true"');
-    expect(briefHtml).toContain('Provisional');
-    expect(dnaHtml).toContain('data-provisional="true"');
-    expect(dnaHtml).toContain(`${r.games_analysed}/20 games`);
+    const html = renderSkillProfile(r);
+    expect(html).toContain('data-provisional="true"');
+    expect(html).toContain(`${r.games_analysed}/20 games`);
   });
 
   it('renders the Tactics Motif Collection with Found / Missed / Allowed counts and clickable ply links', () => {
@@ -729,12 +795,7 @@ describe('cross-game supercoach sections', () => {
     expect(html).toContain('class="gchip"');
   });
 
-  it('leaves analysis-only supercoach sections out when nothing is analysed', () => {
-    const r = report(30, 'unanalysed');
-    const ids = insightsSections(state(r)).map((x) => x.id);
-    expect(ids).not.toContain('tactics');
-    expect(ids).not.toContain('ladders');
-    expect(ids).not.toContain('quality');
-    expect(renderBody(state(r))).not.toContain('5-Axis Skill Profile');
+  it('shows no skills when nothing is analysed', () => {
+    expect(renderBody(state(report(30, 'unanalysed')))).not.toContain('Your skills');
   });
 });

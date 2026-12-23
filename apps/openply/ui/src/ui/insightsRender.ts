@@ -650,7 +650,7 @@ export function renderConversion(r: InsightsReport): string {
     conv.push(comparison(tr('insights.fromLosingPositionsGames', { losing_games: c.losing_games }), c.losing_games, c.losing_saved_points, c.losing_expected_points, tr('insights.youSaved')));
   }
   const convBody = conv.length === 0 ? `<p class="ins-empty">${tr('insights.noGameReachedAClearly')}</p>` : `<div class="ins-tiles">${conv.join('')}</div>`;
-  return `<section class="ins-card ins-conversion" aria-labelledby="insConvH"><div class="ins-card-head"><div><h3 id="insConvH">${tr('insights.conversion')}</h3><p>${tr('insights.winningMeans75OrMore')}</p></div></div>${convBody}</section>`;
+  return `<section class="ins-sec" aria-labelledby="insConvH"><div class="ins-sec-head"><h2 id="insConvH">${tr('insights.conversion')}</h2><p>${tr('insights.winningMeans75OrMore')}</p></div><div class="ins-conversion">${convBody}</div></section>`;
 }
 
 export function renderRecurringPositions(r: InsightsReport): string {
@@ -710,8 +710,11 @@ function splitGroup(title: string, rows: SplitRow[], r: InsightsReport, s: Rende
   return `<div class="sp-group"><h4>${title}</h4><ul class="sp-list">${rows
     .map((x) => {
       const ids = splitGames(r, x.dimension, x.key);
-      const games = ids.length ? disclosure(`split:${x.dimension}:${x.key}`, tr('insights.gamesInSlice', { label: esc(x.label) }), `<div class="ins-chips">${gameChips(ids, r, s.now, 5)}</div>`, s) : '';
-      return `<li><span class="sp-name">${esc(x.label)}</span><span class="sp-n">${x.games}</span><span class="sc"><b>${pctText(x.score)}</b>${scoreBar(x.score, x.score_low, x.score_high)}</span>${x.accuracy != null ? `<span class="sp-acc">${fmt1(x.accuracy)}%</span>` : '<span class="sp-acc ins-faint">\u2013</span>'}${games}</li>`;
+      const cells = `<span class="sp-n">${x.games}</span><span class="sc"><b>${pctText(x.score)}</b>${scoreBar(x.score, x.score_low, x.score_high)}</span>${x.accuracy != null ? `<span class="sp-acc">${fmt1(x.accuracy)}%</span>` : '<span class="sp-acc ins-faint">\u2013</span>'}`;
+      if (ids.length === 0) return `<li><div class="sp-row"><span class="sp-name">${esc(x.label)}</span>${cells}</div></li>`;
+      // The whole row opens the games of its slice.
+      const key = `split:${x.dimension}:${x.key}`;
+      return `<li><details class="ins-more" data-more="${esc(key)}"${s.expanded.has(`more:${key}`) ? ' open' : ''}><summary class="sp-row"><span class="sp-name">${icons.chevronRight(14)}${esc(x.label)}</span>${cells}</summary><div class="ins-more-body"><span class="ins-label">${tr('insights.exampleGames')}</span><div class="ins-chips">${gameChips(ids, r, s.now, 5)}</div></div></details></li>`;
     })
     .join('')}</ul></div>`;
 }
@@ -942,7 +945,7 @@ const AXIS_TARGET: Record<SkillAxis['id'], [InsightsViewName, string]> = {
   openings: ['openings', 'openings'],
   tactics: ['tactics', 'motifs'],
   blunder_control: ['tactics', 'moves'],
-  conversion: ['time', 'ladders'],
+  conversion: ['time', 'conversion'],
   clock: ['time', 'time'],
 };
 
@@ -1092,11 +1095,11 @@ export function renderConversionLadder(r: InsightsReport, s: RenderState): strin
   const hasAny = ladder != null && (ladder.ahead.some((x) => x.games > 0) || ladder.behind.some((x) => x.games > 0));
   const head = `<div class="ins-sec-head"><h2 id="insLadderH">${tr('insights.ladder')}</h2><p>${tr('insights.ladderHelp')}</p></div>`;
   if (!ladder || !hasAny) {
-    return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}${renderConversion(r)}<p class="ins-empty">${tr('insights.ladderEmpty')}</p></section>`;
+    return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}<p class="ins-empty">${tr('insights.ladderEmpty')}</p></section>`;
   }
   const aheadHtml = `<section class="ins-card" aria-label="${tr('insights.converting')}"><div class="ins-card-head"><div><h3>${tr('insights.winning')}</h3><p>${tr('insights.winningHelp')}</p></div></div><ul class="lad-list" role="list">${ladder.ahead.map((x) => ladderRungRow(x, true, s.expanded.has(`ladder:${x.pawns}`), r, s.now)).join('')}</ul></section>`;
   const behindHtml = `<section class="ins-card" aria-label="${tr('insights.saving')}"><div class="ins-card-head"><div><h3>${tr('insights.saving')}</h3><p>${tr('insights.savingHelp')}</p></div></div><ul class="lad-list" role="list">${ladder.behind.map((x) => ladderRungRow(x, false, s.expanded.has(`ladder:${x.pawns}`), r, s.now)).join('')}</ul></section>`;
-  return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}${renderConversion(r)}<div class="ins-two">${aheadHtml}${behindHtml}</div></section>`;
+  return `<section class="ins-sec" aria-labelledby="insLadderH" data-section="ladders">${head}<div class="ins-two">${aheadHtml}${behindHtml}</div></section>`;
 }
 
 function gameBandCard(b: GameQualityBand, open: boolean, r: InsightsReport, now: number): string {
@@ -1180,7 +1183,8 @@ export function insightsSections(s: RenderState): InsightsSection[] {
       }
       findings();
       add('time', tr('summary.time'), renderTime(r, s));
-      add('ladders', tr('insights.conversion'), renderConversionLadder(r, s));
+      add('conversion', tr('insights.conversion'), renderConversion(r));
+      add('ladders', tr('insights.ladder'), renderConversionLadder(r, s));
       break;
     case 'progress':
       add('progress', tr('insights.progress'), renderProgress(r, s));

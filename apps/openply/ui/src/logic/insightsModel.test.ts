@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisProgress } from '../data/appTypes';
-import type { Claim, OpeningRow } from '../data/insightsTypes';
+import type { Claim, InsightsReport, OpeningRow } from '../data/insightsTypes';
 import {
   AnalyseQueue,
   DEFAULT_INSIGHTS_FILTERS,
@@ -8,15 +8,18 @@ import {
   activeInsightsFilters,
   analysedShare,
   claimCounts,
+  claimView,
   formatEffect,
   formatImpact,
   formatInterval,
   formatN,
   gamesUntilGate,
+  leastAccurateGames,
   matchesClaimFilter,
   needsMoreText,
   nextSort,
   sortOpenings,
+  splitGames,
   viewKind,
   wireFilter,
 } from './insightsModel';
@@ -252,5 +255,39 @@ describe('AnalyseQueue', () => {
     q.start();
     q.onProgress(done('zzz'));
     expect(q.finished).toBe(0);
+  });
+});
+
+describe('games behind a chart', () => {
+  const game = (id: string, over: object) => ({ id, opponent: 'x', opponent_rating: null, outcome: 'win', color: 'w', started_at: 0, speed: 'blitz', opening: null, accuracy: null, analysed: false, ...over });
+  const hour = 3_600_000;
+  const games = Object.fromEntries([
+    game('chesscom:1', { started_at: 7 * hour, accuracy: 90 }),
+    game('chesscom:2', { started_at: 8 * hour, outcome: 'loss', accuracy: 60 }),
+    game('lichess:3', { started_at: 5 * hour, outcome: 'draw', color: 'b', speed: 'rapid', accuracy: 70 }),
+    game('lichess:4', { started_at: 9 * hour, outcome: null }),
+  ].map((g) => [g.id, g])) as unknown as InsightsReport['games'];
+  const r = { games, filter: {} };
+
+  it('lists the decided games of a slice, losses first', () => {
+    expect(splitGames(r, 'color', 'w')).toEqual(['chesscom:2', 'chesscom:1']);
+    expect(splitGames(r, 'speed', 'rapid')).toEqual(['lichess:3']);
+    expect(splitGames(r, 'platform', 'chess.com')).toEqual(['chesscom:2', 'chesscom:1']);
+    expect(splitGames(r, 'platform', 'Lichess')).toEqual(['lichess:3']);
+    expect(splitGames(r, 'other', 'w')).toEqual([]);
+  });
+
+  it('uses the offset the report was counted with for the time of day', () => {
+    expect(splitGames(r, 'hour', 'morning')).toEqual(['chesscom:2', 'chesscom:1']);
+    expect(splitGames({ games, filter: { tz_offset_min: 180 } }, 'hour', 'night')).toEqual(['chesscom:2', 'lichess:3', 'chesscom:1']);
+  });
+
+  it('falls back to the least accurate games', () => {
+    expect(leastAccurateGames(r, 2)).toEqual(['chesscom:2', 'lichess:3']);
+  });
+
+  it('files errors made on the clock with the clock', () => {
+    expect(claimView({ id: 'errors:pressure:low_clock', family: 'errors' })).toBe('time');
+    expect(claimView({ id: 'errors:cause:hung_piece', family: 'errors' })).toBe('tactics');
   });
 });

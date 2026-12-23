@@ -421,6 +421,7 @@ export class InsightsView {
     this.boardCleanup = null;
     body.innerHTML = renderBody(s);
     body.dataset['state'] = s.kind;
+    body.dataset['view'] = this.view;
     this.host.dataset['state'] = s.kind;
     body.scrollTop = top;
     this.paintAnalysed();

@@ -401,16 +401,18 @@
   gap: var(--sp-3);
 }
 /* The figure sits beside its label, so the answer stays on the first screen. */
-.ins-kpi {
+.ins-tile.ins-kpi {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 var(--sp-3);
   padding: var(--sp-2) var(--sp-4);
   background: var(--surface);
+  color: var(--text);
+  text-align: left;
   text-decoration: none;
 }
-.ins-kpi:hover {
+.ins-tile.ins-kpi:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
 }
@@ -418,7 +420,7 @@
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.ins-kpi b {
+.ins-tile.ins-kpi > b {
   grid-area: 1 / 2 / 3 / 3;
   font-size: var(--fs-xl);
   line-height: 1.1;
@@ -1869,16 +1871,22 @@
   flex-direction: column;
 }
 .sp-list li {
+  border-bottom: 1px solid var(--border);
+}
+.sp-row,
+.sp-list .ins-more > summary {
   display: grid;
   grid-template-columns: minmax(70px, 1fr) 42px auto 52px;
   align-items: center;
   gap: var(--sp-3);
   min-height: 40px;
-  border-bottom: 1px solid var(--border);
+  color: var(--text);
   font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
 }
-.sp-list .ins-more {
-  grid-column: 1 / -1;
+.sp-name svg {
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 .sp-list li:last-child {
   border-bottom: 0;
@@ -1975,6 +1983,13 @@
 .ins-games .chip-btn {
   margin-top: 2px;
   height: 30px;
+}
+
+.ins-claim > .chip-btn {
+  align-self: flex-start;
+}
+.ins-conversion .ins-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* ---- narrow frames (portrait, small windows) ---- */
@@ -2128,7 +2143,8 @@
   .ins-table tbody tr.ins-row-more td {
     display: block;
   }
-  .sp-list li {
+  .sp-row,
+  .sp-list .ins-more > summary {
     grid-template-columns: minmax(60px, 1fr) 34px auto 46px;
     gap: var(--sp-2);
   }
@@ -2143,7 +2159,8 @@
   .sbar {
     width: 64px;
   }
-  .sp-list li {
+  .sp-row,
+  .sp-list .ins-more > summary {
     grid-template-columns: minmax(54px, 1fr) 30px auto 40px;
   }
 }
