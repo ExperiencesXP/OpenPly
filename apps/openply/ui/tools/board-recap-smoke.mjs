@@ -89,7 +89,11 @@ try {
     };
     source.gameIsLocalOnly = async id => id === 'shot';
     window.recorded = [];
-    source.positionIsLocalOnly = async (at, id) => id === 'shot' || (!id && window.recorded.includes(at));
+    window.provenanceAsked = [];
+    source.positionIsLocalOnly = async (at, id) => {
+      window.provenanceAsked.push(id);
+      return id === 'shot' || (!id && window.recorded.includes(at)) || (!!id && window.allGamesAreShots === true);
+    };
     window.lookedUp = [];
     source.cloudEvalFen = async at => { window.lookedUp.push(at); return null; };
     const { store } = window.openply.review;
@@ -152,6 +156,18 @@ try {
   await page.waitForFunction(() => window.asked.at(-1)?.question === 'Bare position question');
   assert.equal(await page.evaluate(() => window.asked.at(-1).localOnly), true);
   assert.deepEqual(await page.evaluate(() => [window.lookedUp.length, window.explored.length]), before);
+
+  // A clock or calculation drill from a game names it, so the board it opens stays local.
+  await page.evaluate(() => { window.allGamesAreShots = true; });
+  for (const trainer of ['calculation', 'clock']) {
+    await page.goto(`${base}#/train/${trainer}`);
+    await page.locator('[data-action=open-analysis]:visible').click();
+    await page.waitForURL(/#\/analysis\?.*game=/);
+    const game = new URLSearchParams(page.url().split('?')[1]).get('game');
+    await page.waitForFunction(id => window.provenanceAsked.at(-1) === id, game);
+    await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
+  }
+  await page.evaluate(() => { window.allGamesAreShots = false; });
 
   await page.goto(base + '#/import');
   await page.locator('#impText').focus();

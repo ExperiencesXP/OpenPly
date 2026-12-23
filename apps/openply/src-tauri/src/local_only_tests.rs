@@ -3,7 +3,8 @@
 //! the backend settles without the network.
 
 use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
-use openply_core::Game;
+use openply_core::archive::mark_pgn_local_only;
+use openply_core::{BlunderCause, Game, MoveClass, Platform};
 use openply_engine::analyze::game_positions;
 
 use crate::cloud::{ArchiveCache, seed_for_game_with_positions};
@@ -12,6 +13,7 @@ use crate::commands::tests::test_backend;
 use crate::error::AppError;
 use crate::openings::ExplorerDatabase::Lichess;
 use crate::review_tools::ExportPgnOptions;
+use crate::testing;
 
 const SCREEN: &str = "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
 const ELSEWHERE: &str = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
@@ -183,4 +185,104 @@ fn an_export_carries_the_mark_even_when_the_stored_pgn_does_not() {
     // A marked copy merges into the stored game, whose PGN stays as it was.
     store(&backend, &synthetic("You", true));
     assert!(export().contains("[OpenPlyLocalOnly \"1\"]"));
+}
+
+/// After 1. f3 e5, White to move: where the training game's puzzle starts.
+const PUZZLE: &str = "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2";
+/// After the puzzle's answer, 2. d4. The game never reached it, so it is not recorded.
+const SOLVED: &str = "rnbqkbnr/pppp1ppp/8/4p3/3P4/5P2/PPP1P1PP/RNBQKBNR b KQkq - 0 2";
+
+/// The analysed fixture game with a fork blunder recorded on ply 3, as cause training reads it.
+fn training_game(backend: &Backend, marked: bool) -> Game {
+    let (mut game, evals) = testing::analysed_fixture();
+    if marked {
+        game.pgn = mark_pgn_local_only(&game.pgn);
+    }
+    let analysis = testing::grade(&game, &evals);
+    backend
+        .add_account(Platform::ChessCom, testing::WHITE)
+        .unwrap();
+    {
+        let archive = backend.archive();
+        let archive = archive.lock().unwrap();
+        archive.upsert_game(&game).unwrap();
+        archive.put_evals(&evals).unwrap();
+        archive.put_analysis(&analysis).unwrap();
+    }
+    let mut analysis = backend.get_analysis(game.id.as_str()).unwrap();
+    let ply = &mut analysis.plies[2];
+    ply.class = MoveClass::Blunder;
+    ply.blunder_cause = Some(BlunderCause::AllowedFork);
+    ply.best_uci = Some("d2d4".to_string());
+    ply.best_pv = vec!["d2d4".to_string()];
+    backend
+        .archive()
+        .lock()
+        .unwrap()
+        .put_analysis(&analysis)
+        .unwrap();
+    game
+}
+
+/// Every way a game puzzle is made: review's "Train this position", Insights' cause training and
+/// Train's "generate from my games". The puzzle keeps its game's id, which answers for it even
+/// once the game is deleted.
+#[tokio::test]
+async fn puzzles_from_a_screenshot_game_stay_local_after_the_game_is_deleted() {
+    for marked in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = test_backend(dir.path());
+        let game = training_game(&backend, marked);
+        let id = game.id.as_str();
+
+        let added = backend.add_training_puzzle(id, 3).unwrap();
+        assert!(added.puzzle_id.is_some());
+        let training = backend
+            .cause_training("allowed_fork", &[id.to_string()])
+            .unwrap();
+        assert_eq!(training.puzzles.len(), 1);
+        let puzzle = &training.puzzles[0];
+        assert_eq!(Some(&puzzle.id), added.puzzle_id.as_ref());
+        assert_eq!(puzzle.moves, ["d2d4"]);
+        backend.generate_puzzles(false).unwrap();
+
+        backend
+            .archive()
+            .lock()
+            .unwrap()
+            .delete_games(std::slice::from_ref(&game.id))
+            .unwrap();
+        let stored = backend.list_puzzles(None).unwrap();
+        assert!(!stored.is_empty());
+        for puzzle in &stored {
+            assert_eq!(puzzle.origin.as_ref().unwrap().game_id, id);
+        }
+
+        assert_eq!(backend.game_is_local_only(id).unwrap(), marked);
+        // What a board opened from the puzzle or its drill asks, then looks up.
+        for fen in [PUZZLE, SOLVED] {
+            assert_eq!(
+                backend.position_is_local_only(Some(id), fen).unwrap(),
+                marked,
+                "{fen}"
+            );
+            let explored = backend.opening_explorer(Lichess, fen, Some(id)).await;
+            match explored {
+                Ok(answer) => assert!(!marked && answer.requires_token, "{fen}"),
+                Err(error) => {
+                    assert!(marked, "{fen}: {error}");
+                    assert_refused(error);
+                }
+            }
+        }
+        // Without the id, the puzzle's own position is still known.
+        assert_eq!(
+            backend.position_is_local_only(None, PUZZLE).unwrap(),
+            marked
+        );
+        if marked {
+            cloud_enabled(&backend);
+            assert_refused(backend.cloud_eval_fen(SOLVED, Some(id)).await.unwrap_err());
+        }
+    }
 }
