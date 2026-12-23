@@ -90,6 +90,17 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
 
+### Material in lost positions in `openply-grading-17`
+
+Below 0.05 classifier EP, a loss of two or more material units can turn a
+small loss into a Mistake. Compare the played line with the saved best
+line from the same board, using the existing seven-ply material window
+for each. When the best line also sheds at least as much, set the cost
+for this penalty to zero and keep the ordinary band. A missing best
+continuation cannot waive the penalty. A best line that loses less leaves
+the full penalty in place. The [paired trials](../../docs/grading-17-trials.md)
+show where the rule helps and where it misses real Mistakes.
+
 ### Great eligibility in `openply-grading-17`
 
 Set `other_king_reply` if a legal king move other than the move under review exists
@@ -110,6 +121,15 @@ from Great while preserving earlier classifications such as Forced or Brilliant.
 A forced mate in an engine line alone leaves Great available. Use false when
 the resulting board is unavailable.
 See the [validation report](../../docs/grading-17.md).
+
+### Ignoring a new threat in `openply-grading-17`
+
+A near-best move can offer a stationary piece that the opponent just
+attacked. Require the previous board to confirm the piece was not already
+exposed. Captures, promotions and positions without that history still
+need the literal first choice for a pre-existing offer. Repeated offers
+remain excluded even for the first choice. Keep the existing safety,
+material, loss and alternative checks. See the [move trials](../../docs/grading-17-trials.md).
 
 ### Brilliant in `openply-grading-15`
 

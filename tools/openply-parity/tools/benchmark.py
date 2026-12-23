@@ -159,7 +159,8 @@ def markdown(data):
         f"**{count('heldout')} Chess.com labels matched ({percent('heldout')})** on "
         f"{data['heldout_games']} complete held-out games, including "
         f"{brilliant['support']} Brilliants (OpenPly recall {ratio(brilliant['recall'])}, "
-        f"precision {ratio(brilliant['precision'])}). These games informed both grading-17 rules. See the [fresh validation](grading-17.md). "
+        f"precision {ratio(brilliant['precision'])}). These games informed grading 17. See the [Great checks](grading-17.md) "
+        "and [move trials](grading-17-trials.md). "
         f"A smaller hand-picked calibration sample matched {count('calibration')} "
         f"(game replay {count('game_replay')}, Great/Best classifier test {count('classifier_only')}). "
         "These figures describe these samples only.",

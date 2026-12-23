@@ -52,9 +52,8 @@ pub struct Sacrifice {
     pub captured: i32,
     /// The piece that is offered, and the cheapest capture of it.
     pub offer: Offer,
-    /// The offer was already exposed before the move. These are only graded Brilliant when the
-    /// played move is the engine's literal first choice; a pre-existing threat is not enough to
-    /// promote a merely near-best move.
+    /// The offer was already exposed before the move. A near-best non-capture
+    /// can ignore it when the opponent's last move created the threat.
     pub preexisting: bool,
     /// The move gave check, so the capture is (also) a check evasion.
     pub check: bool,

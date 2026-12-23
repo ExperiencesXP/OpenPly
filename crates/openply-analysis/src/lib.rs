@@ -97,7 +97,8 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// mate rules read Chess.com's centipawns, Great needs the engine's move, and the last stored line
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
 /// `-17`: a critical check evasion can be Great. The only legal king move and delivered checkmate
-/// cannot.
+/// cannot. In a lost position the material penalty skips a loss also seen in the best line.
+/// A near-best non-capture can earn Brilliant for ignoring a newly created threat.
 pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -473,6 +474,21 @@ pub fn grade_game_observed(
             )
         };
 
+        // In a lost position both lines can shed a piece. Only waive the extra
+        // Mistake penalty when the saved best continuation shows at least the
+        // same loss. Keep the actual cost for Miss and the ordinary loss bands.
+        let mut material_lost = material::shed(&position, &refutation(&record.uci, after_eval));
+        if !is_engine_best
+            && class_before < tuning.shed_max_ep
+            && loss <= tuning.inaccuracy_max_ep.min(tuning.miss_min_loss_ep) + grade::EDGE_EPS
+            && let Some(lost) = material_lost
+            && f64::from(lost) >= tuning.shed_min_material
+            && best_pv.first() == best_uci.as_ref()
+            && material::shed(&position, &best_pv).is_some_and(|cost| cost >= lost)
+        {
+            material_lost = Some(0);
+        }
+
         pending.push(PendingPly {
             ply,
             color: map_color(mover),
@@ -501,7 +517,7 @@ pub fn grade_game_observed(
             decoy,
             recapture,
             capture_gain,
-            material_lost: material::shed(&position, &refutation(&record.uci, after_eval)),
+            material_lost,
             best_class,
             opponent_prev_loss: opportunity,
             missed_forced_win,
@@ -825,7 +841,17 @@ fn sacrifice_facts(
                 .on(offered.offer.square)
                 .is_some()
         });
-    let material = if (decoy && declined) || repeated || (offered.preexisting && !engine_choice) {
+    // When the opponent just created the threat, a quiet move can ignore
+    // it deliberately even if the two searches disagree on first choice.
+    // Without history we still need the engine's first choice.
+    let can_ignore = previous.is_some()
+        && offered.offer.square != mv.to()
+        && !mv.is_capture()
+        && !mv.is_promotion();
+    let material = if (decoy && declined)
+        || repeated
+        || (offered.preexisting && !engine_choice && !can_ignore)
+    {
         0
     } else {
         offered.material
@@ -1271,6 +1297,36 @@ mod tests {
     }
 
     #[test]
+    fn lost_position_compares_the_cost_of_the_two_saved_lines() {
+        // Both 63.Ke2 and 63.h7 lose the d6 and h6 pawns, in opposite order.
+        let mut game = game(&[("Ke2", "f1e2")]);
+        game.initial_fen = "8/8/3P2kP/1p3p2/3r4/6P1/2pB4/5K2 w - - 1 63".into();
+        let grade = |best: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (14, vec![line("h6h7", -607, best, 14)]),
+                    (
+                        14,
+                        vec![line("d4d6", 640, &["d4d6", "h6h7", "g6h7", "d2c1"], 14)],
+                    ),
+                ],
+            );
+            let mut context = context();
+            context.white_rating = None;
+            let analysis = grade_game(&game, &saved, &context, &options(), 0).unwrap();
+            let ply = &analysis.plies[0];
+            (ply.class, ply.overridden_band)
+        };
+        let best = ["h6h7", "g6h7", "f1e2", "h7g6", "d2f4", "d4d6", "f4d2"];
+        assert_eq!(grade(&best), (MoveClass::Excellent, None));
+        let penalty = (MoveClass::Mistake, Some(MoveClass::Excellent));
+        assert_eq!(grade(&best[..5]), penalty, "only one pawn lost so far");
+        assert_eq!(grade(&best[..1]), penalty, "no reply");
+        assert_eq!(grade(&[]), penalty, "no best continuation");
+    }
+
+    #[test]
     fn a_transposition_back_into_the_opening_is_book_again() {
         // 1.Nc3 a6 leaves the main road and 5...Nf6 is the Najdorf after all.
         let sans = [
@@ -1418,10 +1474,21 @@ mod tests {
                     (20, vec![line("a8b8", 0, &["a8b8"], 20)]),
                 ],
             );
-            let analysis = grade_game(&g, &e, &context(), &options(), 0).unwrap();
-            let ply = &analysis.plies[1];
-            assert_eq!(ply.sacrificed_material, material);
-            assert_eq!(ply.class == MoveClass::Brilliant, material > 0);
+            let check = |saved: &GameEvals| {
+                let analysis = grade_game(&g, saved, &context(), &options(), 0).unwrap();
+                let ply = &analysis.plies[1];
+                assert_eq!(ply.sacrificed_material, material);
+                assert_eq!(ply.class == MoveClass::Brilliant, material > 0);
+            };
+            check(&e);
+            let mut near = e;
+            near.positions[1]
+                .lines
+                .insert(0, line("c4d5", 15, &["c4d5"], 20));
+            check(&near);
+            near.positions[2].lines[0].score = Score::Cp(300);
+            let unsafe_move = grade_game(&g, &near, &context(), &options(), 0).unwrap();
+            assert_ne!(unsafe_move.plies[1].class, MoveClass::Brilliant);
         }
     }
 
