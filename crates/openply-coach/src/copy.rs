@@ -7,6 +7,8 @@
 //!   so the same pool reads naturally in "You / your opponent", "White / Black", and username
 //!   modes. No emoji, no exclamation marks, squares lowercase, piece names spelled out, and every
 //!   piece gets "the": "the knight on f3", never "knight on f3".
+//! * These are the Classic coach's pools, and every personality falls back to them. The other
+//!   personalities keep their own in `persona.rs`, where the exclamation mark rule is relaxed.
 //! * A template is only usable when every slot it mentions has a value; pools are filtered per
 //!   move, so a missing engine PV never leaves a hole in a sentence.
 //! * Every pool holds at least six phrasings. Which one is used comes from a stable hash of
@@ -16,6 +18,7 @@ use std::collections::HashMap;
 
 use crate::Span;
 use crate::actor::Actor;
+use crate::persona::CoachPersona;
 
 /// Values a template can name. Slots the coach could not derive stay empty and hide their
 /// templates.
@@ -39,6 +42,10 @@ pub(crate) struct Slots {
     pub pv: String,
     /// The opening name from `Game::opening`.
     pub opening: String,
+    /// An ordinal such as "second".
+    pub count: String,
+    /// A past-tense clause about one kind of error, e.g. "left a piece hanging".
+    pub phrase: String,
     /// Summary only: who was better for most of the game.
     pub leader: String,
     /// Summary only: how the game ended.
@@ -67,6 +74,8 @@ impl Slots {
             "pv" => !self.pv.is_empty(),
             "opening" => !self.opening.is_empty(),
             "leader" => !self.leader.is_empty(),
+            "count" => !self.count.is_empty(),
+            "phrase" => !self.phrase.is_empty(),
             "ending" => !self.ending.is_empty(),
             "n" => self.n > 0,
             "n2" => self.n2 > 0,
@@ -186,6 +195,18 @@ pub(crate) fn render(template: &str, slots: &Slots) -> Option<Vec<Span>> {
                             text: slots.leader.clone(),
                         },
                     ),
+                    "count" => push(
+                        &mut spans,
+                        Span::Text {
+                            text: slots.count.clone(),
+                        },
+                    ),
+                    "phrase" => push(
+                        &mut spans,
+                        Span::Text {
+                            text: slots.phrase.clone(),
+                        },
+                    ),
                     "ending" => push(
                         &mut spans,
                         Span::Text {
@@ -273,6 +294,53 @@ pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
     spans.push(span);
 }
 
+/// Picks a usable template from `pool` and renders it. `None` when no template can be filled.
+pub(crate) fn say(
+    varier: &mut Varier,
+    key: &'static str,
+    pool: &[&'static str],
+    slots: &Slots,
+    hash: u64,
+) -> Option<Vec<Span>> {
+    let usable: Vec<&'static str> = pool
+        .iter()
+        .copied()
+        .filter(|t| render(t, slots).is_some())
+        .collect();
+    varier
+        .pick(key, &usable, hash)
+        .and_then(|t| render(t, slots))
+}
+
+/// Appends a sentence to `spans` with a space before it, starting with a capital letter.
+pub(crate) fn push_sentence(spans: &mut Vec<Span>, mut sentence: Vec<Span>) {
+    if sentence.is_empty() {
+        return;
+    }
+    capitalise(&mut sentence);
+    if !spans.is_empty() {
+        push(
+            spans,
+            Span::Text {
+                text: " ".to_string(),
+            },
+        );
+    }
+    for span in sentence {
+        push(spans, span);
+    }
+}
+
+/// Capitalises the first letter when the sentence starts with text. A move or a square stays as
+/// it is written on the board.
+fn capitalise(spans: &mut [Span]) {
+    if let Some(Span::Text { text }) = spans.first_mut()
+        && let Some(initial) = text.get_mut(..1)
+    {
+        initial.make_ascii_uppercase();
+    }
+}
+
 /// Stable template choice. The hash picks a template; if that is the one used on the previous ply
 /// of the same situation, the next one is taken instead, so the same sentence never appears twice
 /// in a row.
@@ -313,6 +381,21 @@ pub(crate) fn hash(seed: &str, ply: u16, salt: u64) -> u64 {
         state = state.wrapping_mul(0x0000_0100_0000_01b3);
     }
     state
+}
+
+/// [`hash`] for the personalities added after Classic, whose picks are fixed by what it has always
+/// said. The low bits of FNV follow the ply too closely, so small pools would alternate between two
+/// sentences: mix the high bits in (the MurmurHash3 finaliser).
+pub(crate) fn hash_for(persona: CoachPersona, seed: &str, ply: u16, salt: u64) -> u64 {
+    let mut state = hash(seed, ply, salt);
+    if persona == CoachPersona::Classic {
+        return state;
+    }
+    state ^= state >> 33;
+    state = state.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    state ^= state >> 33;
+    state = state.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    state ^ (state >> 33)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -915,8 +998,43 @@ pub(crate) const SUMMARY: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Verb forms that do not agree with their subject.
+    pub(crate) const BAD_GRAMMAR: &[&str] = &[
+        "you is",
+        "you was",
+        "you has",
+        "you castles",
+        "you takes",
+        "you stays",
+        "you gives",
+        "you hands",
+        "you offers",
+        "you moves",
+        "you allows",
+        "you gets",
+        "you answers",
+        "you mates",
+        "you faces",
+        "you keeps",
+        "you survives",
+        "you escapes",
+        "you remains",
+        "you comes",
+        "opponent are",
+        "opponent were",
+        "opponent have",
+        "White are",
+        "White were",
+        "White have",
+        "Morphy are",
+        "Morphy were",
+        "Morphy have",
+        "the opponent",
+        "  ",
+    ];
 
     fn slots() -> Slots {
         Slots {
@@ -1069,40 +1187,6 @@ mod tests {
             ("summary", SUMMARY),
         ];
 
-        let bad_grammar = [
-            "you is",
-            "you was",
-            "you has",
-            "you castles",
-            "you takes",
-            "you stays",
-            "you gives",
-            "you hands",
-            "you offers",
-            "you moves",
-            "you allows",
-            "you gets",
-            "you answers",
-            "you mates",
-            "you faces",
-            "you keeps",
-            "you survives",
-            "you escapes",
-            "you remains",
-            "you comes",
-            "opponent are",
-            "opponent were",
-            "opponent have",
-            "White are",
-            "White were",
-            "White have",
-            "Morphy are",
-            "Morphy were",
-            "Morphy have",
-            "the opponent",
-            "  ",
-        ];
-
         for (label, mover, other, forbid_second_person) in pairs {
             let slots = Slots {
                 piece: "knight",
@@ -1115,6 +1199,8 @@ mod tests {
                 n2: 9,
                 pv: "Qxf7+ Kh8".to_string(),
                 opening: "Sicilian Defense".to_string(),
+                count: "second".to_string(),
+                phrase: "allowed a fork".to_string(),
                 leader: "White was better for most of the game".to_string(),
                 ending: "Black won".to_string(),
                 mover,
@@ -1131,7 +1217,7 @@ mod tests {
                         "{label}/{name} unrendered braces: {plain}"
                     );
                     let lower = plain.to_ascii_lowercase();
-                    for bad in bad_grammar {
+                    for bad in BAD_GRAMMAR {
                         assert!(
                             !lower.contains(bad),
                             "{label}/{name} grammar slip ({bad}): {plain}"
