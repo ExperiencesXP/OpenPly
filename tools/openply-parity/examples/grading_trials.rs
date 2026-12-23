@@ -30,7 +30,7 @@ fn position(case: &Case, i: usize) -> Chess {
 // Test ignoring a newly created threat with a non-capture. Keep the guard
 // against taking credit for leaving the same piece loose twice.
 fn ignored(case: &Case, i: usize, f: &MoveFacts) -> Option<u32> {
-    if i == 0 || f.engine_choice || f.refuted_sacrifice || f.sacrificed_material != 0 {
+    if i == 0 || f.engine_choice || f.refuted_sacrifice {
         return None;
     }
     let board = position(case, i);
@@ -89,6 +89,10 @@ fn replay(case: Case) {
             pv.extend_from_slice(&reply.pv);
             original.material_lost = material::shed(&position(&case, i), &pv);
         }
+        let offer = ignored(&case, i, &original);
+        if offer.is_some() {
+            original.sacrificed_material = 0;
+        }
         let f = &original;
         let root = &case.evals.positions[i];
         let classify =
@@ -97,7 +101,7 @@ fn replay(case: Case) {
         let mut threat = baseline;
         let mut shared = baseline;
         let mut damage = baseline;
-        if let Some(material) = ignored(&case, i, f) {
+        if let Some(material) = offer {
             threat = classify(MoveFacts {
                 sacrificed_material: material,
                 ..f.clone()
@@ -131,7 +135,15 @@ fn replay(case: Case) {
                 });
             }
         }
-        assert_eq!(shared, p.class, "{} ply {}", case.name, p.ply);
+        // The two shipped trials are disjoint. Check the actual combined
+        // grader against the two isolated predictions on every ply.
+        let combined = if threat != baseline {
+            assert_eq!(shared, baseline);
+            threat
+        } else {
+            shared
+        };
+        assert_eq!(combined, p.class, "{} ply {}", case.name, p.ply);
         println!(
             "{},{},{},{},{},{},{}",
             case.name,

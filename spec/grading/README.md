@@ -122,6 +122,15 @@ A forced mate in an engine line alone leaves Great available. Use false when
 the resulting board is unavailable.
 See the [validation report](../../docs/grading-17.md).
 
+### Ignoring a new threat in `openply-grading-17`
+
+A near-best move can offer a stationary piece that the opponent just
+attacked. Require the previous board to confirm the piece was not already
+exposed. Captures, promotions and positions without that history still
+need the literal first choice for a pre-existing offer. Repeated offers
+remain excluded even for the first choice. Keep the existing safety,
+material, loss and alternative checks. See the [move trials](../../docs/grading-17-trials.md).
+
 ### Brilliant in `openply-grading-15`
 
 Grading-15 changes only the decisive alternative test. A verified sacrifice can still

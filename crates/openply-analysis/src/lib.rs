@@ -98,6 +98,7 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// no longer sets a least loss for the moves outside it (docs/grading-16.md).
 /// `-17`: a critical check evasion can be Great. The only legal king move and delivered checkmate
 /// cannot. In a lost position the material penalty skips a loss also seen in the best line.
+/// A near-best non-capture can earn Brilliant for ignoring a newly created threat.
 pub const RULES_VERSION: &str = "openply-grading-17";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
@@ -840,7 +841,17 @@ fn sacrifice_facts(
                 .on(offered.offer.square)
                 .is_some()
         });
-    let material = if (decoy && declined) || repeated || (offered.preexisting && !engine_choice) {
+    // When the opponent just created the threat, a quiet move can ignore
+    // it deliberately even if the two searches disagree on first choice.
+    // Without history we still need the engine's first choice.
+    let can_ignore = previous.is_some()
+        && offered.offer.square != mv.to()
+        && !mv.is_capture()
+        && !mv.is_promotion();
+    let material = if (decoy && declined)
+        || repeated
+        || (offered.preexisting && !engine_choice && !can_ignore)
+    {
         0
     } else {
         offered.material
@@ -1463,10 +1474,21 @@ mod tests {
                     (20, vec![line("a8b8", 0, &["a8b8"], 20)]),
                 ],
             );
-            let analysis = grade_game(&g, &e, &context(), &options(), 0).unwrap();
-            let ply = &analysis.plies[1];
-            assert_eq!(ply.sacrificed_material, material);
-            assert_eq!(ply.class == MoveClass::Brilliant, material > 0);
+            let check = |saved: &GameEvals| {
+                let analysis = grade_game(&g, saved, &context(), &options(), 0).unwrap();
+                let ply = &analysis.plies[1];
+                assert_eq!(ply.sacrificed_material, material);
+                assert_eq!(ply.class == MoveClass::Brilliant, material > 0);
+            };
+            check(&e);
+            let mut near = e;
+            near.positions[1]
+                .lines
+                .insert(0, line("c4d5", 15, &["c4d5"], 20));
+            check(&near);
+            near.positions[2].lines[0].score = Score::Cp(300);
+            let unsafe_move = grade_game(&g, &near, &context(), &options(), 0).unwrap();
+            assert_ne!(unsafe_move.plies[1].class, MoveClass::Brilliant);
         }
     }
 
