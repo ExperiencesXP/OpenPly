@@ -2562,6 +2562,8 @@ mod tests {
         lock(&h.archive)
             .delete_games(std::slice::from_ref(&h.game.id))
             .expect("delete");
+        // The worker frees the queue just before it reports, so idle alone comes too early.
+        wait_for(AnalysisPhase::Failed, &h.sink).await;
         h.idle().await;
 
         assert_eq!(lock(&h.state).status(&h.id()), Some(AnalysisPhase::Failed));
