@@ -71,7 +71,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   neither does moving the king out of check to its only legal square.
   A near-best move can now earn Brilliant for leaving a newly attacked piece hanging. In a lost
   position, losing material is no longer graded a Mistake for that alone when the best line loses at
-  least as much.
+  least as much, or when the score hardly falls. Losses close to the edge between two grades are
+  measured again from the neighbouring searches, which corrects some Inaccuracies and Mistakes.
+  See the [report](docs/grading-17-errors.md).
   Existing games can be regraded from saved evaluations.
 - **Archive format (schema 18):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots and to store training results. 0.2.0 and earlier refuse to open an

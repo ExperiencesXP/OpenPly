@@ -572,7 +572,7 @@ even though Why Not's plain band is Excellent.
 See the [grading-16 report](grading-16.md) and the earlier
 [grading-15 experiments](grading-15.md).
 
-### 3.10 Material behind a loss (rules `openply-grading-15`, `-16`)
+### 3.10 Material behind a loss (rules `openply-grading-15` to `-17`)
 
 Evaluation alone cannot tell a Blunder from a Mistake. `material::shed` plays the move and the
 engine's reply, follows the line for at most seven plies until no exchange is pending, and returns
@@ -582,12 +582,16 @@ the net pawn units the mover is down. `grade::material_class` applies it after t
 | --- | --- | --- | --- |
 | any | > 0.20 | none | Mistake |
 | any | > 0.20 | at least 1 unit, or no reply line stored | Blunder |
-| lost (EP < 0.05) | any | at least 2 units | Mistake |
+| lost (EP < 0.05) | any, if the score falls by 60 cp or more | at least 2 units | Mistake |
 | losing (EP < 0.35) | > 0.05 | at least 2 units | Mistake |
 
 The last two rows apply from 1000 up. Knobs: `blunder_min_material`, `shed_max_ep`,
-`shed_min_material`, `shed_min_loss_ep`, `shed_losing_min_loss_ep`. Results are in the
+`shed_min_material`, `shed_min_loss_ep`, `shed_min_loss_cp`, `shed_losing_min_loss_ep`. Results are in the
 [weak-class report](grading-15-weak-classes.md).
+
+The loss itself is measured twice when the reply was the engine's first choice: after the move and
+after that reply. The grade uses the mean. The search before the opponent's move counts for a fifth
+of the starting value when it scored that move ([report](grading-17-errors.md)).
 
 ## 4. The coach
 

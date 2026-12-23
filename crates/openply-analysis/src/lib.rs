@@ -518,6 +518,11 @@ pub fn grade_game_observed(
             recapture,
             capture_gain,
             material_lost,
+            same_search_score: before_eval
+                .lines
+                .iter()
+                .find(|line| line.uci == record.uci)
+                .map(|line| line.score),
             cp_lost: capped_cp(score_before) - capped_cp(score_after),
             best_class,
             opponent_prev_loss: opportunity,
@@ -707,6 +712,8 @@ struct PendingPly {
     recapture: bool,
     capture_gain: i32,
     material_lost: Option<u32>,
+    /// The played move's score in the search that ranked the moves, when it was among its lines.
+    same_search_score: Option<Score>,
     /// Centipawns the move cost, see [`grade::MoveFacts::cp_lost`].
     cp_lost: f64,
     best_class: Option<MoveClass>,
@@ -793,34 +800,54 @@ fn capped_cp(score: Score) -> f64 {
     })
 }
 
-/// Look at each loss once more from the search after the reply (rules `openply-grading-17`).
+/// How much the search before the opponent's move counts for the value of the position it led to.
+/// On the development games 0.2 raises Inaccuracy and Mistake and lowers no class; from 0.3 on,
+/// Blunder pays for it.
+const EARLIER_SEARCH_WEIGHT: f64 = 0.2;
+
+/// Measure each loss again from the neighbouring searches (rules `openply-grading-17`).
 ///
-/// When the opponent answers with the engine's own choice, the position after that reply is worth
-/// what the graded move was worth, and it was searched two plies later. The mean of both
-/// measurements scatters less around the band edges than either. Any other reply changes the value
-/// itself, and a forced mate has its own rules, so there the first measurement stands. So does
-/// the opponent's error that a Miss is judged by.
+/// - After the reply: when the opponent answers with the engine's own choice, the position after it
+///   is worth what the graded move was worth, and it was searched two plies later. The mean of both
+///   measurements scatters less around the band edges than either. Any other reply changes the
+///   value itself.
+/// - Before the move: the opponent's previous move may be among the lines of the search that ranked
+///   it, which then also scored the position the graded move started from.
+///
+/// A forced mate has its own rules, so there the first measurement stands. So does the opponent's
+/// error that a Miss is judged by.
 fn confirm_losses(pending: &mut [PendingPly], context: &GradingContext, tuning: &GradeTuning) {
-    for index in 1..pending.len() {
-        let (moves, replies) = pending.split_at_mut(index);
-        let (item, reply) = (&mut moves[index - 1], &replies[0]);
-        if item.is_engine_best
-            || !reply.engine_choice
-            || item.mate_change != grade::MateChange::None
-            || reply.mate_change != grade::MateChange::None
-        {
+    for index in 0..pending.len() {
+        let (earlier, rest) = pending.split_at_mut(index);
+        let Some((item, later)) = rest.split_first_mut() else {
+            return;
+        };
+        if item.is_engine_best || item.mate_change != grade::MateChange::None {
             continue;
         }
         let rating = match item.color {
             Color::White => context.white_rating,
             Color::Black => context.black_rating,
         };
-        // The reply's score is the opponent's view of the position after it.
-        let later = reply.score_after.negate();
-        let loss = grade::ep_loss(item.class_ep_before, tuning.expected_points(later, rating));
-        item.class_ep_loss = f64::midpoint(item.class_ep_loss, loss);
-        let cp = capped_cp(item.score_before) - capped_cp(later);
-        item.cp_lost = f64::midpoint(item.cp_lost, cp);
+        if let Some(reply) = later.first()
+            && reply.engine_choice
+            && reply.mate_change == grade::MateChange::None
+        {
+            // The reply's score is the opponent's view of the position after it.
+            let score = reply.score_after.negate();
+            let loss = grade::ep_loss(item.class_ep_before, tuning.expected_points(score, rating));
+            item.class_ep_loss = f64::midpoint(item.class_ep_loss, loss);
+            let cp = capped_cp(item.score_before) - capped_cp(score);
+            item.cp_lost = f64::midpoint(item.cp_lost, cp);
+        }
+        if let Some(previous) = earlier.last()
+            && previous.mate_change == grade::MateChange::None
+            && let Some(score @ Score::Cp(_)) = previous.same_search_score
+        {
+            let before = tuning.expected_points(score.negate(), rating);
+            let shift = EARLIER_SEARCH_WEIGHT * (before - item.class_ep_before);
+            item.class_ep_loss = (item.class_ep_loss + shift).max(0.0);
+        }
     }
 }
 
@@ -1398,6 +1425,32 @@ mod tests {
         assert!((grade("e7e5", 0) - first / 2.0).abs() < 1e-12);
         assert!((grade("e7e5", 200) - first / 2.0).abs() < 1e-12, "no gain");
         assert!(grade("e7e5", -200) > first);
+    }
+
+    #[test]
+    fn the_search_before_the_opponents_move_corrects_the_starting_value() {
+        // White is level after 1.a3 in its own search, but the next one sees Black at +100.
+        let grade = |ranked: &str| {
+            let game = game(&[("a3", "a2a3"), ("a6", "a7a6")]);
+            let evals = evals(
+                &game,
+                vec![
+                    (
+                        18,
+                        vec![
+                            line("e2e4", 20, &["e2e4"], 18),
+                            line(ranked, 0, &[ranked], 18),
+                        ],
+                    ),
+                    (18, vec![line("e7e5", 100, &["e7e5"], 18)]),
+                    (18, vec![line("e2e4", 0, &["e2e4"], 18)]),
+                ],
+            );
+            let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
+            analysis.plies[1].ep_loss
+        };
+        let alone = grade("d2d4");
+        assert!((grade("a2a3") - 0.8 * alone).abs() < 1e-12);
     }
 
     #[test]
@@ -2153,6 +2206,7 @@ mod tests {
                 recapture: false,
                 capture_gain: 0,
                 material_lost: None,
+                same_search_score: None,
                 cp_lost: 0.0,
                 best_class: None,
                 opponent_prev_loss: 0.0,
