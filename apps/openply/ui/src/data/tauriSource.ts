@@ -22,6 +22,7 @@ import type {
   ImportOutcome,
   LibraryRow,
   LinkBrowserId,
+  LinkCheckReport,
   LinkHostReport,
   Platform,
   QueueSnapshot,
@@ -598,6 +599,10 @@ export class TauriSource implements AppSource {
 
   linkHostStatus(): Promise<LinkHostReport> {
     return call<LinkHostReport>('link_host_status');
+  }
+
+  checkLinkHost(browser: LinkBrowserId): Promise<LinkCheckReport> {
+    return call<LinkCheckReport>('check_link_host', { browser });
   }
 
   async practiceLessons(): Promise<PracticeLesson[]> {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LinkBrowserStatus, LinkHostReport } from '../data/appTypes';
 import {
+  checkFacts,
   chromiumInstallId,
   isLinkBrowserId,
   joinLabels,
@@ -40,7 +41,7 @@ describe('Chromium extension id validation', () => {
   });
 
   it.each([
-    ['', 'Enter the OpenSkak extension ID'],
+    ['', 'Enter an extension ID'],
     ['*', 'Wildcards'],
     [`chrome-extension://${ID}/`, 'without chrome-extension://'],
     ['chrome-extension://*/', 'without chrome-extension://'],
@@ -76,18 +77,34 @@ describe('browser listing', () => {
   });
 
   it('badges installed, broken, detected and missing browsers differently', () => {
-    expect(linkBadge(status('chrome', { installed: true }))).toEqual({ tone: 'ok', label: 'Connected' });
-    expect(linkBadge(status('chrome', { problem: 'x', detected: true }))).toEqual({ tone: 'warn', label: 'Needs repair' });
-    expect(linkBadge(status('chrome', { detected: true }))).toEqual({ tone: 'idle', label: 'Not installed' });
-    expect(linkBadge(status('chrome'))).toEqual({ tone: 'muted', label: 'Not detected' });
+    expect(linkBadge(status('chrome', { installed: true }))).toEqual({ tone: 'ok', label: 'link.badgeInstalled' });
+    expect(linkBadge(status('chrome', { problem: 'x', detected: true }))).toEqual({ tone: 'warn', label: 'link.badgeRepair' });
+    expect(linkBadge(status('chrome', { detected: true }))).toEqual({ tone: 'idle', label: 'link.badgeNotInstalled' });
+    expect(linkBadge(status('chrome'))).toEqual({ tone: 'muted', label: 'link.badgeNotDetected' });
   });
 
-  it('prefills the id an installed Chromium manifest allows, else the pinned one', () => {
+  it('prefills only a second extension, never OpenPly’s own', () => {
     expect(knownChromiumExtensionId(null)).toBe('');
     expect(knownChromiumExtensionId(report(ALL))).toBe('');
-    expect(knownChromiumExtensionId(report(ALL, 'pinnedpinnedpinnedpinnedpinnedpi'))).toBe('pinnedpinnedpinnedpinnedpinnedpi');
+    expect(knownChromiumExtensionId(report(ALL, 'pinnedpinnedpinnedpinnedpinnedpi'))).toBe('');
+    const own = ALL.map((b) => (b.browser === 'edge' ? { ...b, installed: true, extension_id: 'pinnedpinnedpinnedpinnedpinnedpi' } : b));
+    expect(knownChromiumExtensionId(report(own, 'pinnedpinnedpinnedpinnedpinnedpi'))).toBe('');
     const installed = ALL.map((b) => (b.browser === 'edge' ? { ...b, installed: true, extension_id: ID } : b));
     expect(knownChromiumExtensionId(report(installed, 'pinnedpinnedpinnedpinnedpinnedpi'))).toBe(ID);
+  });
+
+  // Every code of `Problem::code` and `CheckResult` in crates/openply-link, except `ok`.
+  it.each(['not_installed', 'unreadable', 'other_host', 'extension_missing', 'extension_unknown', 'program_missing', 'registry', 'start_failed', 'no_answer', 'bad_answer', 'archive_unavailable'])(
+    'explains %s and says how to fix it',
+    (code) => {
+      const { cause, fix } = checkFacts(code);
+      expect(cause).not.toBe(code);
+      expect(fix).not.toBe('');
+    },
+  );
+
+  it('passes an unknown code through', () => {
+    expect(checkFacts('new_code')).toEqual({ cause: 'new_code', fix: '' });
   });
 
   it('knows its browser ids and joins labels in prose', () => {
