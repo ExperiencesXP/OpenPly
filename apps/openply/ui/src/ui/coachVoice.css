@@ -20,6 +20,146 @@
   padding-left: var(--sp-3);
   border-left: 2px solid var(--border);
 }
+/* The conversation, wherever it is: who said what, and where turns about other moves went. */
+.cc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+.cc-who {
+  font-weight: var(--fw-semibold);
+}
+.cc-earlier {
+  align-self: flex-start;
+  font-size: var(--fs-xs);
+}
+.cc-setup {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.coach-chat .cc-head[hidden],
+.coach-chat .cc-form[hidden],
+.coach-chat .cc-earlier[hidden],
+.coach-chat .cc-setup[hidden],
+.coach-chat .cc-privacy[hidden] {
+  display: none;
+}
+.cc-title,
+.coach-body .cc-title {
+  display: none;
+}
+.coach-chat-host > .coach-chat.is-inline .cc-title {
+  display: block;
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.coach-chat.is-inline .cc-body {
+  gap: 6px;
+  padding-top: var(--sp-2);
+}
+.coach-chat.is-inline .cc-status:empty {
+  display: none;
+}
+.coach-chat.is-inline .cc-actions .cc-model {
+  margin-right: auto;
+}
+
+/* In the coach's card it is the rest of the coach's words, not a box in a box. */
+.coach-body > .coach-chat {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.coach-body > .coach-chat .cc-body {
+  padding: var(--sp-2) 0 0;
+}
+.coach-body > .coach-chat.is-talking {
+  margin-top: var(--sp-2);
+  border-top: 1px solid var(--border);
+}
+.coach-body > .coach-chat .cc-log {
+  max-height: none;
+  overflow: visible;
+}
+.coach-body > .coach-chat .cc-input {
+  height: 36px;
+  min-height: 36px;
+}
+.coach-chat.is-inline .cc-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.coach-chat.is-inline .cc-form[hidden] {
+  display: none;
+}
+.coach-chat.is-inline .cc-now {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.coach-chat.is-inline .cc-input {
+  flex: 1 1 140px;
+}
+.coach-chat.is-inline .cc-actions {
+  margin-top: 0;
+}
+
+/* While they talk, the card takes room from the panels beside the board, never from the board. */
+.app[data-layout='rail'][data-tall='no'][data-screen='review'] .rail:has(.coach-body > .is-talking:not([hidden])) > .coach {
+  flex: 1 1 var(--coach-h);
+  height: auto;
+  max-height: none;
+}
+.app[data-layout='rail'][data-tall='no'][data-screen='review'] .rail:has(.coach-body > .is-talking:not([hidden])) > .moves {
+  display: none;
+}
+.app .rail:has(.coach-body > .is-talking:not([hidden])) > #openingHeader .opening-description {
+  display: none;
+}
+.app[data-layout='rail'] .coach-card:has(> .coach-body > .is-talking:not([hidden])) .coach-actions {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.coach-card:has(> .coach-body > .is-talking:not([hidden])) .coach-actions .chip-btn {
+  flex: none;
+}
+/* Until then the questions wait in the footer, on a row of their own that the move list pays for. */
+.coach-body > .coach-chat:not(.is-talking) {
+  display: none;
+}
+.coach-asks {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.coach-asks .chip-btn {
+  flex: none;
+}
+.app[data-layout='rail'][data-tall='no'] .coach:has(.coach-asks):not(:has(.ge-card)) {
+  height: calc(var(--coach-h) + var(--pr-extra, 0px) + 38px);
+}
+.app[data-layout='stack'] .coach-asks {
+  flex: none;
+  overflow: visible;
+}
+/* Stacked: the card takes the rows that the talk does not need, and the board stays whole. */
+.app[data-layout='stack'] .stage:has(.coach-body > .is-talking:not([hidden])) :is(.under, .mstrip, #openingHeader) {
+  display: none;
+}
+.app[data-layout='stack'] .stage:has(.coach-body > .is-talking:not([hidden])) .coach {
+  flex: 1 1 var(--coach-h);
+  height: auto;
+}
 .persona-list {
   display: grid;
   width: 100%;

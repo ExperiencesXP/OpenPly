@@ -1,10 +1,12 @@
 import type { AppSource, CoachChatReply, CoachChatRequest, CoachChatTurn, CoachProgressEvent, CoachSkill, ReplySegment } from '../data/appTypes';
-import type { ReviewSettings } from '../data/types';
-import { t } from '../i18n';
+import type { MoveClass, ReviewSettings, Span } from '../data/types';
+import { t, type MessageKey } from '../i18n';
+import { en } from '../i18n/messages';
 
 /**
- * The opt-in "Ask Coach" drawer. The model never sees anything but the facts the desktop shell
- * gathers; this module only keeps the conversation and decides when the drawer may show.
+ * The conversation with the coach. Offered questions are answered at once from the stored
+ * analysis, without a model. Typed ones go to the model the user configured, which sees only the
+ * facts the desktop shell gathers and what the built-in coach has already said.
  */
 /** What a question was about, fixed when it was asked: the board may move on while the coach thinks. */
 export interface CoachAbout {
@@ -13,6 +15,19 @@ export interface CoachAbout {
   /** How the answer names it, such as "14. Nf3". */
   label: string;
   ply?: number | null;
+}
+
+/**
+ * A question with its stored answer, as it comes with a move (`replies`) or a game (`talk`). The
+ * question is any string: an archive may hold ones this version has no wording for.
+ */
+export interface BuiltInReply {
+  question: string;
+  answer: Span[];
+  /** The questions that follow this answer. */
+  next?: BuiltInReply[];
+  /** The move the question names. */
+  about?: { san: string; uci: string; ply: number } | null;
 }
 
 export interface CoachChatMessage {
@@ -25,6 +40,8 @@ export interface CoachChatMessage {
   illegal?: string[];
   model?: string;
   about?: CoachAbout | null;
+  /** The built-in coach's part: an offered question, or its answer from the stored analysis. */
+  builtIn?: { reply: BuiltInReply; cls: MoveClass };
   /** Games an archive answer names (assistant only). */
   games?: { id: string; label: string }[];
 }
@@ -71,6 +88,14 @@ export function coachAiConfigured(settings: ReviewSettings): boolean {
     return Boolean(settings.coach_ai_base_url?.trim()) && Boolean(settings.coach_ai_model?.trim());
   }
   return false;
+}
+
+/**
+ * Whether the built-in coach and the model share one conversation. Without a model there is
+ * nothing to keep apart.
+ */
+export function coachTogether(settings: ReviewSettings): boolean {
+  return !settings.coach_ai_separate || !coachAiConfigured(settings);
 }
 
 /** The local server's default model when none is set. */
@@ -122,6 +147,7 @@ export function chatHistory(state: CoachChatState, now: CoachAbout | null = null
   return state.messages.map((m) => ({
     role: m.role,
     content: m.role === 'user' && m.about && m.about.key !== now?.key ? `(About ${m.about.label}) ${m.text}` : m.text,
+    ...(m.builtIn ? { built_in: true } : {}),
   }));
 }
 
@@ -137,6 +163,63 @@ export function pushUserTurn(state: CoachChatState, question: string, about: Coa
     draft: '',
     error: null,
     messages: capped([...state.messages, { role: 'user', text: question, about }]),
+  };
+}
+
+/** What an offered question says, or null when this version has no words for it. */
+export function builtInQuestion(reply: BuiltInReply): string | null {
+  const key = `coachVoice.ask.${reply.question}`;
+  if (!Object.hasOwn(en, key)) return null;
+  const text = t(key as MessageKey, { san: reply.about?.san ?? '', ply: reply.about?.ply ?? '' });
+  // Wording that names a move is useless without one.
+  return !reply.about && (en[key as MessageKey] as string).includes('{san}') ? null : text;
+}
+
+function plain(spans: Span[]): string {
+  return spans.map((s) => (s.kind === 'move' ? s.san : s.text)).join('');
+}
+
+/** Offered at once: enough to steer, not a menu. */
+export const MAX_OFFERS = 3;
+
+/**
+ * The questions to offer now about `key`: what follows the latest answer, then the others not
+ * asked yet. No question is offered twice while its answer is in the conversation.
+ */
+export function builtInOffers(messages: CoachChatMessage[], replies: BuiltInReply[], key: string): BuiltInReply[] {
+  const told = messages.flatMap((m) => (m.role === 'assistant' && m.builtIn && m.about?.key === key ? [m.builtIn.reply] : [])).reverse();
+  const id = (r: BuiltInReply) => JSON.stringify([builtInQuestion(r), plain(r.answer)]);
+  const asked = new Set(told.map(id));
+  const out: BuiltInReply[] = [];
+  const words = new Set<string>();
+  for (const reply of [...(told[0]?.next ?? []), ...replies, ...told.slice(1).flatMap((r) => r.next ?? [])]) {
+    const text = builtInQuestion(reply);
+    if (!text || !reply.answer?.length || asked.has(id(reply)) || words.has(text)) continue;
+    words.add(text);
+    out.push(reply);
+    if (out.length === MAX_OFFERS) break;
+  }
+  return out;
+}
+
+/**
+ * Add an offered question and its stored answer. A typed question the model is still working on
+ * stays last, so its answer follows it.
+ */
+export function tellBuiltIn(state: CoachChatState, reply: BuiltInReply, answer: string, cls: MoveClass, about: CoachAbout): CoachChatState {
+  const question = builtInQuestion(reply);
+  if (!question) return state;
+  const builtIn = { reply, cls };
+  const pending = state.busy ? state.messages.slice(-1) : [];
+  const before = state.busy ? state.messages.slice(0, -1) : state.messages;
+  return {
+    ...state,
+    messages: capped([
+      ...before,
+      { role: 'user', text: question, about, builtIn },
+      { role: 'assistant', text: answer, about, builtIn },
+      ...pending,
+    ]),
   };
 }
 
@@ -224,6 +307,11 @@ export class CoachConversation {
     this.set(resetCoachChatMessages(this.state));
   }
 
+  /** Answer an offered question from the stored analysis. */
+  tell(reply: BuiltInReply, answer: string, cls: MoveClass, about: CoachAbout): void {
+    this.set(tellBuiltIn(this.state, reply, answer, cls, about));
+  }
+
   async ask(question: string, about: CoachAbout | null, request: Omit<CoachChatRequest, 'question' | 'history'>): Promise<void> {
     const text = question.trim();
     if (!text || this.state.busy || !this.source.coachChat) return;
@@ -249,6 +337,7 @@ export type CoachAction =
   | { kind: 'line'; fen: string; line: string[]; san: string }
   | { kind: 'retry' | 'train'; ply: number; label: string }
   | { kind: 'again' }
+  | { kind: 'goto'; ply: number; label: string }
   | { kind: 'game'; gameId: string; ply?: number | null; label?: string };
 
 /** The first engine line in an answer, ready to be shown on the board. */
@@ -268,6 +357,15 @@ export interface CoachChatView {
   starters: string[];
   /** Offers under the latest answer. */
   actions: CoachAction[];
+  /** What the built-in coach can answer here. Absent where the two are kept apart. */
+  builtIn?: { replies: BuiltInReply[]; cls: MoveClass };
+  /**
+   * Part of the coach's own card or panel, always open: turns about anything but these topics are
+   * folded away, so the move on the board keeps the room.
+   */
+  topics?: string[];
+  /** A model could be set up here. */
+  canSetUp?: boolean;
   /** Replaces the box's placeholder and privacy line where one drawer serves two screens. */
   scope?: CoachChatRequest['scope'];
 }

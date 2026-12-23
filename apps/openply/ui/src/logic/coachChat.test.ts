@@ -4,6 +4,11 @@ import { DEFAULT_SETTINGS } from '../data/types';
 import { t } from '../i18n';
 import {
   applyCoachProgress,
+  builtInOffers,
+  builtInQuestion,
+  coachTogether,
+  tellBuiltIn,
+  type BuiltInReply,
   chatHistory,
   CoachConversation,
   coachErrorText,
@@ -123,5 +128,54 @@ describe('Coach AI chat state', () => {
     const move = { kind: 'move' as const, text: 'e4', san: 'e4', uci: 'e2e4', fen: START, line: ['e2e4'], line_san: ['e4'] };
     expect(lineActions({ role: 'assistant', text: '', segments: [{ ...move, check: 'legal' }] })).toEqual([]);
     expect(lineActions({ role: 'assistant', text: '', segments: [{ ...move, check: 'engine' }] })).toEqual([{ kind: 'line', fen: START, line: ['e2e4'], san: 'e4' }]);
+  });
+});
+
+const say = (question: string, answer: string, next?: BuiltInReply[]): BuiltInReply => ({ question, answer: [{ kind: 'text', text: answer }], ...(next ? { next } : {}) });
+
+describe('the built-in part of the conversation', () => {
+  const here = { key: 'ply:5', label: '3. Nf3', ply: 5 };
+  const tell = (state: ReturnType<typeof emptyCoachChat>, reply: BuiltInReply) => tellBuiltIn(state, reply, 'answer', 'mistake', here);
+
+  it('offers what follows an answer first, then the rest, each question once', () => {
+    const plan = say('plan', 'Castle.');
+    const why = say('why', 'It hangs a pawn.', [say('look_for', 'Loose pawns.', [plan])]);
+    const replies = [why, plan];
+    let s = emptyCoachChat();
+    const offers = () => builtInOffers(s.messages, replies, here.key).map((r) => r.question);
+    expect(offers()).toEqual(['why', 'plan']);
+    s = tell(s, why);
+    expect(offers()).toEqual(['look_for', 'plan']);
+    s = tell(s, why.next![0]!);
+    expect(offers()).toEqual(['plan']);
+    s = tell(s, plan);
+    expect(offers()).toEqual([]);
+    expect(builtInOffers(s.messages, replies, 'ply:6'), 'another move starts afresh').toHaveLength(2);
+  });
+
+  it('works without follow-ups and skips questions it has no words for', () => {
+    const odd = { question: 'from_the_future', answer: [{ kind: 'text' as const, text: 'x' }] };
+    expect(builtInQuestion(odd)).toBeNull();
+    expect(builtInQuestion({ ...odd, question: 'constructor' })).toBeNull();
+    expect(builtInOffers([], [odd, say('why', 'Because.'), { question: 'plan', answer: [] }], 'k').map((r) => r.question)).toEqual(['why']);
+    expect(tell(emptyCoachChat(), odd).messages).toEqual([]);
+  });
+
+  it('answers at once while the model is still thinking, and survives its failure', () => {
+    let s = pushUserTurn(emptyCoachChat(), 'Typed?', here);
+    s = tell(s, say('why', 'Because.'));
+    expect(s.busy).toBe(true);
+    expect(s.messages.map((m) => m.text)).toEqual(['Why?', 'answer', 'Typed?']);
+    const failed = failCoachTurn(s, 'slow');
+    expect(failed.messages.map((m) => m.text)).toEqual(['Why?', 'answer']);
+    expect(failed.draft).toBe('Typed?');
+    const done = pushAssistantTurn(s, reply([{ kind: 'text', text: 'Model.' }]));
+    expect(chatHistory(done).map((m) => [m.content, m.built_in ?? false])).toEqual([['(About 3. Nf3) Why?', true], ['answer', true], ['(About 3. Nf3) Typed?', false], ['Model.', false]]);
+  });
+
+  it('is one conversation unless a model is set up and kept apart', () => {
+    expect(coachTogether(DEFAULT_SETTINGS)).toBe(true);
+    expect(coachTogether({ ...DEFAULT_SETTINGS, coach_ai_separate: true })).toBe(true);
+    expect(coachTogether({ ...DEFAULT_SETTINGS, coach_ai_separate: true, coach_ai_provider: 'ollama' })).toBe(false);
   });
 });

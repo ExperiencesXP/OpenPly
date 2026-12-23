@@ -51,7 +51,8 @@ export function coachPersonaPicker(current: CoachPersona): string {
 }
 
 /**
- * What the reader can ask back. The answers come with the note, from the stored analysis: opening
+ * What the reader can ask back when the model's chat is kept apart (Settings → Coach AI). Otherwise
+ * the questions belong to the conversation (`CoachChatDrawer`). The answers come with the note, from the stored analysis: opening
  * one never starts a search. `CoachCard` owns which one is open.
  */
 function renderReplies(note: CoachNote, settings: ReviewSettings, open: CoachQuestion | null): { questions: string; answer: string } {
@@ -138,7 +139,7 @@ function repertoireCallout(s: AppState, canAnalyse: boolean): string {
     ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${s.savingRepertoireReply ? 'Saving…' : 'Add reply to repertoire'}</button>` : ''}</div>`;
 }
 
-export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false, openReply: CoachQuestion | null = null): { html: string; key: string } {
+export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false, openReply: CoachQuestion | null = null, talk: string | null = null): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
   if (s.variation?.kind === 'preview') {
     const line = s.variation;
@@ -197,7 +198,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
   // Lichess cloud grades arrive before the first local pass: render them as the full coach card.
   const cloudGrade = !s.explore && !s.guess ? cloudGradeAt(s, s.ply) : null;
-  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse, false, openReply);
+  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse, false, openReply, talk);
   if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
     return shell(s, p.class,
@@ -331,14 +332,17 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  return renderNote(s, p, note, null, canAnalyse, canTrain, openReply);
+  return renderNote(s, p, note, null, canAnalyse, canTrain, openReply, talk);
 }
+
+/** The questions wait in the footer, always in view, until the first one starts the conversation. */
+const asks = (chips: string) => (chips ? `<div class="coach-asks" role="group" aria-label="${escapeHtml(tr('coachVoice.askTheCoach'))}">${chips}</div>` : '');
 
 /**
  * The coach's card for one graded move. `cloud` is set for a provisional Lichess cloud grade: the
  * same card, tagged as pending, without the pieces that need the local engine's stored lines.
  */
-function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean, canTrain: boolean, openReply: CoachQuestion | null): { html: string; key: string } {
+function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean, canTrain: boolean, openReply: CoachQuestion | null, talk: string | null): { html: string; key: string } {
   const bundle = s.bundle!;
   const local = !cloud;
   // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade
@@ -395,8 +399,8 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
   // The stacked card has room for a line or two of text: ask from its scrolling footer instead.
   const stacked = s.layout.mode === 'stack';
-  const replies = renderReplies(note, s.settings, openReply);
-  parts.push(stacked ? replies.answer : replies.questions + replies.answer);
+  const replies = talk === null ? renderReplies(note, s.settings, openReply) : { questions: asks(talk), answer: '' };
+  if (talk === null) parts.push(stacked ? replies.answer : replies.questions + replies.answer);
   if (local && p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
     const reply = plyPosition(s, p.ply + 1);
     const line = reply?.lines[0];
@@ -453,6 +457,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
   if (stacked) acts.splice(handoff ? 1 : 0, 0, replies.questions);
+  else if (talk) acts.unshift(replies.questions);
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'));
   acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
@@ -462,9 +467,19 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}` : ''}`, principle);
 }
 
+/** The conversation the card takes in. The card only gives it room; the drawer runs it. */
+export interface CoachThread {
+  readonly root: HTMLElement;
+  footerHtml(): string;
+  pick(target: HTMLElement): void;
+}
+
 const replyKey = (s: AppState): string => `${s.gameId}|${s.ply}`;
 
-/** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
+/**
+ * Coach card host: swaps the markup when it changes and cross-fades when the note changes. A
+ * conversation in it is never taken out of the page while it stays, so typing and focus survive.
+ */
 export class CoachCard {
   private lastHtml = '';
   private lastKey = '';
@@ -472,10 +487,13 @@ export class CoachCard {
   /** The question the reader opened, for one move of one game. */
   private reply: { at: string; question: CoachQuestion } | null = null;
   private last: Parameters<CoachCard['update']> | null = null;
+  private thread: CoachThread | null = null;
 
   constructor(private readonly el: HTMLElement) {
     el.addEventListener('click', (e) => {
-      const question = (e.target as HTMLElement).closest<HTMLElement>('[data-coach-reply]')?.dataset['coachReply'] as CoachQuestion | undefined;
+      const target = e.target as HTMLElement;
+      if (this.thread && !this.thread.root.contains(target)) this.thread.pick(target);
+      const question = target.closest<HTMLElement>('[data-coach-reply]')?.dataset['coachReply'] as CoachQuestion | undefined;
       if (!question || !this.last) return;
       const at = replyKey(this.last[0]);
       const open = this.reply?.at === at && this.reply.question === question;
@@ -488,23 +506,61 @@ export class CoachCard {
     });
   }
 
-  update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean, canTrain: boolean): void {
-    this.last = [s, canAnalyse, canLookupCloud, canTrain];
+  /** Swap the card around the conversation, or as a whole where there is none. */
+  private swap(html: string): void {
+    const root = this.thread?.root;
+    const card = this.el.querySelector<HTMLElement>('.coach-card');
+    const body = card?.querySelector<HTMLElement>(':scope > .coach-body');
+    if (!root) {
+      this.el.innerHTML = html;
+      return;
+    }
+    const parts = this.el.ownerDocument.createElement('template');
+    parts.innerHTML = html;
+    const nextCard = parts.content.firstElementChild;
+    const nextBody = nextCard?.querySelector<HTMLElement>(':scope > .coach-body');
+    if (nextBody) {
+      const note = this.el.ownerDocument.createElement('div');
+      note.className = 'coach-note';
+      note.append(...nextBody.childNodes);
+      nextBody.append(note);
+    }
+    if (!card || !body?.contains(root) || !nextCard || !nextBody) {
+      this.el.replaceChildren(parts.content);
+      nextBody?.append(root);
+      return;
+    }
+    for (const { name, value } of nextCard.attributes) card.setAttribute(name, value);
+    for (const child of [...card.children]) if (child !== body) child.remove();
+    body.querySelector('.coach-note')?.replaceWith(nextBody.firstElementChild!);
+    const siblings = [...nextCard.children];
+    const at = siblings.indexOf(nextBody);
+    body.before(...siblings.slice(0, at));
+    body.after(...siblings.slice(at + 1));
+  }
+
+  update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean, canTrain: boolean, thread: CoachThread | null = null): void {
+    this.last = [s, canAnalyse, canLookupCloud, canTrain, thread];
+    const moved = this.thread !== thread || (!!thread && !s.coachCollapsed && !this.el.contains(thread.root));
+    this.thread = thread;
     if (this.reply && this.reply.at !== replyKey(s)) this.reply = null;
-    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud, canTrain, this.reply?.question ?? null);
+    const chips = thread ? thread.footerHtml() : null;
+    let { html, key } = renderCoach(s, canAnalyse, canLookupCloud, canTrain, this.reply?.question ?? null, chips);
+    // The cards for other states (a line on the board, Explore) have no questions of their own.
+    if (chips && !html.includes('coach-asks')) html = html.replace('<footer class="coach-actions">', (footer) => footer + asks(chips));
     const regraded = s.changed.stamp !== this.stamp && s.changed.plies.includes(s.ply);
     this.stamp = s.changed.stamp;
-    if (html === this.lastHtml && !regraded) return;
+    if (html === this.lastHtml && !regraded && !moved) return;
     const noteChanged = key.split('|').slice(0, 2).join('|') !== this.lastKey.split('|').slice(0, 2).join('|');
     this.lastHtml = html;
     this.lastKey = key;
     const body = this.el.querySelector('.coach-body');
     const scroll = body && !noteChanged ? body.scrollTop : 0;
     const kept = noteChanged ? undefined : ['[data-train]', '[data-rich-note]'].find((part) => this.el.ownerDocument.activeElement?.matches(part));
-    this.el.innerHTML = html;
+    this.swap(html);
     if (kept) this.el.querySelector<HTMLElement>(kept)?.focus({ preventScroll: true });
     const nb = this.el.querySelector('.coach-body');
-    if (nb && scroll) nb.scrollTop = scroll;
+    if (nb) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');
     if (noteChanged) {
       this.el.classList.remove('fx-in');

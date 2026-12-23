@@ -1,12 +1,12 @@
 import type { CoachChatRequest } from '../data/appTypes';
-import { retryEligible } from '../data/types';
+import { retryEligible, type CoachNote, type ReviewBundle } from '../data/types';
 import { t } from '../i18n';
-import { latestAnswer, lineActions, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatView } from '../logic/coachChat';
+import { coachTogether, latestAnswer, lineActions, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
 import { gameMoveLabel } from '../logic/guide';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classLabel } from '../ui/format';
-import { activeFen, canRetry, isSpoilerHidden, plyAnalysis, START_FEN, trainingKey } from './selectors';
+import { activeFen, canRetry, cloudGradeAt, isSpoilerHidden, plyAnalysis, plyNote, START_FEN, trainingKey } from './selectors';
 import type { AppState } from './store';
 
 /** What an Ask Coach question in Review is about, and how the answer will name it. */
@@ -80,9 +80,67 @@ function errorPlies(s: AppState, message: CoachChatMessage): number[] {
   return [...new Set(plies)].slice(0, MAX_GAME_MOVES);
 }
 
+/** The note the coach's card shows for `ply`. */
+function shownNote(s: AppState, ply: number): CoachNote | null {
+  return cloudGradeAt(s, ply)?.note ?? plyNote(s, ply);
+}
+
+/** The coach's answers about the whole game. Games built before it had any have none. */
+export function gameTalk(bundle: ReviewBundle): BuiltInReply[] {
+  return (bundle as { talk?: BuiltInReply[] }).talk ?? [];
+}
+
+/** What the built-in coach can answer about the move or game on the screen. */
+function builtIn(s: AppState, target: CoachTarget): CoachChatView['builtIn'] {
+  if (!s.bundle || !coachMayAnswer(s)) return undefined;
+  if (target.request.scope === 'game') return { replies: gameTalk(s.bundle), cls: 'best' };
+  const note = target.about.ply ? shownNote(s, target.about.ply) : null;
+  return { replies: note?.replies ?? [], cls: note?.class ?? 'best' };
+}
+
+/**
+ * The conversation without built-in answers about a grade that has changed since: a deeper analysis
+ * may say the opposite, and the model is told to build on what is here.
+ */
+export function currentTalk(s: AppState): CoachChatState {
+  const chat = s.coachChat;
+  const messages = chat.messages.filter((m) => !m.builtIn || !m.about?.ply || shownNote(s, m.about.ply)?.class === m.builtIn.cls);
+  return messages.length === chat.messages.length ? chat : { ...chat, messages };
+}
+
+/** Where a stored answer leads: the other moves it is about, or the line behind the one it names. */
+function builtInActions(s: AppState, message: CoachChatMessage): CoachAction[] {
+  const { reply } = message.builtIn!;
+  const bundle = s.bundle!;
+  const here = s.screen === 'summary' ? 0 : s.ply;
+  const out: CoachAction[] = [];
+  const named = reply.about;
+  const line = named && bundle.positions[named.ply - 1]?.lines.find((l) => l.uci === named.uci);
+  if (named && line && bundle.game.moves[named.ply - 1]?.uci !== named.uci) {
+    out.push({ kind: 'line', fen: bundle.positions[named.ply - 1]!.fen_before, line: line.pv.length ? line.pv : [line.uci], san: named.san });
+  }
+  const plies = named ? [named.ply] : [];
+  // A talk about the game names its moves: each one that can only mean one moment leads there.
+  if (message.about?.key === 'game') {
+    for (const span of reply.answer) {
+      if (span.kind !== 'move') continue;
+      const at = bundle.game.moves.flatMap((m, i) => (m.uci === span.uci && m.san === span.san ? [i + 1] : []));
+      if (at.length === 1) plies.push(at[0]!);
+    }
+  }
+  for (const ply of [...new Set(plies)].filter((p) => p !== here && bundle.game.moves[p - 1]).slice(0, MAX_GAME_MOVES)) {
+    out.push({ kind: 'goto', ply, label: gameMoveLabel(bundle, { ply, san: bundle.game.moves[ply - 1]!.san, color: ply % 2 ? 'w' : 'b' }) });
+  }
+  return out;
+}
+
 function actions(s: AppState, message: CoachChatMessage, canTrain: boolean): CoachAction[] {
+  if (message.builtIn) return builtInActions(s, message);
   const out = lineActions(message);
+  // The card around the conversation offers these for its own move already.
+  const inCard = s.screen === 'review' && coachTogether(s.settings);
   for (const ply of errorPlies(s, message)) {
+    if (inCard && ply === s.ply) continue;
     const label = gameMoveLabel(s.bundle!, plyAnalysis(s, ply)!);
     if (canRetry({ ...s, ply })) out.push({ kind: 'retry', ply, label });
     if (canTrain && !s.training[trainingKey(s.gameId, ply)]) out.push({ kind: 'train', ply, label });
@@ -92,8 +150,14 @@ function actions(s: AppState, message: CoachChatMessage, canTrain: boolean): Coa
 
 export function reviewCoachView(s: AppState, canTrain: boolean): CoachChatView {
   const target = coachTarget(s);
-  const answer = latestAnswer(s.coachChat);
+  const answer = latestAnswer(currentTalk(s));
+  const together = coachTogether(s.settings);
   return {
+    ...(together ? {
+      builtIn: builtIn(s, target),
+      // A line played on the board is still part of the talk about its move.
+      topics: s.screen === 'review' ? [...new Set([target.about.key, `ply:${s.ply}`])] : [target.about.key],
+    } : {}),
     about: target.about,
     scope: target.request.scope,
     starters: starters(s, target),
