@@ -12,7 +12,7 @@ use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, EnPassantMode, Position};
 
-use crate::{CoachNote, Span};
+use crate::{CoachNote, CoachReply, Span};
 
 /// Things one ply's script can override; everything else follows from the class band.
 #[derive(Debug, Clone)]
@@ -370,6 +370,21 @@ pub(crate) fn plain(spans: &[Span]) -> String {
         .collect::<String>()
 }
 
+/// Every answer of a conversation with its depth, parents first.
+pub(crate) fn walk<'a>(replies: &'a [CoachReply], visit: &mut impl FnMut(&'a CoachReply, usize)) {
+    fn step<'a>(
+        replies: &'a [CoachReply],
+        depth: usize,
+        visit: &mut impl FnMut(&'a CoachReply, usize),
+    ) {
+        for reply in replies {
+            visit(reply, depth);
+            step(&reply.next, depth + 1, visit);
+        }
+    }
+    step(replies, 1, visit);
+}
+
 /// All the text of a note, section by section.
 pub(crate) fn note_text(note: &CoachNote) -> String {
     let mut text = plain(&note.headline);
@@ -377,9 +392,9 @@ pub(crate) fn note_text(note: &CoachNote) -> String {
     text.push_str(&plain(&note.better));
     text.push_str(&plain(&note.time));
     text.push_str(&plain(&note.aside));
-    for reply in &note.replies {
+    walk(&note.replies, &mut |reply, _| {
         text.push_str(&plain(&reply.answer));
-    }
+    });
     for row in &note.deeper {
         text.push_str(&plain(row));
     }

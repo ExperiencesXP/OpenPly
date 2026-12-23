@@ -12,7 +12,7 @@ use crate::{
 };
 use crate::{persona, story};
 
-const DETAILS: [CoachDetail; 3] = [
+pub(crate) const DETAILS: [CoachDetail; 3] = [
     CoachDetail::Brief,
     CoachDetail::Normal,
     CoachDetail::Detailed,
@@ -23,7 +23,7 @@ const ADDRESSINGS: [CoachAddressing; 3] = [
     CoachAddressing::Names,
 ];
 
-fn voices() -> impl Iterator<Item = CoachVoice> {
+pub(crate) fn voices() -> impl Iterator<Item = CoachVoice> {
     CoachPersona::ALL.into_iter().flat_map(|persona| {
         DETAILS.into_iter().flat_map(move |detail| {
             ADDRESSINGS.into_iter().map(move |addressing| CoachVoice {
@@ -44,7 +44,7 @@ fn voice(persona: CoachPersona, detail: CoachDetail) -> CoachVoice {
 }
 
 /// The Opera game with a story in it: the same error twice, a comeback and a low clock.
-fn eventful() -> (Game, GameAnalysis) {
+pub(crate) fn eventful() -> (Game, GameAnalysis) {
     let mut game = testkit::opera_game();
     let scripts = [
         Script::new(6, MoveClass::Mistake, 0.50, 0.20)
@@ -68,7 +68,7 @@ fn eventful() -> (Game, GameAnalysis) {
     (game, analysis)
 }
 
-fn games() -> Vec<(Game, GameAnalysis)> {
+pub(crate) fn games() -> Vec<(Game, GameAnalysis)> {
     let opera = testkit::opera_game();
     let opera_analysis = testkit::opera_analysis(&opera);
     let back_rank = testkit::game_from_fen_san(
@@ -183,9 +183,9 @@ fn no_voice_criticises_a_good_move() {
                 }
                 // "More" may list a retreat as a fact; the coach's own words leave it out.
                 let mut said = plain(&note.why) + &plain(&note.aside);
-                for reply in &note.replies {
+                testkit::walk(&note.replies, &mut |reply, _| {
                     said.push_str(&plain(&reply.answer));
-                }
+                });
                 for phrase in ["less active", "is isolated", "is doubled", "went wrong"] {
                     assert!(!said.contains(phrase), "{voice:?} ply {}: {said}", note.ply);
                 }

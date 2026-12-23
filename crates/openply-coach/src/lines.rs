@@ -194,26 +194,39 @@ fn shared(key: &str) -> Pool {
             "Before letting go of the move, check each piece once: is it attacked, and is it defended often enough?",
             "Count attackers and defenders on every square the move touches, including the square the piece leaves.",
             "Look at what the moving piece was guarding. A defender that leaves is easy to forget.",
+            "After choosing a move, look at the board as if it had been played. Which piece now stands alone?",
+            "In an exchange, write down the order of captures and count what is left at the end.",
+            "A piece that is attacked twice and defended once is a warning, even if nothing happens yet.",
         ],
         "next_tactic" => &[
-            "Look at the reply before the plan: every check, every capture and every double attack by {o}.",
+            "Look at the reply before the plan: every check, every capture and every double attack {o} {o:have|has}.",
             "Pieces on the same line, the same diagonal or a knight's jump apart are the ones to check twice.",
             "When two pieces stand loose at the same time, look for the one move that attacks both.",
+            "Check what every capture opens: a file, a diagonal, or the way to the king.",
+            "Look for pieces that do two jobs at once. Taking one of the jobs away is often the tactic.",
+            "If a line contains a check, follow it one move further than feels necessary.",
         ],
         "next_king" => &[
             "Count the squares the king can still go to. When there are only one or two, every check matters.",
             "Before a move elsewhere, go through all the checks {o} can give, even the ones that look silly.",
             "Ask which piece defends the king, and whether it stays after the move.",
+            "Look at the back rank whenever a rook leaves it.",
+            "Keep an eye on the pawns around the king: each one that moves leaves squares behind.",
         ],
         "next_endgame" => &[
             "With few pieces left, calculate to the end: who queens first, and which king gets there in time?",
             "In an ending, look for the most active king move and the furthest passed pawn before anything else.",
             "Compare the ending before and after every trade, because a trade cannot be taken back.",
+            "Count the moves each side needs, and check who is in time.",
+            "Rooks belong behind passed pawns, and kings in front of them. Start the search there.",
         ],
         "next_quiet" => &[
             "When nothing is forced, name the piece that does the least and look for a better square for it.",
             "Write down two candidate moves before choosing one. The first idea is often not the best.",
-            "Ask what the last move by {o} changed. The answer usually points to the right area of the board.",
+            "Ask what {op} last move changed. The answer usually points to the right area of the board.",
+            "Look at the move that improves the position without giving anything away, and compare it with the plan.",
+            "Check whether the move can wait. If something more urgent exists, it usually comes first.",
+            "Compare what each side would do with a free move. The bigger plan deserves attention.",
         ],
         "next_brilliant" => &[
             "Look at captures and checks even when they seem to give material away, and calculate one move past the recapture.",
@@ -347,7 +360,7 @@ fn shared(key: &str) -> Pool {
         ],
         "talk_streak" => &[
             "{M} played {count} strong moves in a row, from {san} on move {n2} to {san2} on move {n}.",
-            "The longest run is {count} strong moves by {m}, from {san} on move {n2} to {san2} on move {n}.",
+            "{Mp} longest run is {count} strong moves, from {san} on move {n2} to {san2} on move {n}.",
             "From {san} on move {n2} to {san2} on move {n}, {m} did not put a foot wrong: {count} strong moves in a row.",
         ],
         "talk_opening" => &[
@@ -496,9 +509,9 @@ fn mentor(key: &str) -> Option<Pool> {
             "After {san} on move {n2} it looked lost for {m}. {M} kept going, and with {san2} on move {n} it was a game again.",
         ],
         "talk_streak" => &[
-            "This deserves a compliment: {count} strong moves in a row by {m}, from {san} on move {n2} to {san2} on move {n}.",
+            "This deserves a compliment: {m} played {count} strong moves in a row, from {san} on move {n2} to {san2} on move {n}.",
             "Look at the stretch from {san} on move {n2} to {san2} on move {n}. {M} made {count} good decisions, one after the other.",
-            "{count} strong moves in a row by {m}, starting with {san} on move {n2} and ending with {san2} on move {n}. That is what steady play looks like.",
+            "{M} played {count} strong moves in a row, starting with {san} on move {n2} and ending with {san2} on move {n}. That is what steady play looks like.",
         ],
         _ => return None,
     })
@@ -636,8 +649,8 @@ fn tactician(key: &str) -> Option<Pool> {
             "Never count {m} out! Down after {san} on move {n2}, back with {san2} on move {n}.",
         ],
         "talk_streak" => &[
-            "On fire! {count} strong moves in a row by {m}, {san} on move {n2} through {san2} on move {n}.",
-            "{count} in a row by {m}! It starts with {san} on move {n2} and runs to {san2} on move {n}.",
+            "On fire! {M} played {count} strong moves in a row, {san} on move {n2} through {san2} on move {n}.",
+            "{count} strong ones in a row for {m}! It starts with {san} on move {n2} and runs to {san2} on move {n}.",
             "From {san} on move {n2} to {san2} on move {n}, {m} hit {count} strong moves without a break!",
         ],
         _ => return None,
@@ -777,7 +790,7 @@ fn strategist(key: &str) -> Option<Pool> {
         ],
         "talk_streak" => &[
             "From {san} on move {n2} to {san2} on move {n} {m} followed one thread: {count} strong moves in a row.",
-            "The most consistent phase runs from {san} on move {n2} to {san2} on move {n}, with {count} strong moves by {m}.",
+            "The most consistent phase runs from {san} on move {n2} to {san2} on move {n}, with {count} strong moves in a row for {m}.",
             "{M} played {count} moves in a row that fit the position, {san} on move {n2} being the first and {san2} on move {n} the last.",
         ],
         _ => return None,
@@ -906,8 +919,8 @@ fn competitor(key: &str) -> Option<Pool> {
             "The one with the most points in it: the position before {san} on move {n}.",
         ],
         "talk_clock" => &[
-            "At {san} on move {n} {m} had under half a minute left. From there the clock decided along.",
-            "Yes: under half a minute for {m} from {san} on move {n}.",
+            "At {san} on move {n} {m} had under half a minute left. From there the clock had a say in every move.",
+            "Half a minute is not much, and {m} had less than that from {san} on move {n}.",
             "The time budget ran out at {san} on move {n}, with less than half a minute left for {m}.",
         ],
         "talk_comeback" => &[
@@ -916,9 +929,9 @@ fn competitor(key: &str) -> Option<Pool> {
             "It pays to make them prove it: losing after {san} on move {n2}, back in contention with {san2} on move {n}. That was {m}.",
         ],
         "talk_streak" => &[
-            "{count} strong moves in a row by {m}, {san} on move {n2} to {san2} on move {n}. That is winning form.",
+            "{count} strong moves in a row for {m}, {san} on move {n2} to {san2} on move {n}. That is winning form.",
             "The most productive stretch for {m}: {count} strong moves, from {san} on move {n2} to {san2} on move {n}.",
-            "{san} on move {n2} to {san2} on move {n}, {count} strong moves by {m} with next to nothing given away.",
+            "{san} on move {n2} to {san2} on move {n}, {count} strong moves for {m} with next to nothing given away.",
         ],
         _ => return None,
     })

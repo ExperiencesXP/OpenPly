@@ -164,17 +164,9 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
     {
         return Vec::new();
     }
-    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
-    let usable: Vec<&'static str> = pool
-        .iter()
-        .copied()
-        .filter(|t| copy::render(t, &slots).is_some())
-        .collect();
+    let own = persona::pool(ctx.voice.persona, key);
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x4000_0004);
-    let Some(rendered) = varier
-        .pick(key, &usable, hash)
-        .and_then(|t| copy::render(t, &slots))
-    else {
+    let Some(rendered) = copy::say_own(varier, key, own, pool, &slots, hash) else {
         return Vec::new();
     };
     let mut spans = vec![text(" ")];

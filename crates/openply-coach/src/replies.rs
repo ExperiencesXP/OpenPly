@@ -15,7 +15,7 @@ use crate::explain::{self, ideas};
 use crate::helpers::{self, Threat};
 use crate::ply::PlyCtx;
 use crate::story::Earlier;
-use crate::{dialogue, lines};
+use crate::{CoachPersona, dialogue, lines};
 
 /// A question the reader can ask. The UI owns the visible wording and skips one it does not know.
 ///
@@ -261,15 +261,27 @@ fn best_reply(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
         ..ctx.actor_slots()
     };
     let mut answer = say(ctx, varier, "reply", &slots)?;
-    if let Some(row) = line_balance(ctx, &ctx.after, &ctx.reply_line, line.len()) {
+    if let Some(row) = line_balance(
+        ctx,
+        &ctx.after,
+        &ctx.reply_line,
+        line.len(),
+        "after those moves",
+    ) {
         copy::push_sentence(&mut answer, row);
     }
     Some(answer)
 }
 
 /// Who is ahead in material after `moves` of `line`, unless the line stops in the middle of an
-/// exchange.
-fn line_balance(ctx: &PlyCtx, from: &Chess, line: &[String], moves: usize) -> Option<Vec<Span>> {
+/// exchange. `when` opens the sentence: two answers of one conversation can end on the same count.
+fn line_balance(
+    ctx: &PlyCtx,
+    from: &Chess,
+    line: &[String],
+    moves: usize,
+    when: &str,
+) -> Option<Vec<Span>> {
     let mut at = from.clone();
     for uci in line.iter().take(moves) {
         at = crate::motifs::play_uci(&at, uci)?;
@@ -289,7 +301,7 @@ fn line_balance(ctx: &PlyCtx, from: &Chess, line: &[String], moves: usize) -> Op
     }
     let lead = helpers::material_lead(&at, shakmaty::Color::White);
     let text = if lead == 0 {
-        "at the end of that line material is level.".to_string()
+        format!("{when} material is level.")
     } else {
         let ahead = ctx.perspective.of(if lead > 0 {
             shakmaty::Color::White
@@ -297,7 +309,7 @@ fn line_balance(ctx: &PlyCtx, from: &Chess, line: &[String], moves: usize) -> Op
             shakmaty::Color::Black
         });
         format!(
-            "at the end of that line {} {} {} of material ahead.",
+            "{when} {} {} {} of material ahead.",
             ahead.lower,
             ahead.is(),
             points(lead.abs())
@@ -383,7 +395,20 @@ fn next_time(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
         _ if ctx.mate_reply.is_some() || ctx.mate_available => "next_king",
         _ => habit(ctx.cause, ctx.phase),
     };
-    say(ctx, varier, key, &ctx.actor_slots())
+    // A habit is worth hearing once. When this kind of error has used them all up, the question goes.
+    let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x6000_0006);
+    let mut line = |persona| {
+        copy::say_once(
+            varier,
+            key,
+            lines::pool(persona, key),
+            &ctx.actor_slots(),
+            hash,
+        )
+    };
+    let mut spans = line(ctx.voice.persona).or_else(|| line(CoachPersona::Classic))?;
+    copy::capitalise(&mut spans);
+    Some(spans)
 }
 
 /// The habit that helps against one cause of errors, as a key in `lines`.
@@ -452,7 +477,13 @@ fn what_worked(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
     }
     let on_line = ctx.best_pv.first() == Some(&ctx.uci);
     if on_line
-        && let Some(row) = line_balance(ctx, &ctx.before, &ctx.best_pv, PLAN_MOVES)
+        && let Some(row) = line_balance(
+            ctx,
+            &ctx.before,
+            &ctx.best_pv,
+            PLAN_MOVES,
+            "at the end of it",
+        )
         && ctx.best_pv.len() > 1
     {
         let line = crate::ply::san_line(&ctx.before, &ctx.best_pv, PLAN_MOVES);
@@ -631,12 +662,25 @@ fn other_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<CoachReply> {
         phrase: explain::outcome(ctx.mover(), ctx.other(), option.score, option.ep),
         ..ctx.actor_slots()
     };
-    let mut answer = say(ctx, varier, key, &slots)?;
     let line = crate::ply::san_line(&ctx.before, &option.pv, PLAN_MOVES);
+    // On a good move the alternatives answer has already compared the two.
+    let mut answer = if ctx.class.retry_eligible() {
+        say(ctx, varier, key, &slots)?
+    } else if line.len() > 1 && ctx.ep_after - option.ep >= CLEAR_GAP {
+        Vec::new()
+    } else {
+        return None;
+    };
     if line.len() > 1 {
         let text = format!("one line goes {}.", line.join(" "));
         copy::push_sentence(&mut answer, vec![Span::Text { text }]);
-        if let Some(row) = line_balance(ctx, &ctx.before, &option.pv, line.len()) {
+        if let Some(row) = line_balance(
+            ctx,
+            &ctx.before,
+            &option.pv,
+            line.len(),
+            "at the end of that line",
+        ) {
             copy::push_sentence(&mut answer, row);
         }
     }

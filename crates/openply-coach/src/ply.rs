@@ -553,7 +553,7 @@ pub(crate) fn build(
         })
         .and_then(|(_, u)| ideas::alternative(ctx, u));
     let better = if missed.is_empty() {
-        better(ctx, alternative.as_ref())
+        better(ctx, alternative.as_ref(), varier)
     } else {
         Vec::new()
     };
@@ -651,7 +651,7 @@ fn why(
     candidate: Option<&Candidate>,
 ) -> (Vec<Span>, Option<Vec<Span>>) {
     let (key, pool, slots) = why_pool(ctx, situation);
-    let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
+    let own = persona::pool(ctx.voice.persona, key);
     let idea = candidate
         .filter(|v| key != "why_mate_threat" || v.concept == "sacrifice")
         .map(|v| v.spans.clone())
@@ -667,15 +667,10 @@ fn why(
         idea.clone()
     } else {
         let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x1000_0001);
-        let usable: Vec<&'static str> = pool
-            .iter()
-            .copied()
-            .filter(|t| copy::render(t, &slots).is_some())
-            .collect();
-        let Some(template) = varier.pick(key, &usable, hash) else {
+        let Some(spans) = copy::say_own(varier, key, own, pool, &slots, hash) else {
             return (Vec::new(), None);
         };
-        copy::render(template, &slots).unwrap_or_default()
+        spans
     };
     if let Some(mut opener) = opener(ctx, varier) {
         copy::push_sentence(&mut opener, spans);
@@ -722,7 +717,7 @@ fn opener(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
         .filter(|_| quiet)
         .or_else(|| persona::pool(ctx.voice.persona, key))?;
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x7000_0007);
-    copy::say(varier, key, pool, &ctx.actor_slots(), hash)
+    copy::say_once(varier, key, pool, &ctx.actor_slots(), hash)
 }
 
 /// The board facts this personality points out next to the reason. At normal length that is one
@@ -772,7 +767,7 @@ fn push_lens(ctx: &PlyCtx, aside: &mut Vec<Span>, lenses: &[Vec<Span>], varier: 
         let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x8000_0008);
         let lead = persona::pool(ctx.voice.persona, "lens")
             .filter(|_| index == 0 && !crate::explain::is_labelled(fact))
-            .and_then(|pool| copy::say(varier, "lens", pool, &Slots::default(), hash));
+            .and_then(|pool| copy::say_once(varier, "lens", pool, &Slots::default(), hash));
         let sentence = match lead {
             Some(mut lead) => {
                 for span in fact {
@@ -1028,7 +1023,7 @@ fn missed_clause(ctx: &PlyCtx) -> Vec<Span> {
     )
 }
 
-fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
+fn better(ctx: &PlyCtx, candidate: Option<&Candidate>, varier: &mut Varier) -> Vec<Span> {
     if !should_share_best_move(ctx.class) || !ctx.has_better_move() {
         return Vec::new();
     }
@@ -1047,11 +1042,15 @@ fn better(ctx: &PlyCtx, candidate: Option<&Candidate>) -> Vec<Span> {
             .filter(|_| ctx.voice.detail != CoachDetail::Brief)
             .map(|v| v.spans.clone()),
     };
+    let verdicts = ctx.voice.persona.better_verdicts();
     let mut spans = vec![Span::Move { san, uci }];
     copy::push(
         &mut spans,
         Span::Text {
-            text: ctx.voice.persona.better_verdict().to_string(),
+            text: varier
+                .pick("better", verdicts, u64::from(ctx.ply))
+                .unwrap_or(" was better.")
+                .to_string(),
         },
     );
     if let Some(mut explanation) = explanation {
@@ -1098,8 +1097,8 @@ fn time_clause(ctx: &PlyCtx, varier: &mut Varier) -> Vec<Span> {
     let slots = base_slots(ctx);
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x3000_0003);
     let pick = |key: &'static str, pool: &'static [&'static str], varier: &mut Varier| {
-        let pool = persona::pool(ctx.voice.persona, key).unwrap_or(pool);
-        copy::say(varier, key, pool, &slots, hash).unwrap_or_default()
+        let own = persona::pool(ctx.voice.persona, key);
+        copy::say_own(varier, key, own, pool, &slots, hash).unwrap_or_default()
     };
 
     if let Some(clock) = ctx.clock_ms
