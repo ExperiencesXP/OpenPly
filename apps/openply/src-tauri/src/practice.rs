@@ -774,7 +774,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use openply_core::archive::Archive;
+    use openply_core::archive::{Archive, mark_pgn_local_only};
     use openply_core::{Color, GameEvals, LinkedAccount, Platform};
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
@@ -1409,5 +1409,36 @@ mod tests {
             .unwrap();
         assert!(practice.tablebase(ELSEWHERE).await.is_err());
         untouched();
+    }
+
+    /// Today's position exercise hands Practice a position of an example game, without the game.
+    #[tokio::test]
+    async fn a_position_exercise_from_a_screenshot_game_is_saved_as_local_only() {
+        // After 2. d4 in the exercise, which the example game never reached.
+        const AFTER: &str = "rnbqkbnr/pppp1ppp/8/4p3/3P4/5P2/PPP1P1PP/RNBQKBNR b KQkq - 0 2";
+        for marked in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = archive_in(dir.path());
+            let backend = backend_at(&path);
+            let practice = PracticeBackend::open(&path).unwrap();
+            let mut game = testing::game();
+            if marked {
+                game.pgn = mark_pgn_local_only(&game.pgn);
+            }
+            backend
+                .archive()
+                .lock()
+                .unwrap()
+                .upsert_game(&game)
+                .unwrap();
+            assert!(!backend.position_is_local_only(None, AFTER).unwrap());
+
+            let before_third = game.moves[1].fen_after.clone();
+            let input = one_move_session(&before_third, "d2d4", 1_700_000_300_000, None);
+            let session = finish(&practice, &backend, input).await;
+            assert_eq!(backend.game_is_local_only(&session).unwrap(), marked);
+            // What was played from there is recorded with the session.
+            assert_eq!(backend.position_is_local_only(None, AFTER).unwrap(), marked);
+        }
     }
 }
