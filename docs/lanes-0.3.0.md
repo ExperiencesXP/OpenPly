@@ -158,7 +158,7 @@ Seven sections and seven puzzle modes compete without guidance.
 **Done when** a new user and a returning user can each press one button and get a sensible session,
 and results change what comes next.
 
-## Lane F: Ply Link without OpenSkak
+## Lane F: Ply Link without OpenSkak (merged)
 
 **Owns:** `crates/openply-link`, `spec/link`, a new `extension/`, `ui/src/ui/linkSettings.ts`,
 `ui/src/logic/linkBrowsers.ts`.

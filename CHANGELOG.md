@@ -28,6 +28,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Notes in your model's words:** An opt-in setting lets your model reword the coach's notes. The
   built-in note stays if the model is slow, fails or names a move that does not check out.
 - **Coach AI setup:** Settings can find Ollama on this computer and test the connection.
+- **Browser extension:** A small OpenPly extension for Firefox, Chrome, Edge, Brave and Chromium sends
+  a finished Chess.com or Lichess game to OpenPly, shows whether it is reviewed, and opens it. It works
+  only when you click it and stops at games still being played. It is not in the browser stores yet.
+- **Ply Link in Settings:** Install, repair or remove the browser connection, and check it. Each
+  problem comes with its cause and what to do.
 - **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
   Insights now open games. Where the report does not say which games a chart counted, it offers your
   least accurate games and says so.
@@ -72,6 +77,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Ply Link host:** Installed copies of OpenPly can now answer the browser extension themselves. The
+  separate program this needed was never part of the installers.
 - **Ask Coach answers:** An answer that arrives after you opened another game no longer appears in that
   game.
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
