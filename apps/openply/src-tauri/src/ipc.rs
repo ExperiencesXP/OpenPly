@@ -24,7 +24,8 @@ use tauri::State;
 use crate::bundle::ReviewBundle;
 use crate::commands::{
     AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineComparison, EngineReport,
-    GameListItem, ImportOutcome, LinkHostReport, PgnEditOutcome, PositionValidation, SyncOutcome,
+    GameListItem, ImportOutcome, LinkCheckReport, LinkHostReport, PgnEditOutcome,
+    PositionValidation, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -890,7 +891,7 @@ pub async fn compare_engines(
 
 /// Registers the Ply Link native-messaging host for one browser (`firefox`, `chrome`, `edge`,
 /// `brave` or `chromium`; Firefox when omitted). Only ever reached from an explicit user action.
-/// `extension_id` is the OpenSkak Chromium extension id, validated before anything is written.
+/// `extension_id` is a second Chromium extension to allow (an OpenSkak build), validated before anything is written.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_link_host(
     state: Shared<'_>,
@@ -919,6 +920,19 @@ pub async fn uninstall_link_host(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn link_host_status(state: Shared<'_>) -> Result<LinkHostReport, AppError> {
     Ok(state.link_host_status())
+}
+
+/// Starts the registered host as the browser would and reports what it answered. Blocking: the host
+/// may take seconds to open a large archive.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn check_link_host(
+    state: Shared<'_>,
+    browser: String,
+) -> Result<LinkCheckReport, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.check_link_host(&browser)
+    })
+    .await
 }
 
 /// The insights report (claims, focus list, trend series) for the archive owner's games. Runs on

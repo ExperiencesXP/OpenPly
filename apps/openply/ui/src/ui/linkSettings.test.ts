@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PreviewSource } from '../data/previewSource';
+import { setLocale } from '../i18n';
 import { emptyLinkState, linkSection, type LinkSectionState } from './linkSettings';
 
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -14,76 +15,85 @@ async function stateWith(src: PreviewSource, over: Partial<LinkSectionState> = {
   return { ...emptyLinkState(), report: await src.linkHostStatus(), ...over };
 }
 
-describe('Settings → Ply Link (WIP)', () => {
-  it('renders a WIP, disabled section with no OpenSkak references before status loads', () => {
+afterEach(() => setLocale('en'));
+
+describe('Settings → Ply Link', () => {
+  it('explains itself before the status loads, without controls', () => {
     const html = linkSection(emptyLinkState());
-    expect(html).toContain('aria-disabled="true"');
-    expect(html).toContain('lb-badge is-wip">WIP');
-    expect(html).toContain('Work in progress');
-    expect(html).not.toMatch(/openskak/i);
-    expect(html).not.toContain('data-action="toggleLinkBrowser"');
+    expect(html).toContain('If a game is still being played, it stops there');
+    expect(html).not.toContain('data-action');
+    expect(html).not.toContain('<input');
   });
 
-  it('lists Firefox, Chrome, Edge and Brave greyed out with disabled controls', async () => {
-    const src = new PreviewSource(5, 0);
-    const html = linkSection(await stateWith(src));
+  it('offers Install for every supported browser, detected or not', async () => {
+    const html = linkSection(await stateWith(new PreviewSource(5, 0)));
     for (const browser of ['firefox', 'chrome', 'edge', 'brave']) {
       const row = rowOf(html, browser);
-      expect(row, browser).toContain('lb-row is-wip');
-      expect(row, browser).not.toContain('data-action="toggleLinkBrowser"');
-      expect(row, browser).toMatch(/<button class="chip-btn"[^>]*disabled/);
+      expect(row, browser).toMatch(/data-action="installLinkBrowser"[^>]*data-primary/);
+      expect(row, browser).not.toContain('disabled');
+      expect(row, browser).not.toContain('data-action="uninstallLinkBrowser"');
     }
-    expect(rowOf(html, 'chrome')).toContain('lb-badge is-muted">Not installed');
-    expect(rowOf(html, 'brave')).toContain('lb-badge is-muted">Not detected');
+    expect(html).toContain('aria-label="Install (Ply Link, Firefox)"');
+    expect(rowOf(html, 'chrome')).toContain('lb-badge is-idle">Not installed');
+    expect(rowOf(html, 'brave')).toContain('lb-badge is-muted">Browser not found');
     expect(rowOf(html, 'chromium')).toBe('');
-    expect(html).toContain('installation is currently disabled');
-    expect(html).toMatch(/<input id="linkExtId"[^>]*disabled/);
-    expect(html).not.toMatch(/openskak/i);
+    expect(html).toContain('Not installed for any browser yet');
   });
 
-  it('shows existing registrations while keeping actions disabled', async () => {
+  it('offers a connection check and Remove once installed', async () => {
     const src = new PreviewSource(5, 0);
     await src.installLinkHost('firefox');
     await src.installLinkHost('edge', ID);
     const html = linkSection(await stateWith(src));
     const edge = rowOf(html, 'edge');
-    expect(edge).toContain('lb-badge is-muted">Connected');
-    expect(edge).toContain('<span>Uninstall</span>');
-    expect(edge).toMatch(/<button class="chip-btn"[^>]*disabled/);
+    expect(edge).toContain('lb-badge is-ok">Installed');
+    expect(edge).toContain('data-action="checkLinkBrowser"');
+    expect(edge).toContain('data-action="uninstallLinkBrowser"');
+    expect(edge).not.toContain('data-action="installLinkBrowser"');
     expect(edge).toContain(ID);
     expect(edge).toContain('HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\openply_link');
-    expect(html).toContain('in Firefox and Microsoft Edge');
-    expect(html).toContain('controls are disabled');
+    expect(html).toContain('Installed for Firefox and Microsoft Edge');
   });
 
-  it('shows manifest problems without enabling repair or removal', async () => {
-    const src = new PreviewSource(5, 0);
-    const state = await stateWith(src);
-    state.report!.browsers[1] = { ...state.report!.browsers[1]!, problem: 'the host binary the manifest points at is missing' };
+  it('explains a broken registration and offers Repair and Remove', async () => {
+    const state = await stateWith(new PreviewSource(5, 0));
+    state.report!.browsers[1] = { ...state.report!.browsers[1]!, problem: 'program_missing' };
     const chrome = rowOf(linkSection(state), 'chrome');
-    expect(chrome).toContain('lb-badge is-muted">Needs repair');
+    expect(chrome).toContain('lb-badge is-warn">Needs repair');
     expect(chrome).toContain('<span>Repair</span>');
-    expect(chrome).not.toContain('data-action="uninstallLinkBrowser"');
-    expect(chrome).toContain('the host binary the manifest points at is missing');
+    expect(chrome).toContain('data-action="uninstallLinkBrowser"');
+    expect(chrome).toContain('no longer there');
+    expect(chrome).not.toContain('program_missing');
   });
 
-  it('escapes typed extension ids and errors on the disabled field', async () => {
+  it('shows the result of a check, with the cause, the system message and the fix', async () => {
     const src = new PreviewSource(5, 0);
-    const html = linkSection(await stateWith(src, { extensionId: '<b>*</b>', idError: 'Wildcards are not allowed.' }));
+    await src.installLinkHost('firefox');
+    const failed = linkSection(await stateWith(src, { checks: { firefox: { browser: 'firefox', ok: false, code: 'start_failed', detail: 'denied <b>' } } }));
+    expect(rowOf(failed, 'firefox')).toContain('refused to start the registered program. (denied &lt;b&gt;) Remove it and install it again.');
+    const passed = linkSection(await stateWith(src, { checks: { firefox: await src.checkLinkHost('firefox') } }));
+    expect(rowOf(passed, 'firefox')).toContain('OpenPly’s side works');
+  });
+
+  it('shows progress on the busy browser and disables the other buttons', async () => {
+    const html = linkSection(await stateWith(new PreviewSource(5, 0), { busy: { browser: 'firefox', kind: 'install' } }));
+    expect(rowOf(html, 'firefox')).toContain('Installing');
+    expect(rowOf(html, 'firefox')).not.toContain('<button');
+    expect(rowOf(html, 'chrome')).toMatch(/<button[^>]*disabled/);
+  });
+
+  it('escapes typed extension ids and errors', async () => {
+    const html = linkSection(await stateWith(new PreviewSource(5, 0), { extensionId: '<b>*</b>', idError: 'Wildcards <i>.', error: 'Firefox: <u>' }));
     expect(html).toContain('value="&lt;b&gt;*&lt;/b&gt;"');
     expect(html).toContain('aria-invalid="true"');
     expect(html).toContain('aria-describedby="linkExtIdHint linkExtIdErr"');
-    expect(html).toContain('Wildcards are not allowed.');
-    expect(html).not.toContain('<b>*</b>');
-    expect(html).toMatch(/<input id="linkExtId"[^>]*disabled/);
+    expect(html).not.toMatch(/<b>|<i>\.|<u>/);
   });
 
-  it('displays a pinned id without referencing OpenSkak', async () => {
+  it.each(['en', 'es', 'de'] as const)('never names another product (%s)', async (locale) => {
+    setLocale(locale);
     const src = new PreviewSource(5, 0);
-    const state = await stateWith(src);
-    state.report = { ...state.report!, pinned_chromium_extension_id: ID };
-    const html = linkSection(state);
-    expect(html).toContain(`Configured extension ID <code>${ID}</code>`);
-    expect(html).not.toMatch(/openskak/i);
+    await src.installLinkHost('chrome', ID);
+    expect(linkSection(await stateWith(src))).not.toMatch(/skak|WIP/i);
   });
 });

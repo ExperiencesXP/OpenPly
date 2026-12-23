@@ -1,5 +1,7 @@
-contract: 4
+contract: 5
 protocolVersion: 2
 host: openply_link
 legacyHost: openskak_desktop
 extensionId: openskak@experiencesxp.github.io
+openplyExtensionId: openply-link@experiencesxp.github.io
+openplyChromiumExtensionId: bgoidknfdhghjoalddjpgemgnloibjde

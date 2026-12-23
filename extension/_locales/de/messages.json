@@ -1,0 +1,131 @@
+{
+  "name": {
+    "message": "OpenPly"
+  },
+  "description": {
+    "message": "Sende beendete Partien von Chess.com und Lichess an OpenPly auf diesem Computer und öffne ihre Analysen."
+  },
+  "checking": {
+    "message": "Wird geprüft…"
+  },
+  "connected": {
+    "message": "Mit OpenPly auf diesem Computer verbunden."
+  },
+  "retry": {
+    "message": "Erneut versuchen"
+  },
+  "open": {
+    "message": "In OpenPly öffnen"
+  },
+  "send": {
+    "message": "An OpenPly senden"
+  },
+  "no_game_title": {
+    "message": "Keine Partie auf dieser Seite"
+  },
+  "no_game_text": {
+    "message": "Öffne eine beendete Partie auf Chess.com oder Lichess und klicke erneut auf diese Schaltfläche."
+  },
+  "page_unfinished_title": {
+    "message": "Diese Partie hat noch kein Ergebnis"
+  },
+  "page_unfinished_text": {
+    "message": "OpenPly betrachtet nur beendete Partien. Komm wieder, wenn diese vorbei ist."
+  },
+  "page_variant_title": {
+    "message": "Das ist eine Schachvariante"
+  },
+  "page_variant_text": {
+    "message": "OpenPly analysiert nur Standardschach."
+  },
+  "page_missing_title": {
+    "message": "Partie nicht gefunden"
+  },
+  "page_missing_text": {
+    "message": "Die Website hat keinen öffentlichen Eintrag zu dieser Partie."
+  },
+  "page_unreadable_title": {
+    "message": "Diese Partie konnte nicht gelesen werden"
+  },
+  "page_unreadable_text": {
+    "message": "Die Website hat in einer Form geantwortet, die diese Version nicht versteht. Du kannst die Partie weiterhin in OpenPly importieren."
+  },
+  "page_failed_title": {
+    "message": "Die Website hat nicht geantwortet"
+  },
+  "page_failed_text": {
+    "message": "Lade die Seite neu und versuche es erneut. ($1)"
+  },
+  "state_not_archived_title": {
+    "message": "Beendet, nicht in OpenPly"
+  },
+  "state_not_archived_text": {
+    "message": "Sende sie, um sie dort zu speichern und zu analysieren."
+  },
+  "state_archived_title": {
+    "message": "In OpenPly"
+  },
+  "state_archived_text": {
+    "message": "Noch nicht analysiert."
+  },
+  "state_queued_title": {
+    "message": "In OpenPly"
+  },
+  "state_queued_text": {
+    "message": "Die Analyse läuft oder wartet."
+  },
+  "state_review_ready_title": {
+    "message": "In OpenPly analysiert"
+  },
+  "state_review_ready_text": {
+    "message": "Die Analyse ist fertig."
+  },
+  "error_not_registered_title": {
+    "message": "OpenPly ist nicht verbunden"
+  },
+  "error_not_registered_text": {
+    "message": "Öffne in OpenPly Einstellungen, Ply Link und klicke für diesen Browser auf Installieren oder Reparieren. Versuche es dann erneut."
+  },
+  "error_forbidden_title": {
+    "message": "OpenPly kennt diese Erweiterung nicht"
+  },
+  "error_forbidden_text": {
+    "message": "Öffne in OpenPly Einstellungen, Ply Link und klicke für diesen Browser auf Reparieren. Hilft das nicht, hat diese Kopie der Erweiterung eine andere ID."
+  },
+  "error_stopped_title": {
+    "message": "OpenPly antwortet nicht mehr"
+  },
+  "error_stopped_text": {
+    "message": "Nutze die Verbindungsprüfung in OpenPly unter Einstellungen, Ply Link. ($1)"
+  },
+  "error_silent_title": {
+    "message": "OpenPly hat nicht geantwortet"
+  },
+  "error_silent_text": {
+    "message": "Möglicherweise ist es beschäftigt. Versuche es erneut oder nutze die Verbindungsprüfung unter Einstellungen, Ply Link."
+  },
+  "error_outdated_title": {
+    "message": "OpenPly muss aktualisiert werden"
+  },
+  "error_outdated_text": {
+    "message": "Diese Erweiterung benötigt eine neuere Version von OpenPly."
+  },
+  "error_archive_title": {
+    "message": "OpenPly konnte seine Bibliothek nicht öffnen"
+  },
+  "error_archive_text": {
+    "message": "Starte OpenPly einmal und prüfe, ob deine Partien da sind. Versuche es dann erneut."
+  },
+  "error_refused_title": {
+    "message": "OpenPly konnte das nicht ausführen"
+  },
+  "error_refused_text": {
+    "message": "$1"
+  },
+  "error_unexpected_title": {
+    "message": "Etwas ist schiefgelaufen"
+  },
+  "error_unexpected_text": {
+    "message": "$1"
+  }
+}

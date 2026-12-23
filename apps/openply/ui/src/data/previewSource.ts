@@ -14,6 +14,7 @@ import type {
   LibraryRow,
   LinkBrowserId,
   LinkBrowserStatus,
+  LinkCheckReport,
   LinkHostReport,
   Platform,
   QueueEntry,
@@ -88,6 +89,8 @@ import {
   type UpdateMode,
 } from './types';
 
+/** OpenPly's own Chromium extension (`extension/manifest.json`). */
+const PREVIEW_LINK_EXTENSION = 'bgoidknfdhghjoalddjpgemgnloibjde';
 const PREVIEW_LINK_LABELS: Record<LinkBrowserId, string> = {
   firefox: 'Firefox',
   chrome: 'Google Chrome',
@@ -1566,9 +1569,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (browser === 'firefox') {
       this.linkInstalled.set(browser, null);
     } else {
-      // The same rule the shell applies: one concrete 32-letter a–p id, never a wildcard.
-      if (extensionId === undefined || !extensionId.trim()) throw new Error(`${PREVIEW_LINK_LABELS[browser]} needs the OpenSkak extension id: enter it in settings first`);
-      const checked = validateChromiumExtensionId(extensionId);
+      // The same rule the shell applies: a second extension is one concrete 32-letter a–p id, never a wildcard.
+      const checked = validateChromiumExtensionId(extensionId?.trim() || PREVIEW_LINK_EXTENSION);
       if ('error' in checked) throw new Error('a Chromium extension id is exactly 32 letters from a to p, as chrome://extensions shows it');
       this.linkInstalled.set(browser, checked.id);
     }
@@ -1585,6 +1587,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async linkHostStatus(): Promise<LinkHostReport> {
     await this.latency();
     return this.linkReport();
+  }
+
+  async checkLinkHost(browser: LinkBrowserId): Promise<LinkCheckReport> {
+    await this.latency();
+    const ok = this.linkInstalled.has(browser);
+    return { browser, ok, code: ok ? 'ok' : 'not_installed', detail: null };
   }
 
   /** The Windows layout the desktop shell reports, with Firefox, Chrome and Edge "detected". */
@@ -1618,7 +1626,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       manifest_path: firefox.manifest_path,
       registry_key: firefox.registry_key,
       browsers,
-      pinned_chromium_extension_id: null,
+      pinned_chromium_extension_id: PREVIEW_LINK_EXTENSION,
     };
   }
 

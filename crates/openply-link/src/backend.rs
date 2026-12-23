@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_core::archive::{Archive, GameQuery};
+use openply_core::archive::{Archive, GameQuery, ImportMode};
 use openply_core::{
     Backend as ProfileBackend, CoreError, EngineProfile, Game, GameEvals, GameId, GradingContext,
     PositionEval,
@@ -417,6 +417,38 @@ impl LiveBackend {
             Some(archive) => work(archive).map(Some).map_err(RequestError::from),
             None => Ok(None),
         }
+    }
+
+    /// Stores each readable game and reports one result per entry, in order.
+    fn store(
+        &self,
+        entries: impl Iterator<Item = Result<Game, String>>,
+        mode: ImportMode,
+    ) -> Result<Vec<PushResult>, RequestError> {
+        let mut results = Vec::new();
+        for entry in entries {
+            let result = match entry {
+                Ok(game) => match self.with_archive(|archive| archive.import_game(&game, mode))? {
+                    Some(result) => PushResult {
+                        game_id: Some(result.game_id.to_string()),
+                        status: result.outcome.into(),
+                        error: None,
+                    },
+                    None => PushResult {
+                        game_id: Some(game.id.to_string()),
+                        status: protocol::UpsertStatus::Failed,
+                        error: Some("the archive is not available".to_string()),
+                    },
+                },
+                Err(error) => PushResult {
+                    game_id: None,
+                    status: protocol::UpsertStatus::Failed,
+                    error: Some(error),
+                },
+            };
+            results.push(result);
+        }
+        Ok(results)
     }
 
     fn require_archive(&self) -> Result<(), RequestError> {
@@ -1110,34 +1142,24 @@ impl Backend for LiveBackend {
             RequestError::invalid(format!("envelope could not be re-encoded ({error})"))
         })?;
         let parsed = openply_core::envelope::parse_envelope(&text, true)?;
-        let mut results = Vec::with_capacity(parsed.len());
-        for entry in parsed {
-            match entry {
-                Ok(game) => {
-                    let upsert = self.with_archive(|archive| {
-                        archive.import_game(&game, openply_core::archive::ImportMode::Automatic)
-                    })?;
-                    results.push(match upsert {
-                        Some(result) => PushResult {
-                            game_id: Some(result.game_id.to_string()),
-                            status: result.outcome.into(),
-                            error: None,
-                        },
-                        None => PushResult {
-                            game_id: Some(game.id.to_string()),
-                            status: protocol::UpsertStatus::Failed,
-                            error: Some("the archive is not available".to_string()),
-                        },
-                    });
-                }
-                Err(error) => results.push(PushResult {
-                    game_id: None,
-                    status: protocol::UpsertStatus::Failed,
-                    error: Some(error.to_string()),
-                }),
-            }
-        }
-        Ok(results)
+        // An extension may push without being asked, so a game the user deleted stays deleted.
+        self.store(
+            parsed
+                .into_iter()
+                .map(|entry| entry.map_err(|error| error.to_string())),
+            ImportMode::Automatic,
+        )
+    }
+
+    fn add(&self, games: &[Value]) -> Result<Vec<PushResult>, RequestError> {
+        self.require_archive()?;
+        // Sent by hand, like an import in the app: it brings back a deleted game.
+        self.store(
+            games
+                .iter()
+                .map(|entry| crate::finished::read(entry, now_ms())),
+            ImportMode::Manual,
+        )
     }
 
     fn has(&self, game_ids: &[String]) -> Result<Vec<GamePresence>, RequestError> {
@@ -1699,6 +1721,27 @@ mod tests {
             .unwrap();
         assert_eq!(push_game(&backend, id), protocol::UpsertStatus::Duplicate);
         assert!(archive.resolve_id(id).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_game_added_by_hand_is_stored_once_and_restores_a_deleted_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let pgn = "[Site \"https://lichess.org/abcd1234\"]\n[White \"a\"]\n[Black \"b\"]\n\
+                   [Result \"1-0\"]\n\n1. e4 e5 1-0";
+        let games = [serde_json::json!({ "pgn": pgn }), serde_json::json!({})];
+        let first = backend.add(&games).unwrap();
+        assert_eq!(first[0].status, protocol::UpsertStatus::Inserted);
+        assert_eq!(first[0].game_id.as_deref(), Some("lichess:abcd1234"));
+        assert_eq!(first[1].status, protocol::UpsertStatus::Failed);
+        let again = backend.add(&games[..1]).unwrap();
+        assert_eq!(again[0].status, protocol::UpsertStatus::Duplicate);
+
+        let archive = Archive::open(&dir.path().join("openply.sqlite")).unwrap();
+        let id = openply_core::GameId("lichess:abcd1234".into());
+        archive.delete_games(std::slice::from_ref(&id)).unwrap();
+        backend.add(&games[..1]).unwrap();
+        assert!(archive.get_game(&id).unwrap().is_some());
     }
 
     #[test]

@@ -1,8 +1,8 @@
 import { languageChoice, languages, onLocaleChange, setLanguage, t as tr } from '../i18n';
-import type { AppSource, EngineStatus, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
+import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
-import { knownChromiumExtensionId } from '../logic/linkBrowsers';
+import { chromiumInstallId, isLinkBrowserId, knownChromiumExtensionId } from '../logic/linkBrowsers';
 import { currentSection, isAtBottom, isScrollKey, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
 import type { Controller } from '../state/actions';
@@ -10,7 +10,7 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
-import { emptyLinkState, linkSection, type LinkSectionState } from './linkSettings';
+import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
 import { openConfirmModal, openWarningModal } from './modal';
 import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
 import {
@@ -115,8 +115,8 @@ export class SettingsView {
     host.innerHTML = `
       <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
       <div class="view-body set-body">
-        <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}"${id === 'link' ? ' class="is-wip"' : ''}><span>${label}</span>${id === 'link' ? ' <span class="set-wip">WIP</span>' : ''}</a>`).join('')}</nav>
-        <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card${id === 'link' ? ' is-wip' : ''}" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}${id === 'link' ? ' (WIP)' : ''}</h2><div class="set-inner"></div></section>`).join('')}</div>
+        <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
+        <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
       </div>`;
     const inner = (id: string) => host.querySelector<HTMLElement>(`#set-${id} .set-inner`) as HTMLElement;
     const st = () => deps.ctl.store.state.settings;
@@ -166,9 +166,8 @@ export class SettingsView {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
       host.querySelector('.set-nav')!.setAttribute('aria-label', tr('settings.settingsSections'));
       for (const [id, label] of sections()) {
-        const navLink = host.querySelector(`[data-jump="${id}"]`)!;
-        (navLink.querySelector('span') ?? navLink).textContent = label;
-        host.querySelector(`#set-${id}-h`)!.textContent = id === 'link' ? `${label} (WIP)` : label;
+        host.querySelector(`[data-jump="${id}"]`)!.textContent = label;
+        host.querySelector(`#set-${id}-h`)!.textContent = label;
       }
       this.keys.clear();
       this.render();
@@ -505,10 +504,14 @@ export class SettingsView {
         case 'resetDepths':
           void this.saveEngine({ engine_depths: null }, tr('settings.depthsResetTo1218'));
           break;
-        case 'toggleLinkBrowser':
+        case 'installLinkBrowser':
         case 'uninstallLinkBrowser':
-          // Disabled while Ply Link is work in progress.
+        case 'checkLinkBrowser': {
+          const browser = el.dataset['browser'];
+          const kind = ({ installLinkBrowser: 'install', uninstallLinkBrowser: 'uninstall', checkLinkBrowser: 'check' } as const)[el.dataset['action']];
+          if (isLinkBrowserId(browser)) void this.runLink(browser, kind);
           break;
+        }
         case 'toggleLive':
           void this.toggleLive();
           break;
@@ -1037,6 +1040,40 @@ export class SettingsView {
       this.link = { ...this.link, error: tr('settings.couldNotReadThePly', { value: e instanceof Error ? e.message : String(e) }) };
     }
     this.render();
+  }
+
+  /** Install, remove or check one browser's registration. Only ever reached from a click in this section. */
+  private async runLink(browser: LinkBrowserId, kind: LinkJob): Promise<void> {
+    const status = this.link.report?.browsers.find((b) => b.browser === browser);
+    let extensionId: string | undefined;
+    if (kind === 'install' && status?.format === 'chromium') {
+      const picked = chromiumInstallId(this.link.extensionId, this.link.report?.pinned_chromium_extension_id ?? null);
+      if ('error' in picked) {
+        this.link = { ...this.link, idError: picked.error, error: null };
+        this.render();
+        this.host.querySelector<HTMLInputElement>('#linkExtId')?.focus();
+        return;
+      }
+      extensionId = picked.id;
+    }
+    const { [browser]: _old, ...checks } = this.link.checks;
+    void _old;
+    this.link = { ...this.link, busy: { browser, kind }, error: null, idError: null, checks };
+    this.render();
+    try {
+      if (kind === 'check') {
+        const check = await this.deps.source.checkLinkHost(browser);
+        this.link = { ...this.link, busy: null, checks: { ...checks, [browser]: check } };
+      } else {
+        const report = kind === 'install' ? await this.deps.source.installLinkHost(browser, extensionId) : await this.deps.source.uninstallLinkHost(browser);
+        this.link = { ...this.link, report, busy: null };
+      }
+    } catch (e) {
+      this.link = { ...this.link, busy: null, error: `${status?.label ?? browser}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    this.render();
+    // The pressed button was replaced while the job ran; keep the keyboard where it was.
+    if (document.activeElement === document.body) this.host.querySelector<HTMLElement>(`.lb-row[data-browser="${browser}"] .chip-btn`)?.focus({ preventScroll: true });
   }
 
   private async toggleLive(): Promise<void> {

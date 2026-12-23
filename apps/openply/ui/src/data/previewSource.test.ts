@@ -384,7 +384,8 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect(initial.browsers.map((b) => b.browser)).toEqual(['firefox', 'chrome', 'edge', 'brave', 'chromium']);
     expect(initial.browsers.every((b) => !b.installed)).toBe(true);
 
-    await expect(src.installLinkHost('chrome')).rejects.toThrow('extension id');
+    expect((await src.installLinkHost('chrome')).browsers[1]!.extension_id).toBe(initial.pinned_chromium_extension_id);
+    await src.uninstallLinkHost('chrome');
     await expect(src.installLinkHost('chrome', '*')).rejects.toThrow('32 letters');
     await expect(src.installLinkHost('chrome', `chrome-extension://${id}/`)).rejects.toThrow('32 letters');
 

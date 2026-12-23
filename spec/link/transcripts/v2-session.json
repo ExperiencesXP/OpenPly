@@ -44,7 +44,8 @@
             "insights.summary",
             "app.open",
             "live.sealed",
-            "game.status"
+            "game.status",
+            "archive.add"
           ],
           "features": { "archive": true, "sealedLive": true },
           "description": {
@@ -295,6 +296,40 @@
               "recentAccuracy": 83.0,
               "previousAccuracy": 79.2
             }
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "type": "archive.add",
+        "requestId": "add-1",
+        "games": [
+          { "pgn": "[Site \"https://lichess.org/abcd1234\"]\n[White \"a\"]\n[Black \"b\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0" },
+          {
+            "headers": {
+              "White": "a",
+              "Black": "b",
+              "Result": "0-1",
+              "Link": "https://www.chess.com/game/live/456"
+            },
+            "moves": ["f2f3", "e7e5", "g2g4", "d8h4"],
+            "clocksMs": [180000, 179000]
+          },
+          { "pgn": "[Site \"https://lichess.org/efgh5678\"]\n[Result \"*\"]\n\n1. e4 *" }
+        ]
+      },
+      "responses": [
+        {
+          "type": "result",
+          "requestId": "add-1",
+          "payload": {
+            "type": "archive.ack",
+            "results": [
+              { "gameId": "lichess:abcd1234", "status": "inserted" },
+              { "gameId": "chesscom:456", "status": "inserted" },
+              { "gameId": null, "status": "failed", "error": "the game has no final result, so it is not finished" }
+            ]
           }
         }
       ]
