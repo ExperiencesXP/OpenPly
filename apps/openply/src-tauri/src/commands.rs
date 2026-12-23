@@ -373,7 +373,7 @@ pub struct LinkHostReport {
     pub manifest_path: String,
     pub registry_key: Option<String>,
     pub browsers: Vec<LinkBrowserStatus>,
-    /// The published OpenSkak Chromium id, when one is pinned; otherwise settings asks for one.
+    /// The Chromium id of OpenPly's own extension.
     pub pinned_chromium_extension_id: Option<String>,
 }
 
@@ -390,10 +390,21 @@ pub struct LinkBrowserStatus {
     pub installed: bool,
     pub manifest_path: String,
     pub registry_key: Option<String>,
-    /// The Chromium extension id an installed Chromium manifest allows.
+    /// The optional second client a Chromium manifest allows, else OpenPly's own extension.
     pub extension_id: Option<String>,
-    /// Why a manifest that exists is not usable.
+    /// Why a manifest that exists is not usable, as a stable code (`openply_link::manifest::Problem`).
     pub problem: Option<String>,
+}
+
+/// What the Ply Link connection check found for one browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkCheckReport {
+    pub browser: String,
+    pub ok: bool,
+    /// See `openply_link::check::CheckResult::code`.
+    pub code: String,
+    /// The operating system's own message, when there is one.
+    pub detail: Option<String>,
 }
 
 impl From<BrowserStatus> for LinkBrowserStatus {
@@ -407,7 +418,7 @@ impl From<BrowserStatus> for LinkBrowserStatus {
             manifest_path: status.manifest_path.to_string_lossy().to_string(),
             registry_key: status.registry_key,
             extension_id: status.extension_id,
-            problem: status.problem,
+            problem: status.problem.map(|problem| problem.code().to_string()),
         }
     }
 }
@@ -1936,8 +1947,8 @@ impl Backend {
     }
 
     /// Register the Ply Link native-messaging host for one browser (Firefox when `browser` is
-    /// `None`). Only ever called from an explicit user action in settings. `extension_id` is the
-    /// OpenSkak Chromium id for a Chromium browser; Firefox ignores it.
+    /// `None`). Only ever called from an explicit user action in settings. `extension_id` is a second
+    /// Chromium extension to allow (an OpenSkak build); Firefox ignores it.
     pub fn install_link_host(
         &self,
         browser: Option<&str>,
@@ -1956,6 +1967,18 @@ impl Backend {
     /// from disk. Settings could otherwise only show what this session installed.
     pub fn link_host_status(&self) -> LinkHostReport {
         link_host_report(&Installer::current())
+    }
+
+    /// Test one browser's registration by starting the host the way the browser does.
+    pub fn check_link_host(&self, browser: &str) -> Result<LinkCheckReport, AppError> {
+        let result =
+            openply_link::check::check(&Installer::current(), link_browser(Some(browser))?);
+        Ok(LinkCheckReport {
+            browser: browser.to_string(),
+            ok: result.ok,
+            code: result.code.to_string(),
+            detail: result.detail,
+        })
     }
 
     // ---- internals ---------------------------------------------------------------------------
@@ -2352,19 +2375,29 @@ pub fn locate_link_binary(dir: &Path) -> PathBuf {
     dir.join(candidates[0])
 }
 
+/// The program a browser starts as the host: a separate `openply-link` when there is one (a
+/// development build, or `OPENPLY_LINK_PATH`), else this app, whose `main` runs the host when a
+/// browser starts it. An installed app therefore needs no second program.
 fn link_host_exe() -> Result<PathBuf, AppError> {
     let exe = std::env::current_exe().ok();
     let dir = exe.as_deref().and_then(Path::parent);
-    let path = link_host_path(dir).ok_or_else(|| {
-        AppError::Link("could not locate openply-link next to the app".to_string())
-    })?;
-    if !path.is_file() {
-        return Err(AppError::Link(format!(
-            "the Ply Link host binary is missing at {}",
-            path.display()
-        )));
+    if let Some(path) = link_host_path(dir) {
+        if path.is_file() {
+            return Ok(path);
+        }
+        if std::env::var_os(LINK_EXE_ENV).is_some() {
+            return Err(AppError::Link(format!(
+                "the Ply Link host binary is missing at {}",
+                path.display()
+            )));
+        }
     }
-    Ok(path)
+    // An AppImage runs from a mount that is gone once the app closes; the image itself stays.
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|image| image.is_file())
+        .or(exe)
+        .ok_or_else(|| AppError::Link("could not locate the running app".to_string()))
 }
 
 /// First rung of the pass ladder a game with an analysis stored at depth `stored` still has to run.
@@ -4810,13 +4843,6 @@ pub(crate) mod tests {
                 install_link_host_with(&installer, &exe, Some("edge"), Some(bad)).unwrap_err();
             assert!(error.to_string().contains("32 letters"), "{bad}: {error}");
         }
-        if openply_link::manifest::PINNED_CHROMIUM_EXTENSION_ID.is_none() {
-            let error = install_link_host_with(&installer, &exe, Some("brave"), None).unwrap_err();
-            assert!(error.to_string().contains("extension id"), "{error}");
-            let blank =
-                install_link_host_with(&installer, &exe, Some("brave"), Some("  ")).unwrap_err();
-            assert!(blank.to_string().contains("extension id"), "{blank}");
-        }
         let report = link_host_report(&installer);
         assert!(
             report.browsers.iter().all(|b| !b.installed),
@@ -4826,6 +4852,14 @@ pub(crate) mod tests {
             install_link_host_with(&installer, &exe, None, Some("*")).is_ok(),
             "Firefox has a fixed Gecko id and ignores the Chromium field"
         );
+        for blank in [None, Some("  ")] {
+            let report = install_link_host_with(&installer, &exe, Some("brave"), blank).unwrap();
+            assert_eq!(
+                browser(&report, "brave").extension_id,
+                report.pinned_chromium_extension_id,
+                "OpenPly's own extension needs no id from the user"
+            );
+        }
     }
 
     #[test]
@@ -4852,7 +4886,10 @@ pub(crate) mod tests {
             "a registration whose executable moved cannot receive links"
         );
         assert_eq!(report.registry_key, None);
-        assert!(report.browsers[0].problem.is_some());
+        assert_eq!(
+            report.browsers[0].problem.as_deref(),
+            Some("program_missing")
+        );
     }
 
     #[test]

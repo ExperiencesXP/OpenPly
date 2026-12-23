@@ -416,6 +416,7 @@ pub fn run() {
             ipc::install_link_host,
             ipc::uninstall_link_host,
             ipc::link_host_status,
+            ipc::check_link_host,
             ipc::get_insights,
             ipc::archive_opening_explorer,
             ipc::opening_explorer,
