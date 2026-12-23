@@ -1,9 +1,14 @@
-# Ply Link — the OpenPly ⇄ OpenSkak contract
+# Ply Link: the contract between OpenPly and browser extensions
 
-Ply Link is the data bridge between the OpenSkak browser extension and OpenPly. It is a
-native-messaging host, `openply_link`, registered for Firefox and, opt-in per browser, for Chrome,
-Edge, Brave and Chromium (section 6). It speaks the protocol OpenSkak 1.0.0 already uses against
-its Node engine host (`openskak_desktop`) and adds the v2 methods OpenPly needs.
+Ply Link connects a browser extension to OpenPly. It is a native-messaging host, `openply_link`,
+registered per browser for Firefox, Chrome, Edge, Brave and Chromium, only when the user asks
+(section 6). Its clients are:
+
+* **OpenPly's own extension** ([`extension/`](../../extension/README.md)). It uses `hello`,
+  `game.status`, `archive.add` and `app.open`, for finished games only.
+* **OpenSkak**, optional. Version 1.0.0 already speaks protocol 1 against its Node engine host
+  (`openskak_desktop`); the v2 methods extend that. Names that start with `openskak`, such as the
+  envelope schema `openskak.games.v1`, stay readable. Anything new gets a neutral name.
 
 This folder is the **cross-repo source of truth**. Neither repository imports the other: OpenSkak
 vendors a pinned copy of this folder under `bridge/openply-link/` (with `VERSION` and a `sha256`
@@ -15,7 +20,7 @@ spec/link/
   VERSION                     contract + protocol version this folder describes
   README.md                   this document
   schemas/types/*.schema.json shared types (engine profile, PlyEval, game envelope, error)
-  schemas/requests/*.json     one per method the extension may send
+  schemas/requests/*.json     one per method an extension may send
   schemas/responses/*.json    one per frame the host may send
   transcripts/*.json          golden request → response replays
 ```
@@ -112,6 +117,7 @@ what OpenSkak's existing request/response client already resolves.
 | --- | --- | --- |
 | `engine` | v1 `analyze` / `cancel` | v1 `update`/`done` |
 | `archive.push` | `archive.push {envelope}` | `archive.ack {results:[{gameId, status, error?}]}`, status ∈ `inserted\|duplicate\|updated\|failed` |
+| `archive.add` | `archive.add {games:[{pgn} \| {headers, moves, clocksMs?}]}` | the same `archive.ack` |
 | `archive.query` | `archive.has {gameIds}` (alias `archive.query`) | `archive.has.result {games:[{gameId, present, analysedDepth?, profile?}]}` |
 | `analysis.fetch` | `analysis.get {gameId}` (alias `analysis.fetch`) | `analysis.result {gameId, present, profile?, depth?, complete?, evals?}` |
 | `insights.summary` | `insights.summary {limit?}` | `insights.summary.result {generatedAt, counts, insights, record?}` |
@@ -129,6 +135,12 @@ v2 invariants:
 * **Batching.** One `archive.push` carries at most 200 games. The host stores what it can and
   reports one result per entry, in order; an unreadable entry is `failed` with an `error` string
   and does not abort the rest.
+* **`archive.add` is for games the user chose to send** (contract 5). An entry is a complete PGN, or
+  PGN headers with UCI moves, so the client needs no chess library. The host replays the moves and
+  answers `failed` for a game without a final result, with an illegal move, or without a Chess.com or
+  Lichess game address in `Link` or `Site`. Because the user asked for it, it also brings back a game
+  they had deleted from the archive; `archive.push` skips such a game. Same 200-game limit and
+  idempotence as `archive.push`.
 * **No unasked data.** `analysis.get` answers for exactly the id it was given. The host never
   returns PGN, evals or insights for games the extension did not ask about by id.
 * **Insights come from OpenPly's insights engine** (see below). The five original claim fields
@@ -247,7 +259,7 @@ evaluations, so the review only searches what the live analysis has not covered.
 ## 6. Browser host registration
 
 The host is registered per browser, on explicit user action only: OpenPly's settings (Settings →
-Ply Link) show each browser with its own Install / Uninstall button, and the `openply-link`
+Ply Link) show each browser with its own Install, Repair and Remove buttons, and the `openply-link`
 command line does the same with `--browser`. Nothing is registered at install time or when the app
 starts, and removing one browser's registration never touches another's.
 
@@ -265,31 +277,33 @@ builds keep their profiles inside a sandbox and are not covered either.
 ### Manifests
 
 Canonical host name: **`openply_link`** (see the legacy name below). Both dialects share
-`{name, description, path, type:"stdio"}`; `path` is the absolute path of the `openply-link`
-binary. They differ only in the allowlist, which always names **exactly one** extension:
+`{name, description, path, type:"stdio"}`. They differ only in the allowlist, which names OpenPly's
+own extension and at most one second client:
 
 ```json
 { "name": "openply_link", "description": "OpenPly Ply Link native-messaging host",
-  "path": "/opt/OpenPly/openply-link", "type": "stdio",
-  "allowed_extensions": ["openskak@experiencesxp.github.io"] }
+  "path": "/opt/OpenPly/openply", "type": "stdio",
+  "allowed_extensions": ["openply-link@experiencesxp.github.io", "openskak@experiencesxp.github.io"] }
 ```
 
 ```json
 { "name": "openply_link", "description": "OpenPly Ply Link native-messaging host",
-  "path": "/opt/OpenPly/openply-link", "type": "stdio",
-  "allowed_origins": ["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"] }
+  "path": "/opt/OpenPly/openply", "type": "stdio",
+  "allowed_origins": ["chrome-extension://bgoidknfdhghjoalddjpgemgnloibjde/"] }
 ```
 
-* **Firefox** — `allowed_extensions`, the Gecko id `openskak@experiencesxp.github.io` only.
-* **Chromium** — `allowed_origins`, one `chrome-extension://<id>/` entry. A manifest never
-  carries both keys. `<id>` is exactly 32 characters from `a` to `p` (Chromium's id alphabet);
-  wildcards, `chrome-extension://` prefixes typed into the id field, upper-case and hex ids are
-  refused before anything is written.
-* **Which Chromium id.** OpenSkak has no published Chromium build yet (its manifest has no `key`
-  and there is no store listing), so `PINNED_CHROMIUM_EXTENSION_ID` in
-  `crates/openply-link/src/manifest.rs` is unset. Until it is, a Chromium registration needs the id
-  of the user's unpacked or development build, entered in settings (or `--extension-id`). Once a
-  signed build exists, pinning its id makes it the default and the field becomes an override.
+* **`path`** is absolute. It is the desktop app itself, which serves the host instead of opening a
+  window when a browser starts it (recognised by the arguments browsers pass), or a separate
+  `openply-link` binary when one lies next to the app. For an AppImage it is the image file.
+* **Firefox** uses `allowed_extensions`: the Gecko ids of OpenPly's extension and of OpenSkak.
+* **Chromium** uses `allowed_origins`: `PINNED_CHROMIUM_EXTENSION_ID` in
+  `crates/openply-link/src/manifest.rs`, which follows from the public `key` in
+  `extension/manifest.json`, and optionally one more id, entered in settings (or
+  `--extension-id`). OpenSkak has no published Chromium id, so its users enter theirs there.
+  A manifest never carries both keys. An id is exactly 32 characters from `a` to `p`; wildcards,
+  typed `chrome-extension://` prefixes, upper-case and hex ids are refused before anything is written.
+* A registration from before contract 5 allows OpenSkak only. It reads as `extension_missing`, and
+  Repair adds OpenPly's extension while keeping the old one.
 
 ### Locations
 
@@ -313,10 +327,30 @@ Settings reads every registration back from disk and shows one badge per browser
 
 | Badge | Meaning |
 | --- | --- |
-| Connected | the manifest parses, names this host, allows exactly the expected extension, points at a binary that exists and, on Windows, is the file the registry key points at |
+| Installed | the manifest parses, names this host, allows OpenPly's extension and nothing unknown, points at a program that exists and, on Windows, is the file the registry key points at |
 | Needs repair | a manifest is there but fails one of those checks (the reason is shown); Repair rewrites it |
 | Not installed | the browser has a profile for this user but no registration |
-| Not detected | no profile was found (Firefox `profiles.ini`, a Chromium browser's `Local State`); installing is still allowed, for portable setups |
+| Browser not found | no profile was found (Firefox `profiles.ini`, a Chromium browser's `Local State`); installing is still allowed, for portable setups |
+
+**Connection check.** Settings (`check_link_host {browser}`) and `openply-link --check` start the
+registered program with the arguments that browser would pass, send `hello`, and report
+`{ok, code, detail}`. It cannot see whether the extension is installed in the browser. The codes are
+stable. A status uses `unreadable` to `registry` as its `problem`:
+
+| Code | Meaning |
+| --- | --- |
+| `ok` | the host answered and can open the archive |
+| `not_installed` | no registration (check only) |
+| `unreadable` | the manifest is not valid |
+| `other_host` | it names another host |
+| `extension_missing` | it does not allow OpenPly's extension |
+| `extension_unknown` | its allowlist holds something that is not an extension id we accept |
+| `program_missing` | the program it points at is gone |
+| `registry` | the Windows registry key is missing or points elsewhere |
+| `start_failed` | the system refused to start the program (`detail` says why) |
+| `no_answer` | it started but did not answer in time |
+| `bad_answer` | it answered with something that is not a Ply Link `hello` |
+| `archive_unavailable` | the host runs but cannot open the archive |
 
 The desktop shell's `link_host_status` / `install_link_host {browser?, extension_id?}` /
 `uninstall_link_host {browser?}` all answer with the same report: the Firefox registration in the
@@ -332,6 +366,7 @@ openply-link --install   [--browser <id>] [--extension-id <id>] [--legacy]
 openply-link --uninstall [--browser <id>] [--legacy]
 openply-link --print-manifest [--browser <id>] [--extension-id <id>] [--legacy]
 openply-link --status [--legacy]
+openply-link --check [--browser <id>]
 ```
 
 `--browser` defaults to `firefox`. Install and uninstall are idempotent: repeating either leaves
@@ -342,7 +377,7 @@ can inspect or install it by hand.
 (`DEFAULT_APPLICATION` in `src/services/desktop-analyzer.ts`). OpenPly's proposal, implemented as
 `openply-link --install --legacy`, is to offer that name as a **separate opt-in** ("use OpenPly as
 OpenSkak's desktop host"): registering `openskak_desktop` replaces the user's existing Node host
-registration, so it must never be part of a normal install or done silently. With it, an
+registration, so it must never be part of a normal install or done silently. It allows OpenSkak only and needs `--extension-id` on a Chromium browser. With it, an
 unmodified OpenSkak 1.0.0 user gets OpenPly's engines and archive without touching the extension.
 The host answers the v1 protocol identically either way, so the only difference is the registry
 name. Settings registers `openply_link` only; the legacy name stays a command-line choice
