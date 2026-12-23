@@ -1,10 +1,20 @@
-import type { CoachChatReply, CoachChatTurn, CoachProgressEvent, CoachSkill, ReplySegment } from '../data/appTypes';
+import type { AppSource, CoachChatReply, CoachChatRequest, CoachChatTurn, CoachProgressEvent, CoachSkill, ReplySegment } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
+import { t } from '../i18n';
 
 /**
  * The opt-in "Ask Coach" drawer. The model never sees anything but the facts the desktop shell
  * gathers; this module only keeps the conversation and decides when the drawer may show.
  */
+/** What a question was about, fixed when it was asked: the board may move on while the coach thinks. */
+export interface CoachAbout {
+  /** Two questions with the same key are about the same thing. */
+  key: string;
+  /** How the answer names it, such as "14. Nf3". */
+  label: string;
+  ply?: number | null;
+}
+
 export interface CoachChatMessage {
   role: 'user' | 'assistant';
   /** The user's question, or the assistant reply as plain text (sent back as history). */
@@ -14,6 +24,9 @@ export interface CoachChatMessage {
   /** Moves the model wrote that are not legal anywhere under discussion. */
   illegal?: string[];
   model?: string;
+  about?: CoachAbout | null;
+  /** Games an archive answer names (assistant only). */
+  games?: { id: string; label: string }[];
 }
 
 /** What the coach has done so far for the pending question. */
@@ -101,23 +114,29 @@ export function coachAiProviderLabel(settings: ReviewSettings, model?: string | 
   return 'Off';
 }
 
-/** The conversation as the shell's `history` (plain text, oldest first). */
-export function chatHistory(state: CoachChatState): CoachChatTurn[] {
-  return state.messages.map((m) => ({ role: m.role, content: m.text }));
+/**
+ * The conversation as the shell's `history` (plain text, oldest first). Questions about something
+ * other than `now` say so, or the model would read "this move" as the one on the board.
+ */
+export function chatHistory(state: CoachChatState, now: CoachAbout | null = null): CoachChatTurn[] {
+  return state.messages.map((m) => ({
+    role: m.role,
+    content: m.role === 'user' && m.about && m.about.key !== now?.key ? `(About ${m.about.label}) ${m.text}` : m.text,
+  }));
 }
 
 function capped(messages: CoachChatMessage[]): CoachChatMessage[] {
   return messages.length > MAX_CHAT_MESSAGES ? messages.slice(messages.length - MAX_CHAT_MESSAGES) : messages;
 }
 
-export function pushUserTurn(state: CoachChatState, question: string): CoachChatState {
+export function pushUserTurn(state: CoachChatState, question: string, about: CoachAbout | null = null): CoachChatState {
   return {
     ...state,
     busy: true,
     progress: NO_PROGRESS,
     draft: '',
     error: null,
-    messages: capped([...state.messages, { role: 'user', text: question }]),
+    messages: capped([...state.messages, { role: 'user', text: question, about }]),
   };
 }
 
@@ -149,6 +168,8 @@ export function pushAssistantTurn(state: CoachChatState, reply: CoachChatReply):
         segments: reply.reply.segments,
         illegal: reply.reply.illegal_moves,
         model: reply.model,
+        about: state.messages[state.messages.length - 1]?.about ?? null,
+        games: reply.games ?? [],
       },
     ]),
   };
@@ -159,4 +180,100 @@ export function failCoachTurn(state: CoachChatState, error: string): CoachChatSt
   const last = state.messages[state.messages.length - 1];
   const messages = last?.role === 'user' ? state.messages.slice(0, -1) : state.messages;
   return { ...state, busy: false, error, draft: last?.role === 'user' ? last.text : state.draft, messages };
+}
+
+/**
+ * A failure in the user's words: what to do about it, not what the HTTP client said. The shell's
+ * messages are matched by their stable parts; an unknown one is shown as it is.
+ */
+export function coachErrorText(raw: string): string {
+  const text = raw.replace(/^Coach AI: /, '');
+  const status = Number(/ answered (\d{3})\b/.exec(text)?.[1] ?? 0);
+  if (/Coach AI is off/.test(text)) return t('coachChat.error.off');
+  if (/stays on this computer/.test(text)) return t('coachChat.error.screenshot');
+  if (/not (been )?analysed/i.test(text)) return t('coachChat.error.notAnalysed');
+  if (/could not reach (Ollama|the local server)/i.test(text)) return t('coachChat.error.unreachableLocal');
+  if (/could not reach/i.test(text)) return t('coachChat.error.unreachable');
+  if (/in time\b/.test(text)) return t('coachChat.error.slow');
+  if (/not JSON|had no message|could not be read/.test(text)) return t('coachChat.error.answer');
+  const known = status === 401 || status === 403 ? t('coachChat.error.key')
+    : status === 404 ? t('coachChat.error.model')
+      : status === 429 ? t('coachChat.error.busy')
+        : status >= 500 ? t('coachChat.error.server') : '';
+  if (!known) return text;
+  // The server's own words often name the model or the limit; keep them after the advice.
+  const detail = text.replace(/^.*? answered \d{3}[^:]*:?\s*/, '').trim();
+  return detail ? `${known} ${t('coachChat.error.detail', { detail })}` : known;
+}
+
+/** One conversation outside Review: its state, its pending request and what to repaint. */
+export class CoachConversation {
+  state = emptyCoachChat();
+  private token = 0;
+
+  constructor(private readonly source: Pick<AppSource, 'coachChat'>, private readonly changed: () => void) {}
+
+  set(next: CoachChatState): void {
+    this.state = next;
+    this.changed();
+  }
+
+  /** Forget the conversation; an answer still on its way is dropped. */
+  reset(): void {
+    this.token++;
+    this.set(resetCoachChatMessages(this.state));
+  }
+
+  async ask(question: string, about: CoachAbout | null, request: Omit<CoachChatRequest, 'question' | 'history'>): Promise<void> {
+    const text = question.trim();
+    if (!text || this.state.busy || !this.source.coachChat) return;
+    const history = chatHistory(this.state, about);
+    const token = ++this.token;
+    this.set(pushUserTurn(this.state, text, about));
+    try {
+      const reply = await this.source.coachChat({ ...request, history, question: text }, (event) => {
+        if (token === this.token) this.set(applyCoachProgress(this.state, event));
+      });
+      if (token === this.token) this.set(pushAssistantTurn(this.state, reply));
+    } catch (e) {
+      if (token === this.token) this.set(failCoachTurn(this.state, e instanceof Error ? e.message : String(e)));
+    }
+  }
+}
+
+/**
+ * What the user can do with an answer. The interface derives these from moves the shell checked and
+ * from the open game, never from the model's prose, and nothing runs until one is clicked.
+ */
+export type CoachAction =
+  | { kind: 'line'; fen: string; line: string[]; san: string }
+  | { kind: 'retry' | 'train'; ply: number; label: string }
+  | { kind: 'again' }
+  | { kind: 'game'; gameId: string; ply?: number | null; label?: string };
+
+/** The first engine line in an answer, ready to be shown on the board. */
+export function lineActions(message: CoachChatMessage): CoachAction[] {
+  for (const seg of message.segments ?? []) {
+    if (seg.kind === 'move' && seg.check === 'engine' && seg.fen && seg.line.length) {
+      return [{ kind: 'line', fen: seg.fen, line: seg.line, san: seg.san ?? seg.text }];
+    }
+  }
+  return [];
+}
+
+/** What the drawer shows around the conversation for the screen it is on. */
+export interface CoachChatView {
+  /** What the next question is about. */
+  about: CoachAbout | null;
+  starters: string[];
+  /** Offers under the latest answer. */
+  actions: CoachAction[];
+  /** Replaces the box's placeholder and privacy line where one drawer serves two screens. */
+  scope?: CoachChatRequest['scope'];
+}
+
+/** The latest answer, when nothing newer is pending. */
+export function latestAnswer(state: CoachChatState): CoachChatMessage | null {
+  const last = state.messages[state.messages.length - 1];
+  return !state.busy && last?.role === 'assistant' ? last : null;
 }

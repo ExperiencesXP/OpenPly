@@ -99,6 +99,7 @@ class ShieldView {
   }
 
   private home(message = '', retry = false): void {
+    this.deps.coach?.hide();
     this.board?.dispose();
     this.board = undefined;
     this.host.innerHTML = `<section class="practice-home drill-home">
@@ -145,6 +146,7 @@ class ShieldView {
   };
 
   private start(): void {
+    this.deps.coach?.hide();
     const drill = this.drills[this.index]!;
     this.choices = Math.random() < 0.5 ? [drill.safe, drill.trap] : [drill.trap, drill.safe];
     this.board?.dispose();
@@ -187,6 +189,14 @@ class ShieldView {
     markShieldPlayed();
     this.save(drill, correct, this.seconds * 1000 - remaining);
     this.host.querySelector<HTMLElement>('[data-streak]')!.textContent = tr('training.blunderShield.streak', { value: this.streak });
+    this.deps.coach?.show({
+      key: `shield:${drill.game_id}:${drill.ply}`,
+      fen: drill.fen,
+      solution: [drill.safe],
+      solved: correct,
+      gameId: drill.game_id,
+      ply: drill.ply,
+    });
     const trap = playUci(drill.fen, drill.trap)!;
     const safe = playUci(drill.fen, drill.safe)!;
     this.position(trap.chess.fen(), drill.trap, [{ uci: drill.refutation[0]!, brush: 'red' }]);

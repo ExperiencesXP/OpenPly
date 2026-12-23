@@ -8,6 +8,7 @@ import './practice';
 import './calculation';
 import './clock';
 import { trainSections, type TrainSectionDeps } from './registry';
+import { TrainCoachPanel } from '../trainCoach';
 
 /** Train hub. Sections register themselves; the hub owns only navigation and mount lifetimes. */
 export class TrainView {
@@ -16,12 +17,14 @@ export class TrainView {
   private exercise: TrainSectionDeps['exercise'];
   private cleanup: (() => void) | null = null;
   private body!: HTMLElement;
+  private readonly coach: TrainCoachPanel;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly deps: TrainSectionDeps,
   ) {
     this.build();
+    this.coach = new TrainCoachPanel(this.host.querySelector<HTMLElement>('.train-coach') as HTMLElement, deps);
     onLocaleChange(() => {
       this.host.querySelector('#trainTitle')!.textContent = tr('nav.train');
       this.host.querySelector('.train-tabs')!.setAttribute('aria-label', tr('training.index.trainingSections'));
@@ -33,7 +36,8 @@ export class TrainView {
     this.host.innerHTML = `
       <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">${tr('nav.train')}</h1></div></header>
       <nav class="train-tabs" aria-label="${tr('training.index.trainingSections')}" role="tablist"></nav>
-      <div class="train-body"></div>`;
+      <div class="train-body"></div>
+      <div class="train-coach"></div>`;
     this.body = this.host.querySelector<HTMLElement>('.train-body') as HTMLElement;
     this.host.setAttribute('aria-labelledby', 'trainTitle');
     this.host.querySelector('.train-tabs')?.addEventListener('keydown', (event) => this.onTabKey(event as KeyboardEvent));
@@ -74,12 +78,13 @@ export class TrainView {
     this.body.replaceWith(fresh);
     this.body = fresh;
     this.body.setAttribute('aria-labelledby', `train-tab-${id}`);
-    this.cleanup = section.mount(this.body, this.exercise ? { ...this.deps, exercise: this.exercise } : this.deps) ?? null;
+    this.cleanup = section.mount(this.body, { ...this.deps, coach: this.coach, ...(this.exercise ? { exercise: this.exercise } : {}) }) ?? null;
   }
 
   private unmount(): void {
     this.cleanup?.();
     this.cleanup = null;
+    this.coach.hide();
     this.body.innerHTML = '';
   }
 

@@ -61,6 +61,8 @@ import type {
   CoachChatRequest,
   CoachChatReply,
   CoachProgressEvent,
+  CoachConnectionTest,
+  CoachConnectionTestRequest,
   CoachModelList,
   CoachModelListRequest,
   ReviewTablebaseReport,
@@ -724,12 +726,15 @@ export class TauriSource implements AppSource {
     return call<CoachChatReply>('coach_ai_chat', {
       request: {
         scope: request.scope,
+        task: request.task ?? 'ask',
         game_id: request.gameId ?? null,
         ply: request.ply ?? null,
         fen: request.fen ?? null,
         insights_filter: request.insightsFilter ?? null,
         history: request.history,
         local_only: request.localOnly ?? false,
+        exercise: request.exercise ?? null,
+        language: request.language ?? null,
         question: request.question,
         model: request.model ?? null,
       },
@@ -740,6 +745,12 @@ export class TauriSource implements AppSource {
   async coachListModels(request: CoachModelListRequest): Promise<CoachModelList> {
     return call<CoachModelList>('coach_ai_list_models', {
       request: { provider: request.provider, url: request.url ?? null, api_key: request.apiKey ?? null },
+    });
+  }
+
+  async coachTestConnection(request: CoachConnectionTestRequest): Promise<CoachConnectionTest> {
+    return call<CoachConnectionTest>('coach_ai_test_connection', {
+      request: { provider: request.provider, url: request.url ?? null, api_key: request.apiKey ?? null, model: request.model ?? null },
     });
   }
 

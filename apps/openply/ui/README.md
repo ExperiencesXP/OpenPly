@@ -137,6 +137,25 @@ After building, run `node tools/guide-smoke.mjs` with Playwright Chromium instal
 `CHROMIUM_PATH` set to a Chromium binary) to exercise the keyboard flow, focus and reachable
 controls from the smallest desktop window to a tall one.
 
+### Ask Coach (optional)
+
+Off until a model is configured in **Settings → Coach AI**; until then no drawer shows and no
+server is contacted. **Find Ollama on this computer** looks at `localhost:11434` when clicked, and
+**Test connection** sends no chess data.
+
+- It is in Review, the game summary, the key-moments guide, Analysis, Insights and Train. In Train
+  it appears once an exercise is solved or its solution is shown, and in Review it is hidden while
+  you retry or guess a move.
+- Every answer says what it is about, and the conversation stays while you move through a game.
+- Buttons under an answer (show the line, retry, train, open the game) come from moves OpenPly
+  checked and from the open game. Nothing runs until you click.
+- **Reword the coach's notes** (off by default) sends the note of the move you stop at to your
+  model. The built-in note shows first and stays if the model is slow, fails or names a move that
+  does not check out. Only the moves can be checked, not the wording.
+
+After building, run `node tools/coach-smoke.mjs` with Playwright Chromium installed (or
+`CHROMIUM_PATH` set) to check every screen with a stand-in model at three window sizes.
+
 ## Layout
 
 | Path | Role |
