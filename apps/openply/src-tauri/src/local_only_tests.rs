@@ -6,6 +6,7 @@ use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
 use openply_core::archive::mark_pgn_local_only;
 use openply_core::{BlunderCause, Game, MoveClass, Platform};
 use openply_engine::analyze::game_positions;
+use openply_puzzles::model::{PuzzleQuery, PuzzleSource};
 
 use crate::cloud::{ArchiveCache, seed_for_game_with_positions};
 use crate::commands::Backend;
@@ -252,7 +253,13 @@ async fn puzzles_from_a_screenshot_game_stay_local_after_the_game_is_deleted() {
             .unwrap()
             .delete_games(std::slice::from_ref(&game.id))
             .unwrap();
-        let stored = backend.list_puzzles(None).unwrap();
+        // Game puzzles only: the bundled starter set has no source game.
+        let stored = backend
+            .list_puzzles(Some(PuzzleQuery {
+                source: Some(PuzzleSource::Game),
+                ..PuzzleQuery::default()
+            }))
+            .unwrap();
         assert!(!stored.is_empty());
         for puzzle in &stored {
             assert_eq!(puzzle.origin.as_ref().unwrap().game_id, id);
