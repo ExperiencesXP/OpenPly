@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { nextTarget } from '../logic/nav';
 import { isSpoilerHidden, totalPlies, reviewTargets } from '../state/selectors';
 import type { AppState } from '../state/store';
@@ -39,7 +40,7 @@ export function renderControls(s: AppState): string {
   const upcoming = nextTarget(targets, s.ply);
   const stack = s.layout.mode === 'stack';
 
-  const filterLabel = s.filter ? (s.filter.cls === 'tricky' ? 'Tricky' : classLabel(s.settings, s.filter.cls)) : '';
+  const filterLabel = s.filter ? (s.filter.cls === 'tricky' ? tr('summary.tricky') : classLabel(s.settings, s.filter.cls)) : '';
   let chip = '';
   if (s.filter) {
     const idx = targets.filter((p) => p <= s.ply).length;

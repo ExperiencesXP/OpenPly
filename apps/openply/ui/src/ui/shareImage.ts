@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import type { RecapCardModel, ShareCardModel } from '../logic/shareCard';
 import { classBadge, escapeHtml, icons } from './icons';
 import wP from '../assets/pieces/cburnett/wP.svg';
@@ -258,7 +259,7 @@ export class ShareImageDialog {
 
   private render(body: string, ready: boolean, status = ''): void {
     const recap = this.model && 'games' in this.model;
-    this.dialog.innerHTML = `<header><h2 id="${recap ? 'recapTitle' : 'shareTitle'}">${icons.download(18)} ${recap ? 'Share recap card' : 'Share as image'}</h2><button class="icon-btn" data-share="close" aria-label="Close">${icons.close(18)}</button></header>
+    this.dialog.innerHTML = `<header><h2 id="${recap ? 'recapTitle' : 'shareTitle'}">${icons.download(18)} ${recap ? tr('insights.shareRecap') : 'Share as image'}</h2><button class="icon-btn" data-share="close" aria-label="Close">${icons.close(18)}</button></header>
       <div class="share-body">${body}</div>
       <p class="share-status rv-muted" role="status">${escapeHtml(status)}</p>
       <footer class="share-actions">

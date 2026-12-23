@@ -17,6 +17,7 @@ import type { InsightsViewName } from './router';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
 import { formatNumber, t as tr } from '../i18n';
+import { insightsUnit } from '../i18n/findings';
 
 export { PERIODS, type PeriodKey };
 
@@ -184,21 +185,15 @@ export function formatInterval(c: Pick<Claim, 'unit' | 'ci_low' | 'ci_high' | 'b
   return tr('insights.interval', { value: f(c.ci_low), value2: f(c.ci_high), unit });
 }
 
-/** `games` -> `game`, `losses` -> `loss`. */
-export function singular(unit: string): string {
-  return unit.endsWith('sses') ? unit.slice(0, -2) : unit.replace(/s$/, '');
-}
-
 /** `40 games`. */
 export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
-  const unit = c.n === 1 ? singular(c.n_unit) : c.n_unit;
-  return `${formatNumber(c.n)} ${unit}`;
+  return `${formatNumber(c.n)} ${insightsUnit(c.n_unit, c.n)}`;
 }
 
 /** One line telling what is missing before a claim can be established, or null. */
 export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
-  const unit = c.needs_more === 1 ? singular(c.n_unit) : c.n_unit;
+  const unit = insightsUnit(c.n_unit, c.needs_more);
   return tr('insights.moreNeededBeforeThisCan', { needs_more: c.needs_more, unit });
 }
 

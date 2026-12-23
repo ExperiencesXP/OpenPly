@@ -2,6 +2,7 @@ import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/p
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
 import { formatDayMonth, t as tr, tn } from '../../../i18n';
+import { findingText } from '../../../i18n/findings';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
@@ -182,7 +183,7 @@ class TodayView {
       this.facts = plan.exercises.length ? plan.coach : undefined;
       this.host.innerHTML = `<section class="training-today">
         <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.today.today')}</p>
-        <h2 tabindex="-1">${this.focus ? escapeHtml(this.focus.title) : tr('training.today.dailyMix')}</h2>
+        <h2 tabindex="-1">${this.focus ? escapeHtml(findingText(this.focus.title)) : tr('training.today.dailyMix')}</h2>
         <p>${tr('training.today.dailyMixTime')}</p>
         ${this.focus && !plan.focusMatched ? `<p>${tr('training.today.thereAreNoPlayableExamplesFor')}</p>` : ''}
         </div><div class="drill-actions">
@@ -219,7 +220,7 @@ class TodayView {
   }
 
   private async loadCause(focus: TrainingFocus): Promise<void> {
-    const header = `<header><h2 tabindex="-1">${escapeHtml(focus.title)}</h2></header>`;
+    const header = `<header><h2 tabindex="-1">${escapeHtml(findingText(focus.title))}</h2></header>`;
     const exits = `<div class="training-actions"><button class="chip-btn" data-today-action="reload">${tr('training.today.backToToday')}</button><a class="chip-btn" href="#/insights">${tr('nav.insights')}</a></div>`;
     try {
       const [drill, rates] = await Promise.all([

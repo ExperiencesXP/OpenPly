@@ -1,4 +1,5 @@
 /** Summary-screen derivations (spec 2.1 rows 4-10) computed from Game + GameAnalysis. */
+import { formatDecimal, t, type MessageKey } from '../i18n';
 import {
   MOVE_CLASSES,
   isKeyClass,
@@ -43,25 +44,27 @@ export interface KeyMoment {
   color: Color;
 }
 
+type Gist = MessageKey extends infer K ? K extends `summary.gist.${infer G}` ? G : never : never;
+
 /** Five words or fewer, specific to the move: the size of the swing where there is one. */
 export function gistFor(p: PlyAnalysis): string {
   const swing =
     p.score_before.kind === 'cp' && p.score_after.kind === 'cp'
       ? Math.abs(p.score_before.value - p.score_after.value) / 100
       : null;
-  const pawns = swing != null ? swing.toFixed(1) : null;
-  const variants: Record<string, string[]> = {
-    brilliant: ['Sacrifice that works', 'Gave material, kept the edge', 'Beautiful and sound'],
-    great: ['The only move that held', 'Found the key resource', 'Exactly what was needed'],
-    mistake: pawns ? [`Eval fell by ${pawns}`, `Gave up ${pawns} pawns`, `Let ${pawns} slip away`] : ['Let the advantage slip'],
-    miss: pawns ? [`Missed a ${pawns} chance`, 'Skipped a winning chance', 'Missed the punishment'] : ['Missed the punishment'],
-    blunder: pawns ? [`Dropped ${pawns} in one move`, `A ${pawns}-pawn swing`, `Threw away ${pawns}`] : ['Allowed a decisive swing'],
+  const pawns = swing != null ? { pawns: formatDecimal(swing, 1) } : null;
+  const variants: Partial<Record<MoveClass, Gist[]>> = {
+    brilliant: ['sacrifice', 'gaveMaterial', 'beautiful'],
+    great: ['onlyMove', 'resource', 'needed'],
+    mistake: pawns ? ['evalFell', 'gaveUp', 'slipAway'] : ['advantageSlip'],
+    miss: pawns ? ['missedChance', 'skippedWin', 'missedPunishment'] : ['missedPunishment'],
+    blunder: pawns ? ['dropped', 'swing', 'threwAway'] : ['decisiveSwing'],
   };
   if (p.score_after.kind === 'mate' && p.score_after.value < 0 && (p.class === 'blunder' || p.class === 'mistake')) {
-    return 'Allowed a forced mate';
+    return t('summary.allowedMate');
   }
-  const list = variants[p.class] ?? ['Critical moment'];
-  return list[p.ply % list.length] ?? 'Critical moment';
+  const list = variants[p.class] ?? ['critical'];
+  return t(`summary.gist.${list[p.ply % list.length] ?? 'critical'}`, pawns ?? {});
 }
 
 export function keyMoments(analysis: GameAnalysis): KeyMoment[] {
