@@ -333,7 +333,7 @@ pub(crate) fn push_sentence(spans: &mut Vec<Span>, mut sentence: Vec<Span>) {
 
 /// Capitalises the first letter when the sentence starts with text. A move or a square stays as
 /// it is written on the board.
-fn capitalise(spans: &mut [Span]) {
+pub(crate) fn capitalise(spans: &mut [Span]) {
     if let Some(Span::Text { text }) = spans.first_mut()
         && let Some(initial) = text.get_mut(..1)
     {

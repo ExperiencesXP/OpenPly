@@ -30,9 +30,11 @@ pub mod motifs;
 mod actor;
 mod brilliant;
 mod copy;
+mod dialogue;
 mod explain;
 mod helpers;
 mod lesson;
+mod lines;
 mod mate;
 mod mate_patterns;
 mod persona;
@@ -46,6 +48,8 @@ pub use actor::CoachAddressing;
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};
 
+#[cfg(test)]
+mod talk_tests;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
@@ -239,7 +243,7 @@ pub fn coach_notes_with_voice(
 pub fn coach_notes_with_evals(
     game: &Game,
     analysis: &GameAnalysis,
-    _evals: Option<&GameEvals>,
+    evals: Option<&GameEvals>,
     voice: CoachVoice,
 ) -> Vec<CoachNote> {
     let perspective = actor::Perspective::for_game(game, voice.addressing);
@@ -255,12 +259,18 @@ pub fn coach_notes_with_evals(
                 ply,
                 index,
                 analysis.plies.get(index + 1),
+                evals.and_then(|evals| evals.positions.get(index)),
                 &perspective,
                 voice,
             ) {
-                Some(context) => ply::build(&context, &mut varier, |has_time_clause, varier| {
-                    story.sentence(index, &context, has_time_clause, varier)
-                }),
+                Some(context) => ply::build(
+                    &context,
+                    story.earlier(index),
+                    &mut varier,
+                    |has_time_clause, varier| {
+                        story.sentence(index, &context, has_time_clause, varier)
+                    },
+                ),
                 None => fallback_note(ply),
             }
         })

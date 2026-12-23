@@ -1,7 +1,9 @@
 //! One coach note per ply: the situation, the sentence pools it uses, and the visual payload
 //! (arrows and buttons) that goes with it.
 
-use openply_core::{BlunderCause, Game, MoveClass, Phase, PlyAnalysis, Pressure, Score};
+use openply_core::{
+    BlunderCause, Game, MoveClass, Phase, PlyAnalysis, PositionEval, Pressure, Score,
+};
 use shakmaty::{Chess, Piece, Position, Role, Square};
 
 use crate::actor::{Actor, Perspective};
@@ -55,6 +57,14 @@ pub(crate) struct PlyCtx {
     pub best_motifs: Vec<Motif>,
     /// What the opponent threatens in the position after the move.
     pub threat_motifs: Vec<Motif>,
+    /// The move that followed in the game.
+    pub next: Option<NextMove>,
+    /// The engine's line after the played move, for every class.
+    pub next_line: Vec<String>,
+    /// What the engine looked at before the move, best first; empty without stored evaluations.
+    pub options: Vec<Alternative>,
+    /// Net material a Brilliant move offers, in pawn units.
+    pub sacrificed: u32,
     /// The mover's own piece left attacked and undefended by the move.
     pub own_loose: Option<(Role, Square, Square)>,
     pub best: Option<(String, String)>,
@@ -82,6 +92,51 @@ pub(crate) struct PlyCtx {
     pub clock_ms: Option<u64>,
     pub pressure: Option<Pressure>,
     pub cause: Option<BlunderCause>,
+}
+
+/// The move played in reply.
+#[derive(Debug)]
+pub(crate) struct NextMove {
+    pub san: String,
+    pub uci: String,
+    pub class: MoveClass,
+    pub is_best: bool,
+    /// Expected score of the side that replied.
+    pub ep_after: f64,
+}
+
+/// One move the engine compared before the played one.
+#[derive(Debug)]
+pub(crate) struct Alternative {
+    pub san: String,
+    pub uci: String,
+    pub score: Score,
+    /// Expected score of the mover after it.
+    pub ep: f64,
+    pub pv: Vec<String>,
+}
+
+/// The stored lines for the position before the move, as long as they belong to this position.
+fn alternatives(before: &Chess, eval: Option<&PositionEval>) -> Vec<Alternative> {
+    let Some(eval) = eval.filter(|eval| {
+        motifs::parse_position(&eval.fen)
+            .is_some_and(|p| p.board() == before.board() && p.turn() == before.turn())
+    }) else {
+        return Vec::new();
+    };
+    eval.lines
+        .iter()
+        .filter_map(|line| {
+            let (san, uci) = helpers::san_of(before, &line.uci)?;
+            Some(Alternative {
+                san,
+                score: line.score,
+                ep: openply_analysis::winprob::expected_points(line.score),
+                pv: checked_pv(before, Some(&line.uci), &line.pv),
+                uci,
+            })
+        })
+        .collect()
 }
 
 /// One earlier move of the game, as the sequence mate patterns read it.
@@ -117,6 +172,7 @@ pub(crate) fn context(
     ply: &PlyAnalysis,
     index: usize,
     next: Option<&PlyAnalysis>,
+    eval: Option<&PositionEval>,
     perspective: &Perspective,
     voice: CoachVoice,
 ) -> Option<PlyCtx> {
@@ -201,10 +257,14 @@ pub(crate) fn context(
     let best = best_uci.and_then(|uci| helpers::san_of(&before, uci));
     let best_pv = checked_pv(&before, best_uci, &ply.best_pv);
     let pv_san = san_line(&before, &best_pv, 3);
-    let reply_line = next
-        .filter(|_| ply.class.retry_eligible())
+    let next_line = next
         .map(|n| checked_pv(&after, n.best_uci.as_ref(), &n.best_pv))
         .unwrap_or_default();
+    let reply_line = if ply.class.retry_eligible() {
+        next_line.clone()
+    } else {
+        Vec::new()
+    };
     // A move that mates leaves no reply to look for.
     let mate_reply = if is_mate {
         None
@@ -234,6 +294,16 @@ pub(crate) fn context(
         engine_reply: next
             .and_then(|n| n.best_uci.as_deref())
             .and_then(|uci| helpers::san_of(&after, uci)),
+        next: next.map(|n| NextMove {
+            san: n.san.clone(),
+            uci: n.uci.clone(),
+            class: n.class,
+            is_best: n.best_uci.as_ref() == Some(&n.uci),
+            ep_after: n.ep_after,
+        }),
+        next_line,
+        options: alternatives(&before, eval),
+        sacrificed: ply.sacrificed_material,
         before,
         after,
         from,
@@ -440,9 +510,10 @@ impl PlyCtx {
 }
 
 /// `story` writes the sentence that ties this move to the rest of the game. It is told whether the
-/// note already talks about the clock.
+/// note already talks about the clock. `earlier` is the same kind of error earlier in the game.
 pub(crate) fn build(
     ctx: &PlyCtx,
+    earlier: Option<&crate::story::Earlier>,
     varier: &mut Varier,
     story: impl FnOnce(bool, &mut Varier) -> Vec<Span>,
 ) -> CoachNote {
@@ -550,7 +621,7 @@ pub(crate) fn build(
 
     let mut shown: Vec<&[Span]> = lenses.iter().map(Vec::as_slice).collect();
     shown.extend(idea.as_deref());
-    let replies = replies::build(ctx, &shown, varier);
+    let replies = replies::build(ctx, &shown, earlier, varier);
 
     CoachNote {
         ply: ctx.ply,

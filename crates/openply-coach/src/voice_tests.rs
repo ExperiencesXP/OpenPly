@@ -10,7 +10,7 @@ use crate::{
     CoachAddressing, CoachDetail, CoachNote, CoachPersona, CoachQuestion, CoachVoice,
     coach_notes_with_addressing, coach_notes_with_voice, game_summary_line_with_voice,
 };
-use crate::{persona, replies, story};
+use crate::{persona, story};
 
 const DETAILS: [CoachDetail; 3] = [
     CoachDetail::Brief,
@@ -243,7 +243,10 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
         assert!(pool.len() >= 3, "{persona:?} {kind:?}");
         templates.extend(pool.iter().map(|t| (persona, format!("{kind:?}"), *t)));
     }
-    for pool in replies::POOLS {
+    for pool in crate::lines::KEYS
+        .iter()
+        .map(|k| crate::lines::pool(CoachPersona::Classic, k))
+    {
         assert!(pool.len() >= 3);
         templates.extend(
             pool.iter()

@@ -7,11 +7,11 @@
 
 use openply_core::{BlunderCause, Color, Game, GameAnalysis, MoveClass, PlyAnalysis};
 
-use crate::Span;
 use crate::actor::Perspective;
 use crate::copy::{self, Slots, Varier};
 use crate::persona::{CoachDetail, CoachPersona};
 use crate::summary;
+use crate::{CoachAbout, Span};
 
 /// At or below this expected score a side is losing (the same line as `explain`'s "lost").
 const LOSING_EP: f64 = 0.25;
@@ -21,7 +21,7 @@ const BACK_EP: f64 = 0.45;
 const STREAK_STEP: usize = 5;
 /// Time trouble: under this much time in a game of at least `LONG_GAME_MS` a side.
 const LOW_TIME_MS: u64 = 30_000;
-const LONG_GAME_MS: u64 = 180_000;
+pub(crate) const LONG_GAME_MS: u64 = 180_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BeatKind {
@@ -47,16 +47,27 @@ pub(crate) struct Beat {
     /// The side the sentence is about.
     side: Color,
     /// The earlier move it refers to, with its move number.
-    earlier: Option<(String, String, u64)>,
+    pub earlier: Option<(String, String, u64)>,
     /// How many times, how many moves, or how many seconds.
     n: u64,
     phrase: &'static str,
-    opening: String,
+    pub opening: String,
+}
+
+/// An earlier error of the same kind by the same player.
+#[derive(Debug, Clone)]
+pub(crate) struct Earlier {
+    pub about: CoachAbout,
+    pub number: u64,
+    pub phrase: &'static str,
+    /// Expected points it cost.
+    pub loss: f64,
 }
 
 /// Every beat of the game, by ply, most important first.
 pub(crate) struct Story {
     beats: Vec<Vec<Beat>>,
+    earlier: Vec<Option<Earlier>>,
 }
 
 impl Story {
@@ -64,6 +75,7 @@ impl Story {
         let plies = &analysis.plies;
         let turning = summary::turning_ply(analysis);
         let mut beats = Vec::with_capacity(plies.len());
+        let mut same_error = Vec::with_capacity(plies.len());
         let mut sides = [Side::default(), Side::default()];
         for (index, ply) in plies.iter().enumerate() {
             let refer = |at: usize| {
@@ -90,6 +102,7 @@ impl Story {
             }
 
             let mover = &mut sides[slot(ply.color)];
+            let mut last = None;
             if error && let Some(phrase) = ply.blunder_cause.and_then(error_phrase) {
                 let earlier = mover.errors.iter().filter(|(p, _)| *p == phrase).count();
                 if let Some((_, first)) = mover.errors.iter().find(|(p, _)| *p == phrase) {
@@ -100,8 +113,19 @@ impl Story {
                         ..beat(BeatKind::Repeat, ply.color)
                     });
                 }
+                last = mover
+                    .errors
+                    .iter()
+                    .rfind(|(p, _)| *p == phrase)
+                    .map(|(_, at)| Earlier {
+                        about: about(&plies[*at]),
+                        number: summary::move_number(game, plies[*at].ply),
+                        phrase,
+                        loss: plies[*at].ep_loss,
+                    });
                 mover.errors.push((phrase, index));
             }
+            same_error.push(last);
 
             for side in [ply.color, ply.color.other()] {
                 let ep = if side == ply.color {
@@ -179,7 +203,31 @@ impl Story {
             }
             beats.push(here);
         }
-        Story { beats }
+        Story {
+            beats,
+            earlier: same_error,
+        }
+    }
+
+    /// The last error of the same kind before the ply at `index`.
+    pub(crate) fn earlier(&self, index: usize) -> Option<&Earlier> {
+        self.earlier.get(index)?.as_ref()
+    }
+
+    /// Every beat of `kind` about `side`, with the index of its ply.
+    pub(crate) fn of_kind(
+        &self,
+        kind: BeatKind,
+        side: Color,
+    ) -> impl Iterator<Item = (usize, &Beat)> {
+        self.beats
+            .iter()
+            .enumerate()
+            .flat_map(move |(index, here)| {
+                here.iter()
+                    .filter(move |beat| beat.kind == kind && beat.side == side)
+                    .map(move |beat| (index, beat))
+            })
     }
 
     /// One sentence for the ply at `index`, or nothing. `has_time_clause` says the note already
@@ -258,7 +306,16 @@ fn slot(color: Color) -> usize {
     }
 }
 
-fn is_strong(class: MoveClass) -> bool {
+/// The move of `ply`, to jump to.
+pub(crate) fn about(ply: &PlyAnalysis) -> CoachAbout {
+    CoachAbout {
+        san: ply.san.clone(),
+        uci: ply.uci.clone(),
+        ply: ply.ply,
+    }
+}
+
+pub(crate) fn is_strong(class: MoveClass) -> bool {
     matches!(
         class,
         MoveClass::Brilliant | MoveClass::Great | MoveClass::Best | MoveClass::Excellent
@@ -271,7 +328,7 @@ fn is_heavy_error(ply: &PlyAnalysis) -> bool {
 
 /// "… left a piece hanging". Mates are left out: the moves of one mating attack are one story, not
 /// a habit.
-fn error_phrase(cause: BlunderCause) -> Option<&'static str> {
+pub(crate) fn error_phrase(cause: BlunderCause) -> Option<&'static str> {
     Some(match cause {
         BlunderCause::HungPiece => "left a piece to be taken",
         BlunderCause::OneMoveTactic | BlunderCause::Combination => "allowed a tactic",

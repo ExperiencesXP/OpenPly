@@ -112,6 +112,65 @@ pub(crate) fn capture_on(pos: &Chess, square: Square) -> Option<(String, String)
     None
 }
 
+/// What one side would do with a free move: mate at once, or win material on a square.
+#[derive(Debug, Clone)]
+pub(crate) struct Threat {
+    /// The move, as (SAN, UCI).
+    pub mv: (String, String),
+    /// The piece it takes; `None` for a mate.
+    pub target: Option<(Role, Square)>,
+}
+
+impl Threat {
+    /// Whether the same move still mates or wins the same piece in `pos`, with its side to move.
+    pub(crate) fn still_works(&self, pos: &Chess, least: i32) -> bool {
+        let Some(mv) = crate::brilliant::move_in(pos, &self.mv.1) else {
+            return false;
+        };
+        match self.target {
+            Some((role, _)) => {
+                mv.capture() == Some(role) && openply_analysis::see::capture_gain(pos, mv) >= least
+            }
+            None => pos.clone().play(mv).is_ok_and(|next| next.is_checkmate()),
+        }
+    }
+}
+
+/// The threat `side` has in `pos`, as if it were its turn: a mate in one, else the capture that wins
+/// most, if it wins at least `least`. `None` when either king is in check, because then the turn cannot
+/// be passed or the check comes first.
+pub(crate) fn threat_by(pos: &Chess, side: Color, least: i32) -> Option<Threat> {
+    let turn = openply_analysis::see::with_turn(pos, side).filter(|p| !p.is_check())?;
+    if let Some(mv) = mating_reply(&turn) {
+        return Some(Threat { mv, target: None });
+    }
+    let (gain, mv) = turn
+        .capture_moves()
+        .into_iter()
+        .map(|mv| (openply_analysis::see::capture_gain(&turn, mv), mv))
+        // The first of the best captures, so the choice does not depend on the order of equals.
+        .rev()
+        .max_by_key(|(gain, _)| *gain)?;
+    if gain < least {
+        return None;
+    }
+    let target = Some((mv.capture()?, mv.to()));
+    let mv = san_of(&turn, &uci_of(mv))?;
+    Some(Threat { mv, target })
+}
+
+/// How many points of material `side` is ahead, counting 1, 3, 3, 5 and 9.
+pub(crate) fn material_lead(pos: &Chess, side: Color) -> i32 {
+    let points = |color: Color| -> i32 {
+        let m = pos.board().material_side(color);
+        i32::from(m.pawn)
+            + 3 * (i32::from(m.knight) + i32::from(m.bishop))
+            + 5 * i32::from(m.rook)
+            + 9 * i32::from(m.queen)
+    };
+    points(side) - points(!side)
+}
+
 /// A piece of `owner` that the other side wins material by taking (static exchange) after the
 /// move: the piece the player just left hanging. Returns the piece, its square and the square of a legal, profitable attacker.
 pub(crate) fn loose_piece(
