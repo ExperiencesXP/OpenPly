@@ -1,5 +1,5 @@
 {
-  "commit": "3b73078265a59aa677f07900fd05e3abb620ab3c",
+  "commit": "095967b53fe28105f85c7c50a978aa759bcdafb3",
   "grading_inputs_modified": false,
   "rules_version": "openply-grading-17",
   "sha256": {
@@ -31383,7 +31383,7 @@
     {
       "case": "obf-heldout-048",
       "ply": 69,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kg2",
       "expected": "best",
       "source": "chesscom"
@@ -36747,7 +36747,7 @@
     {
       "case": "obf-heldout-057",
       "ply": 52,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kh8",
       "expected": "best",
       "source": "chesscom"
@@ -70601,7 +70601,7 @@
     {
       "case": "obf-heldout-117",
       "ply": 23,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kg2",
       "expected": "best",
       "source": "chesscom"
@@ -73639,7 +73639,7 @@
     {
       "case": "obf-heldout-122",
       "ply": 58,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kh7",
       "expected": "best",
       "source": "chesscom"
@@ -90495,7 +90495,7 @@
     {
       "case": "obf-heldout-146",
       "ply": 36,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kh7",
       "expected": "best",
       "source": "chesscom"
@@ -90527,7 +90527,7 @@
     {
       "case": "obf-heldout-146",
       "ply": 40,
-      "predicted": "great",
+      "predicted": "best",
       "san": "Kh7",
       "expected": "best",
       "source": "chesscom"
@@ -121402,7 +121402,7 @@
     }
   ],
   "combined": {
-    "matched": 10333,
+    "matched": 10339,
     "total": 15060,
     "classes": {
       "brilliant": {
@@ -121415,18 +121415,18 @@
       },
       "great": {
         "support": 742,
-        "called": 691,
-        "precision": 0.7221418234442837,
+        "called": 685,
+        "precision": 0.7284671532846715,
         "recall": 0.6725067385444744,
-        "f1": 0.6964410327983251,
-        "overcalls_per_1000": 12.749003984063744
+        "f1": 0.6993693062368606,
+        "overcalls_per_1000": 12.350597609561753
       },
       "best": {
         "support": 5762,
-        "called": 6146,
-        "precision": 0.7593556784900748,
-        "recall": 0.8099618188129122,
-        "f1": 0.7838427947598253,
+        "called": 6152,
+        "precision": 0.7595903771131339,
+        "recall": 0.8110031239153072,
+        "f1": 0.7844552627161323,
         "overcalls_per_1000": 98.20717131474103
       },
       "excellent": {
@@ -121523,8 +121523,8 @@
       },
       "best": {
         "brilliant": 17,
-        "great": 179,
-        "best": 4667,
+        "great": 173,
+        "best": 4673,
         "excellent": 568,
         "good": 174,
         "book": 40,
@@ -121641,7 +121641,7 @@
     }
   },
   "heldout": {
-    "matched": 10205,
+    "matched": 10211,
     "total": 14904,
     "classes": {
       "brilliant": {
@@ -121654,18 +121654,18 @@
       },
       "great": {
         "support": 667,
-        "called": 623,
-        "precision": 0.6982343499197432,
+        "called": 617,
+        "precision": 0.7050243111831442,
         "recall": 0.6521739130434783,
-        "f1": 0.6744186046511628,
-        "overcalls_per_1000": 12.614063338701019
+        "f1": 0.677570093457944,
+        "overcalls_per_1000": 12.211486849168008
       },
       "best": {
         "support": 5718,
-        "called": 6092,
-        "precision": 0.7596848325673013,
-        "recall": 0.8093739069604757,
-        "f1": 0.7837425910245555,
+        "called": 6098,
+        "precision": 0.7599212856674319,
+        "recall": 0.8104232249038125,
+        "f1": 0.7843601895734598,
         "overcalls_per_1000": 98.22866344605475
       },
       "excellent": {
@@ -121762,8 +121762,8 @@
       },
       "best": {
         "brilliant": 17,
-        "great": 175,
-        "best": 4628,
+        "great": 169,
+        "best": 4634,
         "excellent": 567,
         "good": 174,
         "book": 40,

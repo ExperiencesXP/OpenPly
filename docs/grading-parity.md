@@ -1,6 +1,6 @@
 # OpenPly move classification · Chess.com parity
 
-**10,205/14,904 Chess.com labels matched (68.5%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.9%, precision 84.5%). These games informed both grading-17 rules. See the [fresh validation](grading-17.md). A smaller hand-picked calibration sample matched 128/156 (game replay 47/62, Great/Best classifier test 81/94). These figures describe these samples only.
+**10,211/14,904 Chess.com labels matched (68.5%)** on 191 complete held-out games, including 239 Brilliants (OpenPly recall 79.9%, precision 84.5%). These games informed both grading-17 rules. See the [fresh validation](grading-17.md). A smaller hand-picked calibration sample matched 128/156 (game replay 47/62, Great/Best classifier test 81/94). These figures describe these samples only.
 
 ## Held-out games
 
@@ -13,8 +13,8 @@ Over-calls count false positives per 1,000 labelled moves. A dash means the deno
 | Class | Reference | Called | Precision | Recall | F1 | Over-calls / 1,000 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 239 | 226 | 84.5% | 79.9% | 82.2% | 2.35 |
-| Great | 667 | 623 | 69.8% | 65.2% | 67.4% | 12.61 |
-| Best | 5,718 | 6,092 | 76.0% | 80.9% | 78.4% | 98.23 |
+| Great | 667 | 617 | 70.5% | 65.2% | 67.8% | 12.21 |
+| Best | 5,718 | 6,098 | 76.0% | 81.0% | 78.4% | 98.23 |
 | Excellent | 2,670 | 2,141 | 57.5% | 46.1% | 51.2% | 61.06 |
 | Good | 1,146 | 1,174 | 38.2% | 39.2% | 38.7% | 48.64 |
 | Book | 1,429 | 1,432 | 94.8% | 95.0% | 94.9% | 5.03 |
@@ -32,7 +32,7 @@ Rows give Chess.com labels. Columns give OpenPly predictions.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Brilliant | 191 | 7 | 19 | 14 | 3 | 2 | 3 | 0 | 0 | 0 | 0 |
 | Great | 7 | 435 | 204 | 9 | 5 | 2 | 2 | 2 | 1 | 0 | 0 |
-| Best | 17 | 175 | 4628 | 567 | 174 | 40 | 44 | 70 | 3 | 0 | 0 |
+| Best | 17 | 169 | 4634 | 567 | 174 | 40 | 44 | 70 | 3 | 0 | 0 |
 | Excellent | 9 | 2 | 912 | 1231 | 311 | 12 | 64 | 126 | 3 | 0 | 0 |
 | Good | 0 | 3 | 201 | 195 | 449 | 9 | 232 | 42 | 15 | 0 | 0 |
 | Book | 0 | 1 | 55 | 3 | 6 | 1357 | 5 | 0 | 0 | 1 | 1 |
@@ -76,7 +76,7 @@ Hand-picked reference games and a Great/Best classifier test that deliberately o
 
 ## Reproduction
 
-Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `3b73078265a59aa677f07900fd05e3abb620ab3c` (local grading input changes: no), rules `openply-grading-17`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
+Run `python tools/openply-parity/tools/benchmark.py --check` from the repository root. Grading commit `095967b53fe28105f85c7c50a978aa759bcdafb3` (local grading input changes: no), rules `openply-grading-17`. Default options, stored ratings and frozen engine lines. No engine search or ML. `tools/openply-parity/tools/obf_heldout.py` rebuilds the held-out fixture from the open-brilly-finder checkout.
 
 - **191 held-out games** · `{"backend": "desktop", "epCurveVersion": "1", "hashMb": 512, "id": "stockfish", "protocolVersion": 1, "threads": 1, "version": "18", "weightsHash": "a7345ce8c706c7e72ed5726d82065339"}`
 
