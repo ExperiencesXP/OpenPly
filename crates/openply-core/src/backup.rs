@@ -6,7 +6,7 @@
 //! archive itself: other connections see the old archive or the new one, never a mix, and a
 //! failed restore leaves the archive as it was.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, MAIN_DB, OpenFlags};
@@ -95,6 +95,59 @@ pub fn pending_upgrade(path: &Path) -> Result<Option<i64>> {
     let found: i64 =
         open_read_only(path)?.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     Ok((1..SCHEMA_VERSION).contains(&found).then_some(found))
+}
+
+/// Save a copy next to an archive that opening it would upgrade, because older versions refuse to
+/// open an upgraded one. Call it before [`crate::archive::Archive::open`] in every process that may
+/// be the first to open the archive after an update. `None` when there is nothing to upgrade.
+pub fn copy_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf>> {
+    let Some(schema_version) = pending_upgrade(archive)? else {
+        return Ok(None);
+    };
+    let path = free_path(archive, &upgrade_copy_name(schema_version, now_ms));
+    // Copied under another name first, so an interrupted copy never looks like a good one.
+    let mut partial = path.clone().into_os_string();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    let copied = copy_database(archive, &partial).and_then(|()| {
+        std::fs::rename(&partial, &path).map_err(|error| {
+            CoreError::Invalid(format!("could not keep {}: {error}", path.display()))
+        })
+    });
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(&partial);
+        return Err(error);
+    }
+    Ok(Some(path))
+}
+
+/// Write everything in the write-ahead log into the archive file and empty the log, while other
+/// connections may still be open. `false` when one of them is using it.
+///
+/// Call it when the app closes. The process ends without closing its connections, which leaves
+/// `openply.sqlite-wal` behind, and SQLite replays that log into whatever file is named
+/// `openply.sqlite`. A user who puts an older copy there would get a corrupt archive.
+pub fn empty_write_ahead_log(archive: &Path) -> Result<bool> {
+    if !archive.is_file() {
+        return Ok(true);
+    }
+    let conn = Connection::open(archive)?;
+    conn.busy_timeout(Duration::from_secs(1))?;
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    Ok(busy == 0)
+}
+
+/// `name` next to the archive, numbered when it is taken.
+pub fn free_path(archive: &Path, name: &str) -> PathBuf {
+    let first = archive.with_file_name(name);
+    if !first.exists() {
+        return first;
+    }
+    let stem = name.trim_end_matches(".sqlite");
+    (2..)
+        .map(|n| archive.with_file_name(format!("{stem}-{n}.sqlite")))
+        .find(|path| !path.exists())
+        .unwrap_or(first)
 }
 
 /// File name for the copy of the archive saved before a schema upgrade, e.g.

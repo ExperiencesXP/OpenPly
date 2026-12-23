@@ -157,6 +157,18 @@ in the same folder and copies the backup in with SQLite's online backup API, so 
 leaves the archive as it was. The result stays in `restore-result.json` until dismissed in Settings;
 a staged file that fails is renamed `openply.sqlite.restore-failed` and not retried.
 
+Before a schema upgrade, the app or the link host, whichever opens the archive first, saves a copy as
+`openply-before-upgrade-v<schema>-<UTC time>.sqlite` in the same folder. If that fails (a full disk,
+a read-only folder) the upgrade still goes ahead and the log says so. To go back to the older version:
+
+1. Close OpenPly and the browser.
+2. Move `openply.sqlite`, `openply.sqlite-wal` and `openply.sqlite-shm` (the last two may be missing)
+   to another folder. SQLite replays a `-wal` file that is left behind into whatever takes the
+   archive's place, which corrupts it.
+3. Copy, do not move, the saved copy to `openply.sqlite` and install the older version.
+
+`tests/upgrade.rs` covers the upgrade from 0.2.0; see `tools/release/upgrade/README.md`.
+
 ## The analysis queue
 
 One worker task, one engine process, three passes (12 / 18 / 24 by default; `engine.depths` changes

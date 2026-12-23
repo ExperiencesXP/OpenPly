@@ -180,7 +180,7 @@ fn apply(
     safety_copy: &mut Option<PathBuf>,
 ) -> Result<BackupInfo, AppError> {
     if archive.is_file() {
-        let path = free_path(archive, &backup::safety_copy_name(now_ms));
+        let path = backup::free_path(archive, &backup::safety_copy_name(now_ms));
         backup::copy_database(archive, &path).map_err(backup_error)?;
         *safety_copy = Some(path);
     }
@@ -193,39 +193,28 @@ fn apply(
 /// to open an upgraded one. Runs at startup before anything opens the archive. Like a restore, it
 /// never stops the start: a failure is logged and the upgrade goes ahead.
 pub fn back_up_before_upgrade(archive: &Path, now_ms: i64) -> Option<PathBuf> {
-    let schema_version = match backup::pending_upgrade(archive) {
-        Ok(version) => version?,
-        Err(error) => {
-            tracing::warn!(%error, "could not read the archive version before opening it");
-            return None;
+    match backup::copy_before_upgrade(archive, now_ms) {
+        Ok(copy) => {
+            if let Some(path) = &copy {
+                tracing::info!(backup = %path.display(), "archive backed up before its upgrade");
+            }
+            copy
         }
-    };
-    let path = free_path(archive, &backup::upgrade_copy_name(schema_version, now_ms));
-    // Copied under another name first, so an interrupted copy never looks like a good one.
-    let partial = with_suffix(&path, ".partial");
-    let copied = backup::copy_database(archive, &partial)
-        .map_err(backup_error)
-        .and_then(|()| Ok(std::fs::rename(&partial, &path)?));
-    if let Err(error) = copied {
-        tracing::error!(%error, "could not back up the archive before upgrading it");
-        let _ = std::fs::remove_file(&partial);
-        return None;
+        Err(error) => {
+            tracing::error!(%error, "could not back up the archive before upgrading it");
+            None
+        }
     }
-    tracing::info!(backup = %path.display(), schema_version, "archive backed up before its upgrade");
-    Some(path)
 }
 
-/// `name` next to the archive, numbered when it is taken.
-fn free_path(archive: &Path, name: &str) -> PathBuf {
-    let first = archive.with_file_name(name);
-    if !first.exists() {
-        return first;
+/// Leave the archive complete in its one file when the app closes, so that a copy can be put in its
+/// place by hand (see [`backup::empty_write_ahead_log`]).
+pub fn finish_archive(archive: &Path) {
+    match backup::empty_write_ahead_log(archive) {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!("the archive is still in use; its write-ahead log stays"),
+        Err(error) => tracing::warn!(%error, "could not empty the archive's write-ahead log"),
     }
-    let stem = name.trim_end_matches(".sqlite");
-    (2..)
-        .map(|n| archive.with_file_name(format!("{stem}-{n}.sqlite")))
-        .find(|path| !path.exists())
-        .unwrap_or(first)
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

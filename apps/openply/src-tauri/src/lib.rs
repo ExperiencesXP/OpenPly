@@ -487,10 +487,10 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    app.run(|_, event| {
-        if matches!(event, tauri::RunEvent::Ready) {
-            STARTED.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+    app.run(|_, event| match event {
+        tauri::RunEvent::Ready => STARTED.store(true, std::sync::atomic::Ordering::Relaxed),
+        tauri::RunEvent::Exit => archive_backup::finish_archive(&commands::archive_path()),
+        _ => {}
     });
 
     tracing::info!("OpenPly shut down");

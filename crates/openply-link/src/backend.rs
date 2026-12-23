@@ -340,6 +340,17 @@ impl LiveBackend {
         // The host must stay useful even when the archive is unusable: engine analysis does not
         // depend on it, and a panic from a shared component must not take the bridge down.
         let opened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // After an update the browser may start the host before the user starts the app. A
+            // failed copy does not stop the upgrade, as in the app.
+            match openply_core::backup::copy_before_upgrade(&archive_path, now_ms()) {
+                Ok(Some(copy)) => {
+                    tracing::info!(backup = %copy.display(), "archive backed up before its upgrade");
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(%error, "could not back up the archive before upgrading it");
+                }
+            }
             Archive::open(&archive_path)
         }));
         let archive = match opened {
@@ -2108,6 +2119,31 @@ mod tests {
             .execute_batch("DROP TABLE local_only_identities;")
             .unwrap();
         assert!(backend.analysis(id).is_err());
+    }
+
+    #[test]
+    fn an_older_archive_is_copied_before_the_host_upgrades_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        drop(Archive::open(&path).unwrap());
+        // An archive last opened by 0.2.0. After an update the browser can start the host before
+        // the user starts the app.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 16)
+            .unwrap();
+        drop(LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap());
+        let copies: Vec<PathBuf> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.to_string_lossy()
+                    .contains("openply-before-upgrade-v16-")
+            })
+            .collect();
+        assert_eq!(copies.len(), 1, "{copies:?}");
+        let info = openply_core::backup::inspect_backup(&copies[0]).unwrap();
+        assert_eq!(info.schema_version, 16);
     }
 
     #[test]
