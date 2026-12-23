@@ -68,6 +68,18 @@ fn standing(ep: f64) -> Standing {
     }
 }
 
+/// Where a player stands at an expected score, as a clause: "you are winning", "the game is level".
+pub(crate) fn standing_text(actor: &crate::actor::Actor, ep: f64) -> String {
+    let state = match standing(ep) {
+        Standing::Winning => "winning",
+        Standing::Better => "better",
+        Standing::Level => return "the game is level".to_string(),
+        Standing::Worse => "worse",
+        Standing::Lost => "losing",
+    };
+    format!("{} {} {state}", actor.lower, actor.is())
+}
+
 /// Moves to the mover's own forced mate, when the score is one.
 fn mate_for(score: Score) -> Option<u64> {
     match score {

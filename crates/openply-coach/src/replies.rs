@@ -10,7 +10,10 @@ use crate::copy::{self, Slots, Varier};
 use crate::explain;
 use crate::ply::PlyCtx;
 
-/// A question the reader can ask about a move. The UI owns the visible wording.
+/// A question the reader can ask. The UI owns the visible wording and skips one it does not know.
+///
+/// The questions on a note itself (not the ones in [`CoachReply::next`]) never need
+/// [`CoachReply::about`] to be worded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoachQuestion {
@@ -20,13 +23,67 @@ pub enum CoachQuestion {
     LookFor,
     /// "Show me the plan."
     Plan,
+    /// "What if I had played Nf3?" Always names the move in [`CoachReply::about`].
+    WhatIf,
+    /// "What was my opponent threatening?" Before the move, that is.
+    Threat,
+    /// "What is the best reply?"
+    BestReply,
+    /// "Did my opponent see it?"
+    Answered,
+    /// "How do I see this next time?"
+    NextTime,
+    /// "Did I do this before in this game?"
+    SeenBefore,
+    /// "What makes this move work?"
+    WhatWorked,
+    /// "What were the alternatives?"
+    Alternatives,
+    /// "What comes next?"
+    WhatNext,
+    /// "Where did the game turn?" This one and the rest are about the whole game.
+    TurningPoint,
+    /// "What went well?"
+    WentWell,
+    /// "What is the one thing to work on?"
+    WorkOn,
+    /// "Which moment should I replay?"
+    Replay,
+    /// "What happened with Nf3?" Always names the move in [`CoachReply::about`].
+    WhatHappened,
+    /// "Where else did it happen?"
+    WhereElse,
+    /// "Did the clock matter?"
+    Clock,
+    /// "How did the game come back?"
+    Comeback,
+    /// "What was the best run of moves?"
+    Streak,
+    /// "How did the opening go?"
+    Opening,
+}
+
+/// The move a question or its answer is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoachAbout {
+    pub san: String,
+    pub uci: String,
+    /// Where to jump: the move itself, or for a move that was not played ([`CoachQuestion::WhatIf`])
+    /// the move it would have replaced.
+    pub ply: u16,
 }
 
 /// One question with its answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoachReply {
     pub question: CoachQuestion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<CoachAbout>,
     pub answer: Vec<Span>,
+    /// The questions this answer leads on to. A conversation is at most three questions deep, and no
+    /// question comes up twice in it with the same move.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next: Vec<CoachReply>,
 }
 
 /// How many moves of the engine's line the plan shows.
@@ -47,7 +104,15 @@ pub(crate) fn build(ctx: &PlyCtx, shown: &[&[Span]], varier: &mut Varier) -> Vec
     .filter_map(|(question, answer)| {
         answer
             .filter(|spans| !spans.is_empty())
-            .map(|answer| CoachReply { question, answer })
+            .map(|answer| CoachReply {
+                question,
+                about: None,
+                answer,
+                next: what_if(ctx)
+                    .filter(|_| question == CoachQuestion::Plan)
+                    .into_iter()
+                    .collect(),
+            })
     })
     .collect();
     if replies.len() < 2 {
@@ -101,6 +166,35 @@ fn look_for(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     };
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x6000_0006);
     copy::say(varier, key, pool, &slots, hash)
+}
+
+/// Where the better move leaves the game, for an error.
+fn what_if(ctx: &PlyCtx) -> Option<CoachReply> {
+    let (san, uci) = ctx.best.clone().filter(|_| ctx.has_better_move())?;
+    let ep = ctx.ep_if_best.filter(|_| ctx.class.retry_eligible())?;
+    let clause = |ep| explain::standing_text(ctx.mover(), ep);
+    let (with, without) = (clause(ep), clause(ctx.ep_after));
+    let end = if with == without {
+        format!(" {with}, as after the move played, but it scores better.")
+    } else {
+        format!(" {with}. After the move played, {without}.")
+    };
+    Some(CoachReply {
+        question: CoachQuestion::WhatIf,
+        about: Some(CoachAbout {
+            san: san.clone(),
+            uci: uci.clone(),
+            ply: ctx.ply,
+        }),
+        answer: vec![
+            Span::Text {
+                text: "With ".to_string(),
+            },
+            Span::Move { san, uci },
+            Span::Text { text: end },
+        ],
+        next: Vec::new(),
+    })
 }
 
 /// The engine's main line from this position, in words where the line has a clear point.
