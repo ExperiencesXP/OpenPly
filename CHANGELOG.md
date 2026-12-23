@@ -8,6 +8,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Coach personalities:** Choose Classic, Mentor, Tactician, Strategist or Competitor in Settings →
+  Review. They differ in what they notice first and how they talk; the analysis behind them is the
+  same. Ask Coach and reworded notes use the chosen one too.
+- **How much the coach says:** Brief, normal or detailed.
+- **The coach remembers the game:** Notes and the summary refer back to turning points, comebacks, runs
+  of strong moves, repeated errors and time trouble.
+- **Ask the coach back:** "Why?", "What should I look for?" and "Show me the plan" on a reviewed move.
+  The answers come from the stored analysis, without a search or an online service.
 - **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
   key moments, which ones you have seen, and what the current move cost, from the stored analysis.
   Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
@@ -22,6 +30,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Calculation totals from before are kept and marked as undated. Deleting a game deletes its results.
 - **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
   panels around it, in Review, Analysis and Insights.
+- **Ask Coach in more places:** It is now in Train once an exercise is finished, in the game summary and
+  in the key-moments guide. It suggests questions, says which move or game an answer is about, and
+  offers to show the line, retry, train the position or open the game.
+- **Notes in your model's words:** An opt-in setting lets your model reword the coach's notes. The
+  built-in note stays if the model is slow, fails or names a move that does not check out.
+- **Coach AI setup:** Settings can find Ollama on this computer and test the connection.
+- **Browser extension:** A small OpenPly extension for Firefox, Chrome, Edge, Brave and Chromium sends
+  a finished Chess.com or Lichess game to OpenPly, shows whether it is reviewed, and opens it. It works
+  only when you click it and stops at games still being played. It is not in the browser stores yet.
+- **Ply Link in Settings:** Install, repair or remove the browser connection, and check it. Each
+  problem comes with its cause and what to do.
+- **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
+  Insights now open games. Where the report does not say which games a chart counted, it offers your
+  least accurate games and says so.
 
 ### Changed
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
@@ -54,10 +76,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach guidance:** The coach now loads only the guidance that fits the position: opening
   theory in the opening, middlegame plans until the endgame, endgame technique after that.
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
+- **Ask Coach in Spanish and German:** Ask Coach and its settings are translated, and its errors say what
+  to do. It is hidden while you retry or guess a move in Review.
 - **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
   positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
+- **Insights:** It now opens on up to three things to work on and whether you are improving. Openings,
+  Tactics and mistakes, Time and conversion, and Progress have their own views and addresses. Each
+  finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Ply Link host:** Installed copies of OpenPly can now answer the browser extension themselves. The
+  separate program this needed was never part of the installers.
+- **Ask Coach answers:** An answer that arrives after you opened another game no longer appears in that
+  game.
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
   it highlighted instead of Updates, including after the window is resized.
 - **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
@@ -95,6 +126,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Review accessibility:** The accuracy chip and the moves in the move list are now announced with the
   text they show, including think times, so voice control can target them. The pace figures next to the
   think times are readable in both themes, also on the current move.
+- **Insights refresh:** When a refresh fails, Insights says that the report on screen is the earlier one.
+- **Insights accessibility:** Example games are announced by the text they show, and the "Weakness" tag
+  is readable in the light theme.
 
 ## [0.2.0] - 2026-12-22
 

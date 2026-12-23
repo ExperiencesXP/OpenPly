@@ -59,7 +59,7 @@ Current results on the 191 benchmark games (`docs/grading-parity.md`):
 **Done when** the four classes improve on fresh games, or the pull request shows with evidence what
 limits them.
 
-## Lane B: the coach's voice
+## Lane B: the coach's voice (merged)
 
 **Owns:** `crates/openply-coach` except `grounding*`, `ui/src/ui/coach.ts`, `ui/src/logic/puzzleCoach.ts`,
 `ui/src/i18n/coach.ts`, and the coach part of the Review settings (including its keys in
@@ -84,7 +84,7 @@ not use it") and always sounds the same.
 **Done when** the same game reads clearly differently under each personality, and every claim still
 comes from the analysis.
 
-## Lane C: the AI coach everywhere
+## Lane C: the AI coach everywhere (merged)
 
 **Owns:** `src-tauri/src/coach_ai.rs`, `crates/openply-coach/src/grounding*`, `ui/src/ui/coachChat.ts`,
 `ui/src/logic/coachChat.ts`, `ui/src/ui/coachAiSettings.ts`, and the places where these are mounted.
@@ -109,7 +109,7 @@ should feel like the same coach across the app.
 **Done when** every main screen offers the coach with a model configured, and nothing changes or
 contacts a server without one.
 
-## Lane D: Insights
+## Lane D: Insights (merged)
 
 **Owns:** `ui/src/ui/insights*`, `ui/src/logic/insightsModel.ts`, `ui/src/styles/insights.css`,
 `ui/src/data/previewInsights.ts`.
@@ -152,11 +152,13 @@ Seven sections and seven puzzle modes compete without guidance.
   and endgame sets. Record each candidate with its licence, size and use in `docs/resources.md`,
   including the rejected ones. Bundle only small, clearly licensed items.
 - Replace the capped puzzle search used by Review's Open exercise with a lookup by ID.
+- Ask Coach in Train (`ui/trainCoach.ts`) opens over the lower half of the board at 1280x860. Place it
+  beside the board, so the position stays in view while the user asks about it.
 
 **Done when** a new user and a returning user can each press one button and get a sensible session,
 and results change what comes next.
 
-## Lane F: Ply Link without OpenSkak
+## Lane F: Ply Link without OpenSkak (merged)
 
 **Owns:** `crates/openply-link`, `spec/link`, a new `extension/`, `ui/src/ui/linkSettings.ts`,
 `ui/src/logic/linkBrowsers.ts`.
@@ -190,10 +192,13 @@ Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`)
 - Compare every screen in both themes at 1280, 1024, 768 and 390px. List the differences in headings,
   spacing, buttons, tabs, cards, empty states, links and wording, then fix them in shared styles.
 - Known: Review's tool chips are cut to "Com…" and "Thr…" at 1280px, Today uses the browser's default
-  link colour, tabs differ between Train and Puzzles, and some text is English only.
+  link colour, tabs differ between Train and Puzzles, and some text is English only. That includes the
+  finding titles and texts in Insights, which come from Rust.
+- The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
+  buttons leave little room for text. Give the text more space.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order
 
-A to F run in parallel. The orchestrator merges T, A, F, B, C, D and E, connects the personalities to
-the AI coach, then runs G. The candidate follows after a full check and a trial install.
+A to F run in parallel. The orchestrator merges T, A, F, B, C, D and E, then
+runs G. The candidate follows after a full check and a trial install.
