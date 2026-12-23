@@ -109,7 +109,7 @@ should feel like the same coach across the app.
 **Done when** every main screen offers the coach with a model configured, and nothing changes or
 contacts a server without one.
 
-## Lane D: Insights
+## Lane D: Insights (merged)
 
 **Owns:** `ui/src/ui/insights*`, `ui/src/logic/insightsModel.ts`, `ui/src/styles/insights.css`,
 `ui/src/data/previewInsights.ts`.
@@ -190,7 +190,8 @@ Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`)
 - Compare every screen in both themes at 1280, 1024, 768 and 390px. List the differences in headings,
   spacing, buttons, tabs, cards, empty states, links and wording, then fix them in shared styles.
 - Known: Review's tool chips are cut to "Com…" and "Thr…" at 1280px, Today uses the browser's default
-  link colour, tabs differ between Train and Puzzles, and some text is English only.
+  link colour, tabs differ between Train and Puzzles, and some text is English only. That includes the
+  finding titles and texts in Insights, which come from Rust.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order

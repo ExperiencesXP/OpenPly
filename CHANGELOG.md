@@ -22,6 +22,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Calculation totals from before are kept and marked as undated. Deleting a game deletes its results.
 - **Expand the coach:** A button on the Ask Coach header gives the conversation the room of the
   panels around it, in Review, Analysis and Insights.
+- **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
+  Insights now open games. Where the report does not say which games a chart counted, it offers your
+  least accurate games and says so.
 
 ### Changed
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
@@ -56,6 +59,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 - **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
   positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
+- **Insights:** It now opens on up to three things to work on and whether you are improving. Openings,
+  Tactics and mistakes, Time and conversion, and Progress have their own views and addresses. Each
+  finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
@@ -95,6 +101,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Review accessibility:** The accuracy chip and the moves in the move list are now announced with the
   text they show, including think times, so voice control can target them. The pace figures next to the
   think times are readable in both themes, also on the current move.
+- **Insights refresh:** When a refresh fails, Insights says that the report on screen is the earlier one.
+- **Insights accessibility:** Example games are announced by the text they show, and the "Weakness" tag
+  is readable in the light theme.
 
 ## [0.2.0] - 2026-12-22
 
