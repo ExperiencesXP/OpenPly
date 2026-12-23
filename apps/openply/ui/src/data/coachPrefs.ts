@@ -23,6 +23,25 @@ export function writeDeeperPinned(pinned: boolean): void {
   }
 }
 
+const MODEL_HINT_KEY = 'openply.coach.modelHintSeen';
+
+/** Whether the coach has already said that typed questions need a model. It says so once. */
+export function readModelHintSeen(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(MODEL_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeModelHintSeen(): void {
+  try {
+    globalThis.localStorage?.setItem(MODEL_HINT_KEY, '1');
+  } catch {
+    // Said again next time.
+  }
+}
+
 const MODEL_KEY = 'openply.coach.model.';
 
 /** The model an Ask Coach box last picked (`review`, `analysis`, `insights`). */

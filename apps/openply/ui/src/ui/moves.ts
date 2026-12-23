@@ -148,6 +148,12 @@ export class MoveList {
     if (btn) this.scrollTo(btn);
   }
 
+  /** Back on the screen after being hidden, when nothing could scroll. */
+  reveal(): void {
+    const btn = markCurrentMove(this.body, this.current);
+    if (btn) this.scrollTo(btn);
+  }
+
   /** Bring the current move fully into view with a margin, so it is never cut at the scroll edge. */
   private scrollTo(btn: HTMLElement): void {
     const b = this.body;
@@ -215,5 +221,11 @@ export class MoveStrip {
       const left = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
       this.track.scrollTo({ left: Math.max(0, left), behavior: scrollBehavior() });
     } else this.track.scrollTo({ left: 0, behavior: scrollBehavior() });
+  }
+
+  /** Back on the screen after being hidden, when nothing could scroll. */
+  reveal(): void {
+    const chip = this.track.querySelector<HTMLElement>('.is-current');
+    if (chip) this.track.scrollLeft = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
   }
 }

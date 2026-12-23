@@ -36,4 +36,14 @@ describe('Ask Coach rendering', () => {
   it('links to the Coach AI settings', () => {
     expect(settingsLinkHtml()).toContain('#/settings?section=coachai');
   });
+
+  it('says who answered: built in, or the model by name', () => {
+    const answer = [{ kind: 'text' as const, text: 'Loose <e5>.' }, { kind: 'move' as const, san: 'Nc6', uci: 'b8c6' }];
+    const built = { role: 'assistant' as const, text: 'x', builtIn: { reply: { question: 'why', answer }, cls: 'mistake' as const } };
+    expect(messageHtml(built, 0, false)).toContain('Coach · built in');
+    expect(messageHtml(built, 0, false)).toContain('Loose &lt;e5&gt;.Nc6');
+    expect(messageHtml(built, 0, false), 'no board to light up').not.toContain('data-hover-uci');
+    expect(messageHtml(built, 0, false, null, undefined, true)).toContain('data-hover-uci="b8c6"');
+    expect(messageHtml({ role: 'assistant', text: 'x', model: 'small<4b' }, 0, false)).toContain('Coach · small&lt;4b');
+  });
 });

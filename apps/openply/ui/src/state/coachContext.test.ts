@@ -3,7 +3,8 @@ import type { CoachChatReply, CoachChatRequest } from '../data/appTypes';
 import { PreviewSource } from '../data/previewSource';
 import { retryEligible } from '../data/types';
 import { Controller } from './actions';
-import { coachMayAnswer, coachTarget, reviewCoachView } from './coachContext';
+import type { BuiltInReply } from '../logic/coachChat';
+import { coachMayAnswer, coachTarget, currentTalk, reviewCoachView } from './coachContext';
 import { LiveModel } from './live';
 import { initialState, Store, type AppState } from './store';
 
@@ -65,6 +66,67 @@ describe('what Ask Coach is about in Review', () => {
     expect(coachChat.mock.calls[1]![0]).toMatchObject({ ply: 5, history: [{ content: `(About ${label}) Why this move?` }, { content: 'Answer.' }] });
   });
 
+  it('answers an offered question without a model and hands the answer on to one', async () => {
+    const { store, ctl, coachChat } = await setup();
+    store.set({ settings: { ...store.state.settings, coach_ai_provider: 'off' } });
+    const ply = store.state.bundle!.coach.find((n) => n.replies?.length)!.ply;
+    ctl.goto(ply);
+    await flush();
+    const { replies } = reviewCoachView(store.state, false).builtIn!;
+    ctl.tellCoach(replies[0]!);
+    expect(coachChat).not.toHaveBeenCalled();
+    const [question, told] = store.state.coachChat.messages;
+    expect(question!.text).toBe('Why?');
+    expect(told!.builtIn!.reply).toEqual(replies[0]);
+
+    store.set({ settings: { ...store.state.settings, coach_ai_provider: 'ollama' } });
+    await ctl.askCoach('Could I still hold?');
+    expect(coachChat.mock.calls[0]![0].history).toEqual([
+      { role: 'user', content: 'Why?', built_in: true },
+      { role: 'assistant', content: told!.text, built_in: true },
+    ]);
+  });
+
+  it('forgets a built-in answer once the move is graded differently', async () => {
+    const { store, ctl } = await setup();
+    const ply = store.state.bundle!.coach.find((n) => n.replies?.length)!.ply;
+    ctl.goto(ply);
+    await flush();
+    ctl.tellCoach(reviewCoachView(store.state, false).builtIn!.replies[0]!);
+    expect(currentTalk(store.state).messages).toHaveLength(2);
+    const bundle = store.state.bundle!;
+    store.set({ bundle: { ...bundle, coach: bundle.coach.map((n) => (n.ply === ply ? { ...n, class: 'forced' as const } : n)) } });
+    expect(currentTalk(store.state).messages).toEqual([]);
+  });
+
+  it('talks about the whole game on the summary and leads to the moves it names', async () => {
+    const { store, ctl } = await setup();
+    store.set({ screen: 'summary' });
+    expect(reviewCoachView(store.state, false).builtIn!.replies, 'games without a talk').toEqual([]);
+    const at = store.state.bundle!.game.moves.findIndex((m, _i, all) => all.filter((x) => x.uci === m.uci && x.san === m.san).length === 1);
+    const { san, uci } = store.state.bundle!.game.moves[at]!;
+    const talk: BuiltInReply[] = [{ question: 'why', answer: [{ kind: 'text', text: 'It turned on ' }, { kind: 'move', san, uci }] }];
+    store.set({ bundle: { ...store.state.bundle!, talk } as typeof store.state.bundle });
+    ctl.tellCoach(reviewCoachView(store.state, false).builtIn!.replies[0]!);
+    expect(reviewCoachView(store.state, false).actions).toEqual([expect.objectContaining({ kind: 'goto', ply: at + 1 })]);
+  });
+
+  it('keeps the two apart when asked to, but only while there is a model', async () => {
+    const { store, ctl } = await setup();
+    ctl.goto(store.state.bundle!.coach.find((n) => n.replies?.length)!.ply);
+    await flush();
+    const apart = { ...store.state.settings, coach_ai_separate: true };
+    expect(reviewCoachView({ ...store.state, settings: apart }, false).builtIn).toBeUndefined();
+    expect(reviewCoachView({ ...store.state, settings: { ...apart, coach_ai_provider: 'off' } }, false).builtIn!.replies.length).toBeGreaterThan(0);
+  });
+
+  it('has nothing to say while the user is still looking for the move', async () => {
+    const { store, ctl } = await setup();
+    ctl.goto(store.state.bundle!.coach.find((n) => n.replies?.length)!.ply);
+    await flush();
+    expect(reviewCoachView({ ...store.state, retry: { status: 'try' } } as unknown as AppState, false).builtIn).toBeUndefined();
+  });
+
   it('drops an answer that arrives after another game was opened', async () => {
     const { store, ctl, games, coachChat } = await setup();
     let finish = (_reply: CoachChatReply) => {};
@@ -90,6 +152,9 @@ describe('what Ask Coach is about in Review', () => {
     expect(reviewCoachView(store.state, true).actions).toEqual([]);
     await ctl.askCoach('Why?');
     await flush();
+    // In the coach's own card these are its buttons already.
+    expect(reviewCoachView(store.state, true).actions.some((a) => a.kind === 'train')).toBe(false);
+    store.set({ settings: { ...store.state.settings, coach_ai_separate: true } });
     expect(reviewCoachView(store.state, true).actions).toContainEqual(expect.objectContaining({ kind: 'train', ply }));
     expect(reviewCoachView(store.state, false).actions.some((a) => a.kind === 'train')).toBe(false);
     expect(store.state.retry).toBeNull();
