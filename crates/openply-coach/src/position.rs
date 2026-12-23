@@ -443,6 +443,10 @@ fn best_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
         CoachDetail::Detailed => 3,
     };
     let mut ideas = ideas::played(ctx, None);
+    // "It is the first choice" does not say what a move does.
+    if ideas.is_empty() && !ctx.is_mate {
+        return None;
+    }
     // Without a telling idea the plainest one is still worth a sentence.
     if ideas.iter().any(|idea| idea.rank >= TELLING) {
         ideas.retain(|idea| idea.rank >= TELLING);

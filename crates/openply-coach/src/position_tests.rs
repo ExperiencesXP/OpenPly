@@ -351,6 +351,8 @@ fn the_best_move_and_the_line_are_the_engines() {
                     let about = reply.about.as_ref().unwrap();
                     assert_eq!(about.uci, best.uci);
                     assert!(said.contains(&about.san));
+                    let only_ranked = said.matches(['.', '!']).count() < 2;
+                    assert!(!only_ranked, "says what the move does: {said}");
                     // What is said about the second move goes by the gap between the two.
                     let gap = eval
                         .lines
