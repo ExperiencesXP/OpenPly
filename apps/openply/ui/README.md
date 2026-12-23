@@ -174,7 +174,7 @@ After building, run `node tools/coach-smoke.mjs` with Playwright Chromium instal
 
 ## Behaviour worth knowing
 
-- **Routes** live in the hash. `#/library`, `#/insights`, `#/train/puzzles`, `#/train/practice`,
+- **Routes** live in the hash. `#/library`, `#/insights`, `#/insights/openings` (also `tactics`, `time`, `progress`), `#/train/puzzles`, `#/train/practice`,
   `#/analysis?fen=…`, `#/review/<game id>?ply=…`, `#/review/<game id>?spoiler-free=1`, `#/import?source=…&user=…`, and `#/settings?section=…`
   can be opened directly. Deep links can navigate to the corresponding screen or pre-fill Import.
   `player/…` opens the Library with the player filter applied.

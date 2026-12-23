@@ -2,10 +2,11 @@
 // Accessibility audit of the browser preview build (`npm run build` first).
 //
 // Serves `dist/`, opens every top-level screen plus a game review (its summary, the step-through on
-// a selected move and the spoiler-free replay) and an opening profile in Chromium, in both themes (chosen in Settings > Appearance, as a user would),
-// and runs axe-core's WCAG 2.2 A/AA rules (colour contrast included). It also checks two things
-// axe cannot see: that keyboard focus lands on something visible as you Tab through each screen,
-// and that nothing keeps animating when the OS asks for reduced motion.
+// a selected move and the spoiler-free replay), each view of Insights and an opening profile in
+// Chromium, in both themes (chosen in Settings > Appearance, as a user would), and runs axe-core's
+// WCAG 2.2 A/AA rules (colour contrast included). It also checks two things axe cannot see: that
+// keyboard focus lands on something visible as you Tab through each screen, and that nothing keeps
+// animating when the OS asks for reduced motion.
 //
 //   node tools/a11y-audit.mjs            # fail on any violation
 //   node tools/a11y-audit.mjs --report   # print everything, never fail
@@ -99,6 +100,10 @@ const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [d
 /** Every audited screen, in order. Each one opens itself, and throws when it cannot. */
 const TARGETS = [
   ...SCREENS.map((name) => ({ name, open: (page) => open(page, `#/${name}`, name === 'library' ? '.lib-row' : undefined) })),
+  ...['openings', 'tactics', 'time', 'progress'].map((view) => ({
+    name: `insights/${view}`,
+    open: (page) => open(page, `#/insights/${view}`, `#insBody[data-view="${view}"] .ins-sec`),
+  })),
   { name: 'review summary', open: (page) => openFromLibrary(page, 'a.lr-main', SUMMARY) },
   {
     name: 'hidden replay',

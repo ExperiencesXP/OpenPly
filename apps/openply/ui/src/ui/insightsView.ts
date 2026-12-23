@@ -17,13 +17,13 @@ import {
   type OpeningSortKey,
 } from '../logic/insightsModel';
 import { formatPlayed } from '../logic/library';
-import type { Route } from '../logic/router';
+import type { InsightsViewName, Route } from '../logic/router';
 import { claimFocus, focusToday, type TrainingFocus } from '../logic/trainingToday';
 import type { LiveModel } from '../state/live';
 import { drawLineChart, nearestPoint, pickHighlight, speedColor, toggleHighlight, type ChartDraw, type ChartPoint } from './insightsCharts';
 import { initialChartInteraction, reduceChartInteraction, type ChartInteractionState } from './insightsChartInteraction';
 import { mountInsightBoards } from './insightsBoards';
-import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderFilters, renderOpeningResults, type RenderState } from './insightsRender';
+import { renderAccuracyMethod, renderAnalysedBar, renderBody, renderDepths, renderFilters, renderOpeningResults, renderViewLinks, type RenderState } from './insightsRender';
 import { currentSection, sectionScrollTop } from '../logic/scroll';
 import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
@@ -73,7 +73,15 @@ export class InsightsView {
   private loadedAt = 0;
   private dirty = false;
   private active = false;
+  private view: InsightsViewName = 'overview';
+  /** Scroll position of each view, so Back returns to the place the reader left. */
+  private readonly scrolls = new Map<InsightsViewName, number>();
+  /** A link was followed inside Insights: the next view opens at its top or at `target`. */
+  private followed: { target: string | null } | null = null;
+  /** Section to show once the open view has it. */
+  private pendingSection: string | null = null;
   private pendingReveal: 'brilliants' | null = null;
+  private focusInside = false;
   private openingFilter = { ...ALL_OPENINGS };
   private openingSort: OpeningSort = { ...DEFAULT_OPENING_SORT };
   private claimFilter: ClaimFilter = 'all';
@@ -94,7 +102,6 @@ export class InsightsView {
   private boardCleanup: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private lastWidth = 0;
-  private pendingScroll: string | null = null;
   /** The section the reader is in; the sidebar highlights it. */
   private section: string | null = null;
   private scrollFrame: number | null = null;
@@ -102,7 +109,7 @@ export class InsightsView {
   private chatDrawer: CoachChatDrawer | null = null;
   private chatToken = 0;
 
-  private els!: { head: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; analysed: HTMLElement; body: HTMLElement };
+  private els!: { views: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; depths: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
   constructor(
     private readonly host: HTMLElement,
@@ -114,6 +121,8 @@ export class InsightsView {
       this.host.querySelector('#insTitle')!.textContent = tr('nav.insights');
       this.els.filters.setAttribute('aria-label', tr('insights.filters'));
       this.els.filters.innerHTML = renderFilters(this.filters);
+      this.host.querySelector('#insMeasured span')!.textContent = tr('insights.measured');
+      this.paintViews();
       this.paintAccuracyMethod();
       if (this.active) this.render();
     });
@@ -130,14 +139,17 @@ export class InsightsView {
       </header>
       <dialog class="export-pgn share-image" id="insRecap" aria-labelledby="recapTitle"></dialog>
       <div class="ins-tools" id="insTools">
-        <div class="ins-filter-stack"><div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div><div class="ins-accuracy-method" id="insAccuracyMethod"></div></div>
+        <div class="ins-filters" id="insFilters" role="group" aria-label="${tr('insights.filters')}"></div>
+        <details class="ins-more" id="insMeasured"><summary>${icons.chevronRight(14)}<span>${tr('insights.measured')}</span></summary><div class="ins-more-body"><div class="ins-accuracy-method" id="insAccuracyMethod"></div><div id="insDepths"></div></div></details>
         <div id="insAnalysed"></div>
       </div>
+      <nav class="ins-views" id="insViews"></nav>
       <div class="ins-stale" id="insStale" hidden></div>
+      <!-- Ask Coach mounts here, above the open view and shared by all of them. -->
       <div class="ins-coach-chat" id="insCoachChat"></div>
       <div class="view-body ins-body" id="insBody" tabindex="-1" aria-busy="false"></div>`;
     const q = <T extends HTMLElement>(sel: string) => this.host.querySelector<T>(sel) as T;
-    this.els = { head: q('.ins-head'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), analysed: q('#insAnalysed'), body: q('#insBody') };
+    this.els = { views: q('#insViews'), filters: q('#insFilters'), accuracy: q('#insAccuracyMethod'), depths: q('#insDepths'), analysed: q('#insAnalysed'), body: q('#insBody') };
     this.share = new ShareImageDialog(q('#insRecap'), () => q('#insShare').focus());
     q('#insShare').addEventListener('click', () => {
       if (this.report && !this.loading && !this.error) void this.share.open(recapCardModel(this.report, this.filters.period));
@@ -159,6 +171,7 @@ export class InsightsView {
       { scope: 'archive', box: 'insights', placeholder: () => tr('coachChat.placeholderArchive') },
     );
     this.els.filters.innerHTML = renderFilters(this.filters);
+    this.paintViews();
     this.paintAccuracyMethod();
 
     this.host.addEventListener('click', (e) => this.onClick(e));
@@ -172,6 +185,8 @@ export class InsightsView {
     this.els.body.addEventListener('pointermove', (e) => this.onChartPointer(e));
     this.els.body.addEventListener('scroll', () => this.scheduleSectionUpdate(), { passive: true });
     this.els.body.addEventListener('keydown', (e) => this.onChartKey(e));
+    // `toggle` does not bubble. Remember what is open, so a repaint draws it open again.
+    this.els.body.addEventListener('toggle', (e) => this.onDisclosure(e), true);
     this.els.body.addEventListener('focusout', (e) => this.onChartFocusOut(e));
     document.addEventListener('click', (e) => this.onDocumentClick(e));
     document.addEventListener('keydown', (e) => this.onDocumentKey(e));
@@ -187,15 +202,32 @@ export class InsightsView {
 
   /* ------------------------------------------------------------------ public */
 
-  setActive(active: boolean): void {
+  setActive(active: boolean, view: InsightsViewName = 'overview'): void {
+    const wasActive = this.active;
     this.active = active;
     if (!active) {
       this.share.dialog.close();
       return;
     }
+    const followed = this.followed;
+    this.followed = null;
+    this.focusInside = wasActive;
+    if (view !== this.view || followed) {
+      // The body is empty while Insights is first loading; there is no position to keep then.
+      if (wasActive && this.report) this.scrolls.set(this.view, this.els.body.scrollTop);
+      this.view = view;
+      this.section = null;
+      this.dismissCharts('outside');
+      this.paintViews();
+      this.pendingSection = null;
+      this.render();
+      this.els.body.scrollTop = followed ? 0 : this.scrolls.get(view) ?? 0;
+      this.pendingSection = followed?.target ?? null;
+      this.revealPending();
+    }
     if (!this.report && !this.loading) void this.load();
     else if (this.dirty || Date.now() - this.loadedAt > STALE_MS) void this.load();
-    else this.render();
+    else if (!wasActive) this.render();
     void this.checkEngine();
   }
 
@@ -210,14 +242,20 @@ export class InsightsView {
     if (this.active) void this.load();
   }
 
-  /** The next navigation to Insights reloads and lands on the Brilliant gallery. */
+  /** The next load of the Tactics view lands on the Brilliant gallery. */
   showBrilliants(): void {
     this.expanded.add('brilliants:all');
     this.pendingReveal = 'brilliants';
     this.dirty = true;
   }
 
+  /** After following a link inside Insights, focus stays with the view or section it opened. */
   focusTitle(): void {
+    if (this.focusInside) {
+      const heading = this.section ? this.els.body.querySelector<HTMLElement>(`#ins-s-${CSS.escape(this.section)} h2`) : null;
+      (heading ?? this.els.views.querySelector<HTMLElement>('[aria-current]'))?.focus({ preventScroll: true });
+      return;
+    }
     this.host.querySelector<HTMLElement>('#insTitle')?.focus({ preventScroll: true });
   }
 
@@ -333,7 +371,7 @@ export class InsightsView {
     this.render();
     if (this.pendingReveal === 'brilliants') {
       this.pendingReveal = null;
-      this.host.querySelector('[data-section="brilliants"]')?.scrollIntoView({ block: 'start' });
+      this.jumpTo('brilliants');
     }
   }
 
@@ -358,6 +396,7 @@ export class InsightsView {
     const q = this.queue;
     return {
       report: r,
+      view: this.view,
       kind: viewKind(r, this.loading, this.error),
       error: this.error,
       refreshing: this.refreshing,
@@ -389,6 +428,7 @@ export class InsightsView {
     this.boardCleanup = null;
     body.innerHTML = renderBody(s);
     body.dataset['state'] = s.kind;
+    body.dataset['view'] = this.view;
     this.host.dataset['state'] = s.kind;
     body.scrollTop = top;
     this.paintAnalysed();
@@ -398,29 +438,34 @@ export class InsightsView {
       count.textContent = r && r.games_considered > 0 ? `${formatNumber(r.games_considered)} ${r.games_considered === 1 ? tr('insights.game') : tr('insights.games')}` : '';
     }
     this.host.querySelector<HTMLElement>('#insTools')?.toggleAttribute('hidden', s.kind === 'empty-archive');
+    this.els.views.hidden = s.kind === 'empty-archive';
     this.paintAccuracyMethod();
     this.drawCharts();
     this.boardCleanup = mountInsightBoards(body);
-    if (this.pendingScroll) {
-      const id = this.pendingScroll;
-      this.pendingScroll = null;
-      const el = body.querySelector<HTMLElement>(`[data-claim="${CSS.escape(id)}"]`);
-      if (el) {
-        body.scrollTo({
-          top: sectionScrollTop({
-            cardTop: el.getBoundingClientRect().top,
-            bodyTop: body.getBoundingClientRect().top,
-            scrollTop: body.scrollTop,
-            maxScroll: Math.max(0, body.scrollHeight - body.clientHeight),
-            stickyOffset: this.stickyNavHeight(),
-            gap: 12,
-          }),
-          behavior: scrollBehavior(),
-        });
-      }
-      el?.classList.add('is-flash');
-      window.setTimeout(() => el?.classList.remove('is-flash'), 1800);
+    this.revealPending();
+  }
+
+  private revealPending(): void {
+    if (this.pendingSection && this.els.body.querySelector(`#ins-s-${CSS.escape(this.pendingSection)}`)) {
+      const id = this.pendingSection;
+      this.pendingSection = null;
+      this.jumpTo(id, 'instant');
     }
+  }
+
+  private paintViews(): void {
+    this.els.views.setAttribute('aria-label', tr('insights.views'));
+    this.els.views.innerHTML = renderViewLinks(this.view);
+    const current = this.els.views.querySelector<HTMLElement>('[aria-current]');
+    if (current) this.els.views.scrollLeft = current.offsetLeft - (this.els.views.clientWidth - current.offsetWidth) / 2;
+  }
+
+  private onDisclosure(e: Event): void {
+    const details = e.target;
+    if (!(details instanceof HTMLDetailsElement) || !details.dataset['more']) return;
+    const key = `more:${details.dataset['more']}`;
+    if (details.open) this.expanded.add(key);
+    else this.expanded.delete(key);
   }
 
   /** Redraw after a speed toggle and keep focus on it, so the keyboard can press it again. */
@@ -431,6 +476,7 @@ export class InsightsView {
   }
 
   private paintAnalysed(): void {
+    this.els.depths.innerHTML = renderDepths(this.report);
     this.els.analysed.innerHTML = renderAnalysedBar(this.state());
   }
 
@@ -648,6 +694,17 @@ export class InsightsView {
         return;
       }
     }
+    const link = target.closest<HTMLElement>('a[data-ins-view]');
+    // A modified click opens the address elsewhere and leaves this view as it is.
+    if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      const section = link.dataset['insTarget'] ?? null;
+      if (link.dataset['insView'] !== this.view) this.followed = { target: section };
+      else if (section) {
+        e.preventDefault();
+        this.jumpTo(section);
+      }
+      return;
+    }
     const jump = target.closest<HTMLElement>('[data-ins-jump]');
     if (jump) {
       e.preventDefault();
@@ -674,7 +731,7 @@ export class InsightsView {
         break;
       case 'stop-analyse':
         this.queue?.stop();
-        this.paintAnalysed();
+        this.render();
         break;
       case 'accuracy-method':
         void this.changeAccuracyMethod(el.dataset['method'] as AccuracyMethod);
@@ -746,12 +803,7 @@ export class InsightsView {
       case 'claim-filter':
         this.claimFilter = (el.dataset['filter'] as ClaimFilter) ?? 'all';
         this.render();
-        break;
-      case 'goto-claim':
-        this.claimFilter = 'all';
-        this.pendingScroll = el.dataset['id'] ?? null;
-        this.expanded.add(`cl:${el.dataset['id']}`);
-        this.render();
+        this.els.body.querySelector<HTMLElement>(`[data-action="claim-filter"][data-filter="${this.claimFilter}"]`)?.focus({ preventScroll: true });
         break;
     }
   }
@@ -771,7 +823,7 @@ export class InsightsView {
     return Math.max(0, nav.getBoundingClientRect().bottom - this.els.body.getBoundingClientRect().top);
   }
 
-  private jumpTo(id: string): void {
+  private jumpTo(id: string, behavior: ScrollBehavior = scrollBehavior()): void {
     const body = this.els.body;
     const el = body.querySelector<HTMLElement>(`#ins-s-${CSS.escape(id)}`);
     if (!el) return;
@@ -786,10 +838,14 @@ export class InsightsView {
         stickyOffset: this.stickyNavHeight(),
         gap: 12,
       }),
-      behavior: scrollBehavior(),
+      behavior,
     });
     this.markSection(id);
-    el.querySelector<HTMLElement>('h2')?.focus?.({ preventScroll: true });
+    const heading = el.querySelector<HTMLElement>('h2');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
   }
 
   private markSection(id: string): void {
@@ -825,7 +881,7 @@ export class InsightsView {
     else this.expanded.add(key);
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['key'] ?? document.activeElement.dataset['id'] : undefined;
     this.render();
-    if (focus) this.els.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focus)}"], [data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    if (focus) this.els.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focus)}"], [data-action="toggle-games"][data-id="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
   /* --------------------------------------------------------- analyse the rest */
@@ -844,6 +900,7 @@ export class InsightsView {
       },
     );
     this.queue.start();
+    this.render();
     this.deps.toast(tr('insights.analysingInTheBackground', { length: formatNumber(ids.length), value: ids.length === 1 ? tr('insights.game') : tr('insights.games') }));
   }
 
