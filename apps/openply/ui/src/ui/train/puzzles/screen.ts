@@ -76,7 +76,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   host.innerHTML = `
     <div class="puzzles-app" data-mode="rated">
-      <div class="puzzle-modebar" role="group" aria-label="${tr('training.puzzles.puzzleModes')}">${MODES.map((item) => `<button class="puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
+      <div class="tabs puzzle-modebar" role="group" aria-label="${tr('training.puzzles.puzzleModes')}">${MODES.map((item) => `<button class="tab puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
       <div class="puzzle-stage">
         <div class="puzzle-board-column"><div class="puzzle-board-box" role="group" aria-label="${tr('training.puzzles.puzzleBoard')}"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
         <div class="sr-only puzzle-announcement" role="status" aria-atomic="true"></div>

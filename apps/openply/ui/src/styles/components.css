@@ -1463,3 +1463,57 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
 }
+
+/* ---------- Tabs ----------
+   One look for every row of tabs: Insights, Train, and the sections inside Train. The row scrolls
+   when it is too long; ui/tabs.ts keeps the selected tab in view. */
+:is(.tabs, .ins-views) {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+:is(.tabs, .ins-views)::-webkit-scrollbar {
+  display: none;
+}
+/* Rows that span the screen start where its title starts. */
+:is(.train-tabs, .puzzle-modebar, .ins-views) {
+  padding-inline: var(--sp-6);
+}
+:is(.tab, .ins-views a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-height: 38px;
+  padding: 0 var(--sp-4);
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+:is(.tab, .ins-views a):hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+:is(.tab[aria-selected='true'], .tab[aria-pressed='true'], .ins-views a[aria-current]) {
+  color: var(--primary-text);
+  border-bottom-color: var(--primary);
+}
+/* The row clips its overflow, so the ring sits inside the tab. */
+:is(.tab, .ins-views a):focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 760px) {
+  :is(.train-tabs, .puzzle-modebar, .ins-views) {
+    padding-inline: var(--sp-2);
+  }
+  :is(.tab, .ins-views a) {
+    padding-inline: var(--sp-3);
+  }
+}

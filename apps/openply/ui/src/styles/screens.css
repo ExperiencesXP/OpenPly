@@ -7,7 +7,7 @@
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: var(--sp-4);
   align-items: start;
-  max-width: 1180px;
+  max-width: 1280px;
 }
 .imp-notice {
   margin-bottom: var(--sp-3);
@@ -76,6 +76,16 @@
 .fchip.is-file {
   height: 32px;
   padding-right: 6px;
+}
+/* Each further way to import starts a block of its own under the first. */
+.imp-pgn > div:has(> h3) {
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.imp-pgn h3 + p {
+  margin-block: 2px var(--sp-2);
+  font-size: var(--fs-sm);
 }
 .imp-row {
   display: flex;
@@ -344,7 +354,6 @@
 .set-body {
   display: grid;
   grid-template-columns: 168px minmax(0, 760px);
-  justify-content: center;
   gap: var(--sp-6);
   align-items: start;
   overflow-y: auto;
@@ -385,10 +394,8 @@
   scroll-margin-top: var(--sp-2);
 }
 .set-card section h3 {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
   padding: var(--sp-4) 0 var(--sp-1);
 }
 .set-card section + section {
@@ -782,6 +789,7 @@
 }
 .shell[data-nav='bar'] .set-nav {
   position: sticky;
+  top: calc(-1 * var(--sp-2));
   flex-direction: row;
   overflow-x: auto;
   gap: 6px;
@@ -806,6 +814,7 @@
   }
   .set-nav {
     position: sticky;
+    top: calc(-1 * var(--sp-2));
     flex-direction: row;
     overflow-x: auto;
     gap: 6px;

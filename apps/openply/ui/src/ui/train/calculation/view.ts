@@ -82,7 +82,7 @@ export class CalculationView {
 
   async start(): Promise<void> {
     void this.loadStats();
-    this.host.innerHTML = `<section class="calc-root"><p class="calc-empty">${tr('training.calculation.loadingCalculationDrills')}</p></section>`;
+    this.host.innerHTML = `<section class="trainer"><p class="trainer-empty">${tr('training.calculation.loadingCalculationDrills')}</p></section>`;
     try {
       this.drills = await loadCalculationDrills(this.deps.source);
       if (this.disposed) return;
@@ -91,7 +91,7 @@ export class CalculationView {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.deps.toast(msg);
-      this.host.innerHTML = `<section class="calc-root"><p class="calc-empty" role="alert">${tr('training.calculation.couldNotLoadCalculationDrills', { value: esc(msg) })}</p></section>`;
+      this.host.innerHTML = `<section class="trainer"><p class="trainer-empty" role="alert">${tr('training.calculation.couldNotLoadCalculationDrills', { value: esc(msg) })}</p></section>`;
     }
   }
 
@@ -110,7 +110,7 @@ export class CalculationView {
   private paintStats(problem = ''): void {
     if (this.disposed) return;
     this.statsProblem = problem;
-    const strip = this.host.querySelector<HTMLElement>('.calc-stats-strip');
+    const strip = this.host.querySelector<HTMLElement>('.trainer-stats');
     if (strip) strip.innerHTML = this.statsHtml();
   }
 
@@ -304,11 +304,11 @@ export class CalculationView {
     const { completed, score_sum, details } = this.stats;
     const avgScore = completed > 0 ? `${Math.round(score_sum / completed)}%` : '—';
     const avgDepth = completed > 0 ? ((details['accurate_plies'] ?? 0) / completed).toFixed(1) : '—';
-    return `<div class="calc-stat-pill"><strong>${completed}</strong><span>${tr('training.calculation.drillsScored')}</span></div>
-            <div class="calc-stat-pill"><strong>${avgScore}</strong><span>${tr('training.calculation.avgScore')}</span></div>
-            <div class="calc-stat-pill"><strong>${avgDepth}</strong><span>${tr('training.calculation.avgPlies')}</span></div>
-            ${this.stats.undated > 0 ? `<p class="calc-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
-            ${this.statsProblem ? `<p class="calc-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
+    return `<div class="trainer-stat"><strong>${completed}</strong><span>${tr('training.calculation.drillsScored')}</span></div>
+            <div class="trainer-stat"><strong>${avgScore}</strong><span>${tr('training.calculation.avgScore')}</span></div>
+            <div class="trainer-stat"><strong>${avgDepth}</strong><span>${tr('training.calculation.avgPlies')}</span></div>
+            ${this.stats.undated > 0 ? `<p class="trainer-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
+            ${this.statsProblem ? `<p class="trainer-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
   }
 
   /** Ask Coach joins once the attempt is scored and the engine's line is shown. */
@@ -344,44 +344,44 @@ export class CalculationView {
       ['strategic', tr('training.calculation.strategic')],
     ];
 
-    const workspaceHtml = drill ? this.workspaceHtml(drill) : `<div class="calc-empty">${tr('training.calculation.noCalculationDrillsMatchTheCurrent')}</div>`;
+    const workspaceHtml = drill ? this.workspaceHtml(drill) : `<div class="trainer-empty">${tr('training.calculation.noCalculationDrillsMatchTheCurrent')}</div>`;
 
     this.board?.dispose();
     this.board = null;
 
     this.host.innerHTML = `
-      <section class="calc-root">
-        <header class="calc-head">
+      <section class="trainer">
+        <header class="practice-home-head">
           <div>
-            <p class="calc-kicker">${tr('training.calculation.deepVISUALIZATION')}</p>
+            <p class="practice-kicker">${tr('training.calculation.deepVISUALIZATION')}</p>
             <h2>${tr('training.calculation.calculationDrills')}</h2>
             <p>${tr('training.calculation.piecesAreLockedCalculateAnEntire')}</p>
           </div>
-          <div class="calc-stats-strip" aria-label="${tr('training.calculation.calculationSessionStats')}">
+          <div class="trainer-stats" aria-label="${tr('training.calculation.calculationSessionStats')}">
             ${this.statsHtml()}
           </div>
         </header>
 
-        <div class="calc-toolbar">
-          <div class="calc-filters">
-            <div class="calc-filter-group" role="group" aria-label="${tr('training.clock.filterBySource')}">
+        <div class="trainer-toolbar">
+          <div class="trainer-filters">
+            <div class="trainer-segment" role="group" aria-label="${tr('training.clock.filterBySource')}">
               ${sourceFilters
                 .map(
                   ([id, label]) =>
-                    `<button type="button" class="calc-chip" data-action="source" data-value="${id}" aria-pressed="${this.sourceFilter === id}">${label}</button>`,
+                    `<button type="button" class="trainer-chip" data-action="source" data-value="${id}" aria-pressed="${this.sourceFilter === id}">${label}</button>`,
                 )
                 .join('')}
             </div>
-            <div class="calc-filter-group" role="group" aria-label="${tr('training.calculation.filterByCategory')}">
+            <div class="trainer-segment" role="group" aria-label="${tr('training.calculation.filterByCategory')}">
               ${catFilters
                 .map(
                   ([id, label]) =>
-                    `<button type="button" class="calc-chip" data-action="category" data-value="${id}" aria-pressed="${this.categoryFilter === id}">${label}</button>`,
+                    `<button type="button" class="trainer-chip" data-action="category" data-value="${id}" aria-pressed="${this.categoryFilter === id}">${label}</button>`,
                 )
                 .join('')}
             </div>
           </div>
-          <div class="calc-drill-picker">
+          <div class="trainer-picker">
             <select aria-label="${tr('training.calculation.chooseACalculationDrill')}" data-action="pick-drill" ${filtered.length === 0 ? 'disabled' : ''}>
               ${filtered
                 .map(
@@ -390,7 +390,7 @@ export class CalculationView {
                 )
                 .join('')}
             </select>
-            <button type="button" class="btn btn-secondary" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>${tr('training.calculation.nextDrill')}</button>
+            <button type="button" class="btn chip-btn" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>${tr('training.calculation.nextDrill')}</button>
           </div>
         </div>
 
@@ -422,11 +422,11 @@ export class CalculationView {
 
     const replayBarHtml = this.report
       ? `<div class="calc-replay-bar" role="group" aria-label="${tr('training.calculation.replayControls')}">
-          <button type="button" class="btn btn-secondary" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('summary.startPosition')}">|&lt;</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('training.calculation.previousPly')}">&lt;</button>
+          <button type="button" class="btn chip-btn" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('summary.startPosition')}">|&lt;</button>
+          <button type="button" class="btn chip-btn" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('training.calculation.previousPly')}">&lt;</button>
           <button type="button" class="btn btn-primary" data-action="replay-toggle" ${maxReplay === 0 ? 'disabled' : ''}>${this.autoplayTimer !== null ? tr('engine.pause') : tr('training.puzzles.play')}</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.calculation.nextPly')}">&gt;</button>
-          <button type="button" class="btn btn-secondary" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.puzzles.endOfLine')}">&gt;|</button>
+          <button type="button" class="btn chip-btn" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.calculation.nextPly')}">&gt;</button>
+          <button type="button" class="btn chip-btn" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.puzzles.endOfLine')}">&gt;|</button>
         </div>`
       : '';
 
@@ -456,13 +456,13 @@ export class CalculationView {
           </div>
           <div class="calc-input-actions">
             <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? tr('training.calculation.scoringWithEngine') : tr('training.calculation.scoreVariation')}</button>
-            <button type="button" class="btn btn-secondary" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
+            <button type="button" class="btn chip-btn" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
           </div>
         </div>`;
 
     return `
-      <div class="calc-layout">
-        <div class="calc-board-col">
+      <div class="trainer-layout">
+        <div class="trainer-board-col">
           <div class="calc-board-banner">
             <span class="calc-lock-badge" data-locked="${locked}">
               ${locked ? tr('training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
@@ -474,13 +474,13 @@ export class CalculationView {
           <div class="calc-replay-caption">${esc(view.caption)}</div>
         </div>
 
-        <aside class="calc-panel">
-          <div class="calc-drill-meta">
-            <div class="calc-badges">
-              <span class="calc-badge calc-badge--primary">${esc(drill.category)}</span>
-              <span class="calc-badge">${esc(sourceLabel(drill.source))}</span>
-              <span class="calc-badge">${esc(drill.difficulty)}</span>
-              <span class="calc-badge">${tr('training.calculation.targetPlies', { value: drill.targetDepth })}</span>
+        <aside class="trainer-panel">
+          <div class="trainer-meta">
+            <div class="trainer-badges">
+              <span class="trainer-badge trainer-badge--primary">${esc(drill.category)}</span>
+              <span class="trainer-badge">${esc(sourceLabel(drill.source))}</span>
+              <span class="trainer-badge">${esc(drill.difficulty)}</span>
+              <span class="trainer-badge">${tr('training.calculation.targetPlies', { value: drill.targetDepth })}</span>
             </div>
             <h3>${esc(drill.title)}</h3>
             <p>${esc(drill.prompt)}</p>
@@ -490,12 +490,12 @@ export class CalculationView {
 
           <div class="calc-footer-actions">
             ${this.report
-                ? `<button type="button" class="btn btn-secondary" data-action="retry">${tr('insights.tryAgain')}</button>
+                ? `<button type="button" class="btn chip-btn" data-action="retry">${tr('insights.tryAgain')}</button>
                    <button type="button" class="btn btn-primary" data-action="next-drill">${tr('training.calculation.nextDrill')}</button>`
                 : ''}
-            <button type="button" class="btn btn-secondary" data-action="open-analysis">${tr('training.clock.openInAnalysis')}</button>
+            <button type="button" class="btn chip-btn" data-action="open-analysis">${tr('training.clock.openInAnalysis')}</button>
             ${drill.origin
-                ? `<button type="button" class="btn btn-secondary" data-action="open-review">${tr('training.clock.reviewGame')}</button>`
+                ? `<button type="button" class="btn chip-btn" data-action="open-review">${tr('training.clock.reviewGame')}</button>`
                 : ''}
           </div>
         </aside>
@@ -567,20 +567,20 @@ export class CalculationView {
     }
 
     return `
-      <div class="calc-scoreboard" aria-label="${tr('training.calculation.calculationScoreBreakdown')}">
-        <div class="calc-metric">
+      <div class="trainer-scoreboard" aria-label="${tr('training.calculation.calculationScoreBreakdown')}">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.overallScore)}">${report.overallScore}</strong>
           <span>${tr('training.calculation.overall')}</span>
         </div>
-        <div class="calc-metric">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.legalityScore)}">${report.legalPlies}/${report.totalEnteredPlies}</strong>
           <span>${tr('training.calculation.legality', { value: report.legalityScore })}</span>
         </div>
-        <div class="calc-metric">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.evalScore)}">${(report.avgUserCpLoss / 100).toFixed(2)}</strong>
           <span>${tr('training.calculation.avgLoss', { value: report.evalScore })}</span>
         </div>
-        <div class="calc-metric">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.depthScore)}">${report.accuratePlies}/${report.targetDepth}</strong>
           <span>${tr('training.calculation.depth', { value: report.depthScore })}</span>
         </div>

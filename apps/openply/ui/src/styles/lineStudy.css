@@ -61,7 +61,7 @@
   font-size: var(--fs-sm);
 }
 .practice-row > span > span { display: block; color: var(--text-muted); }
-.practice-row strong { color: var(--primary); }
+.practice-row strong { color: var(--primary-text); }
 @media (max-width: 640px) {
   .ls-grid { grid-template-columns: minmax(0, 1fr); }
   .line-study .ls-board { max-width: 38vh; margin-inline: auto; }
