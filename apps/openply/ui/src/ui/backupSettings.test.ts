@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { AppSource } from '../data/appTypes';
 import { backupSection, emptyBackupState } from './backupSettings';
+import { showUpgradeNotice, upgradeNoticeHtml } from './upgradeNotice';
+
+const noCopies = { upgrade_copies: [], upgrade_notice: null };
+const copy = {
+  name: 'openply-before-upgrade-v16-20261220-153005.sqlite',
+  path: '/data/<i>/openply-before-upgrade-v16-20261220-153005.sqlite',
+  bytes: 409 * 1024 * 1024,
+  made_ms: Date.UTC(2026, 11, 20, 15, 30, 5),
+  schema_version: 16,
+};
 
 describe('backupSection', () => {
   it('points to the desktop app when backups are unavailable', () => {
@@ -18,7 +29,7 @@ describe('backupSection', () => {
   });
 
   it('offers a restart while a restore waits for the next start', () => {
-    const state = { ...emptyBackupState(), status: { restore_pending: { schema_version: 14, games: 1 }, last_restore: null } };
+    const state = { ...emptyBackupState(), status: { restore_pending: { schema_version: 14, games: 1 }, last_restore: null, ...noCopies } };
     const html = backupSection(state, true, true);
     expect(html).toContain('A backup with 1 game will be restored the next time OpenPly starts.');
     expect(html).toContain('data-action="restartApp"');
@@ -31,6 +42,7 @@ describe('backupSection', () => {
       status: {
         restore_pending: null,
         last_restore: { ok: true, at_ms: 1, games: 12, safety_copy: '/data/openply-before-restore-1.sqlite', error: null },
+        ...noCopies,
       },
     }, true, true);
     expect(restored).toContain('Restored a backup with 12 games.');
@@ -42,6 +54,7 @@ describe('backupSection', () => {
       status: {
         restore_pending: null,
         last_restore: { ok: false, at_ms: 1, games: null, safety_copy: null, error: '<b>disk full</b>' },
+        ...noCopies,
       },
     }, true, true);
     expect(failed).toContain('your archive was not changed: &lt;b&gt;disk full&lt;/b&gt;');
@@ -53,5 +66,33 @@ describe('backupSection', () => {
     expect(html).toMatch(/data-action="backupArchive" disabled/);
     expect(html).toMatch(/data-action="restoreArchive" disabled/);
     expect(html).toContain('an-spin');
+  });
+
+  it('lists the copies from before an update, how to go back, and how to delete them', () => {
+    const status = { restore_pending: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: null };
+    const html = backupSection({ ...emptyBackupState(), status }, true, true);
+    expect(html).toContain('409.0 MB');
+    expect(html).toContain('/data/&lt;i&gt;/openply-before-upgrade-v16-20261220-153005.sqlite');
+    expect(html).toContain('In /data/&lt;i&gt;, move openply.sqlite');
+    expect(html).toContain(`data-action="deleteUpgradeCopy" data-name="${copy.name}"`);
+    expect(backupSection({ ...emptyBackupState(), status: { ...status, upgrade_copies: [] } }, true, true)).not.toContain('deleteUpgradeCopy');
+  });
+});
+
+describe('the notice after an upgrade', () => {
+  it('names the copy, the way back and where to delete it, and escapes the path', () => {
+    const html = upgradeNoticeHtml(copy);
+    expect(html).toContain('A copy of your archive was kept');
+    expect(html).toContain(`<b>/data/&lt;i&gt;/${copy.name}</b>`);
+    expect(html).toContain('openply.sqlite-wal');
+    expect(html).toContain('until you delete it in Settings → Backup and restore');
+    expect(html).not.toContain('<i>/');
+  });
+
+  it('stays away when there is nothing new to say', async () => {
+    const open = vi.fn();
+    await showUpgradeNotice({} as AppSource, open);
+    await showUpgradeNotice({ archiveBackupStatus: async () => ({ restore_pending: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: null }) } as unknown as AppSource, open);
+    expect(open).not.toHaveBeenCalled();
   });
 });

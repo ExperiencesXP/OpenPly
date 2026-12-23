@@ -375,10 +375,23 @@ export interface ArchiveCopyFailure {
 
 export type StartChoice = 'try_again' | 'without_copy';
 
+/** A copy of the archive that was kept before an upgrade. */
+export interface UpgradeCopy {
+  name: string;
+  path: string;
+  bytes: number;
+  made_ms: number;
+  schema_version: number;
+}
+
 export interface ArchiveBackupStatus {
   /** The backup the next start restores. */
   restore_pending: BackupInfo | null;
   last_restore: RestoreResult | null;
+  /** Newest first. */
+  upgrade_copies: UpgradeCopy[];
+  /** The newest copy, until the reader has been told about it. */
+  upgrade_notice: UpgradeCopy | null;
 }
 
 export interface LinkHostReport {
@@ -577,6 +590,8 @@ export interface AppSource extends ReviewSource {
   cancelArchiveRestore?(): Promise<void>;
   archiveBackupStatus?(): Promise<ArchiveBackupStatus>;
   dismissRestoreResult?(): Promise<void>;
+  dismissUpgradeNotice?(): Promise<void>;
+  deleteUpgradeCopy?(name: string): Promise<void>;
   /** Desktop only: restart OpenPly (the promise never settles). */
   restartApp?(): Promise<void>;
 

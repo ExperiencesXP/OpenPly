@@ -24,3 +24,24 @@
 .up-scrim {
   grid-template-rows: minmax(0, 100%);
 }
+.up-scrim .modal-text h3 {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-md);
+}
+.up-steps {
+  margin: var(--sp-2) 0;
+  padding-left: var(--sp-5);
+  list-style: decimal;
+  overflow-wrap: anywhere;
+}
+.up-steps li + li {
+  margin-top: var(--sp-1);
+}
+.up-copy {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.up-copy summary {
+  cursor: pointer;
+}

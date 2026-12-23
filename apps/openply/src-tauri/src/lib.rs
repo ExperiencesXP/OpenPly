@@ -426,6 +426,8 @@ pub fn run() {
             ipc::cancel_archive_restore,
             ipc::archive_backup_status,
             ipc::dismiss_restore_result,
+            ipc::dismiss_upgrade_notice,
+            ipc::delete_upgrade_copy,
             ipc::restart_app,
             ipc::compare_engines,
             ipc::install_link_host,

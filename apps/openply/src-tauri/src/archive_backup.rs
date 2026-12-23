@@ -9,12 +9,14 @@
 use std::path::{Path, PathBuf};
 
 use openply_core::CoreError;
-use openply_core::backup::{self, BackupInfo};
+use openply_core::backup::{self, BackupInfo, UpgradeCopy};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 
 const RESULT_FILE: &str = "restore-result.json";
+/// The names of the upgrade copies the user has been told about.
+const NOTICED_FILE: &str = "upgrade-copies-noticed.json";
 
 /// A backup written by [`write_backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,6 +41,10 @@ pub struct BackupStatus {
     /// The backup that the next start will restore.
     pub restore_pending: Option<BackupInfo>,
     pub last_restore: Option<RestoreResult>,
+    /// Copies kept before an upgrade, newest first. The app or the link host may have made them.
+    pub upgrade_copies: Vec<UpgradeCopy>,
+    /// The newest of them, until the user has been told about it.
+    pub upgrade_notice: Option<UpgradeCopy>,
 }
 
 /// `name` with `suffix` appended, next to it: `openply.sqlite` → `openply.sqlite.restore`.
@@ -114,7 +120,14 @@ pub fn cancel_restore(archive: &Path) -> Result<(), AppError> {
 
 pub fn status(archive: &Path) -> BackupStatus {
     let staged = staged_path(archive);
+    let upgrade_copies = backup::upgrade_copies(archive);
+    let noticed = noticed_copies(archive);
     BackupStatus {
+        upgrade_notice: upgrade_copies
+            .first()
+            .filter(|copy| !noticed.contains(&copy.name))
+            .cloned(),
+        upgrade_copies,
         restore_pending: staged
             .is_file()
             .then(|| backup::inspect_backup(&staged).ok())
@@ -123,6 +136,31 @@ pub fn status(archive: &Path) -> BackupStatus {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
     }
+}
+
+fn noticed_copies(archive: &Path) -> Vec<String> {
+    std::fs::read(archive.with_file_name(NOTICED_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Remember that the user has been told about the copies there are.
+pub fn dismiss_upgrade_notice(archive: &Path) -> Result<(), AppError> {
+    let names: Vec<String> = backup::upgrade_copies(archive)
+        .into_iter()
+        .map(|copy| copy.name)
+        .collect();
+    std::fs::write(
+        archive.with_file_name(NOTICED_FILE),
+        serde_json::json!(names).to_string(),
+    )?;
+    Ok(())
+}
+
+/// Delete one copy that was kept before an upgrade. Only ever at the user's request.
+pub fn delete_upgrade_copy(archive: &Path, name: &str) -> Result<(), AppError> {
+    backup::delete_upgrade_copy(archive, name).map_err(backup_error)
 }
 
 pub fn dismiss_result(archive: &Path) -> Result<(), AppError> {
@@ -381,11 +419,24 @@ mod tests {
         let info = backup::inspect_backup(&copy).unwrap();
         assert_eq!(info.schema_version, 16);
         assert!(!with_suffix(&copy, ".partial").exists());
+        // The user hears about it once, and again after the next upgrade.
+        let notice = status(&archive).upgrade_notice.unwrap();
+        assert_eq!(notice.path, copy.display().to_string());
+        assert_eq!(notice.schema_version, 16);
+        dismiss_upgrade_notice(&archive).unwrap();
+        let after = status(&archive);
+        assert_eq!(after.upgrade_notice, None);
+        assert_eq!(after.upgrade_copies, [notice]);
         // A second upgrade in the same second does not overwrite the first copy.
         let again = back_up_before_upgrade(&archive, 1_797_780_605_000)
             .unwrap()
             .unwrap();
         assert_ne!(again, copy);
+        let notice = status(&archive).upgrade_notice.unwrap();
+        assert_eq!(notice.path, again.display().to_string());
+        delete_upgrade_copy(&archive, &notice.name).unwrap();
+        assert!(!again.exists() && copy.exists());
+        assert!(delete_upgrade_copy(&archive, "openply.sqlite").is_err());
 
         // An archive from a newer version is not this version's to copy or open.
         set_version(openply_core::archive::SCHEMA_VERSION + 1);

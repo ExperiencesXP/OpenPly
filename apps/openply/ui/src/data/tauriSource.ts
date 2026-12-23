@@ -592,6 +592,14 @@ export class TauriSource implements AppSource {
     return call<void>('dismiss_restore_result');
   }
 
+  dismissUpgradeNotice(): Promise<void> {
+    return call<void>('dismiss_upgrade_notice');
+  }
+
+  deleteUpgradeCopy(name: string): Promise<void> {
+    return call<void>('delete_upgrade_copy', { name });
+  }
+
   restartApp(): Promise<void> {
     return call<void>('restart_app');
   }

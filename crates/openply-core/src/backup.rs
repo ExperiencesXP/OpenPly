@@ -159,6 +159,45 @@ fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// A copy that was kept before an upgrade.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpgradeCopy {
+    pub name: String,
+    pub path: String,
+    pub bytes: u64,
+    pub made_ms: i64,
+    pub schema_version: i64,
+}
+
+/// The copies kept next to the archive before its upgrades, newest first.
+pub fn upgrade_copies(archive: &Path) -> Vec<UpgradeCopy> {
+    let mut copies: Vec<UpgradeCopy> = files_beside(archive)
+        .filter_map(|path| {
+            let name = file_name(&path)?;
+            let (schema_version, made_ms) = upgrade_copy(name)?;
+            Some(UpgradeCopy {
+                name: name.to_string(),
+                path: path.display().to_string(),
+                bytes: std::fs::metadata(&path).ok()?.len(),
+                made_ms,
+                schema_version,
+            })
+        })
+        .collect();
+    // A copy made in the same second has a number after its name.
+    copies.sort_by_key(|copy| std::cmp::Reverse((copy.made_ms, copy.name.len())));
+    copies
+}
+
+/// Delete the copy called `name` that was kept before an upgrade, and no other file.
+pub fn delete_upgrade_copy(archive: &Path, name: &str) -> Result<()> {
+    if !upgrade_copies(archive).iter().any(|copy| copy.name == name) {
+        return Err(CoreError::NotFound(name.to_string()));
+    }
+    std::fs::remove_file(archive.with_file_name(name))
+        .map_err(|error| CoreError::Invalid(format!("could not delete {name}: {error}")))
+}
+
 /// Remove copies next to the archive that were never finished, because the process ended while it
 /// wrote them: only files with a name this module gives to one, and none that another process is
 /// writing right now. Returns what was removed.
@@ -509,6 +548,32 @@ mod tests {
         host.execute_batch("ROLLBACK").unwrap();
         drop(host);
         assert_eq!(remove_partial_copies(&archive), [writing]);
+    }
+
+    #[test]
+    fn only_a_copy_from_before_an_upgrade_can_be_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = archive_with(dir.path(), "openply.sqlite", 1);
+        let older = upgrade_copy_name(14, 1_700_000_000_000);
+        let newer = upgrade_copy_name(16, 1_797_780_605_000);
+        let restore = safety_copy_name(1_797_780_605_000);
+        for name in [&older, &newer, &restore] {
+            std::fs::write(dir.path().join(name), "copy").unwrap();
+        }
+        let copies = upgrade_copies(&archive);
+        assert_eq!(copies.len(), 2);
+        assert_eq!((&copies[0].name, copies[0].bytes), (&newer, 4));
+        assert_eq!(copies[0].made_ms, 1_797_780_605_000);
+        assert_eq!((&copies[1].name, copies[1].schema_version), (&older, 14));
+
+        let outside = format!("../{newer}");
+        for name in ["openply.sqlite", &restore, &outside, ""] {
+            assert!(delete_upgrade_copy(&archive, name).is_err(), "{name}");
+        }
+        delete_upgrade_copy(&archive, &newer).unwrap();
+        assert!(!dir.path().join(&newer).exists());
+        assert!(archive.exists() && dir.path().join(&restore).exists());
+        assert_eq!(upgrade_copies(&archive), copies[1..]);
     }
 
     #[test]
