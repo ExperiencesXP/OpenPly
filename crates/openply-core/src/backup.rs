@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, MAIN_DB, OpenFlags};
+use rusqlite::{Connection, ErrorCode, MAIN_DB, OpenFlags};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::SCHEMA_VERSION;
@@ -135,6 +135,11 @@ pub fn copy_before_upgrade(archive: &Path, now_ms: i64) -> Result<Option<PathBuf
     copy_beside(archive, &upgrade_copy_name(schema_version, now_ms)).map(Some)
 }
 
+/// Save a copy next to an archive that a restore is about to replace.
+pub fn copy_before_restore(archive: &Path, now_ms: i64) -> Result<PathBuf> {
+    copy_beside(archive, &safety_copy_name(now_ms))
+}
+
 /// Copy the archive to a free variant of `name` next to it. It is written under another name
 /// first, so an interrupted copy never looks like a good one.
 fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
@@ -152,6 +157,102 @@ fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
         return Err(error);
     }
     Ok(path)
+}
+
+/// Remove copies next to the archive that were never finished, because the process ended while it
+/// wrote them: only files with a name this module gives to one, and none that another process is
+/// writing right now. Returns what was removed.
+pub fn remove_partial_copies(archive: &Path) -> Vec<PathBuf> {
+    let restore = archive.file_name().map(|name| {
+        let mut name = name.to_os_string();
+        name.push(".restore.partial");
+        name
+    });
+    files_beside(archive)
+        .filter(|path| {
+            path.file_name() == restore.as_deref()
+                || file_name(path)
+                    .and_then(|name| name.strip_suffix(PARTIAL))
+                    .is_some_and(|name| {
+                        copy_time(name, "openply-before-restore").is_some()
+                            || upgrade_copy(name).is_some()
+                    })
+        })
+        .filter(|path| !being_written(path))
+        .filter(|path| std::fs::remove_file(path).is_ok())
+        .collect()
+}
+
+/// Whether another connection holds the write lock of the database at `path`.
+fn being_written(path: &Path) -> bool {
+    let locked = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .and_then(|conn| conn.busy_timeout(Duration::ZERO).map(|()| conn))
+        .and_then(|conn| conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;"));
+    matches!(
+        locked.map_err(|error| error.sqlite_error_code()),
+        Err(Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
+    )
+}
+
+/// The regular files in the archive's folder.
+fn files_beside(archive: &Path) -> impl Iterator<Item = PathBuf> {
+    archive
+        .parent()
+        .and_then(|folder| std::fs::read_dir(folder).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .map(|entry| entry.path())
+}
+
+fn file_name(path: &Path) -> Option<&str> {
+    path.file_name()?.to_str()
+}
+
+/// Schema version and time (UTC, in Unix milliseconds) in the name of a copy made before an
+/// upgrade, or `None` for any other name.
+fn upgrade_copy(name: &str) -> Option<(i64, i64)> {
+    let version = name
+        .strip_prefix("openply-before-upgrade-v")?
+        .split_once('-')?
+        .0;
+    let schema_version = version.parse().ok()?;
+    let made = copy_time(name, &format!("openply-before-upgrade-v{schema_version}"))?;
+    Some((schema_version, made))
+}
+
+/// The time in a name written by [`copy_name`], perhaps numbered by [`free_path`].
+fn copy_time(name: &str, prefix: &str) -> Option<i64> {
+    let digits = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
+    let mut parts = name
+        .strip_prefix(prefix)?
+        .strip_prefix('-')?
+        .strip_suffix(".sqlite")?
+        .split('-');
+    let (date, time, number) = (parts.next()?, parts.next()?, parts.next());
+    let whole = date.len() == 8
+        && time.len() == 6
+        && digits(date)
+        && digits(time)
+        && number.is_none_or(|number| !number.is_empty() && digits(number))
+        && parts.next().is_none();
+    if !whole {
+        return None;
+    }
+    let of = |text: &str, at: usize, length: usize| text[at..at + length].parse::<i64>().ok();
+    let days = days_from_civil(of(date, 0, 4)?, of(date, 4, 2)?, of(date, 6, 2)?);
+    let seconds = of(time, 0, 2)? * 3600 + of(time, 2, 2)? * 60 + of(time, 4, 2)?;
+    Some((days * 86_400 + seconds) * 1000)
+}
+
+/// Days since 1970-01-01, the inverse of [`crate::ids::civil_from_days`].
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year.rem_euclid(400);
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
 }
 
 /// Write everything in the write-ahead log into the archive file and empty the log, while other
@@ -358,6 +459,72 @@ mod tests {
                 .unwrap(),
             Some(json!(1))
         );
+    }
+
+    #[test]
+    fn only_unfinished_copies_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = archive_with(dir.path(), "openply.sqlite", 1);
+        let unfinished = [
+            "openply-before-upgrade-v16-20261220-153005.sqlite.partial",
+            "openply-before-upgrade-v16-20261220-153005-2.sqlite.partial",
+            "openply-before-restore-20261220-153005.sqlite.partial",
+            "openply.sqlite.restore.partial",
+        ];
+        let others = [
+            "openply.sqlite.partial",
+            "openply.sqlite.restore",
+            "openply-before-upgrade-v16-20261220-153005.sqlite",
+            "openply-before-upgrade-v16-notes.sqlite.partial",
+            "openply-before-upgrade-v16-20261220-153005.sqlite.partial.zip",
+            "openply-before-upgrade-20261220-153005.sqlite.partial",
+            "My backup.sqlite.partial",
+            "download.partial",
+        ];
+        for name in unfinished.iter().chain(&others) {
+            std::fs::write(dir.path().join(name), "half a copy").unwrap();
+        }
+        let folder = "openply-before-upgrade-v17-20261220-153005.sqlite.partial";
+        std::fs::create_dir(dir.path().join(folder)).unwrap();
+        // One that the link host is writing at this moment.
+        let writing = dir
+            .path()
+            .join("openply-before-upgrade-v16-20261221-080000.sqlite.partial");
+        let host = Connection::open(&writing).unwrap();
+        host.execute_batch("BEGIN IMMEDIATE; CREATE TABLE t (x)")
+            .unwrap();
+
+        let mut removed: Vec<_> = remove_partial_copies(&archive)
+            .iter()
+            .map(|path| file_name(path).unwrap().to_string())
+            .collect();
+        removed.sort();
+        let mut expected = unfinished.map(str::to_string);
+        expected.sort();
+        assert_eq!(removed, expected);
+        for name in others.iter().chain(&[folder, "openply.sqlite"]) {
+            assert!(dir.path().join(name).exists(), "{name}");
+        }
+        assert!(writing.exists());
+        host.execute_batch("ROLLBACK").unwrap();
+        drop(host);
+        assert_eq!(remove_partial_copies(&archive), [writing]);
+    }
+
+    #[test]
+    fn the_name_of_a_copy_says_when_it_was_made() {
+        for now_ms in [0, 951_782_400_000, 1_797_780_605_000, 4_102_444_799_000] {
+            let name = upgrade_copy_name(16, now_ms);
+            assert_eq!(upgrade_copy(&name), Some((16, now_ms)), "{name}");
+        }
+        for name in [
+            "openply-before-restore-20261220-153005.sqlite",
+            "openply-before-upgrade-v16-20261220-153005-.sqlite",
+            "openply-before-upgrade-v16-20261220-153005-2-3.sqlite",
+            "openply-before-upgrade-v+16-20261220-153005.sqlite",
+        ] {
+            assert_eq!(upgrade_copy(name), None, "{name}");
+        }
     }
 
     #[test]

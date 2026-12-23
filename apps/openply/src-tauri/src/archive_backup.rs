@@ -180,13 +180,18 @@ fn apply(
     safety_copy: &mut Option<PathBuf>,
 ) -> Result<BackupInfo, AppError> {
     if archive.is_file() {
-        let path = backup::free_path(archive, &backup::safety_copy_name(now_ms));
-        backup::copy_database(archive, &path).map_err(backup_error)?;
-        *safety_copy = Some(path);
+        *safety_copy = Some(backup::copy_before_restore(archive, now_ms).map_err(backup_error)?);
     }
     let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
     std::fs::remove_file(staged)?;
     Ok(info)
+}
+
+/// Remove what an interrupted copy left behind (see [`backup::remove_partial_copies`]).
+pub fn remove_partial_copies(archive: &Path) {
+    for path in backup::remove_partial_copies(archive) {
+        tracing::info!(file = %path.display(), "removed an unfinished copy");
+    }
 }
 
 /// Room to leave beside a copy, for the upgrade itself and the first start after it.

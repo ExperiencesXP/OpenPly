@@ -35,6 +35,8 @@ pub struct StartGate {
 impl StartGate {
     /// Apply a staged restore, then copy an archive that this version is about to upgrade.
     pub fn prepare(archive: &Path, now_ms: i64) -> StartGate {
+        // First, because they may take the room that a new copy needs.
+        archive_backup::remove_partial_copies(archive);
         // A restore chosen in Settings is applied before anything opens the archive.
         archive_backup::apply_staged_restore(archive, now_ms);
         // Including a restored one, which may be older than this version.
@@ -175,6 +177,20 @@ mod tests {
         assert!(gate.opened());
         assert_eq!(gate.failure(), None);
         assert_eq!(backup::pending_upgrade(&path).unwrap(), None);
+    }
+
+    #[test]
+    fn a_copy_that_was_interrupted_is_removed_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        drop(Archive::open(&path).unwrap());
+        let half = dir
+            .path()
+            .join("openply-before-upgrade-v16-20261220-153005.sqlite.partial");
+        std::fs::write(&half, "half a copy").unwrap();
+        StartGate::prepare(&path, NOW);
+        assert!(!half.exists());
+        assert!(path.exists());
     }
 
     #[test]
