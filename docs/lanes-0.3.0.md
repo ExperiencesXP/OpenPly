@@ -242,7 +242,7 @@ personality and conversation, which works without a model and gets better with o
 **Done when** a reader who never configures a model does not notice anything missing, and one who does
 never has to choose which coach to ask.
 
-## Lane J: the coach in training
+## Lane J: the coach in training (merged)
 
 **Owns:** `ui/src/ui/train/today`, `ui/src/logic/trainingToday.ts` and `puzzleCoach.ts`.
 
@@ -292,6 +292,8 @@ Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
 - The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
   buttons leave little room for text. Give the text more space.
 - After a missed exercise in Today, "Try again" and "Continue" look equally important.
+- `todayCoach.theme.*` holds translated puzzle theme names. Use them in Puzzles too, and translate the
+  lesson titles that come from Rust, such as "Mate in one".
 - Rename the `laneE.*` texts in `ui/src/i18n` to `training.*` names and sort them in.
 - Remove one-off styles that shared ones replace. Change no features.
 

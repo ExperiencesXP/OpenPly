@@ -11,6 +11,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
   exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
+- **The coach in Today:** The coach opens, comments on and closes each daily session, in your chosen
+  personality and length. Turn it off with "Coach comments". Ask Coach is there too once an exercise is
+  finished.
 - **Puzzle feedback:** A wrong move now shows a check, capture, mate or stalemate it allows. You also see
   your best run of solved puzzles, which survives days off, and can turn on short sounds.
 - **Analysis queue settings:** Choose what pausing does to a running game, what Prioritise does while the
@@ -54,6 +57,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   least accurate games and says so.
 
 ### Changed
+- **Session recap:** The recap in Today is laid out in cards and leaves out themes such as "Short" and
+  "Master", which Today no longer picks to practise either.
 - **Missed puzzles come back:** Starter and downloaded puzzles you miss return after 1, 3, 7 and 21 days,
   until you solve them. Trying again in the same exercise keeps the first result.
 - **Tricky badge:** The purple !? is now a round badge like the other move labels, on the board, in the
