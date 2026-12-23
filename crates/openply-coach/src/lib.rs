@@ -39,6 +39,7 @@ mod mate;
 mod mate_patterns;
 mod persona;
 mod ply;
+mod position;
 mod replies;
 mod story;
 mod summary;
@@ -46,8 +47,11 @@ mod talk;
 
 pub use actor::CoachAddressing;
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
+pub use position::{PositionMove, PositionQuestion, PositionReply, TriedMove, position_talk};
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};
 
+#[cfg(test)]
+mod position_tests;
 #[cfg(test)]
 mod talk_tests;
 #[cfg(test)]
