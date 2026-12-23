@@ -27,7 +27,7 @@ import {
   voiceSection,
 } from './settings';
 import { formatBytes, updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
-import { addModelPatch, coachAiPatch, coachAiSection, defaultPatch, pinPatch, type CoachModelsState } from './coachAiSettings';
+import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, pinPatch, useOllamaPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey } from './voiceSettings';
 import { scrollBehavior } from './motion';
 import type { InstallerLayout } from './engineInstall';
@@ -78,6 +78,7 @@ export class SettingsView {
   private coachAiMsg: { ok: boolean; text: string } | null = null;
   private coachAiModels: CoachModelsState | null = null;
   private coachAiModelsTicket = 0;
+  private readonly coachAiSetup: CoachAiSetup;
   private liveError: string | null = null;
   private backup: BackupSectionState = emptyBackupState();
   private update: UpdateSectionState = {
@@ -106,6 +107,10 @@ export class SettingsView {
     private readonly host: HTMLElement,
     private readonly deps: Deps,
   ) {
+    this.coachAiSetup = new CoachAiSetup(deps.source, () => {
+      this.keys.delete('coachai');
+      this.render();
+    });
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
       <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
@@ -123,7 +128,7 @@ export class SettingsView {
     this.sections = [
       { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals]), html: () => cloudSection(st()) },
-      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), this.coachAiMsg, this.coachAiModels]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels) },
+      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
@@ -553,8 +558,22 @@ export class SettingsView {
         case 'clearUpdateBuildDir':
           void this.saveUpdateSetting({ update_build_dir: null }, tr('settings.usingOpenPlySDefaultBuild'));
           break;
+        case 'findOllama':
+          void this.coachAiSetup.find();
+          break;
+        case 'useOllamaModel': {
+          const model = el.dataset['value'] ?? '';
+          if (model) void this.saveCoachAi(useOllamaPatch(model), tr('coachAi.using', { model }));
+          break;
+        }
+        case 'testCoachAi': {
+          const provider = this.coachAiServer();
+          const typed = (id: string) => this.host.querySelector<HTMLInputElement>(id)?.value.trim() ?? '';
+          if (provider) void this.coachAiSetup.test(provider, typed('#caUrl'), typed('#caKey'));
+          break;
+        }
         case 'clearCoachAiKey':
-          void this.saveCoachAi({ coach_ai_api_key: '' }, 'API key cleared.');
+          void this.saveCoachAi({ coach_ai_api_key: '' }, tr('coachAi.keyCleared'));
           break;
         case 'discoverCoachModels':
           void this.discoverCoachModels();
@@ -562,20 +581,20 @@ export class SettingsView {
         case 'pinCoachModel': {
           const provider = this.coachAiServer();
           const input = el as HTMLInputElement;
-          if (provider) void this.saveCoachAi(pinPatch(ctl.store.state.settings, provider, input.value, input.checked), input.checked ? `Pinned ${input.value}.` : `Unpinned ${input.value}.`);
+          if (provider) void this.saveCoachAi(pinPatch(ctl.store.state.settings, provider, input.value, input.checked), tr(input.checked ? 'coachAi.pinned' : 'coachAi.unpinned', { model: input.value }));
           break;
         }
         case 'defaultCoachModel': {
           const provider = this.coachAiServer();
           const input = el as HTMLInputElement;
-          if (provider && input.checked) void this.saveCoachAi(defaultPatch(provider, input.value), `${input.value} is the default model.`);
+          if (provider && input.checked) void this.saveCoachAi(defaultPatch(provider, input.value), tr('coachAi.isDefault', { model: input.value }));
           break;
         }
         case 'addCoachModel': {
           const provider = this.coachAiServer();
           const input = this.host.querySelector<HTMLInputElement>('#caAddModel');
           const name = input?.value.trim() ?? '';
-          if (provider && name) void this.saveCoachAi(addModelPatch(ctl.store.state.settings, provider, name), `Added ${name}.`);
+          if (provider && name) void this.saveCoachAi(addModelPatch(ctl.store.state.settings, provider, name), tr('coachAi.added', { model: name }));
           break;
         }
         case 'clearUpdateToken':
@@ -684,7 +703,7 @@ export class SettingsView {
           this.render();
           return;
         }
-        void this.saveCoachAi(check.patch, 'Coach AI settings saved.');
+        void this.saveCoachAi(check.patch, tr('coachAi.saved'));
       } else if (form.dataset['form'] === 'updateBranch') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const check = validateBranchName(String(data.get('branch') ?? ''));
@@ -798,10 +817,11 @@ export class SettingsView {
 
   private async saveCoachAi(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
     this.coachAiMsg = null;
+    this.coachAiSetup.forget();
     const ok = await this.deps.ctl.updateSettings(patch);
     this.coachAiMsg = ok
       ? { ok: true, text: okText }
-      : { ok: false, text: this.deps.ctl.lastSettingsError ?? 'The change could not be saved.' };
+      : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('coachAi.saveFailed') };
     this.keys.delete('coachai');
     this.render();
   }

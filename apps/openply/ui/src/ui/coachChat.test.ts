@@ -20,7 +20,7 @@ describe('Ask Coach rendering', () => {
     expect(html).toContain('<s>[[Qxf7#]]</s>');
     expect(html).toContain('not a legal move');
     expect(html).not.toContain('data-cc-play');
-    expect(html).toContain('One move in this answer is not legal here');
+    expect(html).toContain('1 move in this answer is not legal here');
   });
 
   it('escapes model and user text', () => {

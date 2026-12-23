@@ -603,6 +603,25 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       const { fen, lastMove } = rushSnapshot.current;
       board.setPosition({ fen, orientation: fen.split(' ')[1] === 'w' ? 'white' : 'black', lastMove, active: true });
     } else board.setPosition({ fen: DEFAULT_POSITION, orientation: 'white' });
+    paintCoach();
+  }
+
+  /** Ask Coach joins once the solution is out; a failed puzzle can still be retried. */
+  function paintCoach(): void {
+    if (!solve || busy || checking || (solve.status !== 'solved' && solve.status !== 'revealed')) {
+      deps.coach?.hide();
+      return;
+    }
+    const { puzzle, startFen, setupMove, status } = solve;
+    deps.coach?.show({
+      key: `puzzle:${puzzle.id}`,
+      fen: startFen,
+      solution: setupMove ? puzzle.moves.slice(1) : puzzle.moves,
+      solved: status === 'solved',
+      gameId: puzzle.origin?.game_id ?? null,
+      ply: puzzle.origin?.ply ?? null,
+      again: () => solveAction('retry'),
+    });
   }
 
   function solveAction(action: string, ply = 0): void {

@@ -34,6 +34,7 @@ export interface PersonalContext {
 }
 import { computeLayout } from '../logic/layout';
 import { emptyCoachChat } from '../logic/coachChat';
+import type { RichNote } from './noteRewriter';
 import {
   DEFAULT_SETTINGS,
   type Arrow,
@@ -245,6 +246,10 @@ export interface AppState {
   whyNot: WhyNotState | null;
   /** The opt-in "Ask Coach" drawer (hidden unless Coach AI is configured). */
   coachChat: CoachChatState;
+  /** Checked rewrites of the built-in notes (opt-in), by `richNoteKey`. */
+  richNotes: Readonly<Record<string, RichNote>>;
+  /** The user asked for the built-in notes back; applies to every move until they switch again. */
+  richNotesHidden: boolean;
   playout: PlayoutState | null;
   spoilerFree: SpoilerFreeState | null;
   tablebase: TablebasePanelState;
@@ -309,6 +314,8 @@ export function initialState(width: number, height: number): AppState {
     threat: null,
     whyNot: null,
     coachChat: emptyCoachChat(),
+    richNotes: {},
+    richNotesHidden: false,
     playout: null,
     spoilerFree: null,
     tablebase: { open: false, loading: false, fen: '', report: null, error: null },

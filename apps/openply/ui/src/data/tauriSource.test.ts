@@ -42,7 +42,7 @@ it('gives Ask Coach a channel for its progress', async () => {
   const report = vi.fn();
   await new TauriSource().coachChat({ scope: 'position', fen: 'f', history: [], question: 'q' }, report);
   expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', {
-    request: { scope: 'position', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], local_only: false, question: 'q', model: null },
+    request: { scope: 'position', task: 'ask', game_id: null, ply: null, fen: 'f', insights_filter: null, history: [], local_only: false, exercise: null, language: null, question: 'q', model: null },
     progress: expect.objectContaining({ onmessage: report }),
   });
 });
@@ -53,6 +53,14 @@ it('tells the desktop backend that a coach question is about a local-only positi
   expect(invoke).toHaveBeenLastCalledWith('coach_ai_chat', expect.objectContaining({
     request: expect.objectContaining({ local_only: true }),
   }));
+});
+
+it('tests a Coach AI server under the desktop argument names', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ model: 'm', elapsed_ms: 5, on_this_computer: true });
+  await new TauriSource().coachTestConnection({ provider: 'ollama', url: 'http://localhost:1' });
+  expect(invoke).toHaveBeenLastCalledWith('coach_ai_test_connection', {
+    request: { provider: 'ollama', url: 'http://localhost:1', api_key: null, model: null },
+  });
 });
 
 it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {

@@ -596,6 +596,8 @@ export interface AppSource extends ReviewSource {
   coachChat?(request: CoachChatRequest, progress?: (event: CoachProgressEvent) => void): Promise<CoachChatReply>;
   /** Discover the models a Coach AI server offers. Desktop command: `coach_ai_list_models`. */
   coachListModels?(request: CoachModelListRequest): Promise<CoachModelList>;
+  /** Try a server and model; sends no chess data. Desktop command: `coach_ai_test_connection`. */
+  coachTestConnection?(request: CoachConnectionTestRequest): Promise<CoachConnectionTest>;
   reviewTablebase?(fen: string, gameId?: string | null): Promise<ReviewTablebaseReport>;
   /** Record screenshot-derived positions before a handoff. Desktop command: `mark_local_only_positions`. */
   markLocalOnlyPositions?(fens: string[]): Promise<void>;
@@ -854,8 +856,13 @@ export interface ValidatedReply {
   unverifiable_moves: number;
 }
 
+/** What a question is about: one position, one reviewed game as a whole, or the archive. */
+export type CoachChatScope = 'position' | 'game' | 'archive';
+
 export interface CoachChatRequest {
-  scope: 'position' | 'archive';
+  scope: CoachChatScope;
+  /** `rewrite_note` words the move's built-in note in a richer way; refused unless switched on. */
+  task?: 'ask' | 'rewrite_note';
   gameId?: string | null;
   ply?: number | null;
   fen?: string | null;
@@ -863,6 +870,10 @@ export interface CoachChatRequest {
   history: CoachChatTurn[];
   /** The position is from a screenshot study: the backend asks only a model on this computer. */
   localOnly?: boolean;
+  /** A finished training exercise at `fen`: its solution (UCI) may be discussed. */
+  exercise?: { solution: string[]; solved: boolean } | null;
+  /** The interface language, for text the user did not ask for in their own words. */
+  language?: string | null;
   question: string;
   /** The model this chat box picked; absent = the configured default. */
   model?: string | null;
@@ -891,12 +902,27 @@ export interface CoachModelList {
   models: string[];
 }
 
+/** Ask one model for one word, with the server as typed in Settings. */
+export interface CoachConnectionTestRequest extends CoachModelListRequest {
+  /** Absent: the configured default. */
+  model?: string | null;
+}
+
+export interface CoachConnectionTest {
+  model: string;
+  elapsed_ms: number;
+  /** Whether prompts stay on this computer with this server and model. */
+  on_this_computer: boolean;
+}
+
 export interface CoachChatReply {
   reply: ValidatedReply;
   /** The grounded facts the model was given (`openply_coach::grounding::GroundingContext`). */
-  context: { scope: 'position' | 'archive' } & Record<string, unknown>;
+  context: { scope: CoachChatScope } & Record<string, unknown>;
   provider: CoachAiProvider;
   model: string;
+  /** Archive answers: the games the answer names. */
+  games?: { id: string; label: string }[];
 }
 
 export interface ReviewTablebaseMove {

@@ -81,7 +81,7 @@ export function guideStatus(v: GuideView): string {
   return v.empty ? emptyText(v) : v.dropped ? tr('guide.dropped') : '';
 }
 
-export function renderGuide(s: AppState, v: GuideView | null = guideView(s)): string {
+export function renderGuide(s: AppState, v: GuideView | null = guideView(s), canAsk = false): string {
   if (!v) return '';
   const current = v.moments[v.index];
   const position = current
@@ -95,7 +95,7 @@ export function renderGuide(s: AppState, v: GuideView | null = guideView(s)): st
       <h3 class="gd-title">${escapeHtml(tr('summary.keyMoments'))}</h3>
       <span class="gd-pos">${escapeHtml(position)}</span>
       ${sideButtons(v)}
-      <span class="gd-nav">${nav('prevKey', icons.chevronLeft(18), tr('guide.previous'), v.prev == null)}${nav('nextKey', icons.chevronRight(18), tr('guide.next'), v.next == null)}${nav('closeGuide', icons.close(15), tr('guide.close'))}</span>
+      <span class="gd-nav">${canAsk && current ? nav('guideAskCoach', icons.bulb(16), tr('coachChat.guideAsk')) : ''}${nav('prevKey', icons.chevronLeft(18), tr('guide.previous'), v.prev == null)}${nav('nextKey', icons.chevronRight(18), tr('guide.next'), v.next == null)}${nav('closeGuide', icons.close(15), tr('guide.close'))}</span>
     </div>
     ${v.moments.length ? `<ol class="gd-track">${v.moments.map((m, i) => chip(s, m, i === v.index)).join('')}</ol>` : ''}
     ${line ? `<p class="gd-line">${escapeHtml(line)}</p>` : ''}
@@ -133,9 +133,10 @@ export class GuideBar {
     });
   }
 
-  update(s: AppState): void {
+  /** `canAsk`: Ask Coach is set up and may answer about this stop. */
+  update(s: AppState, canAsk = false): void {
     const view = guideView(s);
-    const html = renderGuide(s, view);
+    const html = renderGuide(s, view, canAsk);
     if (html === this.last) return;
     const opened = !this.last;
     this.last = html;

@@ -5,6 +5,7 @@ import { mountBlunderShield } from './blunder-shield/view';
 import { mountWoodpecker } from './woodpecker/view';
 import { chart, target } from './woodpecker/stats';
 import type { TrainSectionDeps } from './registry';
+import type { CoachExercise } from '../trainCoach';
 
 const board = vi.hoisted(() => ({ update: vi.fn(), dispose: vi.fn(), move: (_uci: string) => {} }));
 vi.mock('./practice/board', () => ({
@@ -46,10 +47,10 @@ const set: WoodpeckerSet = {
   step: 0, pending_ms: 500,
 };
 
-function setup(source: object, mount = mountBlunderShield) {
+function setup(source: object, mount = mountBlunderShield, coach?: TrainSectionDeps['coach']) {
   const host = new Host();
   const go = vi.fn();
-  const dispose = mount(host as unknown as HTMLElement, { source, go, toast: vi.fn() } as TrainSectionDeps);
+  const dispose = mount(host as unknown as HTMLElement, { source, go, toast: vi.fn(), coach } as TrainSectionDeps);
   return { host, go, dispose };
 }
 
@@ -183,6 +184,41 @@ describe('Woodpecker Method', () => {
     expect(chart(history)).toContain('80%');
     expect(chart(history)).toContain('12.5');
     expect(chart(history)).toContain('20.0');
+  });
+});
+
+describe('Ask Coach in Train', () => {
+  /** What the coach is showing right now, or null. */
+  function coachSpy() {
+    const spy = { now: null as CoachExercise | null, show(exercise: CoachExercise) { spy.now = exercise; }, hide() { spy.now = null; } };
+    return spy;
+  }
+
+  it('waits for the answer in Blunder Shield and leaves with the drill', async () => {
+    const coach = coachSpy();
+    const { host, dispose } = setup({ blunderShield: async () => [drill] }, mountBlunderShield, coach);
+    await Promise.resolve();
+    host.click('time', 10);
+    host.click('start');
+    expect(coach.now).toBeNull();
+    host.click('choose', 1);
+    expect(coach.now).toMatchObject({ fen, solution: ['e2e4'], solved: false, gameId: 'test', ply: 1 });
+    host.click('next');
+    expect(coach.now).toBeNull();
+    dispose();
+  });
+
+  it('waits for the end of a Woodpecker puzzle', async () => {
+    const coach = coachSpy();
+    const source = { woodpeckerSets: async () => [set], createWoodpecker: vi.fn(), saveWoodpecker: vi.fn(async () => set) };
+    const { host, dispose } = setup(source, mountWoodpecker, coach);
+    await Promise.resolve();
+    host.click('resume');
+    board.move('e2e4');
+    expect(coach.now).toBeNull();
+    board.move('g1f3');
+    expect(coach.now).toMatchObject({ key: 'puzzle:one', fen, solution: ['e2e4', 'e7e5', 'g1f3'], solved: true, gameId: null });
+    dispose();
   });
 });
 

@@ -1227,9 +1227,37 @@
 .cc-msg.is-user p {
   color: var(--text-muted);
 }
-.cc-msg.is-user p::before {
-  content: 'You: ';
-  font-weight: var(--fw-semibold);
+.cc-about {
+  display: inline-block;
+  margin-bottom: 2px;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+/* Offers under the latest answer, then questions to start with. */
+.cc-next,
+.cc-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-next[hidden],
+.cc-starters[hidden],
+.cc-now[hidden] {
+  display: none;
+}
+.cc-next .chip-btn,
+.cc-starters .chip-btn {
+  height: auto;
+  min-height: 30px;
+  padding-block: 4px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.cc-now {
+  margin: 0 0 4px;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
 }
 .cc-chip {
   display: inline;
@@ -1317,6 +1345,32 @@
   justify-content: flex-end;
   gap: 6px;
   margin-top: 6px;
+}
+
+/* Train: the drawer sits under the section and appears once an exercise is finished. */
+.train-coach {
+  flex: none;
+  max-height: 55%;
+  overflow-y: auto;
+  padding: 0 var(--sp-6) var(--sp-3);
+}
+.train-coach:has(> .coach-chat[hidden]) {
+  display: none;
+}
+.train-coach:has(> .coach-chat.is-expanded:not([hidden])) {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.train-body:has(+ .train-coach > .coach-chat.is-expanded:not([hidden])) {
+  display: none;
+}
+@media (max-width: 720px) {
+  .train-coach {
+    padding-inline: var(--sp-3);
+  }
 }
 
 /* Expanded: the chat fills its host, and the conversation takes the room that is left. */
