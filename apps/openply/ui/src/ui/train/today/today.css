@@ -25,7 +25,7 @@
   border-bottom: 1px solid var(--border);
 }
 .training-counts > div:last-child { border-bottom: 0; }
-.training-counts dd { margin-left: auto; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
+.training-counts dd { flex: none; margin-left: auto; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .today-route { list-style: none; padding: 0; margin: 0; }
 .today-route strong, .today-combo { color: var(--primary-text); }
 .today-route strong { flex: none; font-variant-numeric: tabular-nums; }

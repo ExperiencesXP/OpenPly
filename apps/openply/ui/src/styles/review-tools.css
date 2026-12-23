@@ -812,6 +812,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A narrow window keeps the rail at 320px: the words matter more than the icons beside them. */
+@media (max-width: 1200px) {
+  .app[data-layout='rail'] .tools-row:not(.is-compact) > .chip-btn > svg {
+    display: none;
+  }
+}
 .tools-more {
   position: relative;
   margin-left: auto;

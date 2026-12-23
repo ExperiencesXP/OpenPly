@@ -11,29 +11,29 @@ const ib = (action: string, icon: string, label: string, disabled = false, extra
 export function renderControls(s: AppState): string {
   if (!s.bundle) return '';
   if (s.screen === 'summary') {
-    return `<button class="btn-primary wide" data-action="startReview">${icons.play(16)}<span>Start review</span></button>`;
+    return `<button class="btn-primary wide" data-action="startReview">${icons.play(16)}<span>${tr('summary.startReview')}</span></button>`;
   }
   if (s.variation?.kind === 'preview') {
     const line = s.variation;
     return `<div class="ctl-row">
-      ${ib('prev', icons.prev(20), 'Previous line move', line.idx === 0)}
-      ${ib('next', icons.next(20), 'Next line move', line.idx === line.ucis.length)}
+      ${ib('prev', icons.prev(20), tr('reviewControls.previousLineMove'), line.idx === 0)}
+      ${ib('next', icons.next(20), tr('reviewControls.nextLineMove'), line.idx === line.ucis.length)}
       <span>${line.idx}/${line.ucis.length}</span>
-      ${ib('closePreviewLine', icons.back(20), 'Back to game position')}
+      ${ib('closePreviewLine', icons.back(20), tr('reviewControls.backToGame'))}
     </div>`;
   }
-  if (s.guess) return `<div class="ctl-row">${ib('endGuess', icons.back(20), 'Back to game position')}</div>`;
+  if (s.guess) return `<div class="ctl-row">${ib('endGuess', icons.back(20), tr('reviewControls.backToGame'))}</div>`;
   const total = totalPlies(s);
   const atStart = s.ply <= 0;
   const atEnd = s.ply >= total;
   if (isSpoilerHidden(s)) {
     return `<div class="ctl-row">
-      ${ib('first', icons.first(20), 'First move (Home)', atStart)}
-      ${ib('prev', icons.prev(20), 'Previous move (\u2190)', atStart)}
-      ${ib('next', icons.next(20), 'Next move (\u2192)', atEnd)}
-      ${ib('flip', icons.flip(20), 'Flip board (F)')}
-      <button class="btn-primary" data-action="revealSpoilerFree">${icons.eye(16)}<span>Reveal game</span></button>
-      ${ib('exitSpoilerFree', icons.close(20), 'Exit spoiler-free')}
+      ${ib('first', icons.first(20), tr('reviewControls.first'), atStart)}
+      ${ib('prev', icons.prev(20), tr('reviewControls.previous'), atStart)}
+      ${ib('next', icons.next(20), tr('reviewControls.nextMove'), atEnd)}
+      ${ib('flip', icons.flip(20), tr('reviewControls.flip'))}
+      <button class="btn-primary" data-action="revealSpoilerFree">${icons.eye(16)}<span>${tr('reviewControls.reveal')}</span></button>
+      ${ib('exitSpoilerFree', icons.close(20), tr('reviewControls.exitSpoilerFree'))}
     </div>`;
   }
   const targets = reviewTargets(s);
@@ -44,24 +44,24 @@ export function renderControls(s: AppState): string {
   let chip = '';
   if (s.filter) {
     const idx = targets.filter((p) => p <= s.ply).length;
-    const who = s.filter.color ? (s.filter.color === 'w' ? s.bundle.game.white.name : s.bundle.game.black.name) : 'both sides';
-    chip = `<div class="filter-chip"><span>${escapeHtml(filterLabel)} \u00b7 ${escapeHtml(who)} \u00b7 ${idx}/${targets.length}</span><button class="icon-btn" data-action="clearFilter" aria-label="Stop stepping through this class">${icons.close(14)}</button></div>`;
+    const who = s.filter.color ? (s.filter.color === 'w' ? s.bundle.game.white.name : s.bundle.game.black.name) : tr('reviewControls.bothSides');
+    chip = `<div class="filter-chip"><span>${escapeHtml(filterLabel)} \u00b7 ${escapeHtml(who)} \u00b7 ${idx}/${targets.length}</span><button class="icon-btn" data-action="clearFilter" aria-label="${tr('reviewControls.clearFilter')}">${icons.close(14)}</button></div>`;
   }
 
-  const label = s.filter ? `Next ${filterLabel.toLowerCase()}` : stack ? 'Next' : 'Next key move';
+  const label = s.filter ? tr('reviewControls.nextOf', { name: filterLabel }) : stack ? tr('reviewControls.next') : tr('reviewControls.nextKey');
   const primary =
     upcoming != null
-      ? `<button class="btn-primary${stack ? '' : ' wide'}" data-action="nextKey" title="Next key move (\u2193)">${escapeHtml(label)}${icons.keyNext(16)}</button>`
-      : `<button class="btn-primary${stack ? '' : ' wide'}" data-action="finish" title="Back to the summary">${icons.check(16)}<span>${stack ? 'Done' : 'Finish review'}</span></button>`;
+      ? `<button class="btn-primary${stack ? '' : ' wide'}" data-action="nextKey" title="${tr('reviewControls.nextKeyHint')}">${escapeHtml(label)}${icons.keyNext(16)}</button>`
+      : `<button class="btn-primary${stack ? '' : ' wide'}" data-action="finish" title="${tr('reviewControls.backToSummary')}">${icons.check(16)}<span>${stack ? tr('reviewControls.done') : tr('reviewControls.finish')}</span></button>`;
 
   const row = `<div class="ctl-row">
-    ${ib('first', icons.first(20), 'First move (Home)', atStart)}
-    ${ib('prev', icons.prev(20), 'Previous move (\u2190)', atStart)}
-    ${ib('next', icons.next(20), 'Next move (\u2192)', atEnd)}
-    ${ib('last', icons.last(20), 'Last move (End)', atEnd)}
+    ${ib('first', icons.first(20), tr('reviewControls.first'), atStart)}
+    ${ib('prev', icons.prev(20), tr('reviewControls.previous'), atStart)}
+    ${ib('next', icons.next(20), tr('reviewControls.nextMove'), atEnd)}
+    ${ib('last', icons.last(20), tr('reviewControls.last'), atEnd)}
     <span class="ctl-sep"></span>
-    ${ib('autoplay', s.autoplay ? icons.pause(20) : icons.play(20), s.autoplay ? 'Pause autoplay' : 'Play automatically', false, '', s.autoplay)}
-    ${ib('flip', icons.flip(20), 'Flip board (F)')}
+    ${ib('autoplay', s.autoplay ? icons.pause(20) : icons.play(20), s.autoplay ? tr('reviewControls.pause') : tr('reviewControls.play'), false, '', s.autoplay)}
+    ${ib('flip', icons.flip(20), tr('reviewControls.flip'))}
     ${stack ? primary : ''}
   </div>`;
   return `${chip}${row}${stack ? '' : primary}`;
