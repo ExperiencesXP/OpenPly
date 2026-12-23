@@ -470,3 +470,43 @@ fn a_reply_stored_without_the_new_fields_still_reads() {
         r#"{"question":"why","answer":[]}"#
     );
 }
+
+/// "As played" has one verdict per conversation, also when an alternative scores about the same but
+/// lands on the other side of a word like "worse".
+#[test]
+fn close_alternatives_share_the_verdict_on_the_move_played() {
+    let mut seen = 0;
+    for number in 1..=3 {
+        let (game, analysis, evals) = testkit::preview_game(number);
+        for persona in CoachPersona::ALL {
+            let voice = CoachVoice {
+                persona,
+                ..CoachVoice::default()
+            };
+            for note in coach_notes_with_evals(&game, &analysis, Some(&evals), voice) {
+                let ply = &analysis.plies[usize::from(note.ply) - 1];
+                testkit::walk(&note.replies, &mut |reply, _| {
+                    let text = plain(&reply.answer);
+                    if [
+                        "about the same as",
+                        "changes little",
+                        "hardly any difference",
+                    ]
+                    .iter()
+                    .any(|s| text.contains(s))
+                    {
+                        seen += 1;
+                        let people =
+                            crate::actor::Perspective::for_game(&game, CoachAddressing::You);
+                        let mover = people.of_core(ply.color);
+                        let other = people.of_core(ply.color.other());
+                        let verdict =
+                            crate::explain::outcome(&mover, &other, ply.score_after, ply.ep_after);
+                        assert!(text.contains(&verdict), "{number} {persona:?}: {text}");
+                    }
+                });
+            }
+        }
+    }
+    assert!(seen > 0);
+}

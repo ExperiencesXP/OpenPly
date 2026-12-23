@@ -1119,7 +1119,7 @@ fn competitor(key: &str) -> Option<Pool> {
         ],
         "stakes_still_level" => &[
             "Still level, so nothing is paid for yet.",
-            "The score is unchanged: roughly even.",
+            "The game is still roughly even.",
             "It is anybody's game.",
             "Still even, with {o} a little happier.",
         ],

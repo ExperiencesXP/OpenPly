@@ -243,15 +243,12 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
         assert!(pool.len() >= 3, "{persona:?} {kind:?}");
         templates.extend(pool.iter().map(|t| (persona, format!("{kind:?}"), *t)));
     }
-    for pool in crate::lines::KEYS
-        .iter()
-        .map(|k| crate::lines::pool(CoachPersona::Classic, k))
-    {
-        assert!(pool.len() >= 3);
-        templates.extend(
-            pool.iter()
-                .map(|t| (CoachPersona::Classic, "reply".to_string(), *t)),
-        );
+    for persona in CoachPersona::ALL {
+        for key in crate::lines::KEYS {
+            let pool = crate::lines::pool(persona, key);
+            assert!(pool.len() >= 3, "{persona:?} {key}");
+            templates.extend(pool.iter().map(|t| (persona, key.to_string(), *t)));
+        }
     }
     for (mover, other) in people {
         let neutral = !mover.is_you && !other.is_you;

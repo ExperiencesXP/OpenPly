@@ -99,6 +99,9 @@ const PLAN_MOVES: usize = 6;
 pub(crate) const THREAT_GAIN: i32 = 2;
 /// Expected points between the move played and another one that count as a real difference.
 const CLEAR_GAP: f64 = 0.05;
+/// Below this gap in expected points no answer speaks of a real difference: the words for the two
+/// positions can differ all the same.
+const SLIGHT_GAP: f64 = 0.10;
 /// A lead in material that makes trading pieces good advice.
 const CONVERT_POINTS: i32 = 3;
 
@@ -581,6 +584,8 @@ fn better_move(ctx: &PlyCtx, told: &mut Told, varier: &mut Varier) -> Option<Coa
     let without = explain::outcome(ctx.mover(), ctx.other(), ctx.score_after, ctx.ep_after);
     let key = if with == without {
         "if_same"
+    } else if ep - ctx.ep_after < SLIGHT_GAP {
+        "if_slight"
     } else {
         "if_change"
     };
@@ -659,7 +664,13 @@ fn other_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<CoachReply> {
     };
     let slots = Slots {
         san: Some((option.san.clone(), option.uci.clone())),
-        phrase: explain::outcome(ctx.mover(), ctx.other(), option.score, option.ep),
+        phrase: if key == "if_equal" {
+            // Two moves this close can fall on either side of a word like "worse". The word for the
+            // move played is the one the other answers use.
+            explain::outcome(ctx.mover(), ctx.other(), ctx.score_after, ctx.ep_after)
+        } else {
+            explain::outcome(ctx.mover(), ctx.other(), option.score, option.ep)
+        },
         ..ctx.actor_slots()
     };
     let line = crate::ply::san_line(&ctx.before, &option.pv, PLAN_MOVES);

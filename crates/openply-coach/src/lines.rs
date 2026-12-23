@@ -32,6 +32,7 @@ pub(crate) const KEYS: &[&str] = &[
     "look_candidate",
     "plan",
     "if_change",
+    "if_slight",
     "if_same",
     "if_better",
     "if_equal",
@@ -129,6 +130,11 @@ fn shared(key: &str) -> Pool {
             "With {san} {phrase}. After the move played, {ending}.",
             "After {san} {phrase}, while after the move played {ending}.",
             "The difference is this: with {san} {phrase}, and as played {ending}.",
+        ],
+        "if_slight" => &[
+            "{san} keeps a little more, enough that {phrase}.",
+            "It is a small step up: after {san} {phrase}.",
+            "Not a big difference, but a real one. With {san} {phrase}.",
         ],
         "if_same" => &[
             "The verdict stays the same with {san}: {phrase}. It just keeps more of the position.",
@@ -404,9 +410,9 @@ fn mentor(key: &str) -> Option<Pool> {
             "Play it through slowly: {san}, and then {pv}.",
         ],
         "if_change" => &[
-            "Then {phrase}. As the game went, {ending}, so {san} is worth understanding.",
+            "Then {phrase}. As played, {ending}, so {san} is worth understanding.",
             "{san} makes a real difference: {phrase} with it, and {ending} without it.",
-            "Picture the board after {san}: {phrase}. Compare that with the game, where {ending}.",
+            "Picture the board after {san}: {phrase}. Compare that with the move played: {ending}.",
         ],
         "threat_capture" => &[
             "There was a question to answer first: {san2} would have taken the {piece} on {sq}.",
@@ -545,7 +551,7 @@ fn tactician(key: &str) -> Option<Pool> {
         ],
         "if_change" => &[
             "Big difference! With {san} {phrase}, and as played {ending}.",
-            "Then {phrase}! {san} was the shot, because in the game {ending}.",
+            "Then {phrase}! {san} was the shot, because as played {ending}.",
             "{san}, and {phrase}! Instead {ending}.",
         ],
         "threat_capture" => &[
@@ -685,7 +691,7 @@ fn strategist(key: &str) -> Option<Pool> {
         ],
         "if_change" => &[
             "The game takes another course: with {san} {phrase}, whereas as played {ending}.",
-            "{san} leads to a different kind of position, one where {phrase}. In the game {ending}.",
+            "{san} leads to a different kind of position, one where {phrase}. As played, {ending}.",
             "Then {phrase}. The move played leads elsewhere, and there {ending}.",
         ],
         "threat_capture" => &[
@@ -826,7 +832,7 @@ fn competitor(key: &str) -> Option<Pool> {
         "if_change" => &[
             "That is the price of this move: with {san} {phrase}, and as played {ending}.",
             "With {san} {phrase}. The scoreboard after the move played: {ending}.",
-            "{san} was worth it: {phrase}, compared with a game in which {ending}.",
+            "{san} was worth it: {phrase}. As played, {ending}.",
         ],
         "threat_capture" => &[
             "There was a bill on the table: {san2}, for the {piece} on {sq}.",
