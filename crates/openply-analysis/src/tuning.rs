@@ -169,6 +169,8 @@ pub struct GradeTuning {
     pub shed_min_material: f64,
     /// ...when it loses more than this much EP.
     pub shed_min_loss_ep: f64,
+    /// ...and at least this many centipawns.
+    pub shed_min_loss_cp: f64,
     /// ...or, below `losing_below_ep`, more than this much.
     pub shed_losing_min_loss_ep: f64,
     /// `Best`: a move the engine did not pick ties when the search after it scores it at most this
@@ -239,6 +241,7 @@ impl Default for GradeTuning {
             shed_max_ep: grade::SHED_MAX_EP,
             shed_min_material: f64::from(grade::SHED_MIN_MATERIAL),
             shed_min_loss_ep: grade::SHED_MIN_LOSS_EP,
+            shed_min_loss_cp: grade::SHED_MIN_LOSS_CP,
             shed_losing_min_loss_ep: grade::SHED_LOSING_MIN_LOSS_EP,
             best_raw_tolerance_cp: 0.0,
             best_tie_root_cp: 10.0,
@@ -303,6 +306,7 @@ impl GradeTuning {
         "shed_max_ep",
         "shed_min_material",
         "shed_min_loss_ep",
+        "shed_min_loss_cp",
         "shed_losing_min_loss_ep",
         "best_raw_tolerance_cp",
         "best_tie_root_cp",
@@ -359,6 +363,7 @@ impl GradeTuning {
             "shed_max_ep" => &mut self.shed_max_ep,
             "shed_min_material" => &mut self.shed_min_material,
             "shed_min_loss_ep" => &mut self.shed_min_loss_ep,
+            "shed_min_loss_cp" => &mut self.shed_min_loss_cp,
             "shed_losing_min_loss_ep" => &mut self.shed_losing_min_loss_ep,
             "best_raw_tolerance_cp" => &mut self.best_raw_tolerance_cp,
             "best_tie_root_cp" => &mut self.best_tie_root_cp,

@@ -135,6 +135,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         ep_after,
         search_loss: None,
         material_lost: None,
+        cp_lost: None,
         ep_second_best: second.map(ep),
         sacrificed_material: 0,
         refuted_sacrifice: false,

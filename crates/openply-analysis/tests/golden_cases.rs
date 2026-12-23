@@ -62,6 +62,9 @@ struct Facts {
     /// Net pawn units shed along the refutation; absent when nobody looked.
     #[serde(default)]
     material_lost: Option<u32>,
+    /// Centipawns the move cost; absent when unknown.
+    #[serde(default)]
+    cp_lost: Option<f64>,
 }
 
 impl From<Facts> for MoveFacts {
@@ -82,6 +85,7 @@ impl From<Facts> for MoveFacts {
             ep_after: facts.ep_after,
             search_loss: None,
             material_lost: facts.material_lost,
+            cp_lost: facts.cp_lost,
             ep_second_best: facts.ep_second_best,
             sacrificed_material: facts.sacrificed_material,
             refuted_sacrifice: false,

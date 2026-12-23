@@ -518,6 +518,7 @@ pub fn grade_game_observed(
             recapture,
             capture_gain,
             material_lost,
+            cp_lost: capped_cp(score_before) - capped_cp(score_after),
             best_class,
             opponent_prev_loss: opportunity,
             missed_forced_win,
@@ -543,6 +544,8 @@ pub fn grade_game_observed(
         previous_position = Some(position);
         position = after;
     }
+
+    confirm_losses(&mut pending, context, tuning);
 
     let total_plies = u16::try_from(pending.len()).unwrap_or(u16::MAX);
     let book_plies = book.book_plies(&after_fens);
@@ -581,6 +584,7 @@ pub fn grade_game_observed(
             missed_forced_win: item.missed_forced_win,
             search_loss: Some(item.class_ep_loss),
             material_lost: item.material_lost,
+            cp_lost: Some(item.cp_lost),
             rating: match item.color {
                 Color::White => context.white_rating,
                 Color::Black => context.black_rating,
@@ -703,6 +707,8 @@ struct PendingPly {
     recapture: bool,
     capture_gain: i32,
     material_lost: Option<u32>,
+    /// Centipawns the move cost, see [`grade::MoveFacts::cp_lost`].
+    cp_lost: f64,
     best_class: Option<MoveClass>,
     opponent_prev_loss: f64,
     missed_forced_win: bool,
@@ -775,6 +781,47 @@ fn classification_loss(
         .map_or(after_search, |line| {
             grade::ep_loss(ep_best, curve(line.score))
         })
+}
+
+/// An engine score in centipawns that can be subtracted: forced mates and huge scores count as 1,500.
+fn capped_cp(score: Score) -> f64 {
+    const CAP: i32 = 1_500;
+    f64::from(match score {
+        Score::Cp(cp) => cp.clamp(-CAP, CAP),
+        Score::Mate(mate) if mate > 0 => CAP,
+        Score::Mate(_) => -CAP,
+    })
+}
+
+/// Look at each loss once more from the search after the reply (rules `openply-grading-17`).
+///
+/// When the opponent answers with the engine's own choice, the position after that reply is worth
+/// what the graded move was worth, and it was searched two plies later. The mean of both
+/// measurements scatters less around the band edges than either. Any other reply changes the value
+/// itself, and a forced mate has its own rules, so there the first measurement stands. So does
+/// the opponent's error that a Miss is judged by.
+fn confirm_losses(pending: &mut [PendingPly], context: &GradingContext, tuning: &GradeTuning) {
+    for index in 1..pending.len() {
+        let (moves, replies) = pending.split_at_mut(index);
+        let (item, reply) = (&mut moves[index - 1], &replies[0]);
+        if item.is_engine_best
+            || !reply.engine_choice
+            || item.mate_change != grade::MateChange::None
+            || reply.mate_change != grade::MateChange::None
+        {
+            continue;
+        }
+        let rating = match item.color {
+            Color::White => context.white_rating,
+            Color::Black => context.black_rating,
+        };
+        // The reply's score is the opponent's view of the position after it.
+        let later = reply.score_after.negate();
+        let loss = grade::ep_loss(item.class_ep_before, tuning.expected_points(later, rating));
+        item.class_ep_loss = f64::midpoint(item.class_ep_loss, loss);
+        let cp = capped_cp(item.score_before) - capped_cp(later);
+        item.cp_lost = f64::midpoint(item.cp_lost, cp);
+    }
 }
 
 /// Beyond this disagreement the later search wins: it saw a refutation the root search did not.
@@ -903,6 +950,7 @@ fn counterfactual_class(
         ep_after: ep_before,
         search_loss: None,
         material_lost: None,
+        cp_lost: None,
         ep_second_best,
         sacrificed_material,
         opponent_prev_loss: 0.0, // An engine choice cannot miss a gift.
@@ -1301,14 +1349,14 @@ mod tests {
         // Both 63.Ke2 and 63.h7 lose the d6 and h6 pawns, in opposite order.
         let mut game = game(&[("Ke2", "f1e2")]);
         game.initial_fen = "8/8/3P2kP/1p3p2/3r4/6P1/2pB4/5K2 w - - 1 63".into();
-        let grade = |best: &[&str]| {
+        let grade = |best: &[&str], reply: i32| {
             let saved = evals(
                 &game,
                 vec![
                     (14, vec![line("h6h7", -607, best, 14)]),
                     (
                         14,
-                        vec![line("d4d6", 640, &["d4d6", "h6h7", "g6h7", "d2c1"], 14)],
+                        vec![line("d4d6", reply, &["d4d6", "h6h7", "g6h7", "d2c1"], 14)],
                     ),
                 ],
             );
@@ -1319,11 +1367,37 @@ mod tests {
             (ply.class, ply.overridden_band)
         };
         let best = ["h6h7", "g6h7", "f1e2", "h7g6", "d2f4", "d4d6", "f4d2"];
-        assert_eq!(grade(&best), (MoveClass::Excellent, None));
+        assert_eq!(grade(&best, 680), (MoveClass::Excellent, None));
         let penalty = (MoveClass::Mistake, Some(MoveClass::Excellent));
-        assert_eq!(grade(&best[..5]), penalty, "only one pawn lost so far");
-        assert_eq!(grade(&best[..1]), penalty, "no reply");
-        assert_eq!(grade(&[]), penalty, "no best continuation");
+        assert_eq!(grade(&best[..5], 680), penalty, "only one pawn lost so far");
+        assert_eq!(grade(&best[..1], 680), penalty, "no reply");
+        assert_eq!(grade(&[], 680), penalty, "no best continuation");
+        // The pawns were lost anyway: the score hardly moves.
+        assert_eq!(grade(&best[..5], 640), (MoveClass::Excellent, None));
+    }
+
+    #[test]
+    fn an_engine_reply_measures_the_loss_a_second_time() {
+        // 1.a3 loses 90 cp in the search after it. After 1...e5 the next search says how much is left.
+        let grade = |reply: &str, later: i32| {
+            let game = game(&[("a3", "a2a3"), ("e5", "e7e5")]);
+            let evals = evals(
+                &game,
+                vec![
+                    (18, vec![line("e2e4", 0, &["e2e4"], 18)]),
+                    (18, vec![line(reply, 90, &[reply], 18)]),
+                    (18, vec![line("e2e4", later, &["e2e4"], 18)]),
+                ],
+            );
+            let analysis = grade_game(&game, &evals, &context(), &options(), 0).unwrap();
+            analysis.plies[0].ep_loss
+        };
+        let first = grade("d7d5", -90);
+        assert_eq!(grade("d7d5", 200), first, "another reply changes the value");
+        assert!((grade("e7e5", -90) - first).abs() < 1e-12, "both agree");
+        assert!((grade("e7e5", 0) - first / 2.0).abs() < 1e-12);
+        assert!((grade("e7e5", 200) - first / 2.0).abs() < 1e-12, "no gain");
+        assert!(grade("e7e5", -200) > first);
     }
 
     #[test]
@@ -2079,6 +2153,7 @@ mod tests {
                 recapture: false,
                 capture_gain: 0,
                 material_lost: None,
+                cp_lost: 0.0,
                 best_class: None,
                 opponent_prev_loss: 0.0,
                 missed_forced_win: false,

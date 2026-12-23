@@ -330,6 +330,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             ep_after: ply.ep_after,
             search_loss: None,
             material_lost: None,
+            cp_lost: None,
             ep_second_best: None,
             sacrificed_material: 0,
             refuted_sacrifice: false,
