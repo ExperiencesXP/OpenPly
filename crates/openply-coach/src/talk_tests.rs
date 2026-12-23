@@ -168,7 +168,7 @@ fn set_phrases(persona: CoachPersona) -> HashSet<String> {
 fn a_forty_move_game_does_not_repeat_itself() {
     let mut report = String::new();
     let mut games: Vec<(Game, GameAnalysis, Option<GameEvals>)> = (1..=3)
-        .map(|number| testkit::preview_game(number))
+        .map(testkit::preview_game)
         .map(|(game, analysis, evals)| (game, analysis, Some(evals)))
         .collect();
     let (game, analysis) = long_game();
@@ -501,7 +501,7 @@ fn close_alternatives_share_the_verdict_on_the_move_played() {
                         let mover = people.of_core(ply.color);
                         let other = people.of_core(ply.color.other());
                         let verdict =
-                            crate::explain::outcome(&mover, &other, ply.score_after, ply.ep_after);
+                            crate::explain::outcome(mover, other, ply.score_after, ply.ep_after);
                         assert!(text.contains(&verdict), "{number} {persona:?}: {text}");
                     }
                 });

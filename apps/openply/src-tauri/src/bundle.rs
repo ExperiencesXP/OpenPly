@@ -279,6 +279,21 @@ mod tests {
         assert_eq!(line_keys, vec!["pv", "pv_san", "score", "uci"]);
     }
 
+    /// The talk travels with every review, so it has to stay a small part of it.
+    #[test]
+    fn the_conversations_take_less_than_a_third_of_the_bundle() {
+        let (game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        let mut bundle = build_bundle(&game, &analysis, Some(&evals));
+        let whole = serde_json::to_string(&bundle).unwrap().len();
+        bundle.talk.clear();
+        for note in &mut bundle.coach {
+            note.replies.clear();
+        }
+        let without = serde_json::to_string(&bundle).unwrap().len();
+        assert!(whole * 2 < without * 3, "{whole} bytes against {without}");
+    }
+
     #[test]
     fn the_bundle_principles_have_the_shape_the_ui_type_declares() {
         let (game, evals) = testing::analysed_fixture();
