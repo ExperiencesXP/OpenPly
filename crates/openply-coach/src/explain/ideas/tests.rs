@@ -239,7 +239,15 @@ fn book_name_cannot_leak_backwards() {
     game.opening.as_mut().unwrap().name = "Later position".to_owned();
     let a = analysis_for(&game, &[Script::new(1, Book, 0.5, 0.5)]);
     let perspective = crate::actor::Perspective::for_game(&game, crate::CoachAddressing::You);
-    let first = crate::ply::context(&game, &a.plies[0], 0, None, &perspective).unwrap();
+    let first = crate::ply::context(
+        &game,
+        &a.plies[0],
+        0,
+        None,
+        &perspective,
+        crate::CoachVoice::default(),
+    )
+    .unwrap();
     assert_ne!(first.opening, "Later position");
 }
 

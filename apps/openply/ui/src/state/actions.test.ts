@@ -728,6 +728,15 @@ describe('Controller navigation scheduling', () => {
     const callsBefore = getBundle.mock.calls.length;
     await ctl.updateSettings({ coach_addressing: 'colors' });
     expect(getBundle.mock.calls.length).toBeGreaterThan(callsBefore);
+
+    // So does a different coach, but saving the same one again does not.
+    for (const patch of [{ coach_persona: 'mentor' }, { coach_detail: 'brief' }] as const) {
+      getBundle.mockClear();
+      await ctl.updateSettings(patch);
+      expect(getBundle).toHaveBeenCalledTimes(1);
+      await ctl.updateSettings(patch);
+      expect(getBundle).toHaveBeenCalledTimes(1);
+    }
   });
 });
 

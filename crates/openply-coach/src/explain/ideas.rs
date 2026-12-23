@@ -80,16 +80,30 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
             list.retain(|v| v.concept == "sacrifice" || v.rank >= 95);
         }
     }
+    // On a good move a personality leads with the kind of idea it cares about. An error keeps its
+    // order: what it cost comes first for everyone.
+    let taste = |v: &Candidate| {
+        if ctx.class.is_positive() && ctx.class != MoveClass::Brilliant && v.rank < 90 {
+            // A doubled or isolated pawn is no way to introduce a good move.
+            let weak = v.concept == "structure" && is_weak_pawn(ctx.after.board(), ctx.to);
+            if weak {
+                0
+            } else {
+                ctx.voice.persona.taste(v.concept)
+            }
+        } else {
+            0
+        }
+    };
     // Avoid re-teaching an incidental theme on consecutive moves.
     list.sort_by_key(|v| {
-        std::cmp::Reverse(
-            v.rank
-                .saturating_sub(if Some(v.concept) == recent && v.rank < 70 {
-                    10
-                } else {
-                    0
-                }),
-        )
+        std::cmp::Reverse((v.rank + taste(v)).saturating_sub(
+            if Some(v.concept) == recent && v.rank < 70 {
+                10
+            } else {
+                0
+            },
+        ))
     });
     list
 }

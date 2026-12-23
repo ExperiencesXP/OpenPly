@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use openply_coach::CoachAddressing;
+use openply_coach::{CoachAddressing, CoachDetail, CoachPersona, CoachVoice};
 use openply_core::archive::Archive;
 use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::{Pass, default_passes};
@@ -25,6 +25,8 @@ pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
 pub const KEY_COACH_ADDRESSING: &str = "coach_addressing";
+pub const KEY_COACH_PERSONA: &str = "coach.persona";
+pub const KEY_COACH_DETAIL: &str = "coach.detail";
 pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
 pub const KEY_VOICE: &str = "voice";
 pub const KEY_VOICE_SKIP_BETTER: &str = "voice.skip_better";
@@ -271,6 +273,12 @@ pub struct Settings {
     /// How the coach refers to the two players ("you", "colors", "names").
     #[serde(default)]
     pub coach_addressing: CoachAddressing,
+    /// Who the coach is (`coach.persona`).
+    #[serde(default)]
+    pub coach_persona: CoachPersona,
+    /// How much the coach says (`coach.detail`).
+    #[serde(default)]
+    pub coach_detail: CoachDetail,
     /// Whether marking White/Black as yourself saves to the archive or only lasts for the session.
     #[serde(default)]
     pub game_owner_scope: GameOwnerScope,
@@ -388,6 +396,8 @@ impl Default for Settings {
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
             coach_addressing: CoachAddressing::You,
+            coach_persona: CoachPersona::default(),
+            coach_detail: CoachDetail::default(),
             game_owner_scope: GameOwnerScope::Archive,
             voice: false,
             voice_skip_better: false,
@@ -439,6 +449,8 @@ impl std::fmt::Debug for Settings {
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
             .field("coach_addressing", &self.coach_addressing)
+            .field("coach_persona", &self.coach_persona)
+            .field("coach_detail", &self.coach_detail)
             .field("game_owner_scope", &self.game_owner_scope)
             .field("voice", &self.voice)
             .field("voice_skip_better", &self.voice_skip_better)
@@ -517,6 +529,12 @@ impl Settings {
         }
         if let Some(value) = read(archive, KEY_COACH_ADDRESSING) {
             settings.coach_addressing = value;
+        }
+        if let Some(value) = read(archive, KEY_COACH_PERSONA) {
+            settings.coach_persona = value;
+        }
+        if let Some(value) = read(archive, KEY_COACH_DETAIL) {
+            settings.coach_detail = value;
         }
         if let Some(value) = read(archive, KEY_GAME_OWNER_SCOPE) {
             settings.game_owner_scope = value;
@@ -619,6 +637,8 @@ impl Settings {
                 KEY_COACH_ADDRESSING,
                 serde_json::to_value(self.coach_addressing)?,
             ),
+            (KEY_COACH_PERSONA, serde_json::to_value(self.coach_persona)?),
+            (KEY_COACH_DETAIL, serde_json::to_value(self.coach_detail)?),
             (
                 KEY_GAME_OWNER_SCOPE,
                 serde_json::to_value(self.game_owner_scope)?,
@@ -848,6 +868,15 @@ fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 impl Settings {
+    /// The coach the notes and the summary speak with.
+    pub fn coach_voice(&self) -> CoachVoice {
+        CoachVoice {
+            addressing: self.coach_addressing,
+            persona: self.coach_persona,
+            detail: self.coach_detail,
+        }
+    }
+
     /// Whether the optional conversational coach is configured to contact a model (default off).
     pub fn coach_ai_provider(&self) -> CoachAiProvider {
         self.coach_ai_provider.unwrap_or_default()
@@ -1035,6 +1064,8 @@ mod tests {
             "eval_bar_location",
             "coach_avatar",
             "coach_addressing",
+            "coach_persona",
+            "coach_detail",
             "game_owner_scope",
             "voice",
             "voice_skip_better",
@@ -1048,6 +1079,8 @@ mod tests {
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
         assert_eq!(json["coach_addressing"], "you");
+        assert_eq!(json["coach_persona"], "classic");
+        assert_eq!(json["coach_detail"], "normal");
         assert_eq!(json["game_owner_scope"], "archive");
         assert_eq!(json["class_labels"], serde_json::json!({}));
     }
@@ -1094,6 +1127,8 @@ mod tests {
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
             coach_addressing: CoachAddressing::Names,
+            coach_persona: CoachPersona::Strategist,
+            coach_detail: CoachDetail::Detailed,
             game_owner_scope: GameOwnerScope::Session,
             voice: true,
             voice_skip_better: true,

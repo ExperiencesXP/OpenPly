@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_coach::{CoachNote, coach_notes_with_addressing};
+use openply_coach::{CoachNote, coach_notes_with_voice};
 use openply_core::archive::{Archive, GameQuery, GameSort, mark_pgn_local_only};
 use openply_core::{
     Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId, GameOrigin,
@@ -714,7 +714,7 @@ pub fn grade_coach_move(
         analysis.plies.first().cloned().ok_or_else(|| {
             AppError::Grading("practice coach grading returned no ply".to_string())
         })?;
-    let note = coach_notes_with_addressing(&game, &analysis, settings.coach_addressing)
+    let note = coach_notes_with_voice(&game, &analysis, settings.coach_voice())
         .into_iter()
         .next();
     let best_uci = ply

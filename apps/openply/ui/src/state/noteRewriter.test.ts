@@ -85,6 +85,25 @@ describe('rewritten notes', () => {
     expect(coachChat.mock.calls.map(([request]) => request.ply)).toEqual([last]);
   });
 
+  it('keeps each personality its own rewrite, also where the built-in note reads the same', async () => {
+    const { store, coachChat, at, ply, card } = await setup(ON);
+    const as = (coach_persona: ReviewSettings['coach_persona']) => at(ply, { settings: { ...store.state.settings, coach_persona } });
+    vi.useFakeTimers();
+    coachChat.mockResolvedValueOnce(answer('Classic words.')).mockResolvedValueOnce(answer('Mentor words.'));
+    as('classic');
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS + 50);
+    expect(card()).toContain('Classic words.');
+    as('mentor');
+    expect(card()).not.toContain('Classic words.');
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS + 50);
+    expect(card()).toContain('Mentor words.');
+    as('classic');
+    expect(card()).toContain('Classic words.');
+    expect(card()).not.toContain('Mentor words.');
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
+    expect(coachChat).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves the built-in note alone when the answer fails or does not check out', async () => {
     const { coachChat, at, ply, card } = await setup(ON);
     coachChat.mockRejectedValue(new Error('Coach AI: the rewritten note names a move that does not check out.'));

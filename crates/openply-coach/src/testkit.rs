@@ -375,6 +375,10 @@ pub(crate) fn note_text(note: &CoachNote) -> String {
     text.push_str(&plain(&note.why));
     text.push_str(&plain(&note.better));
     text.push_str(&plain(&note.time));
+    text.push_str(&plain(&note.aside));
+    for reply in &note.replies {
+        text.push_str(&plain(&reply.answer));
+    }
     for row in &note.deeper {
         text.push_str(&plain(row));
     }

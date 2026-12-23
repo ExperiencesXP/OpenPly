@@ -300,12 +300,25 @@ export interface CoachNote {
   arrows: Arrow[];
   buttons: VisualButton[];
   retry_available: boolean;
+  /** What this move means for the game so far, and the facts this coach points out. */
+  aside?: Span[];
+  /** Two or three questions the reader can ask back, with their answers. */
+  replies?: CoachReply[];
+}
+
+export type CoachQuestion = 'why' | 'look_for' | 'plan';
+export interface CoachReply {
+  question: CoachQuestion;
+  answer: Span[];
 }
 
 /* ---------------------------------------------------------------- settings */
 
 export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
 export type CoachAddressing = 'you' | 'colors' | 'names';
+export const COACH_PERSONAS = ['classic', 'mentor', 'tactician', 'strategist', 'competitor'] as const;
+export type CoachPersona = (typeof COACH_PERSONAS)[number];
+export type CoachDetail = 'brief' | 'normal' | 'detailed';
 export type GameOwnerScope = 'archive' | 'session';
 export type OwnerSide = 'white' | 'black' | 'both' | 'neither';
 export type EvalBarLocation = 'auto' | 'left' | 'right';
@@ -330,6 +343,10 @@ export interface ReviewSettings {
   coach_avatar: boolean;
   /** How the coach refers to the two players ("you", "colors", "names"). */
   coach_addressing?: CoachAddressing;
+  /** Who the coach is (`coach.persona` in the archive). */
+  coach_persona?: CoachPersona;
+  /** How much the coach says (`coach.detail` in the archive). */
+  coach_detail?: CoachDetail;
   /** Whether marking White/Black as yourself saves to the archive or lasts only for this review. */
   game_owner_scope?: GameOwnerScope;
   voice: boolean;
@@ -458,6 +475,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   eval_bar_location: 'auto',
   coach_avatar: true,
   coach_addressing: 'you',
+  coach_persona: 'classic',
+  coach_detail: 'normal',
   game_owner_scope: 'archive',
   voice: false,
   voice_skip_better: false,

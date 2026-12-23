@@ -28,6 +28,7 @@ pub use skills::{CoachSkill, coach_skills};
 
 use std::collections::BTreeMap;
 
+use crate::persona::CoachPersona;
 use openply_analysis::winprob::expected_points;
 use openply_core::{Line, PlyAnalysis, Score};
 use serde::{Deserialize, Serialize};
@@ -537,10 +538,36 @@ Use FACTS for concrete claims. Never invent scores, rankings, moves, history, st
 Write moves in SAN in double brackets like [[Nf3]]. Write squares in plain words like "the e4 square".
 Keep answers to six sentences unless asked for more. Answer in the language of the question."#;
 
-/// How the coach speaks. Every prompt takes its tone from here and nowhere else, so a choice of
-/// coach personality only has to change this function.
-pub fn tone_instruction() -> &'static str {
-    "Speak as a calm, encouraging coach talking to the player. Be specific and plain. Never insult the player, and never criticise a move that FACTS grades as good."
+/// A personality's voice followed by the limits every personality shares.
+macro_rules! tone {
+    ($voice:literal) => {
+        concat!(
+            $voice,
+            " Be specific and plain. Never insult the player, and never criticise a move that FACTS grades as good."
+        )
+    };
+}
+
+/// How the coach speaks. Every prompt takes its tone from here and nowhere else. A personality
+/// chooses the voice and what to bring up first; the rules on facts and moves are never its concern.
+pub fn tone_instruction(persona: CoachPersona) -> &'static str {
+    match persona {
+        CoachPersona::Classic => {
+            tone!("Speak as a calm, encouraging coach talking to the player.")
+        }
+        CoachPersona::Mentor => tone!(
+            "Speak as a patient, warm mentor talking to the player. Turn an error into a question the player can ask next time, and leave engine scores out unless asked."
+        ),
+        CoachPersona::Tactician => tone!(
+            "Speak as a lively, direct tactics coach talking to the player, in short sentences. An exclamation mark is welcome now and then. Bring up checks, captures and threats first where FACTS shows them."
+        ),
+        CoachPersona::Strategist => tone!(
+            "Speak as a calm, thoughtful strategist talking to the player. Bring up pawn structure, piece activity and plans first where FACTS supports them, and leave engine scores out unless asked."
+        ),
+        CoachPersona::Competitor => tone!(
+            "Speak as a practical, results-minded coach talking to the player. Bring up material, winning chances and the clock first where FACTS gives them."
+        ),
+    }
 }
 
 const GAME_RULES: &str = r#"FACTS describes one whole reviewed game: every move with its grade, the key moments with the engine's best move, accuracy and the coach's summary. The question is about the game as a whole, not about one position. Explain what decided it with chess ideas, and refer to its key moments.
@@ -564,11 +591,11 @@ fn truncate_chars(text: &str, limit: usize) -> String {
     out
 }
 
-/// The system prompt for `context`: the rules, the guidance of each of its [`coach_skills`], and
+/// The system prompt for `context` in the voice of `persona`: the rules, the guidance of each of its [`coach_skills`], and
 /// the facts as JSON.
-pub fn system_prompt(context: &GroundingContext) -> String {
+pub fn system_prompt(context: &GroundingContext, persona: CoachPersona) -> String {
     let facts = serde_json::to_string_pretty(context).unwrap_or_else(|_| "{}".to_string());
-    let mut rules = vec![RULES, tone_instruction()];
+    let mut rules = vec![RULES, tone_instruction(persona)];
     match context {
         GroundingContext::Position(position) => {
             rules.push(POSITION_RULES);
@@ -587,12 +614,13 @@ pub fn system_prompt(context: &GroundingContext) -> String {
 /// [`MAX_HISTORY_TURNS`] turns (each cut to [`MAX_TURN_CHARS`]) and the new question.
 pub fn assemble_messages(
     context: &GroundingContext,
+    persona: CoachPersona,
     history: &[ChatTurn],
     question: &str,
 ) -> Vec<ChatMessage> {
     let mut messages = vec![ChatMessage {
         role: "system".to_string(),
-        content: system_prompt(context),
+        content: system_prompt(context, persona),
     }];
     let start = history.len().saturating_sub(MAX_HISTORY_TURNS);
     for turn in &history[start..] {
@@ -1317,7 +1345,7 @@ mod tests {
         let mut facts = PositionFacts::from_engine(&fen, &[]).unwrap();
         facts.game = Some(game);
         let context = GroundingContext::Position(Box::new(facts.clone()));
-        let prompt = system_prompt(&context);
+        let prompt = system_prompt(&context, CoachPersona::Classic);
         assert!(prompt.contains("FACTS.game describes the whole game"));
         assert!(prompt.contains("9... b5 (blunder)"));
 
@@ -1339,7 +1367,7 @@ mod tests {
     fn a_whole_game_answer_places_moves_by_number_and_never_guesses_a_moment() {
         let (_, game) = opera_game_facts();
         let context = GroundingContext::Game(Box::new(game.clone()));
-        let prompt = system_prompt(&context);
+        let prompt = system_prompt(&context, CoachPersona::Classic);
         assert!(prompt.contains("\"scope\": \"game\""), "{prompt}");
         assert!(prompt.contains("one whole reviewed game"));
         assert!(!prompt.contains("Teach from the position"));
@@ -1373,7 +1401,10 @@ mod tests {
                 solved_by_user: false,
             })
         );
-        let prompt = system_prompt(&GroundingContext::Position(Box::new(facts.clone())));
+        let prompt = system_prompt(
+            &GroundingContext::Position(Box::new(facts.clone())),
+            CoachPersona::Classic,
+        );
         assert!(prompt.contains("just finished FACTS.exercise"));
         let reply = validate_reply("[[Nf3]] prepares, and later [[Ne5]] lands.", Some(&facts));
         assert_eq!(
@@ -1387,16 +1418,73 @@ mod tests {
         assert_eq!(none.exercise, None);
     }
 
-    #[test]
-    fn every_prompt_takes_its_tone_from_one_place() {
+    /// The system prompt of every kind of request, for one personality.
+    fn every_prompt(persona: CoachPersona) -> Vec<String> {
         let (_, game) = opera_game_facts();
-        for context in [
+        let archive = GroundingContext::Archive(ArchiveFacts {
+            games_considered: 1,
+            games_analysed: 1,
+            summary: Vec::new(),
+            established_claims: Vec::new(),
+            principles: Vec::new(),
+            game_briefs: Vec::new(),
+        });
+        let exercise = start_facts().with_exercise(&["g1f3".to_string()], true);
+        assert!(exercise.exercise.is_some());
+        let mut prompts: Vec<String> = [
             GroundingContext::Position(Box::new(start_facts())),
+            GroundingContext::Position(Box::new(exercise)),
             GroundingContext::Game(Box::new(game)),
-        ] {
-            assert_eq!(
-                system_prompt(&context).matches(tone_instruction()).count(),
-                1
+            archive,
+        ]
+        .iter()
+        .map(|context| {
+            assemble_messages(context, persona, &[], "q")[0]
+                .content
+                .clone()
+        })
+        .collect();
+        let rewrite = rewrite_messages(&noted_facts(), persona, None).unwrap();
+        prompts.push(rewrite[0].content.clone());
+        prompts
+    }
+
+    #[test]
+    fn a_personality_changes_the_tone_of_every_prompt_and_nothing_else() {
+        let classic = every_prompt(CoachPersona::Classic);
+        for persona in CoachPersona::ALL {
+            let tone = tone_instruction(persona);
+            for (prompt, classic) in every_prompt(persona).iter().zip(&classic) {
+                for other in CoachPersona::ALL {
+                    assert_eq!(
+                        prompt.matches(tone_instruction(other)).count(),
+                        usize::from(other == persona),
+                        "{persona:?} prompt, {other:?} tone"
+                    );
+                }
+                assert!(prompt.contains(RULES), "{persona:?}");
+                // The rest, every grounding and move rule included, is the same for all.
+                assert_eq!(
+                    prompt.replace(tone, ""),
+                    classic.replace(tone_instruction(CoachPersona::Classic), ""),
+                    "{persona:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_tone_keeps_the_limits_and_classic_keeps_its_words() {
+        assert_eq!(
+            tone_instruction(CoachPersona::Classic),
+            "Speak as a calm, encouraging coach talking to the player. Be specific and plain. Never insult the player, and never criticise a move that FACTS grades as good."
+        );
+        for persona in CoachPersona::ALL {
+            assert!(
+                tone_instruction(persona).ends_with(
+                    " Be specific and plain. Never insult the player, and never criticise a move that FACTS grades as good."
+                ),
+                "{persona:?}"
             );
         }
     }
@@ -1417,12 +1505,12 @@ mod tests {
     #[test]
     fn a_rewrite_is_asked_for_only_when_there_is_a_note() {
         let facts = noted_facts();
-        let messages = rewrite_messages(&facts, Some("German")).unwrap();
+        let messages = rewrite_messages(&facts, CoachPersona::Classic, Some("German")).unwrap();
         assert_eq!(messages.len(), 2);
         assert!(messages[1].content.contains("b5, which is graded blunder"));
         assert!(messages[1].content.contains("Write in German."));
         assert!(messages[1].content.ends_with("h6 was better, or a6."));
-        assert!(rewrite_messages(&start_facts(), None).is_none());
+        assert!(rewrite_messages(&start_facts(), CoachPersona::Classic, None).is_none());
     }
 
     #[test]
@@ -1530,7 +1618,10 @@ mod tests {
                 ("d4".into(), MoveCheck::Engine)
             ]
         );
-        let prompt = system_prompt(&GroundingContext::Position(Box::new(facts)));
+        let prompt = system_prompt(
+            &GroundingContext::Position(Box::new(facts)),
+            CoachPersona::Classic,
+        );
         for cue in [
             "McConnell Defense",
             "+1.25",
@@ -1597,7 +1688,12 @@ mod tests {
                 content: "x".repeat(MAX_TURN_CHARS + 50),
             },
         ];
-        let messages = assemble_messages(&context, &history, "  Why is e4 best?  ");
+        let messages = assemble_messages(
+            &context,
+            CoachPersona::Classic,
+            &history,
+            "  Why is e4 best?  ",
+        );
         assert_eq!(messages.len(), 4);
         assert_eq!(messages[0].role, "system");
         assert!(messages[0].content.contains("Teach from the position"));
@@ -1608,8 +1704,8 @@ mod tests {
         assert_eq!(messages[2].content.chars().count(), MAX_TURN_CHARS + 1);
         assert_eq!(messages[3].content, "Why is e4 best?");
         assert_eq!(
-            assemble_messages(&context, &history, "q"),
-            assemble_messages(&context, &history, "q"),
+            assemble_messages(&context, CoachPersona::Classic, &history, "q"),
+            assemble_messages(&context, CoachPersona::Classic, &history, "q"),
             "deterministic"
         );
     }
@@ -1620,7 +1716,7 @@ mod tests {
             let context =
                 GroundingContext::Position(Box::new(PositionFacts::from_engine(fen, &[]).unwrap()));
             let loaded = coach_skills(&context);
-            let prompt = system_prompt(&context);
+            let prompt = system_prompt(&context, CoachPersona::Classic);
             for skill in [
                 CoachSkill::OpeningTheory,
                 CoachSkill::MiddlegamePlans,
@@ -1664,7 +1760,7 @@ mod tests {
                 content: format!("turn {i}"),
             })
             .collect();
-        let messages = assemble_messages(&context, &history, "q");
+        let messages = assemble_messages(&context, CoachPersona::Classic, &history, "q");
         assert_eq!(messages.len(), 1 + MAX_HISTORY_TURNS + 1);
         assert_eq!(messages[1].content, "turn 12");
     }
@@ -1686,7 +1782,7 @@ mod tests {
             principles: Vec::new(),
             game_briefs: Vec::new(),
         });
-        let prompt = system_prompt(&context);
+        let prompt = system_prompt(&context, CoachPersona::Classic);
         assert!(prompt.contains("whole archive"));
         assert!(prompt.contains("Answer ONLY from the FACTS"));
         assert!(!prompt.contains(POSITION_RULES));

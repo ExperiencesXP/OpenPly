@@ -12,6 +12,9 @@
 //!   together, in ply order, from the whole analysis.
 //! * **Specific.** Every sentence that can name a piece or a square does, from the engine's PV and
 //!   from [`motifs`]. Generic filler is the fallback, not the default.
+//! * **True under every voice.** A [`CoachPersona`] changes which facts come first and how they are
+//!   phrased; [`CoachDetail`] changes how many are said. Neither changes a claim, and no
+//!   personality insults the player.
 //! * **Never punishing for good moves.** Positive classes are praised or described, never
 //!   criticised; only the error classes carry loss wording.
 //!
@@ -32,13 +35,20 @@ mod helpers;
 mod lesson;
 mod mate;
 mod mate_patterns;
+mod persona;
 mod ply;
+mod replies;
+mod story;
 mod summary;
 
 pub use actor::CoachAddressing;
+pub use persona::{CoachDetail, CoachPersona, CoachVoice};
+pub use replies::{CoachQuestion, CoachReply};
 
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod voice_tests;
 
 use openply_core::{Game, GameAnalysis, MoveClass};
 use serde::{Deserialize, Serialize};
@@ -126,29 +136,46 @@ pub struct CoachNote {
     pub missed: Vec<Span>,
     /// Time clause when relevant.
     pub time: Vec<Span>,
+    /// What the coach adds beside the reason: how this move relates to earlier ones, or a board fact
+    /// this personality looks at. Shown as its own paragraph; only makes sense within the game.
+    #[serde(default)]
+    pub aside: Vec<Span>,
     /// Collapsed "deeper" rows: threats, plan, piece activity, concepts.
     pub deeper: Vec<Vec<Span>>,
     pub arrows: Vec<Arrow>,
     pub buttons: Vec<VisualButton>,
     pub retry_available: bool,
+    /// Two or three questions the reader can ask back, with their answers. Empty when fewer fit.
+    #[serde(default)]
+    pub replies: Vec<CoachReply>,
 }
 
-/// One-sentence summary of the game for the top of the summary screen.
+/// Summary of the game for the top of the summary screen, in the Classic voice.
 ///
-/// The sentence covers who was better and when, where the game turned (the largest expected-points
+/// The first sentence covers who was better and when, where the game turned (the largest expected-points
 /// swing, preferring a key move) and how it ended. Termination wording follows the stored
-/// `Game::termination` string; a draw and an unfinished game get their own phrasing.
+/// `Game::termination` string; a draw and an unfinished game get their own phrasing. A second sentence names
+/// one thing that stood out, such as a comeback or a repeated error, when there is one.
 pub fn game_summary_line(game: &Game, analysis: &GameAnalysis) -> Vec<Span> {
     game_summary_line_with_addressing(game, analysis, CoachAddressing::You)
 }
 
-/// One-sentence summary of the game using the requested player-addressing style.
+/// The game summary using the requested player-addressing style.
 pub fn game_summary_line_with_addressing(
     game: &Game,
     analysis: &GameAnalysis,
     addressing: CoachAddressing,
 ) -> Vec<Span> {
     summary::summary_line(game, analysis, addressing)
+}
+
+/// The game summary in the requested voice.
+pub fn game_summary_line_with_voice(
+    game: &Game,
+    analysis: &GameAnalysis,
+    voice: CoachVoice,
+) -> Vec<Span> {
+    summary::summary_line(game, analysis, voice)
 }
 
 /// Coach notes for every ply. Deterministic: the same inputs always give the same text. Template
@@ -182,7 +209,17 @@ pub fn coach_notes_with_addressing(
     analysis: &GameAnalysis,
     addressing: CoachAddressing,
 ) -> Vec<CoachNote> {
-    let perspective = actor::Perspective::for_game(game, addressing);
+    coach_notes_with_voice(game, analysis, addressing.into())
+}
+
+/// Coach notes for every ply in the requested voice: addressing, personality and length.
+pub fn coach_notes_with_voice(
+    game: &Game,
+    analysis: &GameAnalysis,
+    voice: CoachVoice,
+) -> Vec<CoachNote> {
+    let perspective = actor::Perspective::for_game(game, voice.addressing);
+    let story = story::Story::new(game, analysis);
     let mut varier = copy::Varier::default();
     analysis
         .plies
@@ -195,8 +232,11 @@ pub fn coach_notes_with_addressing(
                 index,
                 analysis.plies.get(index + 1),
                 &perspective,
+                voice,
             ) {
-                Some(context) => ply::build(&context, &mut varier),
+                Some(context) => ply::build(&context, &mut varier, |has_time_clause, varier| {
+                    story.sentence(index, &context, has_time_clause, varier)
+                }),
                 None => fallback_note(ply),
             }
         })
@@ -225,10 +265,12 @@ fn fallback_note(ply: &openply_core::PlyAnalysis) -> CoachNote {
         better: Vec::new(),
         missed: Vec::new(),
         time: Vec::new(),
+        aside: Vec::new(),
         deeper: Vec::new(),
         arrows: Vec::new(),
         buttons: Vec::new(),
         retry_available: false,
+        replies: Vec::new(),
     }
 }
 

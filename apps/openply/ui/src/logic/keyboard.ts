@@ -51,6 +51,8 @@ export function keyToAction(e: KeyLike): KeyAction | null {
   if (isTextEntry(e.target)) return null;
   // Space toggles a focused pause checkbox even when the Review shortcuts are active.
   if (e.target?.type === 'checkbox' && (e.key === ' ' || e.key === 'Spacebar')) return null;
+  // Arrows and Space pick another option while a radio button has focus.
+  if (e.target?.type === 'radio' && (e.key.startsWith('Arrow') || e.key === ' ')) return null;
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   switch (e.key) {
     case 'ArrowLeft':

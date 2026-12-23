@@ -2810,8 +2810,8 @@ export class Controller {
         this.store.set({ settings: { ...sent, ...saved } });
       }
       if (
-        patch.coach_addressing !== undefined &&
-        patch.coach_addressing !== before.coach_addressing &&
+        (['coach_addressing', 'coach_persona', 'coach_detail'] as const)
+          .some((key) => patch[key] !== undefined && patch[key] !== before[key]) &&
         this.s.bundle &&
         this.s.gameId
       ) {

@@ -2,6 +2,7 @@ import { t as tr } from '../i18n';
 import { DEFAULT_CLASS_LABELS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
+import { coachPersonaPicker } from './coach';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -57,6 +58,8 @@ export function boardCoachSection(st: ReviewSettings): string {
     ...st,
     coach_addressing: st.coach_addressing ?? 'you',
     game_owner_scope: st.game_owner_scope ?? 'archive',
+    coach_persona: st.coach_persona ?? 'classic',
+    coach_detail: st.coach_detail ?? 'normal',
   };
   return `<section>
     <h3>${tr('settings.boardAndCoach')}</h3>
@@ -80,6 +83,12 @@ export function boardCoachSection(st: ReviewSettings): string {
       { value: 'right', label: tr('settings.right') },
     ], tr('settings.evalBarLocation')), tr('settings.autoRightOfTheBoard'))}
     ${toggle(norm, 'coach_avatar', tr('settings.coachAvatar'))}
+    ${row(tr('coachVoice.personality'), coachPersonaPicker(norm.coach_persona!), tr('coachVoice.personalityHelp'))}
+    ${row(tr('coachVoice.detail'), seg(norm, 'coach_detail', [
+      { value: 'brief', label: tr('coachVoice.brief'), title: tr('coachVoice.briefHelp') },
+      { value: 'normal', label: tr('coachVoice.normal'), title: tr('coachVoice.normalHelp') },
+      { value: 'detailed', label: tr('coachVoice.detailed'), title: tr('coachVoice.detailedHelp') },
+    ], tr('coachVoice.detail')), tr('coachVoice.detailHelp'))}
     ${row(tr('settings.coachRefersToPlayersAs'), seg(norm, 'coach_addressing', [
       { value: 'you', label: tr('settings.you') },
       { value: 'colors', label: tr('settings.whiteBlack') },
@@ -200,7 +209,10 @@ export function handleSettingsAction(ctl: Controller, el: HTMLElement, root: Par
     }
     case 'set': {
       const key = d['key'] as keyof ReviewSettings;
+      const radio = el.matches('input[type="radio"]:focus') ? `input[data-key="${key}"][data-value="${d['value']}"]` : '';
       void ctl.updateSettings({ [key]: d['value'] as ArrowMode } as Partial<ReviewSettings>);
+      // The drawer is rebuilt on every change: keep keyboard focus on the chosen option.
+      if (radio) queueMicrotask(() => root.querySelector<HTMLElement>(radio)?.focus({ preventScroll: true }));
       return true;
     }
     case 'toggleSetting': {

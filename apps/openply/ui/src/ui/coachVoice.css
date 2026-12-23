@@ -1,0 +1,41 @@
+/* The coach's look back at the game, the questions it answers, and the personality picker. */
+.coach-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.coach-actions .coach-replies {
+  flex: none;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+/* The stacked card is a line or two high: make room while an answer is open. */
+.app[data-layout='stack'] .coach:has(.coach-answer) {
+  flex: none;
+  height: calc(var(--coach-h) + 72px);
+}
+.coach-body .coach-answer {
+  margin-top: 8px;
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--border);
+}
+.persona-list {
+  display: grid;
+  width: 100%;
+  gap: var(--sp-3);
+}
+.persona-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+.persona-list input {
+  flex: none;
+  margin-top: 4px;
+  accent-color: var(--primary);
+}
+.persona-list q {
+  color: var(--text);
+}

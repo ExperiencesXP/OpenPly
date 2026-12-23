@@ -19,7 +19,7 @@ import {
   trainingKey,
 } from '../state/selectors';
 import type { AppState, CloudGrade } from '../state/store';
-import type { CoachNote, PlyAnalysis } from '../data/types';
+import { COACH_PERSONAS, type CoachNote, type CoachPersona, type CoachQuestion, type PlyAnalysis, type ReviewSettings } from '../data/types';
 import { classLabel, coachSummaryHtml, resolveClassTokens, spansToHtml } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { formatRoute } from '../logic/router';
@@ -31,6 +31,7 @@ import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
 import './brilliant.css';
+import './coachVoice.css';
 
 /** One quiet line after the coach's sentences: how hard the position was, from the stored engine lines. */
 export function renderDifficulty(d: MoveDifficulty): string {
@@ -40,6 +41,29 @@ export function renderDifficulty(d: MoveDifficulty): string {
 
 const btn = (action: string, icon: string, label: string, extra = '', title = '') =>
   `<button class="chip-btn" data-action="${action}" ${extra} ${title ? `title="${escapeHtml(title)}"` : ''}>${icon}<span>${escapeHtml(label)}</span></button>`;
+
+/** Settings: one radio per personality, with what it notices and a line in its own words. */
+export function coachPersonaPicker(current: CoachPersona): string {
+  return `<div class="persona-list" role="radiogroup" aria-label="${escapeHtml(tr('coachVoice.personality'))}">${COACH_PERSONAS.map((id) => `<label>
+      <input type="radio" name="coach_persona" data-action="set" data-key="coach_persona" data-value="${id}" ${id === current ? 'checked' : ''}>
+      <span class="set-text"><span class="set-label">${escapeHtml(tr(`coachVoice.${id}.name`))}</span><span class="set-hint">${escapeHtml(tr(`coachVoice.${id}.description`))}</span><q class="set-hint">${escapeHtml(tr(`coachVoice.${id}.preview`))}</q></span>
+    </label>`).join('')}</div>`;
+}
+
+/**
+ * What the reader can ask back. The answers come with the note, from the stored analysis: opening
+ * one never starts a search. `CoachCard` owns which one is open.
+ */
+function renderReplies(note: CoachNote, settings: ReviewSettings, open: CoachQuestion | null): { questions: string; answer: string } {
+  if (!note.replies?.length) return { questions: '', answer: '' };
+  const shown = note.replies.find((r) => r.question === open);
+  const buttons = note.replies.map((r) =>
+    `<button class="chip-btn" data-coach-reply="${r.question}" aria-expanded="${r === shown}"><span>${escapeHtml(tr(`coachVoice.ask.${r.question}`))}</span></button>`).join('');
+  return {
+    questions: `<div class="coach-replies" role="group" aria-label="${escapeHtml(tr('coachVoice.askTheCoach'))}">${buttons}</div>`,
+    answer: shown ? `<p class="coach-answer">${spansToHtml(shown.answer, note.class, settings)}</p>` : '',
+  };
+}
 
 function evalChip(s: AppState): string {
   const score = displayedScore(s);
@@ -114,7 +138,7 @@ function repertoireCallout(s: AppState, canAnalyse: boolean): string {
     ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${s.savingRepertoireReply ? 'Saving…' : 'Add reply to repertoire'}</button>` : ''}</div>`;
 }
 
-export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false): { html: string; key: string } {
+export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false, openReply: CoachQuestion | null = null): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
   if (s.variation?.kind === 'preview') {
     const line = s.variation;
@@ -173,7 +197,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
   }
   // Lichess cloud grades arrive before the first local pass: render them as the full coach card.
   const cloudGrade = !s.explore && !s.guess ? cloudGradeAt(s, s.ply) : null;
-  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse, false);
+  if (cloudGrade?.note) return renderNote(s, cloudGrade.analysis, cloudGrade.note, cloudGrade, canAnalyse, false, openReply);
   if (cloudGrade && !s.variation) {
     const p = cloudGrade.analysis;
     return shell(s, p.class,
@@ -307,14 +331,14 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     );
   }
 
-  return renderNote(s, p, note, null, canAnalyse, canTrain);
+  return renderNote(s, p, note, null, canAnalyse, canTrain, openReply);
 }
 
 /**
  * The coach's card for one graded move. `cloud` is set for a provisional Lichess cloud grade: the
  * same card, tagged as pending, without the pieces that need the local engine's stored lines.
  */
-function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean, canTrain: boolean): { html: string; key: string } {
+function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGrade | null, canAnalyse: boolean, canTrain: boolean, openReply: CoachQuestion | null): { html: string; key: string } {
   const bundle = s.bundle!;
   const local = !cloud;
   // The badge is the shortest way to "Why this grade?" (it toggles the same card). A cloud grade
@@ -368,6 +392,11 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   }
   if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (rich.footer) parts.push(rich.footer);
+  if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
+  // The stacked card has room for a line or two of text: ask from its scrolling footer instead.
+  const stacked = s.layout.mode === 'stack';
+  const replies = renderReplies(note, s.settings, openReply);
+  parts.push(stacked ? replies.answer : replies.questions + replies.answer);
   if (local && p.best_uci && p.best_uci !== p.uci && plyPosition(s)) {
     const reply = plyPosition(s, p.ply + 1);
     const line = reply?.lines[0];
@@ -419,10 +448,11 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   // A cloud grade has no stored analysis to build a drill from.
   const handoff = local ? trainHandoff(s, p, canTrain) : '';
   // The stacked footer is one scrolling row: lead with the handoff so it is never off-screen.
-  if (handoff) acts.splice(s.layout.mode === 'stack' ? 0 : acts.length, 0, handoff);
+  if (handoff) acts.splice(stacked ? 0 : acts.length, 0, handoff);
   for (const [i, b] of note.buttons.entries()) {
     acts.push(btn('visual', b.action === 'show_idea' ? icons.bulb(14) : icons.crosshair(14), b.label, `data-index="${i}"`));
   }
+  if (stacked) acts.splice(handoff ? 1 : 0, 0, replies.questions);
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'));
   acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
@@ -432,16 +462,36 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}` : ''}`, principle);
 }
 
+const replyKey = (s: AppState): string => `${s.gameId}|${s.ply}`;
+
 /** Coach card host: swaps the markup when it changes and cross-fades when the note changes. */
 export class CoachCard {
   private lastHtml = '';
   private lastKey = '';
   private stamp = 0;
+  /** The question the reader opened, for one move of one game. */
+  private reply: { at: string; question: CoachQuestion } | null = null;
+  private last: Parameters<CoachCard['update']> | null = null;
 
-  constructor(private readonly el: HTMLElement) {}
+  constructor(private readonly el: HTMLElement) {
+    el.addEventListener('click', (e) => {
+      const question = (e.target as HTMLElement).closest<HTMLElement>('[data-coach-reply]')?.dataset['coachReply'] as CoachQuestion | undefined;
+      if (!question || !this.last) return;
+      const at = replyKey(this.last[0]);
+      const open = this.reply?.at === at && this.reply.question === question;
+      this.reply = open ? null : { at, question };
+      const row = this.el.querySelector('.coach-actions')?.scrollLeft ?? 0;
+      this.update(...this.last);
+      this.el.querySelector('.coach-actions')?.scrollTo({ left: row });
+      this.el.querySelector<HTMLElement>(`[data-coach-reply="${question}"]`)?.focus({ preventScroll: true });
+      this.el.querySelector('.coach-answer')?.scrollIntoView({ block: 'nearest' });
+    });
+  }
 
   update(s: AppState, canAnalyse: boolean, canLookupCloud: boolean, canTrain: boolean): void {
-    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud, canTrain);
+    this.last = [s, canAnalyse, canLookupCloud, canTrain];
+    if (this.reply && this.reply.at !== replyKey(s)) this.reply = null;
+    const { html, key } = renderCoach(s, canAnalyse, canLookupCloud, canTrain, this.reply?.question ?? null);
     const regraded = s.changed.stamp !== this.stamp && s.changed.plies.includes(s.ply);
     this.stamp = s.changed.stamp;
     if (html === this.lastHtml && !regraded) return;
