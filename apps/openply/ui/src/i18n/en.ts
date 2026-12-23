@@ -212,7 +212,7 @@ export const en = {
   'coachAi.found': { "one": "Ollama is running with {count} model. Choose it to turn Coach AI on:", "other": "Ollama is running with {count} models. Choose one to turn Coach AI on:" },
   'coachAi.foundEmpty': "Ollama is running but has no models yet. Download one, for example with {command}, then look again.",
   'coachAi.foundModels': { "one": "Found {count} model. Pin the ones each Ask Coach box should offer.", "other": "Found {count} models. Pin the ones each Ask Coach box should offer." },
-  'coachAi.intro': "An opt-in chat (“Ask Coach”) in Review, a game’s summary, the Analysis board, Insights and finished Train exercises. The model uses chess theory to explain positions, opening book moves and engine lines. Its interpretations can be wrong. OpenPly checks its moves and makes engine lines clickable. It never replaces the built-in coach.",
+  'coachAi.intro': "An opt-in chat (“Ask Coach”) in Review, a game’s summary, the Analysis board, Insights and finished Train exercises. The model uses chess theory to explain positions, opening book moves and engine lines. Its interpretations can be wrong. OpenPly checks its moves and makes engine lines clickable. The built-in coach works without it.",
   'coachAi.isDefault': "{model} is the default model.",
   'coachAi.key': "API key",
   'coachAi.keyCleared': "API key cleared.",

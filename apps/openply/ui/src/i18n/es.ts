@@ -212,7 +212,7 @@ export const es = {
   'coachAi.found': { "one": "Ollama está en marcha con {count} modelo. Elígelo para activar Coach AI:", "other": "Ollama está en marcha con {count} modelos. Elige uno para activar Coach AI:" },
   'coachAi.foundEmpty': "Ollama está en marcha, pero aún no tiene modelos. Descarga uno, por ejemplo con {command}, y vuelve a buscar.",
   'coachAi.foundModels': { "one": "Se encontró {count} modelo. Fija los que deba ofrecer cada chat del entrenador.", "other": "Se encontraron {count} modelos. Fija los que deba ofrecer cada chat del entrenador." },
-  'coachAi.intro': "Un chat opcional («Pregunta al entrenador») en Revisión, el resumen de cada partida, el tablero de análisis, Estadísticas y los ejercicios terminados de Entrenar. El modelo usa teoría ajedrecística para explicar posiciones, jugadas de libro y líneas del motor. Sus interpretaciones pueden ser erróneas. OpenPly comprueba sus jugadas y permite hacer clic en las líneas del motor. Nunca sustituye al entrenador integrado.",
+  'coachAi.intro': "Un chat opcional («Pregunta al entrenador») en Revisión, el resumen de cada partida, el tablero de análisis, Estadísticas y los ejercicios terminados de Entrenar. El modelo usa teoría ajedrecística para explicar posiciones, jugadas de libro y líneas del motor. Sus interpretaciones pueden ser erróneas. OpenPly comprueba sus jugadas y permite hacer clic en las líneas del motor. El entrenador integrado funciona sin él.",
   'coachAi.isDefault': "{model} es el modelo predeterminado.",
   'coachAi.key': "Clave API",
   'coachAi.keyCleared': "Clave API borrada.",

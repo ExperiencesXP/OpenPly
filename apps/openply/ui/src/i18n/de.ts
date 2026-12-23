@@ -212,7 +212,7 @@ export const de = {
   'coachAi.found': { "one": "Ollama läuft mit {count} Modell. Wähle es, um Coach AI einzuschalten:", "other": "Ollama läuft mit {count} Modellen. Wähle eines, um Coach AI einzuschalten:" },
   'coachAi.foundEmpty': "Ollama läuft, hat aber noch keine Modelle. Lade eines herunter, zum Beispiel mit {command}, und suche dann erneut.",
   'coachAi.foundModels': { "one": "{count} Modell gefunden. Hefte die an, die jeder Coach-Chat anbieten soll.", "other": "{count} Modelle gefunden. Hefte die an, die jeder Coach-Chat anbieten soll." },
-  'coachAi.intro': "Ein optionaler Chat („Coach fragen“) im Rückblick, in der Zusammenfassung einer Partie, auf dem Analysebrett, in der Statistik und nach beendeten Übungen im Training. Das Modell erklärt Stellungen, Buchzüge und Engine-Varianten mit Schachtheorie. Seine Deutungen können falsch sein. OpenPly prüft seine Züge und macht Engine-Varianten anklickbar. Der eingebaute Coach wird nie ersetzt.",
+  'coachAi.intro': "Ein optionaler Chat („Coach fragen“) im Rückblick, in der Zusammenfassung einer Partie, auf dem Analysebrett, in der Statistik und nach beendeten Übungen im Training. Das Modell erklärt Stellungen, Buchzüge und Engine-Varianten mit Schachtheorie. Seine Deutungen können falsch sein. OpenPly prüft seine Züge und macht Engine-Varianten anklickbar. Der eingebaute Coach funktioniert auch ohne ihn.",
   'coachAi.isDefault': "{model} ist das Standardmodell.",
   'coachAi.key': "API-Schlüssel",
   'coachAi.keyCleared': "API-Schlüssel gelöscht.",
