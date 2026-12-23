@@ -4,6 +4,7 @@ import type {
   ClaimFamily,
   ClaimKind,
   ClaimStatus,
+  FocusItem,
   GameBrief,
   InsightsFilterWire,
   InsightsReport,
@@ -12,6 +13,7 @@ import type {
   PrincipleTrend,
 } from '../data/insightsTypes';
 import type { Color, Speed } from '../data/types';
+import type { InsightsViewName } from './router';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
 import { formatNumber, t as tr } from '../i18n';
@@ -231,6 +233,85 @@ export function claimCounts(claims: Claim[]): Record<ClaimFilter, number> {
   const out: Record<ClaimFilter, number> = { all: 0, weakness: 0, strength: 0, resolved: 0 };
   for (const c of claims) for (const f of Object.keys(out) as ClaimFilter[]) if (matchesClaimFilter(c, f)) out[f] += 1;
   return out;
+}
+
+/** The Overview shows at most this many priorities. */
+export const MAX_PRIORITIES = 3;
+
+export const priorities = (r: Pick<InsightsReport, 'focus'>): FocusItem[] => r.focus.slice(0, MAX_PRIORITIES);
+
+/** The view a finding belongs to. Errors made on a low clock or in a hurry sit with the clock. */
+export function claimView(c: Pick<Claim, 'id' | 'family'>): Exclude<InsightsViewName, 'overview'> {
+  switch (c.family) {
+    case 'openings':
+      return 'openings';
+    case 'time':
+    case 'conversion':
+      return 'time';
+    case 'splits':
+    case 'trends':
+      return 'progress';
+    case 'errors':
+      return /^errors:(pressure|rushed):/.test(c.id) ? 'time' : 'tactics';
+    default:
+      return 'tactics';
+  }
+}
+
+/** The findings one view lists: its own, without the priorities the Overview already shows. */
+export function viewClaims(r: Pick<InsightsReport, 'claims' | 'focus'>, view: InsightsViewName): Claim[] {
+  const shown = new Set(priorities(r).map((f) => f.claim_id));
+  return r.claims.filter((c) => !shown.has(c.id) && claimView(c) === view);
+}
+
+/** Average accuracy of the last 20 analysed games against the 20 before, or null without both. */
+export function accuracyChange(s: Pick<InsightsReport['summary'], 'recent_accuracy' | 'previous_accuracy'>): { trend: 'up' | 'down' | 'level'; points: number } | null {
+  if (s.recent_accuracy == null || s.previous_accuracy == null) return null;
+  const points = s.recent_accuracy - s.previous_accuracy;
+  return { trend: Math.abs(points) < 0.05 ? 'level' : points > 0 ? 'up' : 'down', points };
+}
+
+/* ---------------------------------------------------------- games behind a chart */
+
+const OUTCOME_ORDER = { loss: 0, draw: 1, win: 2 } as const;
+
+/** The same fixed UTC offset the report counted with, so a slice lists the games it counted. */
+function hourKey(t: number, tzOffsetMin: number): string {
+  const h = new Date(t - tzOffsetMin * 60_000).getUTCHours();
+  return h < 6 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
+}
+
+/** Games of one slice (a colour, speed, time of day or platform), losses first, then newest. */
+export function splitGames(r: Pick<InsightsReport, 'games' | 'filter'>, dimension: string, key: string, limit = 5): string[] {
+  const matches = (g: GameBrief): boolean => {
+    switch (dimension) {
+      case 'color':
+        return g.color === key;
+      case 'speed':
+        return g.speed === key;
+      case 'hour':
+        return g.started_at != null && hourKey(g.started_at, r.filter.tz_offset_min ?? 0) === key;
+      case 'platform':
+        // The report names a platform (`chess.com`); a game id starts with its code (`chesscom:`).
+        return g.id.startsWith(`${key.toLowerCase().replace(/[^a-z]/g, '')}:`);
+      default:
+        return false;
+    }
+  };
+  return Object.values(r.games)
+    .filter((g) => g.outcome != null && matches(g))
+    .sort((a, b) => OUTCOME_ORDER[a.outcome!] - OUTCOME_ORDER[b.outcome!] || (b.started_at ?? 0) - (a.started_at ?? 0))
+    .slice(0, limit)
+    .map((g) => g.id);
+}
+
+/** The analysed games with the lowest accuracy, for charts whose rows carry no games of their own. */
+export function leastAccurateGames(r: Pick<InsightsReport, 'games'>, limit = 5): string[] {
+  return Object.values(r.games)
+    .filter((g) => g.accuracy != null)
+    .sort((a, b) => a.accuracy! - b.accuracy! || (b.started_at ?? 0) - (a.started_at ?? 0))
+    .slice(0, limit)
+    .map((g) => g.id);
 }
 
 /* --------------------------------------------------------------------- openings */
