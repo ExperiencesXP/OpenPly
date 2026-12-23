@@ -10,6 +10,7 @@ import type {
   Arrow,
   CoachAddressing,
   CoachNote,
+  CoachReply,
   Game,
   GameAnalysis,
   MoveClass,
@@ -637,7 +638,26 @@ function noteFor(
     arrows,
     buttons,
     retry_available: retry,
+    replies: repliesFor(p, pos, replySpan),
   };
+}
+
+/** The questions the reader can ask back; the real coach words them per personality. */
+function repliesFor(p: PlyAnalysis, pos: PlyPosition, reply: Span | null): CoachReply[] {
+  if (p.class === 'book' || p.class === 'forced') return [];
+  const percent = (ep: number) => `${Math.round(ep * 100)}%`;
+  const line = pos.lines[0];
+  const out: CoachReply[] = [
+    { question: 'why', answer: [t(`Winning chances: ${percent(p.ep_before)} before the move, ${percent(p.ep_after)} after it.`)] },
+  ];
+  if (reply) out.push({ question: 'look_for', answer: [t('The reply to prepare for is '), reply, t('.')] });
+  if (line && line.pv_san.length > 1) {
+    out.push({
+      question: 'plan',
+      answer: [t('The plan starts with '), mv(line.pv_san[0]!, line.uci), t(`. The engine's line continues ${line.pv_san.slice(1, 6).join(' ')}.`)],
+    });
+  }
+  return out.length > 1 ? out : [];
 }
 
 /** One sentence on how the game unfolded (summary row 1). */
