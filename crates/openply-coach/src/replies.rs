@@ -141,7 +141,7 @@ const LOOK_MATE: &[&str] = &[
 
 const LOOK_OWN_MATE: &[&str] = &[
     "Look at every check before anything else. {san} starts a forced mate.",
-    "With the king exposed, go through the forcing moves first. {san} is the one that mates by force.",
+    "Go through the forcing moves first. {san} is the one that mates by force.",
     "Checks first, then captures. {san} leads to mate by force.",
     "Ask whether the king can still escape. After {san} it cannot, with best play.",
 ];

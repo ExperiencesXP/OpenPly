@@ -281,6 +281,21 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
                 assert!(!text.contains(bad), "{bad}: {text}");
             }
             let lower = text.to_lowercase();
+            // Nothing in the stored analysis says these, so no fixed phrase may either.
+            for claim in [
+                "nothing drops",
+                "nothing falls",
+                "no single",
+                "harmless",
+                "exposed",
+                "without protection",
+                "no support",
+                "sharper",
+                "livelier",
+                "quieter",
+            ] {
+                assert!(!lower.contains(claim), "unsupported claim: {text}");
+            }
             for word in lower.split(|c: char| !c.is_ascii_alphabetic()) {
                 assert!(
                     ![
