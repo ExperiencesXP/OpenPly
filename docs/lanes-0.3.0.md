@@ -31,7 +31,7 @@ a schema upgrade, and the Insights chart fixes.
    `cargo fmt`, Clippy with `-D warnings` and the workspace tests. For UI lanes, attach before and
    after screenshots at 1280x860 and 390x750. State what you did not run.
 
-## Lane A: move grading
+## Lane A: move grading (merged)
 
 **Owns:** `crates/openply-analysis`, `tools/openply-parity`, `spec/grading`, `docs/grading-*`.
 
