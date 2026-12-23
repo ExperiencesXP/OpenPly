@@ -6,7 +6,7 @@ import { Chess, type Square } from 'chess.js';
 import { needsPromotion } from '../../../logic/retry';
 import { legalDests } from '../../../data/chessutil';
 import { moveSquares, type PlayedPuzzleMove, type PuzzleSolveState, type SolveFeedback } from '../../../logic/puzzles';
-import { badgeLayer, boardBadge } from '../../boardBadge';
+import { BadgeLayer } from '../../boardBadge';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { boardAnimation } from '../../motion';
@@ -27,7 +27,7 @@ export class PuzzleBoard {
   private cg: Api;
   private overlay: BoardOverlay;
   private fit: BoardFit;
-  private badge = badgeLayer();
+  private badge = new BadgeLayer();
   private active = false;
   private currentFen = '';
   private pendingPromotion: { from: string; to: string; color: 'w' | 'b' } | null = null;
@@ -42,7 +42,7 @@ export class PuzzleBoard {
     this.promoEl = root.querySelector('.puzzle-promo') as HTMLElement;
     const host = root.querySelector('.puzzle-cg') as HTMLElement;
     this.cg = Chessground(host, {
-      events: { insert: ({ container }) => container.appendChild(this.badge) },
+      events: { insert: ({ container }) => container.appendChild(this.badge.el) },
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
@@ -115,7 +115,7 @@ export class PuzzleBoard {
     this.root.classList.toggle('is-correct', feedback === 'correct');
     this.root.classList.toggle('is-wrong', feedback === 'wrong');
     const badge = step?.cls && lastMove && this.showClass() ? { square: lastMove.to, cls: step.cls } : null;
-    this.badge.innerHTML = boardBadge(badge, orientation === 'white' ? 'w' : 'b');
+    this.badge.show(badge, orientation === 'white' ? 'w' : 'b', fen);
     const config: Config = {
       fen,
       orientation,

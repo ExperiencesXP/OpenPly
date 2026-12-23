@@ -21,7 +21,7 @@ import {
 import type { AppState, CloudGrade } from '../state/store';
 import { COACH_PERSONAS, type CoachNote, type CoachPersona, type CoachQuestion, type PlyAnalysis, type ReviewSettings } from '../data/types';
 import { classLabel, coachSummaryHtml, resolveClassTokens, spansToHtml } from './format';
-import { classBadge, escapeHtml, icons } from './icons';
+import { classBadge, escapeHtml, icons, trickyBadge } from './icons';
 import { formatRoute } from '../logic/router';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
@@ -378,7 +378,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
     const samples = s.trickySamples[`${fenAtPly(s, p.ply)}|${tricky.refutationUci}`] ?? [];
     const evidence = samples.map(({ source, missed, total }) =>
       ` ${source} players missed it ${Math.round(100 * missed / total)}% of the time (${missed}/${total}).`).join('');
-    parts.push(`<p class="tricky-line"><span class="tricky-badge" aria-hidden="true">!?</span><span><b>Tricky</b> — only <span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span> ${held}.${outcome} The next-best reply cost ${Math.round(tricky.trapGap * 100)} percentage points of expected score.${evidence}</span></p>`);
+    parts.push(`<p class="tricky-line"><span class="tricky-ico" aria-hidden="true">${trickyBadge(18)}</span><span><b>Tricky</b> — only <span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span> ${held}.${outcome} The next-best reply cost ${Math.round(tricky.trapGap * 100)} percentage points of expected score.${evidence}</span></p>`);
   }
   // An opt-in rewrite from the user's model takes the place of these sentences once it has checked out.
   const rich = local ? richNote(s) : { body: '', footer: '' };

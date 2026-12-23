@@ -146,7 +146,7 @@ describe('Controller navigation scheduling', () => {
     expect(source.openingExplorer).not.toHaveBeenCalled();
     const board = boardModel(store.state);
     expect(board.badge).toMatchObject({ cls: 'inaccuracy', tricky: true });
-    expect(boardBadge(board.badge, board.orientation)).toContain('tricky-badge');
+    expect(boardBadge(board.badge, board.orientation)).toContain('badge-tricky');
     const { html } = renderCoach(store.state, false, false);
     expect(html).toContain('Tricky');
     expect(html).toContain('…e6');

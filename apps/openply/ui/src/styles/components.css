@@ -1436,26 +1436,12 @@
   font-weight: var(--fw-semibold);
 }
 
-/* Tricky is a second marker alongside the move's grade. */
-.tricky-badge {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: 1.55em;
-  height: 1.45em;
-  border-radius: 0.45em;
-  background: var(--c-tricky);
-  color: white;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-bold);
-  line-height: 1;
-}
-.board-badge .tricky-badge {
+/* Tricky is a second marker beside the move's class; on the board it tucks in behind it. */
+.board-badge .badge-tricky {
   position: absolute;
-  right: 88%;
   top: 0;
-  font-size: clamp(var(--fs-2xs), calc(var(--board) / 42), 16px);
-  box-shadow: 0 0 0 1px white;
+  right: 92%;
+  z-index: -1;
 }
 .tricky-line {
   display: flex;

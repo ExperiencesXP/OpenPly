@@ -6,15 +6,15 @@ import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
 import { classLabel } from './format';
-import { classBadge, escapeHtml, icons } from './icons';
+import { classBadge, escapeHtml, icons, trickyBadge } from './icons';
 import { scrollBehavior } from './motion';
 
-function trickyBadge(s: AppState, p: PlyAnalysis): string {
+function trickyMark(s: AppState, p: PlyAnalysis, size: number): string {
   const tricky = trickyAt(s, p);
   if (!tricky) return '';
   const outcome = tricky.found == null ? '' : tricky.found ? ' (found)' : ' (missed)';
   const title = `Tricky — only good reply was ${tricky.refutationSan}${outcome}`;
-  return `<span class="tricky-badge" title="${escapeHtml(title)}">!?</span>`;
+  return trickyBadge(size, title);
 }
 
 function timeCell(s: AppState, p: PlyAnalysis): string {
@@ -83,7 +83,7 @@ function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
   const graded = engine || cloud;
   const hl = graded && stops.has(p.ply) ? ' is-key' : '';
   const tp = engine && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
-  const rk = engine ? trickyBadge(s, p) : '';
+  const rk = engine ? trickyMark(s, p, 16) : '';
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${moveLabel(s, p, { graded, cloud, delta: true })}`;
   return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ' title="Graded from the Lichess cloud; the local analysis will confirm it"' : ''}>
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${graded ? missedCell(s, p) : ''}${tp}${rk} ${timeCell(s, p)}</button>`;
@@ -186,7 +186,7 @@ export class MoveStrip {
         .map((p) => {
           const graded = !spoiler && isGraded(s, p.ply);
           const engine = hasEngineAnalysis(s.bundle!);
-          const rk = graded && engine ? trickyBadge(s, p) : '';
+          const rk = graded && engine ? trickyMark(s, p, 14) : '';
           const label = moveLabel(s, p, { graded, cloud: graded && !engine, delta: false });
           const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
           const missed = graded &&

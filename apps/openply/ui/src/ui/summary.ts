@@ -28,7 +28,7 @@ import { ClockStrip, EvalGraph } from './charts';
 import { classLabel, coachSummaryHtml, fmtAcc } from './format';
 import { analysisRev } from '../logic/refine';
 import { hasEngineAnalysis } from '../logic/unanalysed';
-import { classBadge, escapeHtml, icons } from './icons';
+import { classBadge, escapeHtml, icons, trickyBadge } from './icons';
 import { renderPrinciplesPanel } from './principles';
 import { conversionMoments, levelComparison, type ConversionMoment, type LevelComparison } from '../logic/personal';
 import { reviewProgressSummary } from '../logic/reviewProgress';
@@ -116,7 +116,7 @@ function classTable(s: AppState): string {
     const w = cls === 'tricky' ? tricky.w : counts.w[cls];
     const b = cls === 'tricky' ? tricky.b : counts.b[cls];
     const label = cls === 'tricky' ? 'Tricky' : escapeHtml(classLabel(s.settings, cls));
-    const badge = cls === 'tricky' ? '<span class="tricky-badge" title="Also counted in its original class">!?</span>' : classBadge(cls, 22);
+    const badge = cls === 'tricky' ? trickyBadge(22, 'Tricky, also counted in its original class') : classBadge(cls, 22);
     const dim = w + b === 0 ? ' is-zero' : '';
     const cellBtn = (n: number, c: Color) =>
       n > 0
