@@ -30,6 +30,16 @@ export interface BuiltInReply {
   about?: { san: string; uci: string; ply: number } | null;
   /** Not about a move of the reader's own, so the question must not say "I" (see `fromSeat`). */
   other?: boolean;
+  /** The question's own words, for answers built in the interface (Insights and Analysis). */
+  ask?: string;
+  /** What the answer is about on a screen without moves, such as one finding of the report. */
+  subject?: string;
+  /** The facts the answer was built from. Once they differ, the answer is out of date. */
+  basis?: string;
+  /** Games the answer names. */
+  games?: { id: string; label: string }[];
+  /** The finding a training session can start from. */
+  train?: string;
 }
 
 export interface CoachChatMessage {
@@ -46,6 +56,8 @@ export interface CoachChatMessage {
   builtIn?: { reply: BuiltInReply; cls: MoveClass };
   /** Games an archive answer names (assistant only). */
   games?: { id: string; label: string }[];
+  /** Why a built-in answer no longer holds. It stays readable, but nothing builds on it. */
+  stale?: string;
 }
 
 /** What the coach has done so far for the pending question. */
@@ -146,7 +158,7 @@ export function coachAiProviderLabel(settings: ReviewSettings, model?: string | 
  * other than `now` say so, or the model would read "this move" as the one on the board.
  */
 export function chatHistory(state: CoachChatState, now: CoachAbout | null = null): CoachChatTurn[] {
-  return state.messages.map((m) => ({
+  return state.messages.filter((m) => !m.stale).map((m) => ({
     role: m.role,
     content: m.role === 'user' && m.about && m.about.key !== now?.key ? `(About ${m.about.label}) ${m.text}` : m.text,
     ...(m.builtIn ? { built_in: true } : {}),
@@ -187,6 +199,7 @@ export function fromSeat(
 
 /** What an offered question says, or null when this version has no words for it. */
 export function builtInQuestion(reply: BuiltInReply): string | null {
+  if (reply.ask) return reply.ask;
   const other = `coachVoice.askOther.${reply.question}`;
   const key = reply.other && Object.hasOwn(en, other) ? other : `coachVoice.ask.${reply.question}`;
   if (!Object.hasOwn(en, key)) return null;
@@ -207,7 +220,7 @@ export const MAX_OFFERS = 3;
  * asked yet. No question is offered twice while its answer is in the conversation.
  */
 export function builtInOffers(messages: CoachChatMessage[], replies: BuiltInReply[], key: string): BuiltInReply[] {
-  const told = messages.flatMap((m) => (m.role === 'assistant' && m.builtIn && m.about?.key === key ? [m.builtIn.reply] : [])).reverse();
+  const told = messages.flatMap((m) => (m.role === 'assistant' && m.builtIn && !m.stale && m.about?.key === key ? [m.builtIn.reply] : [])).reverse();
   const id = (r: BuiltInReply) => JSON.stringify([builtInQuestion(r), plain(r.answer)]);
   const asked = new Set(told.map(id));
   const out: BuiltInReply[] = [];
@@ -241,6 +254,22 @@ export function tellBuiltIn(state: CoachChatState, reply: BuiltInReply, answer: 
       ...pending,
     ]),
   };
+}
+
+/**
+ * The conversation with the built-in answers marked that no longer hold: `why` says what changed
+ * since, or null while an answer still stands. An answer being read is never taken away.
+ */
+export function markStale(state: CoachChatState, why: (reply: BuiltInReply, about: CoachAbout) => string | null): CoachChatState {
+  let changed = false;
+  const messages = state.messages.map((m) => {
+    if (!m.builtIn || !m.about) return m;
+    const stale = why(m.builtIn.reply, m.about) ?? undefined;
+    if (stale === m.stale) return m;
+    changed = true;
+    return { ...m, stale };
+  });
+  return changed ? { ...state, messages } : state;
 }
 
 /** Fold one progress event into the pending question; anything after the answer is ignored. */
@@ -358,7 +387,8 @@ export type CoachAction =
   | { kind: 'retry' | 'train'; ply: number; label: string }
   | { kind: 'again' }
   | { kind: 'goto'; ply: number; label: string }
-  | { kind: 'game'; gameId: string; ply?: number | null; label?: string };
+  | { kind: 'game'; gameId: string; ply?: number | null; label?: string }
+  | { kind: 'train-claim'; claimId: string };
 
 /** The first engine line in an answer, ready to be shown on the board. */
 export function lineActions(message: CoachChatMessage): CoachAction[] {

@@ -68,7 +68,7 @@ export function messageHtml(m: CoachChatMessage, msgIndex: number, chips: boolea
   const meta = [whoHtml(m), about].filter(Boolean).join(' ');
   const warn = m.illegal?.length
     ? `<p class="cc-warn" role="note">${icons.warn(12)} ${escapeHtml(tn('coachChat.illegalCount', m.illegal.length))}</p>`
-    : '';
+    : m.stale ? `<p class="cc-warn" role="note">${icons.info(12)} ${escapeHtml(m.stale)}</p>` : '';
   return `<li class="cc-msg is-coach">${meta ? `<div class="cc-meta">${meta}</div>` : ''}<p>${body}</p>${warn}</li>`;
 }
 
@@ -79,6 +79,7 @@ const ACTION_ICON: Record<CoachAction['kind'], (size?: number) => string> = {
   again: icons.retry,
   game: icons.next,
   goto: icons.next,
+  'train-claim': icons.next,
 };
 
 function actionText(a: CoachAction): string {
@@ -88,6 +89,7 @@ function actionText(a: CoachAction): string {
     case 'train': return tr('coachChat.act.train', { move: a.label });
     case 'again': return tr('coachChat.act.again');
     case 'goto': return tr('coachChat.aboutGo', { what: a.label });
+    case 'train-claim': return tr('insights.trainThis');
     case 'game': return a.label ? tr('coachChat.act.gameNamed', { game: a.label }) : tr('coachChat.act.game');
   }
 }
