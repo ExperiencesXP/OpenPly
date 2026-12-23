@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyTotals, resetTrainingResults, type TrainingResult } from '../../data/trainingResults';
 import type { WoodpeckerSet } from '../../data/puzzleTypes';
 import { mountBlunderShield } from './blunder-shield/view';
 import { mountWoodpecker } from './woodpecker/view';
@@ -53,6 +54,7 @@ function setup(source: object, mount = mountBlunderShield) {
 }
 
 beforeEach(() => {
+  resetTrainingResults();
   vi.useFakeTimers();
   vi.spyOn(Math, 'random').mockReturnValue(0);
 });
@@ -93,6 +95,31 @@ describe('Blunder Shield', () => {
     dispose();
     expect(vi.getTimerCount()).toBe(0);
     expect(board.dispose).toHaveBeenCalledTimes(4);
+  });
+
+  it('saves each answer with its game, result and time, and shows the running total', async () => {
+    const recordTrainingResult = vi.fn(async (_result: TrainingResult) => true);
+    const trainingTotals = async () => ({ ...emptyTotals(), completed: 3, solved: 1 });
+    const { host, dispose } = setup({ blunderShield: async () => [drill], recordTrainingResult, trainingTotals });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.querySelector('[data-shield-totals]').textContent).toBe('3 traps practised · 33% avoided');
+    host.click('time', 10);
+    host.click('start');
+    vi.advanceTimersByTime(2000);
+    host.click('choose', 0);
+    host.click('choose', 1);
+    host.click('next');
+    vi.advanceTimersByTime(10000);
+    await vi.advanceTimersByTimeAsync(0);
+    const saved = recordTrainingResult.mock.calls.map(([result]) => result);
+    expect(saved).toMatchObject([
+      { section: 'blunder_shield', drill_id: 'game:test:shield:1', game_id: 'test', ply: 1, solved: true, elapsed_ms: 2000 },
+      { solved: false, elapsed_ms: 10000, details: { limit_ms: 10000 } },
+    ]);
+    expect(new Set(saved.map((result) => result.id)).size).toBe(2);
+    host.click('end');
+    expect(host.innerHTML).toContain('5 traps practised · 40% avoided');
+    dispose();
   });
 
   it('ignores a delayed result after switching tabs', async () => {

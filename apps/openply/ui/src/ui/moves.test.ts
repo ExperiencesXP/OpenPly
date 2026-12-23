@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { markCurrentMove } from './moves';
+import { afterEach, describe, expect, it } from 'vitest';
+import { catalogs } from '../i18n/messages';
+import { setLanguage } from '../i18n';
+import type { AppState } from '../state/store';
+import type { PlyAnalysis } from '../data/types';
+import { markCurrentMove, moveLabel } from './moves';
 
 /** A move button: its class list, attributes and `data-ply`. */
 class FakeButton {
@@ -48,5 +52,45 @@ describe('markCurrentMove', () => {
     markCurrentMove(root, 3);
     expect(markCurrentMove(root, 0)).toBeNull();
     expect(list.buttons.some((b) => b.attrs.has('aria-current') || b.classes.has('is-current'))).toBe(false);
+  });
+});
+
+describe('accessible names contain the visible text (WCAG 2.5.3)', () => {
+  afterEach(() => setLanguage('auto'));
+
+  const state = (over: object = {}) =>
+    ({
+      settings: { show_time_per_move: true, class_labels: {} },
+      spoilerFree: null,
+      bundle: {
+        game: { time_control: { initial_ms: 180_000, increment_ms: 0 }, moves: [{ clock_ms: 170_000 }] },
+        analysis: { plies: [] },
+      },
+      ...over,
+    }) as unknown as AppState;
+  const ply = { ply: 3, color: 'w', san: 'Nf3', class: 'best', best_class: 'great', think_ms: 3200 } as unknown as PlyAnalysis;
+
+  it('names a move with its SAN, think time and pace delta first, then what the badges mean', () => {
+    setLanguage('en');
+    expect(moveLabel(state(), ply, { graded: true, cloud: false, delta: true })).toMatch(
+      /^Nf3 3\.2s [+\u2212\u00b1]\d+\.\d, Best, Great was available$/,
+    );
+    expect(moveLabel(state(), ply, { graded: true, cloud: true, delta: false })).toBe('Nf3 3.2s, Best, Great was available, Lichess cloud');
+    expect(moveLabel(state(), ply, { graded: false, cloud: false, delta: false })).toBe('Nf3 3.2s');
+  });
+
+  it('includes the guess shown after a spoiler-free replay, in the interface language', () => {
+    const guess = (choice: object) => state({ spoilerFree: { revealed: true, choices: { 3: choice } } });
+    setLanguage('de');
+    const label = moveLabel(guess({ matchedOriginal: false, chosenSan: 'd4' }), ply, { graded: true, cloud: false, delta: false });
+    expect(label).toMatch(/^Nf3 d4 3\.2s, Dein Tipp: d4, /);
+  });
+
+  it.each(Object.entries(catalogs))('%s keeps the accuracy and Deepen button text contiguous in their names', (_language, catalog) => {
+    const text = catalog as unknown as Record<string, string>;
+    expect(text['boardView.reviewApp.accuracyWhiteBlack']).toContain('{value} {value2}');
+    expect(text['boardView.reviewApp.deepenTheAnalysisToDepth']).toContain(
+      `${text['boardView.reviewApp.deepen']} ${text['boardView.reviewApp.to']}`,
+    );
   });
 });

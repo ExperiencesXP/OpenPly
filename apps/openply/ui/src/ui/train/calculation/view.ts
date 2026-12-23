@@ -1,16 +1,15 @@
 import { t as tr, tn } from '../../../i18n';
+import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
 import { formatScore } from '../../../logic/evalmath';
 import {
+  calculationResult,
   loadCalculationDrills,
-  loadCalculationStats,
   parseVariationTokens,
-  recordCalculationResult,
   scoreCalculationVariation,
   type CalculationCategory,
   type CalculationDrill,
   type CalculationScoreReport,
   type CalculationSourceKind,
-  type CalculationStats,
 } from '../../../logic/calculationDrills';
 import type { TrainSectionDeps } from '../registry';
 import { CalculationBoard, type CalculationBoardArrow } from './board';
@@ -62,7 +61,9 @@ export class CalculationView {
   /** 0 = starting position; k = after the k-th step in the active replay track. */
   private replayIndex = 0;
   private autoplayTimer: number | null = null;
-  private stats: CalculationStats = loadCalculationStats();
+  private stats: TrainingTotals = emptyTotals();
+  /** What went wrong with the saved results, shown next to the totals. */
+  private statsProblem = '';
   private board: CalculationBoard | null = null;
   private disposed = false;
   /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
@@ -80,6 +81,7 @@ export class CalculationView {
   }
 
   async start(): Promise<void> {
+    void this.loadStats();
     this.host.innerHTML = `<section class="calc-root"><p class="calc-empty">${tr('training.calculation.loadingCalculationDrills')}</p></section>`;
     try {
       this.drills = await loadCalculationDrills(this.deps.source);
@@ -91,6 +93,25 @@ export class CalculationView {
       this.deps.toast(msg);
       this.host.innerHTML = `<section class="calc-root"><p class="calc-empty" role="alert">${tr('training.calculation.couldNotLoadCalculationDrills', { value: esc(msg) })}</p></section>`;
     }
+  }
+
+  private async loadStats(): Promise<void> {
+    try {
+      const stats = await loadTrainingTotals(this.deps.source, 'calculation');
+      if (this.disposed) return;
+      this.stats = stats;
+      this.paintStats();
+    } catch (error) {
+      console.warn('Training results: archive unavailable', error);
+      this.paintStats(tr('training.results.couldNotLoad'));
+    }
+  }
+
+  private paintStats(problem = ''): void {
+    if (this.disposed) return;
+    this.statsProblem = problem;
+    const strip = this.host.querySelector<HTMLElement>('.calc-stats-strip');
+    if (strip) strip.innerHTML = this.statsHtml();
   }
 
   dispose(): void {
@@ -193,7 +214,12 @@ export class CalculationView {
       this.report = report;
       this.replayMode = report.engineReplay.length > 0 ? 'engine_replay' : 'user_line';
       this.replayIndex = 0;
-      this.stats = recordCalculationResult(report);
+      const result = calculationResult(drill, report);
+      this.stats = addResult(this.stats, result);
+      recordTraining(this.deps.source, result).then(() => this.paintStats(), (error: unknown) => {
+        console.warn('Training results: not saved', error);
+        this.paintStats(tr('training.results.notSaved'));
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.deps.toast(msg);
@@ -274,13 +300,20 @@ export class CalculationView {
     };
   }
 
+  private statsHtml(): string {
+    const { completed, score_sum, details } = this.stats;
+    const avgScore = completed > 0 ? `${Math.round(score_sum / completed)}%` : '—';
+    const avgDepth = completed > 0 ? ((details['accurate_plies'] ?? 0) / completed).toFixed(1) : '—';
+    return `<div class="calc-stat-pill"><strong>${completed}</strong><span>${tr('training.calculation.drillsScored')}</span></div>
+            <div class="calc-stat-pill"><strong>${avgScore}</strong><span>${tr('training.calculation.avgScore')}</span></div>
+            <div class="calc-stat-pill"><strong>${avgDepth}</strong><span>${tr('training.calculation.avgPlies')}</span></div>
+            ${this.stats.undated > 0 ? `<p class="calc-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
+            ${this.statsProblem ? `<p class="calc-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
+  }
+
   private render(): void {
     const filtered = this.filteredDrills();
     const drill = this.activeDrill();
-    const avgScore = this.stats.completed > 0 ? Math.round(this.stats.totalScore / this.stats.completed) : null;
-    const avgDepth =
-      this.stats.completed > 0 ? (this.stats.totalDepth / this.stats.completed).toFixed(1) : null;
-
     const sourceFilters: [SourceFilter, string][] = [
       ['all', tr('training.clock.allSources')],
       ['game', tr('training.clock.myGames')],
@@ -307,9 +340,7 @@ export class CalculationView {
             <p>${tr('training.calculation.piecesAreLockedCalculateAnEntire')}</p>
           </div>
           <div class="calc-stats-strip" aria-label="${tr('training.calculation.calculationSessionStats')}">
-            <div class="calc-stat-pill"><strong>${this.stats.completed}</strong><span>${tr('training.calculation.drillsScored')}</span></div>
-            <div class="calc-stat-pill"><strong>${avgScore != null ? `${avgScore}%` : '—'}</strong><span>${tr('training.calculation.avgScore')}</span></div>
-            <div class="calc-stat-pill"><strong>${avgDepth != null ? `${avgDepth}` : '—'}</strong><span>${tr('training.calculation.avgPlies')}</span></div>
+            ${this.statsHtml()}
           </div>
         </header>
 

@@ -190,6 +190,11 @@ controls from the smallest desktop window to a tall one.
   `save_review_bookmarks`, schema v5). `data/reviewBookmarks.ts` keeps a synchronous in-memory copy and writes the
   whole list back in order. On first start it merges any bookmarks left in localStorage into the archive and clears
   them from the webview. Without the commands (the browser preview, an older shell) it keeps using localStorage.
+- **Drill results** (Clock, Calculation, Blunder Shield) live in the archive (`record_training_result` /
+  `training_totals`, schema v18). `data/trainingResults.ts` puts each result in localStorage first and removes it once
+  the archive has it; the result's id keeps a second send from counting twice. The totals these drills used to keep in
+  localStorage are copied once per section as an undated baseline (`import_training_baseline`) and left where they are,
+  so an archive restored from an older backup can take them again. Without the commands, results stay in localStorage.
 - **Read-aloud voices** (`src/tts/`, `ui/voice.ts`, `ui/voiceSettings.ts`): the coach is read by the system voice
   or by a neural voice model the user downloads once from Settings → Voice. Three engines, 16 downloads, all English:
   - Kokoro 82M: 28 voices; full precision (340 MB) or 8-bit (107 MB).
@@ -218,9 +223,10 @@ controls from the smallest desktop window to a tall one.
 ## Accessibility and localization
 
 - **Audit.** `npm run build && npm run a11y` serves `dist/` (the browser preview), opens every screen, a game
-  review, its spoiler-free replay and an opening profile in both themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus
-  always lands on something visible with a focus style, and that nothing animates under `prefers-reduced-motion`.
-  It exits non-zero on any finding or when a screen does not open; `--report` prints without failing. CI runs it on Linux.
+  review (the summary, the step-through on a selected move and the spoiler-free replay) and an opening profile in both
+  themes and runs axe-core's WCAG 2.2 A/AA rules, then tabs through each screen checking that focus always lands on
+  something visible with a focus style, and that nothing animates under `prefers-reduced-motion`. It exits non-zero on
+  any finding or when a screen does not open; `--report` prints without failing. CI runs it on Linux.
 - **Contrast.** `src/styles/contrast.test.ts` checks the token pairs in `tokens.css` for both themes: every text
   token (`--text*`, `--primary-text`, `--book-text`, the outcome colours) at 4.5:1 on every surface, ink on the
   filled primary and danger controls at 4.5:1, and the focus ring at 3:1. Use `--primary` for fills and borders and

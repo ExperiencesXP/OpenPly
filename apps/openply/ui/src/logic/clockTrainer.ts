@@ -1,3 +1,4 @@
+import type { TrainingResult } from '../data/trainingResults';
 import { t as tr } from '../i18n';
 import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
@@ -82,19 +83,10 @@ export interface ClockAttemptReport {
   comparisonNote: string;
 }
 
-export interface ClockTrainerStats {
-  completed: number;
-  totalCombined: number;
-  totalMoveScore: number;
-  totalTimeScore: number;
-  bestCombined: number;
-}
-
 export function moveQualityText(label: MoveQualityLabel): string {
   return tr(`class.${label.toLowerCase() as Lowercase<MoveQualityLabel>}`);
 }
 
-const STATS_STORAGE_KEY = 'openply.train.clock.stats.v1';
 const ENGINE_DEPTH = 14;
 const FORCED_MS = 3_000;
 const LOW_MS = 60_000;
@@ -828,46 +820,17 @@ export async function loadClockDrills(source: AppSource): Promise<ClockDrill[]> 
   return result;
 }
 
-export function loadClockStats(): ClockTrainerStats {
-  const empty: ClockTrainerStats = {
-    completed: 0,
-    totalCombined: 0,
-    totalMoveScore: 0,
-    totalTimeScore: 0,
-    bestCombined: 0,
+export function clockResult(drill: ClockDrill, report: ClockAttemptReport): TrainingResult {
+  return {
+    id: crypto.randomUUID(),
+    section: 'clock',
+    drill_id: drill.id,
+    game_id: drill.origin?.gameId ?? null,
+    ply: drill.origin?.ply ?? null,
+    solved: null,
+    score: report.combinedScore,
+    elapsed_ms: null,
+    details: { move: report.moveQualityScore, time: report.timeAllocationScore },
+    finished_at: Date.now(),
   };
-  if (typeof localStorage === 'undefined') return empty;
-  try {
-    const raw = localStorage.getItem(STATS_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<ClockTrainerStats>;
-    return {
-      completed: Number(parsed.completed ?? 0) || 0,
-      totalCombined: Number(parsed.totalCombined ?? 0) || 0,
-      totalMoveScore: Number(parsed.totalMoveScore ?? 0) || 0,
-      totalTimeScore: Number(parsed.totalTimeScore ?? 0) || 0,
-      bestCombined: Number(parsed.bestCombined ?? 0) || 0,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-export function recordClockResult(report: ClockAttemptReport): ClockTrainerStats {
-  const current = loadClockStats();
-  const next: ClockTrainerStats = {
-    completed: current.completed + 1,
-    totalCombined: current.totalCombined + report.combinedScore,
-    totalMoveScore: current.totalMoveScore + report.moveQualityScore,
-    totalTimeScore: current.totalTimeScore + report.timeAllocationScore,
-    bestCombined: Math.max(current.bestCombined, report.combinedScore),
-  };
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-  return next;
 }

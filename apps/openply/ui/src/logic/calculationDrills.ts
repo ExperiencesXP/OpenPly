@@ -1,3 +1,4 @@
+import type { TrainingResult } from '../data/trainingResults';
 import { t as tr } from '../i18n';
 import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
@@ -111,15 +112,6 @@ export interface CalculationScoreReport {
   summary: string;
 }
 
-export interface CalculationStats {
-  completed: number;
-  totalScore: number;
-  totalDepth: number;
-  totalLegality: number;
-  bestScore: number;
-}
-
-const STATS_STORAGE_KEY = 'openply.train.calculation.stats.v1';
 const ENGINE_DEPTH = 14;
 const ACCURATE_CP_THRESHOLD = 75;
 const ACCURATE_EP_THRESHOLD = 0.08;
@@ -1028,40 +1020,17 @@ export async function loadCalculationDrills(source: AppSource): Promise<Calculat
   return result;
 }
 
-export function loadCalculationStats(): CalculationStats {
-  const empty: CalculationStats = { completed: 0, totalScore: 0, totalDepth: 0, totalLegality: 0, bestScore: 0 };
-  if (typeof localStorage === 'undefined') return empty;
-  try {
-    const raw = localStorage.getItem(STATS_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<CalculationStats>;
-    return {
-      completed: Number(parsed.completed ?? 0) || 0,
-      totalScore: Number(parsed.totalScore ?? 0) || 0,
-      totalDepth: Number(parsed.totalDepth ?? 0) || 0,
-      totalLegality: Number(parsed.totalLegality ?? 0) || 0,
-      bestScore: Number(parsed.bestScore ?? 0) || 0,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-export function recordCalculationResult(report: CalculationScoreReport): CalculationStats {
-  const current = loadCalculationStats();
-  const next: CalculationStats = {
-    completed: current.completed + 1,
-    totalScore: current.totalScore + report.overallScore,
-    totalDepth: current.totalDepth + report.accuratePlies,
-    totalLegality: current.totalLegality + report.legalityScore,
-    bestScore: Math.max(current.bestScore, report.overallScore),
+export function calculationResult(drill: CalculationDrill, report: CalculationScoreReport): TrainingResult {
+  return {
+    id: crypto.randomUUID(),
+    section: 'calculation',
+    drill_id: drill.id,
+    game_id: drill.origin?.gameId ?? null,
+    ply: drill.origin?.ply ?? null,
+    solved: null,
+    score: report.overallScore,
+    elapsed_ms: null,
+    details: { accurate_plies: report.accuratePlies, legality: report.legalityScore },
+    finished_at: Date.now(),
   };
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-  return next;
 }

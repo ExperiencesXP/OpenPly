@@ -574,13 +574,16 @@ export class ReviewApp {
     const tcText = tc ? [describeTimeControl(tc) || tc.raw, speedLabel(tc.speed)].filter(Boolean).join(' ') : '';
     const resText = spoiler ? tr('boardView.reviewApp.spoilerFree') : (g?.termination && g.result !== '*' ? `${g.result} ${terminationLabel(g.termination)}` : (g?.result ?? ''));
     const sub = g ? [tcText, resText].filter(Boolean).join(' \u00b7 ') : '';
-    const adj = (c: 'white' | 'black') => {
+    const adjusted = (c: 'white' | 'black') => {
       const a = acc?.adjusted?.[c].overall;
       const o = acc?.report[c].overall;
-      return a != null && o != null && Math.abs(a - o) >= 0.05 ? `<small class="acc-adj-chip" title="${tr('boardView.reviewApp.adjustedAfterYourRetriedMoves')}">→ ${fmtAcc(a)}</small>` : '';
+      return a != null && o != null && Math.abs(a - o) >= 0.05 ? ` → ${fmtAcc(a)}` : '';
+    };
+    const adj = (c: 'white' | 'black') => {
+      return adjusted(c) ? `<small class="acc-adj-chip" title="${tr('boardView.reviewApp.adjustedAfterYourRetriedMoves')}">${adjusted(c).trim()}</small>` : '';
     };
     const accChip = acc && !s.explore
-      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(tr('boardView.reviewApp.accuracyOpenTheSummary', { value: s.settings.accuracy_method === 'lichess' ? tr('insights.lichessFormula') : tr('insights.chessComStyleEstimate') }))}" aria-label="${tr('boardView.reviewApp.accuracyWhiteBlack', { value: fmtAcc(acc.report.white.overall), value2: fmtAcc(acc.report.black.overall) })}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b>${adj('white')}<i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b>${adj('black')}</button>`
+      ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(tr('boardView.reviewApp.accuracyOpenTheSummary', { value: s.settings.accuracy_method === 'lichess' ? tr('insights.lichessFormula') : tr('insights.chessComStyleEstimate') }))}" aria-label="${tr('boardView.reviewApp.accuracyWhiteBlack', { value: fmtAcc(acc.report.white.overall) + adjusted('white'), value2: fmtAcc(acc.report.black.overall) + adjusted('black') })}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b> ${adj('white')} <i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b> ${adj('black')}</button>`
       : '';
     const html = `
       <div class="tb-left">

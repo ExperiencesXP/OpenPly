@@ -17,7 +17,7 @@ a schema upgrade, and the Insights chart fixes.
    list it in the pull request.
 3. Do not edit `CHANGELOG.md`. Put the entries in the pull request body, and the orchestrator adds
    them.
-4. Only lane T changes the archive schema (to 18).
+4. The archive schema is 18 (lane T, merged). No other lane may change it.
 5. New text goes through `t()` / `tn()` in `en.ts`, `es.ts` and `de.ts`, grouped under your lane's own
    key prefix.
 6. Use the tokens in `apps/openply/ui/src/styles/tokens.css` and existing components. Add no new
@@ -135,8 +135,8 @@ information is lost.
 
 **Owns:** `ui/src/ui/train/index.ts`, `registry.ts`, `today`, `puzzles`, `woodpecker`,
 `ui/src/logic/puzzle*.ts`, `ui/src/logic/trainingToday.ts`, `ui/src/styles/puzzles.css` and `train.css`,
-`crates/openply-puzzles`, `src-tauri/src/puzzles.rs`. Lane T owns Clock, Calculation and Blunder
-Shield.
+`crates/openply-puzzles`, `src-tauri/src/puzzles.rs`. Results of Clock, Calculation and Blunder
+Shield are in the archive (`trainingTotals`, `ui/src/data/trainingResults.ts`); keep saving through that.
 
 Today is nearly empty, with unstyled links, and the puzzle panel leaves most of its space unused.
 Seven sections and seven puzzle modes compete without guidance.
@@ -178,9 +178,9 @@ Ply Link is built around the OpenSkak extension, and Settings has it disabled, s
 **Done when** the unpacked extension sends a finished game to OpenPly in Firefox and Chromium, tested
 end to end with a fake page, with OpenSkak not installed.
 
-## Lane T: saved training results (in progress)
+## Lane T: saved training results (merged)
 
-`agent/trusting-fermat-q3xpwj`: archive schema 18, and results from Clock, Calculation and Blunder
+Archive schema 18, and results from Clock, Calculation and Blunder
 Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`), so do not add another.
 
 ## Lane G: consistent design (after B to F are merged)
