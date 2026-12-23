@@ -514,27 +514,39 @@ fn writes_that_fail_during_the_upgrade_lose_nothing() {
 
 #[cfg(unix)]
 #[test]
-fn an_archive_in_a_read_only_folder_is_left_alone() {
+fn an_archive_in_a_read_only_folder_loses_nothing() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let path = old_archive(dir.path());
-    let before = contents(&path);
-    let mode = |mode| {
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
-    };
-    mode(0o555);
-    if std::fs::write(dir.path().join("probe"), "").is_ok() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    let before = contents(&old_archive(elsewhere.path()));
+    for crashed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = old_archive(dir.path());
+        if crashed {
+            // 0.2.0 was killed, so its write-ahead log and shared memory are still there.
+            for side in ["openply.sqlite-wal", "openply.sqlite-shm"] {
+                std::fs::write(dir.path().join(side), "").unwrap();
+            }
+        }
+        let mode = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o555);
+        if std::fs::write(dir.path().join("probe"), "").is_ok() {
+            mode(0o755);
+            eprintln!("skipped: this user (root?) can write to a read-only folder");
+            return;
+        }
+        let copy = back_up_before_upgrade(&path, NOW);
+        let opened = Archive::open(&path).is_ok();
         mode(0o755);
-        eprintln!("skipped: this user (root?) can write to a read-only folder");
-        return;
+        assert_eq!(copy, None);
+        // SQLite can write to the archive only when both files exist already. The upgrade then goes
+        // ahead without a copy: nothing is lost, but 0.2.0 cannot open the archive again.
+        assert_eq!(opened, crashed);
+        let expected = if crashed { SCHEMA_VERSION } else { OLD_SCHEMA };
+        assert_eq!(schema(&path), expected);
+        assert_recovers(&path, &before, "read-only folder");
     }
-    let copy = back_up_before_upgrade(&path, NOW);
-    let opened = Archive::open(&path);
-    mode(0o755);
-    assert_eq!(copy, None);
-    assert!(opened.is_err(), "the archive cannot be upgraded there");
-    assert_eq!(schema(&path), OLD_SCHEMA);
-    assert_recovers(&path, &before, "read-only folder");
 }
 
 #[test]
