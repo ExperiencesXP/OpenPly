@@ -13,8 +13,7 @@ use std::time::Instant;
 
 use openply_analysis::RULES_VERSION;
 use openply_app::archive_backup::{
-    CopyFailureReason, apply_staged_restore, back_up_before_upgrade, finish_archive, stage_restore,
-    staged_path,
+    apply_staged_restore, back_up_before_upgrade, finish_archive, stage_restore, staged_path,
 };
 use openply_app::commands::Backend;
 use openply_app::engine::{EngineState, HASH_MB};
@@ -566,6 +565,9 @@ fn writes_that_fail_during_the_upgrade_lose_nothing() {
 #[test]
 fn an_archive_in_a_read_only_folder_loses_nothing() {
     use std::os::unix::fs::PermissionsExt;
+
+    use openply_app::archive_backup::CopyFailureReason;
+
     let elsewhere = tempfile::tempdir().unwrap();
     let before = contents(&old_archive(elsewhere.path()));
     for crashed in [false, true] {
