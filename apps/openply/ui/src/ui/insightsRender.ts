@@ -279,7 +279,7 @@ export function gameChip(id: string, brief: GameBrief | undefined, now: number):
     .filter(Boolean)
     .join(' \u00b7 ');
   const label = briefLabel(brief, id);
-  return `<a class="gchip" href="${esc(href)}" data-game="${esc(id)}" aria-label="${tr('insights.reviewGame', { label: esc(label), value: meta ? `, ${esc(meta)}` : '' })}"><i class="gchip-dot" data-o="${o}" aria-hidden="true"></i><span class="gchip-main"><span class="gchip-name">${esc(label)}</span>${meta ? `<small>${esc(meta)}</small>` : ''}</span><span class="gchip-go" aria-hidden="true">${icons.chevronRight(14)}</span></a>`;
+  return `<a class="gchip" href="${esc(href)}" data-game="${esc(id)}" aria-label="${tr('insights.reviewGame', { label: esc(label), value: meta ? ` ${esc(meta)}` : '' })}"><i class="gchip-dot" data-o="${o}" aria-hidden="true"></i><span class="gchip-main"><span class="gchip-name">${esc(label)}</span>${meta ? ` <small>${esc(meta)}</small>` : ''}</span><span class="gchip-go" aria-hidden="true">${icons.chevronRight(14)}</span></a>`;
 }
 
 function gameChips(ids: string[], r: InsightsReport, now: number, limit: number): string {
@@ -855,7 +855,7 @@ export function renderBetter(r: InsightsReport, s: RenderState): string {
   const tiles: string[] = [];
   const tile = (label: string, value: string, sub: string, trend = ''): void => {
     const arrow = trend ? `<span class="ins-kpi-trend" aria-hidden="true">${trend === 'up' ? '\u25b2' : '\u25bc'}</span>` : '';
-    tiles.push(`<a class="ins-tile ins-kpi" ${viewHref('progress')}${trend ? ` data-trend="${trend}"` : ''} aria-label="${esc(tr('insights.openProgress', { value: label }))}"><span class="ins-tile-label">${label}</span><b>${value}</b><small>${arrow}${sub}</small></a>`);
+    tiles.push(`<a class="ins-tile ins-kpi" ${viewHref('progress')}${trend ? ` data-trend="${trend}"` : ''}><span class="ins-tile-label">${label}</span> <b>${value}</b> <small>${arrow}${sub}</small></a>`);
   };
 
   const change = accuracyChange(sm);

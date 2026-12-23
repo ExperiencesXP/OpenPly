@@ -522,7 +522,6 @@ export const es = {
   'insights.openBrilliantInReview': "Abrir {label}, brillante, en Revisión: {game}",
   'insights.openGameInReview': "Abrir partida en Revisión",
   'insights.openInReview': "Abrir {game} en Revisión",
-  'insights.openProgress': "Abrir Progreso: {value}",
   'insights.openTheGames': "Abrir una partida relacionada",
   'insights.openThisGameInReview': "Abrir esta partida en Revisión",
   'insights.openingAccuracy': "Precisión en la apertura",

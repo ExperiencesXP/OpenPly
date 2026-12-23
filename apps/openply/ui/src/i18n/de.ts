@@ -522,7 +522,6 @@ export const de = {
   'insights.openBrilliantInReview': "{label}, brillant, im Rückblick öffnen: {game}",
   'insights.openGameInReview': "Partie im Rückblick öffnen",
   'insights.openInReview': "{game} im Rückblick öffnen",
-  'insights.openProgress': "Fortschritt öffnen: {value}",
   'insights.openTheGames': "Eine Partie dazu öffnen",
   'insights.openThisGameInReview': "Diese Partie im Rückblick öffnen",
   'insights.openingAccuracy': "Eröffnungsgenauigkeit",

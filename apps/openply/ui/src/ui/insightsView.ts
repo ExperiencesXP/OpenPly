@@ -796,6 +796,7 @@ export class InsightsView {
       case 'claim-filter':
         this.claimFilter = (el.dataset['filter'] as ClaimFilter) ?? 'all';
         this.render();
+        this.els.body.querySelector<HTMLElement>(`[data-action="claim-filter"][data-filter="${this.claimFilter}"]`)?.focus({ preventScroll: true });
         break;
     }
   }

@@ -904,8 +904,8 @@
   text-transform: uppercase;
 }
 .ins-kind[data-kind='weakness'] {
-  color: var(--c-miss);
-  background: color-mix(in srgb, var(--c-miss) 14%, transparent);
+  color: var(--loss);
+  background: color-mix(in srgb, var(--loss) 14%, transparent);
 }
 .ins-kind[data-kind='strength'] {
   color: var(--win);
@@ -1620,7 +1620,7 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--sp-2);
   list-style: none;
-  align-items: end;
+  align-items: start;
 }
 .pr-col {
   display: flex;
@@ -2591,6 +2591,9 @@
 .motif-tag[data-outcome='found'] { color: var(--primary-text); }
 .motif-tag[data-outcome='missed'] { color: var(--c-mistake); }
 .motif-tag[data-outcome='allowed'] { color: var(--loss); }
+.motif-ex > b {
+  flex: none;
+}
 .motif-ex-game {
   color: var(--text-muted);
   overflow: hidden;
