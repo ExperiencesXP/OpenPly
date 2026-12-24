@@ -91,7 +91,7 @@ import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -272,6 +272,10 @@ export class TauriSource implements AppSource {
 
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
+  }
+
+  positionTalk(evaluation: PositionEvaluation, before: PositionEvaluation | null, uci: string | null): Promise<PositionReply[]> {
+    return call<PositionReply[]>('position_talk', { eval: evaluation, before, uci });
   }
 
   analysePositionExact(fen: string, depth: number): Promise<PositionEvaluation> {

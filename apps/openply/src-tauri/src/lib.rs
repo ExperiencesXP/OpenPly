@@ -400,6 +400,7 @@ pub fn run() {
             ipc::resume_analysis,
             ipc::analysis_queue,
             ipc::analyse_position,
+            ipc::position_talk,
             ipc::analyse_position_exact,
             ipc::analyse_infinite,
             ipc::stop_infinite,

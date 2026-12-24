@@ -331,6 +331,16 @@ export interface CoachReply {
   next?: CoachReply[];
 }
 
+/** What the coach can say about one position. A question may be one this version has no words for. */
+export interface PositionReply {
+  question: 'tried' | 'standing' | 'danger' | 'best_move' | 'line';
+  /** The move the question names. */
+  about?: { san: string; uci: string } | null;
+  answer: Span[];
+  /** What the answer rests on: another basis for the same question means it is out of date. */
+  basis: string;
+}
+
 /* ---------------------------------------------------------------- settings */
 
 export type ArrowMode = 'both' | 'coach' | 'best' | 'off';

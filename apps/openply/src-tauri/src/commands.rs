@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_coach::{CoachNote, Span, coach_notes_with_voice, game_summary_line_with_voice};
+use openply_coach::{
+    CoachNote, PositionReply, Span, TriedMove, coach_notes_with_voice,
+    game_summary_line_with_voice, position_talk,
+};
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
     ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
@@ -1379,6 +1382,20 @@ impl Backend {
             .as_ref()
             .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
         Ok(analyser.analyse_position(fen, depth).await?)
+    }
+
+    /// What the coach says about one position the reader has on the Analysis board, from searches
+    /// it already has. Reads nothing and asks no one.
+    pub fn position_talk(
+        &self,
+        eval: &PositionEval,
+        before: Option<&PositionEval>,
+        uci: Option<&str>,
+    ) -> Vec<PositionReply> {
+        let tried = before
+            .zip(uci)
+            .map(|(before, uci)| TriedMove { before, uci });
+        position_talk(eval, tried, self.settings.get().coach_voice())
     }
 
     pub fn stop_infinite(&self, id: u32) {
@@ -3897,6 +3914,35 @@ pub(crate) mod tests {
         assert_eq!(
             lock(&scripted.calls).as_slice(),
             &[(START_FEN.to_string(), 10)]
+        );
+    }
+
+    #[tokio::test]
+    async fn position_talk_answers_from_the_searches_it_is_given_in_the_readers_voice() {
+        let (_dir, backend) = backend();
+        let scripted = Arc::new(ScriptedPositions::default());
+        let backend = backend.with_position_analyser(scripted.clone());
+        let before = backend.analyse_position(START_FEN, 12).await.unwrap();
+        let uci = before.lines[0].uci.clone();
+
+        let talk = backend.position_talk(&before, None, None);
+        assert!(!talk.is_empty());
+        let named = talk.iter().filter_map(|r| r.about.as_ref()).next();
+        assert_eq!(named.unwrap().uci, uci);
+        assert!(
+            !talk
+                .iter()
+                .any(|r| r.question == openply_coach::PositionQuestion::Tried)
+        );
+        // A second search that is not of the position after the move changes nothing.
+        assert_eq!(
+            backend.position_talk(&before, Some(&before), Some(&uci)),
+            talk
+        );
+        assert_eq!(
+            lock(&scripted.calls).len(),
+            1,
+            "it runs no search of its own"
         );
     }
 

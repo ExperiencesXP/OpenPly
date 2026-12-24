@@ -111,6 +111,10 @@ pub(crate) fn outcome(
     }
 }
 
+pub(crate) fn is_level(ep: f64) -> bool {
+    standing(ep) == Standing::Level
+}
+
 pub(crate) fn is_winning(ep: f64) -> bool {
     standing(ep) == Standing::Winning
 }
