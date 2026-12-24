@@ -18,7 +18,7 @@
 .player-content {
   display: grid;
   gap: var(--sp-3);
-  max-width: 1080px;
+  max-width: 1280px;
   margin: 0 auto;
 }
 .player-panel {
@@ -79,7 +79,7 @@
 .player-back:hover,
 .player-games a:hover,
 .player-positions a:hover {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .player-form {
   display: flex;
@@ -101,6 +101,13 @@
 }
 .player-form a[data-outcome="loss"] {
   color: var(--loss);
+}
+.player-form a[data-outcome="draw"] {
+  color: var(--draw);
+}
+/* An empty profile speaks from the middle of the page, as the Library does. */
+.player-content > .state-card {
+  margin: var(--sp-8) auto;
 }
 .player-positions {
   display: grid;
@@ -177,7 +184,7 @@
 .lr-player-link:focus-visible,
 .lr-opening-link:hover,
 .lr-opening-link:focus-visible {
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: underline;
 }
 
@@ -206,7 +213,7 @@
 .opening-crumbs a:focus-visible,
 .opening-card-title h2 a:hover,
 .opening-card-title h2 a:focus-visible {
-  color: var(--primary);
+  color: var(--primary-text);
   text-decoration: underline;
 }
 .opening-score {

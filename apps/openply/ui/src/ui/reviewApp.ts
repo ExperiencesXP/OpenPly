@@ -416,10 +416,12 @@ export class ReviewApp {
     this.strip.update(s);
     const canAsk = !!this.source.coachChat && coachMayAnswer(s);
     this.guide.update(s, canAsk && coachAiConfigured(s.settings));
-    // One conversation: in the coach's card during the review, in its own place on the summary.
+    // One conversation: in the coach's card during the review, under the coach's line on the summary.
     this.coachChat.update(currentTalk(s), s.settings, canAsk, { ...reviewCoachView(s, !!this.source.addTrainingPuzzle), canSetUp: !!this.source.coachChat });
-    const inCard = s.screen === 'review' && coachTogether(s.settings);
-    if (!inCard) this.coachChat.home();
+    const together = coachTogether(s.settings);
+    const inCard = s.screen === 'review' && together;
+    if (!together) this.coachChat.home();
+    else if (s.screen === 'summary') this.summary.adopt(this.coachChat.root);
     if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle, inCard ? this.coachChat : null);
     else this.summary.update(s);
     this.coachChat.settle();

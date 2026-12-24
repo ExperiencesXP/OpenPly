@@ -69,6 +69,7 @@ import { classLabel } from './format';
 import { drawSkillRadar, intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
 import { formatDecimal, formatNumber, formatPercent, t as tr, tn } from '../i18n';
+import { findingText, insightsLabel, ladderLabel, platformLabel } from '../i18n/findings';
 
 /**
  * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
@@ -162,6 +163,9 @@ const speedOptions = (): [string, string][] => [
   ['classical', tr('insights.classical')],
   ['daily', tr('insights.daily')],
 ];
+const axisLabel = (a: { id: string; label: string }): string => insightsLabel('axis', a.id, a.label);
+const bandLabel = (b: { id: string; label: string }): string => insightsLabel('band', b.id, b.label);
+const motifLabel = (m: { id: string; label: string }): string => insightsLabel('motif', m.id, m.label);
 const speedLabel = (speed: string) => speedOptions().find(([id]) => id === speed)?.[1];
 const colourOptions = (): [string, string][] => [
   ['', tr('insights.eitherColour')],
@@ -327,13 +331,13 @@ function priorityCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport,
     ? `<button class="chip-btn" data-primary data-action="train-claim" data-id="${esc(claim.id)}">${tr('insights.trainThis')}</button>`
     : first ? `<a class="chip-btn" data-primary href="${esc(formatRoute({ name: 'review', gameId: first }))}">${tr('insights.openTheGames')}</a>` : '';
   return `<article class="ins-focus" data-rank="${f.rank}" data-status="${claim?.status ?? ''}"${claim ? ` data-claim="${esc(claim.id)}"` : ''}>
-    <header class="ins-focus-head"><span class="ins-rank" aria-hidden="true">${f.rank}</span><h3>${esc(f.headline)}</h3></header>
+    <header class="ins-focus-head"><span class="ins-rank" aria-hidden="true">${f.rank}</span><h3>${esc(findingText(f.headline))}</h3></header>
     <div class="ins-tags">${claim ? `${statusTag(claim)}<span class="ins-n">${esc(formatN(claim))}</span>` : ''}${impact ? `<span class="ins-impact" title="${tr('insights.aRoughEstimateTheExpected')}">${esc(impact)}</span>` : ''}</div>
-    <p class="ins-focus-why">${esc(f.reason)}</p>
+    <p class="ins-focus-why">${esc(findingText(f.reason))}</p>
     ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
     <div class="ins-focus-act">${action}</div>
     ${claim ? claimGamesBlock(claim, r, s, 2) : `<div class="ins-games"><span class="ins-label">${tr('insights.exampleGames')}</span><div class="ins-chips">${gameChips(f.example_ids, r, s.now, 2)}</div></div>`}
-    ${claim ? claimDetails(claim, f.action, s) : f.action ? `<div class="ins-do"><b>${tr('insights.whatToDo')}</b><p>${esc(f.action)}</p></div>` : ''}
+    ${claim ? claimDetails(claim, findingText(f.action), s) : f.action ? `<div class="ins-do"><b>${tr('insights.whatToDo')}</b><p>${esc(findingText(f.action))}</p></div>` : ''}
   </article>`;
 }
 
@@ -409,7 +413,7 @@ function principleCard(p: PrincipleInsight, r: InsightsReport, s: RenderState): 
         ? `<p class="prx-note">${tr('insights.noMoveBrokeThisRule')}</p>`
         : '';
   return `<article class="prx" data-principle="${p.id}" data-kind="${p.kind}" data-status="${p.status}" data-empty="${empty}">
-    <header><div class="prx-top"><h3>${esc(p.label)}</h3><div class="ins-tags">${kind}${status}${trend}</div></div><p class="prx-rule">${esc(p.rule)}</p></header>
+    <header><div class="prx-top"><h3>${esc(insightsLabel('principle', p.id, p.label))}</h3><div class="ins-tags">${kind}${status}${trend}</div></div><p class="prx-rule">${esc(insightsLabel('principleRule', p.id, p.rule))}</p></header>
     <div class="prx-stat">${rate}</div>
     ${need > 0 && !empty ? `<p class="ins-need">${tr('insights.neededBeforeThisCanCount', { value: plural(need, tr('insights.moreCheckedMove'), tr('insights.moreCheckedMoves')) })}</p>` : ''}
     ${empty ? sample : disclosure(`rule:${p.id}`, tr('insights.ruleDetails'), `${sample}${principleHalves(p)}${examples}`, s)}
@@ -513,7 +517,7 @@ function openingRow(result: OpeningResult, key: string, open: boolean, r: Insigh
   const profile = `<p class="ins-profile-link"><a class="chip-btn" href="${formatRoute({ name: 'opening', opening: o.name })}">${icons.library(14)}<span>${esc(`Your opening profile for ${o.name}`)}</span></a></p>`;
   const examples = open ? `<tr class="ins-row-more"><td colspan="5">${profile}${benchmark}${variationDetails}<div class="ins-games"><span class="ins-label">${tr('insights.gamesInThisOpeningWorst')}</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
   const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
-  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? tr('insights.filterWhite') : tr('insights.filterBlack')}"></span><span class="oc-name">${esc(o.name)}${match ? `<small class="ins-match">${esc(match.variation ?? match.name)} ${esc(match.eco ?? '')}</small>` : ''}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="Games">${o.games}</td><td data-l="Record">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="Score"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="Opening accuracy">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">${tr('insights.trainThis')}</button></td></tr>${examples}`;
+  return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? tr('insights.filterWhite') : tr('insights.filterBlack')}"></span><span class="oc-name">${esc(o.name)}${match ? `<small class="ins-match">${esc(match.variation ?? match.name)} ${esc(match.eco ?? '')}</small>` : ''}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="${tr('insights.gamesHeading')}">${o.games}</td><td data-l="${tr('insights.record')}">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="${tr('insights.scoreHeading')}"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="${tr('insights.openingAccuracy')}">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">${tr('insights.trainThis')}</button></td></tr>${examples}`;
 }
 
 export function renderOpeningResults(r: InsightsReport, s: RenderState): string {
@@ -591,7 +595,7 @@ export function renderCauses(r: InsightsReport, s: RenderState): string {
 
 function pressureCol(p: PressureRow, max: number): string {
   const h = (v: number): string => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
-  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(p.label)}</span><small>${tr('insights.moveCount', { moves: formatNumber(p.moves) })}</small></li>`;
+  return `<li class="pr-col" data-p="${p.pressure}"><span class="pr-plot" aria-hidden="true"><i class="pr-bar" style="height:${h(p.error_rate)}"></i><i class="pr-ci" style="bottom:${h(p.error_low)};height:${Math.max(2, ((p.error_high - p.error_low) / max) * 100).toFixed(1)}%"></i></span><b>${pctText(p.error_rate)}</b><span class="pr-label">${esc(insightsLabel('pressure', p.pressure, p.label))}</span><small>${tr('insights.moveCount', { moves: formatNumber(p.moves) })}</small></li>`;
 }
 
 export function renderPressure(r: InsightsReport, s: RenderState): string {
@@ -728,8 +732,9 @@ export function renderSplits(r: InsightsReport, s: RenderState): string {
     .map((x) => ({ ...x, label: HOUR_NAME[x.key] ?? x.label }))
     .sort((a, b) => HOUR_ORDER.indexOf(a.key) - HOUR_ORDER.indexOf(b.key));
   const speeds = by('speed').map((x) => ({ ...x, label: speedLabel(x.key) || x.label }));
-  const platforms = by('platform');
-  const groups = [splitGroup(tr('insights.colour'), by('color'), r, s), splitGroup(tr('insights.timeControl'), speeds, r, s), splitGroup(tr('insights.hourOfDay'), hours, r, s), splitGroup(tr('insights.platform'), platforms, r, s)].filter(Boolean);
+  const colours = by('color').map((x) => ({ ...x, label: tr(x.key === 'w' ? 'summary.white' : 'summary.black') }));
+  const platforms = by('platform').map((x) => ({ ...x, label: platformLabel(x.label) }));
+  const groups = [splitGroup(tr('insights.colour'), colours, r, s), splitGroup(tr('insights.timeControl'), speeds, r, s), splitGroup(tr('insights.hourOfDay'), hours, r, s), splitGroup(tr('insights.platform'), platforms, r, s)].filter(Boolean);
   const body =
     groups.length === 0
       ? `<p class="ins-empty">${tr('insights.splitsAppearOnceThereAre')}</p>`
@@ -743,12 +748,12 @@ function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
   const need = needsMoreText(c);
   const impact = formatImpact(c.impact?.rating_points);
   return `<article class="ins-claim" id="claim-${esc(c.id.replace(/[^a-z0-9]+/gi, '-'))}" data-claim="${esc(c.id)}" data-kind="${c.kind}" data-status="${c.status}">
-    <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span>${statusTag(c)}<span class="ins-n">${esc(formatN(c))}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(c.title)}</h3></header>
-    <p class="ins-claim-body">${esc(c.body)}</p>
+    <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span>${statusTag(c)}<span class="ins-n">${esc(formatN(c))}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(findingText(c.title))}</h3></header>
+    <p class="ins-claim-body">${esc(findingText(c.body))}</p>
     ${need ? `<p class="ins-need">${esc(need)}.</p>` : ''}
     ${c.kind === 'weakness' ? `<button class="chip-btn" data-action="train-claim" data-id="${esc(c.id)}">${tr('insights.trainThis')}</button>` : ''}
     ${claimGamesBlock(c, r, s, 3)}
-    ${claimDetails(c, c.action, s)}
+    ${claimDetails(c, findingText(c.action), s)}
   </article>`;
 }
 
@@ -955,7 +960,7 @@ function skillAxisBar(a: SkillAxis): string {
   const val = a.score != null ? `<b>${Math.round(a.score)}</b><small>/100${a.estimated_elo != null ? ` · ~${a.estimated_elo}` : ''}</small>` : `<b class="ins-faint">–</b><small>${tr('insights.noSample')}</small>`;
   const prov = a.provisional ? `<span class="dna-prov" title="${tr('insights.skillProvisional', { sample_unit: esc(a.sample_unit), sample_n: a.sample_n })}">${tr('insights.provisional')}</span>` : '';
   return `<li class="dna-axis" data-axis="${a.id}" data-provisional="${a.provisional}">
-    <div class="dna-axis-top"><span class="dna-axis-name"><a class="ins-link" ${viewHref(...(AXIS_TARGET[a.id] ?? ['overview']))} aria-label="${esc(tr('insights.areaLink', { label: a.label }))}">${esc(a.label)}</a>${prov}</span><span class="dna-axis-score">${val}</span></div>
+    <div class="dna-axis-top"><span class="dna-axis-name"><a class="ins-link" ${viewHref(...(AXIS_TARGET[a.id] ?? ['overview']))} aria-label="${esc(tr('insights.areaLink', { label: axisLabel(a) }))}">${esc(axisLabel(a))}</a>${prov}</span><span class="dna-axis-score">${val}</span></div>
     <span class="dna-track" aria-hidden="true">${a.score != null ? `<i class="dna-fill" style="width:${pct.toFixed(1)}%"></i>` : ''}${peer != null ? `<i class="dna-peer-mark" style="left:${peer.toFixed(1)}%" title="${tr('insights.peerMark', { value: Math.round(peer) })}"></i>` : ''}</span>
     <small class="dna-axis-detail">${esc(a.detail)} · ${formatNumber(a.sample_n)} ${esc(a.sample_unit)}</small>
   </li>`;
@@ -971,7 +976,7 @@ export function renderSkillProfile(r: InsightsReport): string {
     const badge = sp.provisional
       ? `<span class="ins-status" data-status="emerging" title="${tr('insights.skillThreshold', { established_threshold: sp.established_threshold, games_analysed: sp.games_analysed, established_threshold2: sp.established_threshold })}">${tr('insights.skillProgress', { games_analysed: sp.games_analysed, established_threshold: sp.established_threshold })}</span>`
       : `<span class="ins-status" data-status="established" title="${tr('insights.skillSample', { games_analysed: sp.games_analysed })}">${tr('insights.skillConfirmed', { games_analysed: formatNumber(sp.games_analysed) })}</span>`;
-    const radar = drawSkillRadar(sp.axes, cohort?.band_label);
+    const radar = drawSkillRadar(sp.axes.map((a) => ({ ...a, label: axisLabel(a) })), cohort?.band_label);
     const legend = `<div class="dna-legend"><span><i class="dna-lg-you"></i>${tr('settings.you')}</span>${cohort ? `<span><i class="dna-lg-peer"></i>${tr('insights.peerTypical', { band_label: esc(cohort.band_label) })}</span>` : ''}</div>`;
     const peerBlock = cohort
       ? `<div class="dna-peers">
@@ -1028,10 +1033,10 @@ function motifCard(m: TacticsMotifRow, open: boolean, r: InsightsReport, now: nu
   const more = m.examples.length > 3;
   return `<article class="ins-card motif-card" data-motif="${esc(m.id)}">
     <header class="motif-head">
-      <div class="motif-title"><h3>${esc(m.label)}</h3><small>${plural(m.total, tr('insights.occurrence'), tr('insights.occurrences'))}</small></div>
+      <div class="motif-title"><h3>${esc(motifLabel(m))}</h3><small>${plural(m.total, tr('insights.occurrence'), tr('insights.occurrences'))}</small></div>
       ${findPct != null ? `<span class="motif-rate" title="${tr('insights.findRateHelp')}"><b>${findPct}%</b><small>${tr('insights.foundRate')}</small></span>` : ''}
     </header>
-    <div class="motif-counts" role="group" aria-label="${tr('insights.motifCounts', { label: esc(m.label) })}">
+    <div class="motif-counts" role="group" aria-label="${tr('insights.motifCounts', { label: esc(motifLabel(m)) })}">
       <span class="motif-pill" data-outcome="found"><b>${formatNumber(m.found)}</b> ${tr('insights.motifFound')}</span>
       <span class="motif-pill" data-outcome="missed"><b>${formatNumber(m.missed)}</b> ${tr('insights.motifMissed')}</span>
       <span class="motif-pill" data-outcome="allowed"><b>${formatNumber(m.allowed)}</b> ${tr('insights.motifAllowed')}</span>
@@ -1081,7 +1086,7 @@ function ladderRungRow(rung: ConversionLadderRung, ahead: boolean, open: boolean
   const examples = open ? rung.examples : [];
   return `<li class="lad-rung" data-pawns="${rung.pawns}" data-open="${open}">
     <div class="lad-rung-top">
-      <div class="lad-rung-lbl"><b>${esc(rung.label)}</b><small>${tn('count.games', rung.games)}${rung.games > 0 ? ` · ${rung.wins}W-${rung.draws}D-${rung.losses}L` : ''}</small></div>
+      <div class="lad-rung-lbl"><b>${esc(ladderLabel(rung.pawns))}</b><small>${tn('count.games', rung.games)}${rung.games > 0 ? ` · ${rung.wins}W-${rung.draws}D-${rung.losses}L` : ''}</small></div>
       <div class="lad-rung-val"><b>${rung.games > 0 ? `${pct}%` : '\u2013'}</b><small>${primaryLabel}</small></div>
     </div>
     <div class="lad-track" aria-hidden="true"><i class="lad-fill" data-side="${ahead ? 'ahead' : 'behind'}" style="width:${pct}%"></i></div>
@@ -1107,8 +1112,8 @@ function gameBandCard(b: GameQualityBand, open: boolean, r: InsightsReport, now:
   const shown = open ? b.example_ids : b.example_ids.slice(0, 2);
   const more = b.example_ids.length > 2;
   return `<article class="ins-card qband-card" data-band="${b.id}">
-    <header class="qband-head"><h3>${esc(b.label)}</h3><span class="qband-pct"><b>${pct}%</b><small>${tn('count.games', b.games)}</small></span></header>
-    <p class="qband-desc">${esc(b.description)}</p>
+    <header class="qband-head"><h3>${esc(bandLabel(b))}</h3><span class="qband-pct"><b>${pct}%</b><small>${tn('count.games', b.games)}</small></span></header>
+    <p class="qband-desc">${esc(insightsLabel('bandText', b.id, b.description))}</p>
     ${b.games > 0 ? `<div class="qband-rec">${recordBar(b.wins, b.draws, b.losses)}<small class="rec-text">${b.wins}W-${b.draws}D-${b.losses}L</small></div>` : `<p class="ins-faint">${tr('insights.bandEmpty')}</p>`}
     ${shown.length > 0 ? `<div class="qband-games">${gameChips(shown, r, now, 5)}</div>` : ''}
     ${more ? `<button class="chip-btn qband-more" data-action="toggle-band" data-key="${esc(b.id)}" aria-expanded="${open}">${open ? tr('insights.showFewer') : tr('insights.bandGames', { length: b.example_ids.length })}</button>` : ''}
@@ -1121,9 +1126,9 @@ export function renderGameBands(r: InsightsReport, s: RenderState): string {
   if (bands.length === 0) {
     return `<section class="ins-sec" aria-labelledby="insBandsH" data-section="quality">${head}<p class="ins-empty">${tr('insights.bandsPending')}</p></section>`;
   }
-  const bar = `<div class="qband-bar" role="img" aria-label="${esc(bands.map((b) => `${b.label}: ${Math.round(b.share * 100)}%`).join(', '))}">${bands
+  const bar = `<div class="qband-bar" role="img" aria-label="${esc(bands.map((b) => `${bandLabel(b)}: ${Math.round(b.share * 100)}%`).join(', '))}">${bands
     .filter((b) => b.games > 0)
-    .map((b) => `<i class="qband-seg" data-band="${b.id}" style="width:${(b.share * 100).toFixed(2)}%" title="${esc(tr('insights.bandTooltip', { label: b.label, games: b.games, value: Math.round(b.share * 100) }))}"></i>`)
+    .map((b) => `<i class="qband-seg" data-band="${b.id}" style="width:${(b.share * 100).toFixed(2)}%" title="${esc(tr('insights.bandTooltip', { label: bandLabel(b), games: b.games, value: Math.round(b.share * 100) }))}"></i>`)
     .join('')}</div>`;
   return `<section class="ins-sec" aria-labelledby="insBandsH" data-section="quality">${head}${bar}<div class="qband-grid">${bands.map((b) => gameBandCard(b, s.expanded.has(`band:${b.id}`), r, s.now)).join('')}</div></section>`;
 }

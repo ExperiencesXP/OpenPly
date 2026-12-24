@@ -270,6 +270,46 @@ describe('the conversation', () => {
     expect(insightsCoachView(emptyCoachChat(), report(60), 'overview', ALL, apart, NORMAL, true).builtIn).toBeUndefined();
   });
 
+  it.each(['de', 'es'] as const)('quotes no English finding in %s', (language) => {
+    setLanguage(language);
+    let quoted = 0;
+    for (const n of [24, 60, 200]) for (const mode of ['', 'few'] as const) {
+      const r = report(n, mode);
+      const english = r.claims.flatMap((c) => [c.title, c.body, c.action]).filter(Boolean);
+      for (const persona of COACH_PERSONAS) for (const view of INSIGHTS_VIEWS) for (const subject of [undefined, ...r.claims.map((c) => c.id)]) {
+        for (const reply of insightsReplies(r, view, { persona, detail: 'detailed' }, subject)) {
+          const said = text(reply);
+          if (reply.subject) quoted += 1;
+          for (const sentence of english) expect(said).not.toContain(sentence);
+          expect(said, reply.question).not.toMatch(/\b(?:the|your?|and|against|with|games|moves|losses|blunders|points|pts|acc|rating)\b/i);
+        }
+      }
+    }
+    expect(quoted).toBeGreaterThan(0);
+  });
+
+  it('does not call an answer out of date because the language changed', () => {
+    for (const over of [{}, { unit: 'share', basis: 'descriptive', effect: 0.42, ci_low: 0.36, ci_high: 0.48 }] as Partial<Claim>[]) {
+      const r = withClaims([claim(over), claim({ id: 'errors:x', family: 'errors' })]);
+      for (const from of ['en', 'de', 'es'] as const) for (const to of ['en', 'de', 'es'] as const) {
+        setLanguage(from);
+        let chat = pick(r, emptyCoachChat(), 'first');
+        for (const question of ['sure', 'why', 'games', 'train']) chat = pick(r, chat, question);
+        setLanguage(to);
+        expect(insightsTalk(chat, r, ALL), `${from} to ${to}`).toBe(chat);
+      }
+    }
+  });
+
+  it('still notices when a shown figure changes', () => {
+    const r = withClaims([claim({})]);
+    const chat = pick(r, emptyCoachChat(), 'first');
+    for (const over of [{ effect: -9.6 }, { ci_low: -14 }, { impact: { score_per_game: 0.05, rating_points: 60 } }]) {
+      const later = { ...r, claims: [{ ...r.claims[0]!, ...over }] };
+      expect(insightsTalk(chat, later, ALL).messages.every((m) => m.stale), JSON.stringify(over)).toBe(true);
+    }
+  });
+
   it('speaks the language of the interface', () => {
     const r = withClaims([claim({})]);
     setLanguage('de');

@@ -38,9 +38,9 @@ function scoreTone(score: number): 'good' | 'warn' | 'bad' {
 }
 
 function categoryBadgeClass(category: ClockDrillCategory): string {
-  if (category === 'time_trouble') return 'clock-badge clock-badge--trouble';
-  if (category === 'excessive_think') return 'clock-badge clock-badge--slow';
-  return 'clock-badge clock-badge--impulsive';
+  if (category === 'time_trouble') return 'trainer-badge clock-badge--trouble';
+  if (category === 'excessive_think') return 'trainer-badge clock-badge--slow';
+  return 'trainer-badge clock-badge--impulsive';
 }
 
 function uciToSan(fen: string, uci: string): string {
@@ -87,7 +87,7 @@ export class ClockTrainerView {
 
   async start(): Promise<void> {
     void this.loadStats();
-    this.host.innerHTML = `<section class="clock-root"><p class="clock-empty">${tr('training.clock.loadingClockManagementPositions')}</p></section>`;
+    this.host.innerHTML = `<section class="trainer"><p class="trainer-empty">${tr('training.clock.loadingClockManagementPositions')}</p></section>`;
     try {
       this.drills = await loadClockDrills(this.deps.source);
       if (this.disposed) return;
@@ -98,7 +98,7 @@ export class ClockTrainerView {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       this.deps.toast(msg);
-      this.host.innerHTML = `<section class="clock-root"><p class="clock-empty" role="alert">${tr('training.clock.couldNotLoadClockTrainer', { value: esc(msg) })}</p></section>`;
+      this.host.innerHTML = `<section class="trainer"><p class="trainer-empty" role="alert">${tr('training.clock.couldNotLoadClockTrainer', { value: esc(msg) })}</p></section>`;
     }
   }
 
@@ -117,7 +117,7 @@ export class ClockTrainerView {
   private paintStats(problem = ''): void {
     if (this.disposed) return;
     this.statsProblem = problem;
-    const strip = this.host.querySelector<HTMLElement>('.clock-stats-strip');
+    const strip = this.host.querySelector<HTMLElement>('.trainer-stats');
     if (strip) strip.innerHTML = this.statsHtml();
   }
 
@@ -198,12 +198,12 @@ export class ClockTrainerView {
   private statsHtml(): string {
     const { completed, score_sum, details } = this.stats;
     const average = (sum = 0) => (completed > 0 ? `${Math.round(sum / completed)}%` : '—');
-    return `<div class="clock-stat-pill"><strong>${completed}</strong><span>${tr('training.clock.positions')}</span></div>
-            <div class="clock-stat-pill"><strong>${average(score_sum)}</strong><span>${tr('training.clock.combined')}</span></div>
-            <div class="clock-stat-pill"><strong>${average(details['move'])}</strong><span>${tr('training.clock.moves')}</span></div>
-            <div class="clock-stat-pill"><strong>${average(details['time'])}</strong><span>${tr('training.clock.time')}</span></div>
-            ${this.stats.undated > 0 ? `<p class="clock-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
-            ${this.statsProblem ? `<p class="clock-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
+    return `<div class="trainer-stat"><strong>${completed}</strong><span>${tr('training.clock.positions')}</span></div>
+            <div class="trainer-stat"><strong>${average(score_sum)}</strong><span>${tr('training.clock.combined')}</span></div>
+            <div class="trainer-stat"><strong>${average(details['move'])}</strong><span>${tr('training.clock.moves')}</span></div>
+            <div class="trainer-stat"><strong>${average(details['time'])}</strong><span>${tr('training.clock.time')}</span></div>
+            ${this.stats.undated > 0 ? `<p class="trainer-stats-note">${tn('training.results.undated', this.stats.undated)}</p>` : ''}
+            ${this.statsProblem ? `<p class="trainer-stats-note" role="status">${this.statsProblem}</p>` : ''}`;
   }
 
   /** Ask Coach joins once the attempt is scored and the engine's line is shown. */
@@ -243,38 +243,38 @@ export class ClockTrainerView {
     this.board = null;
 
     this.host.innerHTML = `
-      <section class="clock-root">
-        <header class="clock-head">
+      <section class="trainer">
+        <header class="practice-home-head">
           <div>
-            <p class="clock-kicker">${tr('training.clock.practicalDECISIONMAKING')}</p>
+            <p class="practice-kicker">${tr('training.clock.practicalDECISIONMAKING')}</p>
             <h2>${tr('training.clock.clockManagementTrainer')}</h2>
             <p>${tr('training.clock.positionsRecreatedWithTheirOriginalClock')}</p>
           </div>
-          <div class="clock-stats-strip" aria-label="${tr('training.clock.clockTrainerSessionStats')}">
+          <div class="trainer-stats" aria-label="${tr('training.clock.clockTrainerSessionStats')}">
             ${this.statsHtml()}
           </div>
         </header>
 
-        <div class="clock-toolbar">
-          <div class="clock-filters">
-            <div class="clock-filter-group" role="group" aria-label="${tr('training.clock.filterByClockHabit')}">
+        <div class="trainer-toolbar">
+          <div class="trainer-filters">
+            <div class="trainer-segment" role="group" aria-label="${tr('training.clock.filterByClockHabit')}">
               ${catFilters
                 .map(
                   ([id, label]) =>
-                    `<button type="button" class="clock-chip" data-action="category" data-value="${id}" aria-pressed="${this.categoryFilter === id}">${label}</button>`,
+                    `<button type="button" class="trainer-chip" data-action="category" data-value="${id}" aria-pressed="${this.categoryFilter === id}">${label}</button>`,
                 )
                 .join('')}
             </div>
-            <div class="clock-filter-group" role="group" aria-label="${tr('training.clock.filterBySource')}">
+            <div class="trainer-segment" role="group" aria-label="${tr('training.clock.filterBySource')}">
               ${sourceFilters
                 .map(
                   ([id, label]) =>
-                    `<button type="button" class="clock-chip" data-action="source" data-value="${id}" aria-pressed="${this.sourceFilter === id}">${label}</button>`,
+                    `<button type="button" class="trainer-chip" data-action="source" data-value="${id}" aria-pressed="${this.sourceFilter === id}">${label}</button>`,
                 )
                 .join('')}
             </div>
           </div>
-          <div class="clock-picker">
+          <div class="trainer-picker">
             <select aria-label="${tr('training.clock.chooseAClockManagementPosition')}" data-action="pick-drill" ${filtered.length === 0 ? 'disabled' : ''}>
               ${filtered
                 .map(
@@ -283,11 +283,11 @@ export class ClockTrainerView {
                 )
                 .join('')}
             </select>
-            <button type="button" class="btn btn-secondary" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>${tr('training.clock.nextPosition')}</button>
+            <button type="button" class="btn chip-btn" data-action="next-drill" ${filtered.length <= 1 ? 'disabled' : ''}>${tr('training.clock.nextPosition')}</button>
           </div>
         </div>
 
-        ${drill ? this.workspaceHtml(drill) : `<div class="clock-empty">${tr('training.clock.noClockManagementPositionsMatchThe')}</div>`}
+        ${drill ? this.workspaceHtml(drill) : `<div class="trainer-empty">${tr('training.clock.noClockManagementPositionsMatchThe')}</div>`}
       </section>
     `;
 
@@ -363,7 +363,7 @@ export class ClockTrainerView {
           <div class="clock-move-box">
             ${selectedSan
                 ? `<span class="clock-move-san">${esc(selectedSan)}</span>
-                   <button type="button" class="btn btn-secondary" data-action="clear-move">${tr('training.clock.change')}</button>`
+                   <button type="button" class="btn chip-btn" data-action="clear-move">${tr('training.clock.change')}</button>`
                 : `<span class="clock-move-placeholder">${tr('training.clock.dragOrClickAPieceOn')}</span>`}
           </div>
         </div>
@@ -410,8 +410,8 @@ export class ClockTrainerView {
     const displayUserClock = this.report ? this.report.resultingClockMs : drill.userClockBeforeMs;
 
     return `
-      <div class="clock-layout">
-        <div class="clock-board-col">
+      <div class="trainer-layout">
+        <div class="trainer-board-col">
           <div class="clock-bar clock-bar--top">
             <div class="clock-player">
               <strong>${esc(drill.origin?.opponent ?? tr('settings.opponent'))}</strong>
@@ -431,12 +431,12 @@ export class ClockTrainerView {
           </div>
         </div>
 
-        <aside class="clock-panel">
-          <div class="clock-meta">
-            <div class="clock-badges">
+        <aside class="trainer-panel">
+          <div class="trainer-meta">
+            <div class="trainer-badges">
               <span class="${categoryBadgeClass(drill.category)}">${esc(categoryLabel(drill.category))}</span>
-              <span class="clock-badge">${drill.source === 'game' ? tr('training.clock.yourGame') : tr('training.clock.curated')}</span>
-              <span class="clock-badge">${esc(tcLabel)}</span>
+              <span class="trainer-badge">${drill.source === 'game' ? tr('training.clock.yourGame') : tr('training.clock.curated')}</span>
+              <span class="trainer-badge">${esc(tcLabel)}</span>
             </div>
             <h3>${esc(drill.title)}</h3>
             <p>${esc(drill.contextNote)}</p>
@@ -446,12 +446,12 @@ export class ClockTrainerView {
 
           <div class="clock-actions">
             ${this.report
-                ? `<button type="button" class="btn btn-secondary" data-action="retry">${tr('insights.tryAgain')}</button>
+                ? `<button type="button" class="btn chip-btn" data-action="retry">${tr('insights.tryAgain')}</button>
                    <button type="button" class="btn btn-primary" data-action="next-drill">${tr('training.clock.nextPosition')}</button>`
                 : ''}
-            <button type="button" class="btn btn-secondary" data-action="open-analysis">${tr('training.clock.openInAnalysis')}</button>
+            <button type="button" class="btn chip-btn" data-action="open-analysis">${tr('training.clock.openInAnalysis')}</button>
             ${drill.origin
-                ? `<button type="button" class="btn btn-secondary" data-action="open-review">${tr('training.clock.reviewGame')}</button>`
+                ? `<button type="button" class="btn chip-btn" data-action="open-review">${tr('training.clock.reviewGame')}</button>`
                 : ''}
           </div>
         </aside>
@@ -470,16 +470,16 @@ export class ClockTrainerView {
             : tr('training.clock.flagged');
 
     return `
-      <div class="clock-scoreboard" aria-label="${tr('training.clock.clockDecisionScoreBreakdown')}">
-        <div class="clock-metric">
+      <div class="trainer-scoreboard" aria-label="${tr('training.clock.clockDecisionScoreBreakdown')}">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.combinedScore)}">${report.combinedScore}</strong>
           <span>${tr('training.clock.combinedMore')}</span>
         </div>
-        <div class="clock-metric">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.moveQualityScore)}">${report.moveQualityScore}</strong>
           <span>${tr('training.clock.move', { value: esc(moveQualityText(report.moveLabel)) })}</span>
         </div>
-        <div class="clock-metric">
+        <div class="trainer-metric">
           <strong data-tone="${scoreTone(report.timeAllocationScore)}">${report.timeAllocationScore}</strong>
           <span>${tr('training.clock.timeMore', { value: esc(verdictLabel) })}</span>
         </div>

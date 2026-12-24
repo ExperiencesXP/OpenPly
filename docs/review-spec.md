@@ -669,7 +669,7 @@ R6 Appendix A is the starting point for the design lane.
   stack. A width test, not an aspect-ratio test: a near-square window keeps the rail while the board
   can still be at least 420 px (R6 A.3).
 - **Landscape**: board column (players and clocks above and below, eval bar flush right, graph +
-  clock strip under it) | rail 320–380 px (coach card at the top, move list filling the middle,
+  clock strip under it) | rail 320–440 px (coach card at the top, move list filling the middle,
   controls pinned at the bottom).
 - **Portrait**: header (accuracy as a chip) → opponent and clock → **coach card**, capped at about
   26 % of the height with internal scroll, never overlaying the board → board with the eval bar on

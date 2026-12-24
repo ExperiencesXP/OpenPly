@@ -15,6 +15,8 @@ import { DEFAULT_MAIA_MODEL_ID, findMaiaModel, maiaModelBytes } from '../../../m
 import { getSharedMaiaClient, type MaiaClient } from '../../../maia/client';
 import { exposeDebugGlobals } from '../../debugGlobals';
 import type { TrainSectionDeps } from '../registry';
+import { keepTabInView } from '../../tabs';
+import { lessonCategory, lessonText } from './lessonText';
 import { PracticeBoard } from './board';
 
 export type PracticeLaunchDetail = {
@@ -41,10 +43,6 @@ function text(value: unknown): string {
 function goal(lesson: PracticeLesson): string {
   if (lesson.goal.kind === 'mate_in') return tr('training.practice.mateIn', { value: lesson.goal.moves });
   return lesson.goal.kind === 'draw' ? tr('training.practice.draw') : tr('training.practice.win');
-}
-
-function category(value: string): string {
-  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function ratingLabel(rating: number | null, maiaReady: boolean): string {
@@ -231,7 +229,7 @@ export class PracticeView {
       body = `<div class="practice-maia-head">
           <div><span class="practice-maia-pill is-ready">${tr('training.practice.maia2ONNXReady')}</span><strong>${text(model?.label ?? tr('training.practice.maia2Rapid'))}</strong>
           <p class="practice-muted">${tr('training.practice.localHumanLikeOpponentAcross800', { value: text(sizeText) })}</p></div>
-          <button class="btn ghost" data-action="maia-delete">${tr('training.practice.removeWeights')}</button>
+          <button class="btn chip-btn" data-action="maia-delete">${tr('training.practice.removeWeights')}</button>
         </div>
         <label class="practice-toggle"><input type="checkbox" data-action="use-maia" ${this.useMaia ? 'checked' : ''}>
           <span><strong>${tr('training.practice.useMaia2HumanLikeOpponent')}</strong><small>${tr('training.practice.whenOffOrForFullStrength')}</small></span>
@@ -240,7 +238,7 @@ export class PracticeView {
       body = `<div class="practice-maia-head">
           <div><span class="practice-maia-pill is-loading">${tr('training.practice.downloading', { value: pct })}</span><strong>${text(model?.label ?? tr('training.practice.maia2Rapid'))}</strong>
           <p class="practice-muted">${tr('training.practice.sha256VerifiedBeforeActivation', { value: fmtMb(dl.downloaded_bytes), value2: fmtMb(dl.total_bytes) })}</p></div>
-          <button class="btn ghost" data-action="maia-cancel">${tr('modal.cancel')}</button>
+          <button class="btn chip-btn" data-action="maia-cancel">${tr('modal.cancel')}</button>
         </div>
         <div class="practice-progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>`;
     } else {
@@ -250,7 +248,7 @@ export class PracticeView {
       body = `<div class="practice-maia-head">
           <div><span class="practice-maia-pill">${tr('training.practice.zeroDownloadFallback')}</span><strong>${tr('training.practice.upgradeToLocalMaia2ONNX', { value: text(sizeText) })}</strong>
           <p class="practice-muted">${tr('training.practice.optionalOneClickDownloadForReal')}</p>${err}</div>
-          <button class="btn secondary" data-action="maia-download">${tr('training.practice.downloadMaia2')}</button>
+          <button class="btn chip-btn" data-action="maia-download">${tr('training.practice.downloadMaia2')}</button>
         </div>`;
     }
     return `<section class="practice-maia-card">${body}</section>`;
@@ -293,8 +291,9 @@ export class PracticeView {
     this.host.innerHTML = `<section class="practice-home">
       <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.practice.playITOUT')}</p><h2 id="practiceTitle">${tr('training.practice.practice')}</h2><p>${tr('training.practice.trainEndgamesSparWithPlayCoach')}</p></div>
       <div class="practice-streak"><strong>${this.overview?.current_streak ?? 0}</strong><span>${tr('training.practice.bestCurrentStreak')}</span></div></header>
-      <nav class="practice-subnav" aria-label="${tr('training.practice.practiceModes')}">${tabs.map(([id, label]) => `<button class="practice-subtab" data-action="tab" data-tab="${id}" aria-pressed="${id === this.tab}">${text(label)}</button>`).join('')}</nav>
+      <nav class="tabs practice-subnav" aria-label="${tr('training.practice.practiceModes')}">${tabs.map(([id, label]) => `<button class="tab" data-action="tab" data-tab="${id}" aria-pressed="${id === this.tab}">${text(label)}</button>`).join('')}</nav>
       <div class="practice-home-content">${content}</div>${this.settingsHtml()}</section>`;
+    keepTabInView(this.host.querySelector<HTMLElement>('.practice-subnav'));
   }
 
   private endgamesHtml(): string {
@@ -305,24 +304,24 @@ export class PracticeView {
         const done = progress.get(lesson.id);
         return `<button class="practice-lesson-card" data-action="lesson" data-lesson="${lesson.id}">
           <span class="practice-card-top"><span class="practice-goal">${text(goal(lesson))}</span>${done?.completions ? `<span class="practice-complete">${tr('training.practice.completed')}</span>` : ''}</span>
-          <strong>${text(lesson.title)}</strong><span class="practice-lesson-copy">${text(lesson.lesson)}</span>
+          <strong>${text(lessonText(lesson).title)}</strong><span class="practice-lesson-copy">${text(lessonText(lesson).lesson)}</span>
           <span class="practice-card-foot">${done ? tr('training.practice.completedBestStreak', { value: done.completions, value2: done.attempts, value3: text(done.best_result ?? '—'), value4: done.current_streak }) : tr('training.practice.notAttempted')}</span>
         </button>`;
       }).join('');
-      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(category(cat))}</h3><span>${tr('training.practice.mastery', { value: Math.round(mastery.get(cat) ?? 0) })}</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
+      return `<section class="practice-category"><div class="practice-category-head"><h3>${text(lessonCategory(cat))}</h3><span>${tr('training.practice.mastery', { value: Math.round(mastery.get(cat) ?? 0) })}</span></div><div class="practice-lesson-grid">${cards}</div></section>`;
     }).join('');
   }
 
   private openingsHtml(): string {
     const rows = this.repertoires.map((repertoire) => `<article class="practice-repertoire-row"><div><strong>${text(repertoire.name)}</strong><span>${tr('training.practice.positions', { value: repertoire.color === 'w' ? tr('summary.white') : tr('summary.black'), value2: repertoire.positions.length, value3: text(repertoire.source) })}</span></div>
-      <div class="practice-row-actions"><button class="btn secondary" data-action="drill" data-repertoire="${text(repertoire.id)}">${tr('training.practice.drill')}</button><button class="btn ghost" data-action="play-opening" data-repertoire="${text(repertoire.id)}">${tr('training.practice.playTheOpening')}</button></div></article>`).join('');
-    return `<div class="practice-opening-grid"><section class="practice-panel"><div class="practice-panel-head"><h3>${tr('training.practice.yourRepertoires')}</h3><button class="btn secondary" data-action="mine">${tr('training.practice.mineMyMostPlayedLines')}</button></div>${rows || `<p class="practice-muted">${tr('training.practice.importAPGNOrMineYour')}</p>`}
+      <div class="practice-row-actions"><button class="btn chip-btn" data-action="drill" data-repertoire="${text(repertoire.id)}">${tr('training.practice.drill')}</button><button class="btn chip-btn" data-action="play-opening" data-repertoire="${text(repertoire.id)}">${tr('training.practice.playTheOpening')}</button></div></article>`).join('');
+    return `<div class="practice-opening-grid"><section class="practice-panel"><div class="practice-panel-head"><h3>${tr('training.practice.yourRepertoires')}</h3><button class="btn chip-btn" data-action="mine">${tr('training.practice.mineMyMostPlayedLines')}</button></div>${rows || `<p class="practice-muted">${tr('training.practice.importAPGNOrMineYour')}</p>`}
       <div class="practice-import"><label>${tr('training.practice.name')}<input id="practiceRepName" value="My main lines"></label><label>${tr('insights.colour')}<select id="practiceRepColor"><option value="w">${tr('summary.white')}</option><option value="b">${tr('summary.black')}</option></select></label>
       <label>PGN<textarea id="practiceRepPgn" rows="5" placeholder="[Event &quot;Repertoire&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *"></textarea></label>
-      <button class="btn primary" data-action="import-repertoire">${tr('training.practice.importRepertoire')}</button></div></section>
+      <button class="btn btn-primary" data-action="import-repertoire">${tr('training.practice.importRepertoire')}</button></div></section>
       <section class="practice-panel"><h3>${tr('training.practice.openingExplorerLite')}</h3><p class="practice-muted">${tr('training.practice.frequencyAndYourScoreFromYour')}</p>
       <label>${tr('training.practice.repertoire')}<select id="practiceStatsRep">${this.repertoires.map((rep) => `<option value="${text(rep.id)}" ${this.statsRepertoire?.id === rep.id ? 'selected' : ''}>${text(rep.name)}</option>`).join('')}</select></label>
-      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn secondary" data-action="stats">${tr('training.practice.showMoveStatistics')}</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
+      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn chip-btn" data-action="stats">${tr('training.practice.showMoveStatistics')}</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
   }
 
   private conversionsHtml(): string {
@@ -344,7 +343,7 @@ export class PracticeView {
             <strong>${text(ch.label)}</strong>
             <span class="practice-lesson-copy">${tr('training.practice.threwAwayWith', { value: text(ch.eval_before) })} <b>${text(moveNo)}</b>${ch.recovered ? ` ${tr('training.practice.laterRecovered')}` : ''}.</span>
             <span class="practice-conversion-clock">${text(clockText)}</span>
-            <button class="btn primary" data-action="conversion-challenge" data-challenge-id="${text(ch.id)}">${tr('training.practice.convertUnderClock')}</button>
+            <button class="btn btn-primary" data-action="conversion-challenge" data-challenge-id="${text(ch.id)}">${tr('training.practice.convertUnderClock')}</button>
           </article>`;
         }).join('')}</div>`
       : `<section class="practice-panel"><p class="practice-muted">${tr('training.practice.noMissedWins30Or')}</p></section>`;
@@ -375,15 +374,15 @@ export class PracticeView {
           <span><strong>${tr('training.practice.voiceCommentaryLocalTTS')}</strong><small>${tr('training.practice.speakPlayCoachNudgesAloudUsing')}</small></span>
         </label>
       </div>
-      <button class="btn primary" data-action="start-position">${tr('training.practice.startPractice')}</button></section>
-      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.usePractiseFromMoveNWithout')}</p><label>${tr('training.practice.gameId')}<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>${tr('training.practice.startAfterPly')}<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn secondary" data-action="from-game">${tr('training.practice.practiseThisPosition')}</button></section></div>`;
+      <button class="btn btn-primary" data-action="start-position">${tr('training.practice.startPractice')}</button></section>
+      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.usePractiseFromMoveNWithout')}</p><label>${tr('training.practice.gameId')}<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>${tr('training.practice.startAfterPly')}<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn chip-btn" data-action="from-game">${tr('training.practice.practiseThisPosition')}</button></section></div>`;
   }
 
   private progressHtml(): string {
     const categories = this.overview?.categories ?? [];
     const progress = new Map(this.overview?.progress.map((item) => [item.lesson_id, item]) ?? []);
-    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(category(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
-      <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lesson.title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
+    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(lessonCategory(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
+      <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lessonText(lesson).title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
   }
 
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
@@ -414,7 +413,8 @@ export class PracticeView {
       useMaia: this.useMaia,
     });
     this.drill = null;
-    this.buildSessionBoard(lesson.title, tr('training.practice.goal', { value: goal(lesson) }), lesson.success_check, lesson.lesson);
+    const words = lessonText(lesson);
+    this.buildSessionBoard(words.title, tr('training.practice.goal', { value: goal(lesson) }), words.success, words.lesson);
     await this.session.start();
     this.paintSession();
     if (this.session.awaitingOpponent) {
@@ -514,9 +514,9 @@ export class PracticeView {
           <label><input type="checkbox" data-action="live-coach-voice" ${this.session?.coachVoice ? 'checked' : ''}> ${tr('training.practice.voiceTTS')}</label>
         </div>`
       : '';
-    const takebackBtn = isConversion ? '' : `<button class="btn secondary" data-action="takeback">${tr('training.practice.takeback')}</button>`;
-    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${isConversion ? tr('training.practice.conversionCHALLENGE') : tr('training.practice.practiceGOAL')}</p><h2>${text(title)}</h2><strong>${text(goalText)}</strong></div><p>${text(success)}</p><button class="btn ghost" data-action="home">${tr('training.practice.backToPractice')}</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="${tr('training.practice.practiceChessboard')}"></div><div class="practice-controls">${takebackBtn}<button class="btn secondary" data-action="hint">${tr('coach.hint')}</button><button class="btn secondary" data-action="flip">${tr('training.practice.flip')}</button><button class="btn primary" data-action="finish">${finishLabel}</button></div></div>
+    const takebackBtn = isConversion ? '' : `<button class="btn chip-btn" data-action="takeback">${tr('training.practice.takeback')}</button>`;
+    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${isConversion ? tr('training.practice.conversionCHALLENGE') : tr('training.practice.practiceGOAL')}</p><h2>${text(title)}</h2><strong>${text(goalText)}</strong></div><p>${text(success)}</p><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button></div>
+      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="${tr('training.practice.practiceChessboard')}"></div><div class="practice-controls">${takebackBtn}<button class="btn chip-btn" data-action="hint">${tr('coach.hint')}</button><button class="btn chip-btn" data-action="flip">${tr('training.practice.flip')}</button><button class="btn btn-primary" data-action="finish">${finishLabel}</button></div></div>
       <aside class="practice-coach" aria-live="polite"><p class="practice-coach-lesson">${text(lesson)}</p>${liveCoachToggles}<div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playSession(uci));
   }
@@ -584,9 +584,9 @@ export class PracticeView {
           <p class="practice-nudge-why">${text(nudge.whyText)}</p>
           ${nudge.hintShown ? `<p class="practice-nudge-hint"><strong>${tr('training.practice.coachHint')}</strong> ${text(nudge.hintText)}</p>` : ''}
           <div class="practice-nudge-actions">
-            <button class="btn primary" data-action="coach-retry">${tr('training.practice.retryMove')}</button>
-            ${nudge.hintShown ? '' : `<button class="btn secondary" data-action="coach-hint">${tr('training.practice.showHint')}</button>`}
-            <button class="btn ghost" data-action="coach-keep">${tr('training.practice.keepPlaying')}</button>
+            <button class="btn btn-primary" data-action="coach-retry">${tr('training.practice.retryMove')}</button>
+            ${nudge.hintShown ? '' : `<button class="btn chip-btn" data-action="coach-hint">${tr('training.practice.showHint')}</button>`}
+            <button class="btn chip-btn" data-action="coach-keep">${tr('training.practice.keepPlaying')}</button>
           </div>
         </section>`
       : '';
@@ -677,8 +677,8 @@ export class PracticeView {
     this.drill = drill;
     this.session = null;
     this.board?.dispose();
-    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><button class="btn ghost" data-action="home">${tr('training.practice.backToPractice')}</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="${tr('training.practice.repertoireChessboard')}"></div><div class="practice-controls"><button class="btn secondary" data-action="restart-drill">${tr('training.practice.restartDrill')}</button><button class="btn primary" data-action="home">${tr('insights.openings')}</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">${tr('training.practice.theOpponentUsesMoveFrequenciesFrom')}</p><div class="practice-coach-content"></div></aside></div></section>`;
+    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button></div>
+      <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="${tr('training.practice.repertoireChessboard')}"></div><div class="practice-controls"><button class="btn chip-btn" data-action="restart-drill">${tr('training.practice.restartDrill')}</button><button class="btn btn-primary" data-action="home">${tr('insights.openings')}</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">${tr('training.practice.theOpponentUsesMoveFrequenciesFrom')}</p><div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playDrill(uci));
     this.paintDrill();
   }

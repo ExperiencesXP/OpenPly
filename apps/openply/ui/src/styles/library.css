@@ -18,13 +18,13 @@
 }
 .rv-st-in-review {
   background: color-mix(in srgb, var(--primary) 16%, transparent);
-  color: var(--primary);
+  color: var(--primary-text);
   border: 1px solid color-mix(in srgb, var(--primary) 34%, transparent);
 }
 .rv-st-reviewed {
-  background: color-mix(in srgb, var(--c-best, #52b788) 16%, transparent);
-  color: var(--c-best, #52b788);
-  border: 1px solid color-mix(in srgb, var(--c-best, #52b788) 34%, transparent);
+  background: color-mix(in srgb, var(--c-best) 16%, transparent);
+  color: var(--c-best);
+  border: 1px solid color-mix(in srgb, var(--c-best) 34%, transparent);
 }
 #view-library {
   container-type: inline-size;

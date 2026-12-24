@@ -141,7 +141,7 @@ export class InsightsView {
     this.host.innerHTML = `
       <header class="view-head ins-head">
         <div class="vh-title"><h1 id="insTitle" tabindex="-1">${tr('nav.insights')}</h1><span class="lib-count" id="insCount" aria-live="polite"></span></div>
-        <button id="insShare" type="button" class="chip-btn" disabled>${icons.download(16)}<span>Share recap card</span></button>
+        <button id="insShare" type="button" class="chip-btn" disabled>${icons.download(16)}<span>${tr('insights.shareRecap')}</span></button>
       </header>
       <dialog class="export-pgn share-image" id="insRecap" aria-labelledby="recapTitle"></dialog>
       <div class="ins-tools" id="insTools">

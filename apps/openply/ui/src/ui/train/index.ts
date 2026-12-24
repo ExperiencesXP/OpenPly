@@ -8,6 +8,7 @@ import './practice';
 import './calculation';
 import './clock';
 import { trainSections, type TrainSectionDeps } from './registry';
+import { keepTabInView } from '../tabs';
 import { TrainCoachPanel } from '../trainCoach';
 
 /** Train hub. Sections register themselves; the hub owns only navigation and mount lifetimes. */
@@ -35,7 +36,7 @@ export class TrainView {
   private build(): void {
     this.host.innerHTML = `
       <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">${tr('nav.train')}</h1></div></header>
-      <nav class="train-tabs" aria-label="${tr('training.index.trainingSections')}" role="tablist"></nav>
+      <nav class="tabs train-tabs" aria-label="${tr('training.index.trainingSections')}" role="tablist"></nav>
       <div class="train-body"></div>
       <div class="train-coach"></div>`;
     this.body = this.host.querySelector<HTMLElement>('.train-body') as HTMLElement;
@@ -94,14 +95,15 @@ export class TrainView {
       .map((section) => {
         const selected = section.id === this.activeId;
         const icon = typeof section.icon === 'function' ? section.icon(18) : section.icon;
-        return `<a id="train-tab-${section.id}" class="train-tab" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
+        return `<a id="train-tab-${section.id}" class="tab" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
       })
       .join('');
+    keepTabInView(tabs);
   }
 
   private onTabKey(event: KeyboardEvent): void {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const tabs = Array.from(this.host.querySelectorAll<HTMLAnchorElement>('.train-tab'));
+    const tabs = Array.from(this.host.querySelectorAll<HTMLAnchorElement>('.tab'));
     if (tabs.length === 0) return;
     event.preventDefault();
     const current = Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'));

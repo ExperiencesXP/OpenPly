@@ -5,7 +5,7 @@ import { coachHint } from '../logic/puzzleCoach';
 import { themeLabel } from '../ui/train/puzzles/solvePanel';
 import '../ui/train';
 import { trainSections } from '../ui/train/registry';
-import { setLanguage, tn } from './index';
+import { setLanguage, tKnown, tn } from './index';
 
 afterEach(() => setLanguage('auto'));
 
@@ -34,4 +34,29 @@ it('guards Train templates against hard-coded labels', () => {
     const labels = source.match(/>[A-Z][A-Za-z ,!?.…-]+<|(?:aria-label|title|placeholder)="[A-Z][A-Za-z ,!?.…-]+"/g) ?? [];
     expect(labels.filter(label => !['>PGN<', '>FEN<'].includes(label)), file).toEqual([]);
   }
+});
+
+it('has every endgame lesson of openply-practice in every language', () => {
+  const [rust] = Object.values(import.meta.glob<string>('../../../../../crates/openply-practice/src/lessons.rs',
+    { query: '?raw', import: 'default', eager: true }));
+  const lessons = [...rust!.matchAll(/lesson!\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"[^"]+",\s*Goal::[^,]+,\s*"([^"]+)",\s*"([^"]+)"/g)];
+  expect(lessons.length).toBeGreaterThan(15);
+  for (const [, id, category, title, lesson, success] of lessons) {
+    const plain = (text: string | null) => text?.replaceAll('’', "'");
+    setLanguage('en');
+    expect(plain(tKnown(`training.lesson.${id}.title`)), id).toBe(title);
+    expect(plain(tKnown(`training.lesson.${id}.lesson`)), id).toBe(lesson);
+    expect(plain(tKnown(`training.lesson.${id}.success`)), id).toBe(success);
+    expect(tKnown(`training.lessonCategory.${category}`), category).toBeTruthy();
+    setLanguage('de');
+    expect(tKnown(`training.lesson.${id}.title`), id).not.toBe(title);
+  }
+});
+
+it('names themes the same way in Puzzles and Today, and spaces out unknown ones', () => {
+  setLanguage('de');
+  expect(themeLabel('smotheredMate')).toBe('Ersticktes Matt');
+  setLanguage('en');
+  expect(themeLabel('crushing')).toBe('Crushing');
+  expect(themeLabel('someNewTheme')).toBe('Some new theme');
 });

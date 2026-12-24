@@ -1,9 +1,10 @@
 import type { Claim, InsightsReport } from '../data/insightsTypes';
 import type { CoachPersona } from '../data/types';
 import { documentLanguage, formatNumber, t, tn, type MessageKey } from '../i18n';
+import { findingText } from '../i18n/findings';
 import { claimCause } from './blunderCauses';
 import { coachTogether, latestAnswer, markStale, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatState, type CoachChatView } from './coachChat';
-import { accuracyChange, briefLabel, claimView, DEFAULT_INSIGHTS_FILTERS, formatEffect, formatImpact, formatInterval, formatN, gamesUntilGate, periodLabel, type InsightsFilters } from './insightsModel';
+import { accuracyChange, briefLabel, claimView, DEFAULT_INSIGHTS_FILTERS, effectFigures, formatEffect, formatImpact, formatInterval, formatN, gamesUntilGate, impactPoints, periodLabel, type InsightsFilters } from './insightsModel';
 import { speedLabel } from './library';
 import type { TrainingVoice } from './puzzleCoach';
 import type { InsightsViewName } from './router';
@@ -18,18 +19,13 @@ import type { ReviewSettings } from '../data/types';
 /* ------------------------------------------------------------- words from the report */
 
 // The report's own sentences come from Rust in English. Everything the coach quotes goes through
-// these three, so a translation of the findings needs to be plugged in here only.
-const findingTitle = (c: Claim): string => c.title;
-const findingBody = (c: Claim): string => c.body;
-const findingAdvice = (c: Claim): string => c.action;
-
-const UNITS = ['games', 'moves', 'blunders', 'losses'] as const;
+// these three, in the words the report's cards use.
+const findingTitle = (c: Claim): string => findingText(c.title);
+const findingBody = (c: Claim): string => findingText(c.body);
+const findingAdvice = (c: Claim): string => findingText(c.action);
 
 /** `40 games` in the interface language. */
-function amount(n: number, unit: string): string {
-  const known = UNITS.find((u) => u === unit);
-  return known ? tn(`insightsCoach.n.${known}`, n) : formatN({ n, n_unit: unit });
-}
+const amount = (n: number, unit: string): string => formatN({ n, n_unit: unit });
 
 /** What is missing before a finding is established. Enough moves can still be too few games. */
 function missing(c: Claim, r: InsightsReport): string {
@@ -40,13 +36,14 @@ function list(items: string[]): string {
   return new Intl.ListFormat(documentLanguage(), { type: 'conjunction' }).format(items);
 }
 
-const percent = (value: number): string => `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+const percent = (value: number): string => formatNumber(value / 100, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /* ------------------------------------------------------------- what the answers rest on */
 
+// Only what does not depend on the interface language: changing it must not make an answer look old.
 const claimFacts = (c: Claim | undefined): unknown => c && [
-  c.status, c.kind, c.title, c.body, c.action, c.n, c.needs_more, formatEffect(c), formatInterval(c),
-  formatImpact(c.impact?.rating_points), c.focus_rank, c.example_ids.slice(0, MAX_EXAMPLES), c.game_ids.length,
+  c.status, c.kind, c.title, c.body, c.action, c.n, c.needs_more, effectFigures(c),
+  impactPoints(c.impact?.rating_points), c.focus_rank, c.example_ids.slice(0, MAX_EXAMPLES), c.game_ids.length,
 ];
 
 /** The part of the report an answer uses, so a change elsewhere does not make it out of date. */
