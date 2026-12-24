@@ -18,6 +18,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A coach you can talk to:** Answers lead on to further questions, such as "What if I had played
   Nf3?" or "Did my opponent see it?", on good moves as well as mistakes. On the summary the coach talks
   about the whole game: where it turned, what went well, what to work on and which moment to replay.
+- **The coach in Insights and Analysis:** The coach now answers there without a model. In Insights it says
+  what to work on first, how sure that is, which games show it and what to train, and it opens those games
+  or starts the training. On the Analysis board it says who is better, what the threat is, what the
+  engine's move does and what the move you tried changed.
 - **The coach in Today:** The coach opens, comments on and closes each daily session, in your chosen
   personality and length. Turn it off with "Coach comments". Ask Coach is there too once an exercise is
   finished.
@@ -34,6 +38,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of strong moves, repeated errors and time trouble.
 - **Ask the coach back:** "Why?", "What should I look for?" and "Show me the plan" on a reviewed move.
   The answers come from the stored analysis, without a search or an online service.
+- **A choice before the upgrade:** If OpenPly cannot copy your archive before upgrading it, it says why and
+  how much room is missing. You can try again, continue without a copy or quit.
+- **The copy from before an upgrade:** OpenPly says once where it kept the copy and how to go back. You can
+  delete the copy in Settings → Backup and restore.
 - **Key-moments guide:** "Take the tour" now opens a panel that shows where you are among the game's
   key moments, which ones you have seen, and what the current move cost, from the stored analysis.
   Switch between your moves, your opponent's or both, jump to any moment, and at the end return to
@@ -64,6 +72,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   least accurate games and says so.
 
 ### Changed
+- **One design:** Tabs, buttons, links, headings and page widths look the same on every screen, in both
+  themes. The coach has more room beside the board in Review and speaks in one card on the summary.
+- **After a missed exercise** in Today, "Try again" is the main button.
 - **Coach personalities** now ask different questions first and repeat themselves less over a long game.
 - **Exercises from your games:** In Train, an exercise from a reviewed game starts with what the coach
   said about that move.
@@ -102,7 +113,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   upgraded archive. OpenPly first saves a copy next to it, named like
   `openply-before-upgrade-v16-20261222-180000.sqlite`; to go back, close OpenPly and your
   browser, move `openply.sqlite`, `openply.sqlite-wal` and `openply.sqlite-shm` (the last two may be
-  missing) to another folder, then copy (do not move) the saved copy to `openply.sqlite`. With a large archive the first start takes longer. Close your
+  missing) to another folder, then copy (do not move) the saved copy to
+  `openply.sqlite`. With a large archive the first start takes longer. Close your
   browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
   archive open. Older copies are not changed by this and do not have the protection described under
   Fixed.
@@ -122,6 +134,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   log left behind could damage the saved copy when it was put in place of the archive.
 - **Upgrade through Ply Link:** The archive is now also copied before the upgrade when the browser starts
   the link host before OpenPly has been opened.
+- **Link host without a copy:** The Ply Link host no longer upgrades an archive that could not be copied. It
+  leaves the archive to OpenPly.
+- **Unfinished copies** of the archive are removed at the next start.
+- **Debian and Ubuntu:** A release candidate can be updated to the final version.
+- **Questions your model did not answer** stay in view with the reason.
+- **Spanish and German:** Insights findings, review tools, step buttons and lesson titles are translated.
+- **Reduced motion:** The boards in Calculation and Clock respect the setting.
 - **Game summary:** The summary of a balanced game starts with a capital letter.
 - **Open exercise:** Review now finds the exercise in large puzzle collections too.
 - **Ask Coach in Train:** On wide screens the conversation opens beside the board instead of over it.
