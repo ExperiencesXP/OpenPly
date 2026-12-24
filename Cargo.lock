@@ -2996,7 +2996,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openply-analysis"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-core",
  "serde",
@@ -3008,7 +3008,7 @@ dependencies = [
 
 [[package]]
 name = "openply-app"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "apple-native-keyring-store",
  "embed-resource",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "openply-cloud"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-core",
  "openply-engine",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "openply-coach"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-core",
@@ -3078,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "openply-core"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "directories",
  "regex",
@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "openply-engine"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-core",
  "serde",
@@ -3107,7 +3107,7 @@ dependencies = [
 
 [[package]]
 name = "openply-import"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-core",
@@ -3124,7 +3124,7 @@ dependencies = [
 
 [[package]]
 name = "openply-insights"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-coach",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "openply-link"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "directories",
  "openply-analysis",
@@ -3158,7 +3158,7 @@ dependencies = [
 
 [[package]]
 name = "openply-ml"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-core",
@@ -3169,7 +3169,7 @@ dependencies = [
 
 [[package]]
 name = "openply-parity"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-core",
@@ -3183,7 +3183,7 @@ dependencies = [
 
 [[package]]
 name = "openply-practice"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-core",
@@ -3200,7 +3200,7 @@ dependencies = [
 
 [[package]]
 name = "openply-principles"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-core",
  "serde",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "openply-puzzles"
-version = "0.2.0"
+version = "0.3.0-1"
 dependencies = [
  "openply-analysis",
  "openply-coach",

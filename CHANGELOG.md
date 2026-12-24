@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-1] - 2026-12-24
+
 ### Added
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
