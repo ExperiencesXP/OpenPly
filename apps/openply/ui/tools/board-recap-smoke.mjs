@@ -146,6 +146,8 @@ try {
   await page.waitForFunction(at => document.querySelector('#anFen')?.value === at, bare);
   await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
   const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
+  // The position is set before the screen has switched from Practice.
+  await page.locator('#anBoard cg-board').waitFor();
   const box = await page.locator('#anBoard cg-board').boundingBox();
   const square = (file, rank) =>
     page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);
