@@ -126,17 +126,17 @@ function repertoireCallout(s: AppState, canAnalyse: boolean): string {
   if (d.deviation_by === 'user') {
     const route = formatRoute({ name: 'train', section: 'practice', repertoireId: d.repertoire_id, fen: pos.fen_before });
     const prepared = escapeHtml(d.prepared_moves.map(m => m.san).join(', '));
-    return `<div class="repertoire-note"><span>You played <b>${move}</b>. In <b>${name}</b> you prepared <b>${prepared}</b>.</span>
-      <a class="link" href="${escapeHtml(route)}">Drill this line</a></div>`;
+    return `<div class="repertoire-note"><span>${tr('coach.repertoire.youLeft', { move: `<b>${move}</b>`, name: `<b>${name}</b>`, prepared: `<b>${prepared}</b>` })}</span>
+      <a class="link" href="${escapeHtml(route)}">${tr('coach.repertoire.drill')}</a></div>`;
   }
   const replies = repertoireReplies(s);
   const first = replies[0];
   const choice = replies.length > 1
-    ? `<select aria-label="Reply to add">${replies.map(r => `<option value="${escapeHtml(r.uci)}">${escapeHtml(r.san)} · ${r.best ? 'Engine best' : 'Played'}</option>`).join('')}</select>`
-    : first ? `<span>${first.best ? 'Engine best' : 'You played'} <b>${escapeHtml(first.san)}</b></span>` : '';
+    ? `<select aria-label="${tr('coach.repertoire.reply')}">${replies.map(r => `<option value="${escapeHtml(r.uci)}">${escapeHtml(r.san)} · ${tr(r.best ? 'coach.repertoire.engineBest' : 'coach.repertoire.played')}</option>`).join('')}</select>`
+    : first ? `<span>${first.best ? tr('coach.repertoire.engineBest') : tr('coach.youPlayed')} <b>${escapeHtml(first.san)}</b></span>` : '';
   const canSave = first || (canAnalyse && destsFor(pos.fen_after).size > 0);
-  return `<div class="repertoire-note"><span>Your opponent left <b>${name}</b> with <b>${move}</b>.</span>
-    ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${s.savingRepertoireReply ? 'Saving…' : 'Add reply to repertoire'}</button>` : ''}</div>`;
+  return `<div class="repertoire-note"><span>${tr('coach.repertoire.opponentLeft', { name: `<b>${name}</b>`, move: `<b>${move}</b>` })}</span>
+    ${choice}${canSave ? `<button class="link" data-action="addRepertoireReply" ${s.savingRepertoireReply ? 'disabled' : ''}>${tr(s.savingRepertoireReply ? 'coach.repertoire.saving' : 'coach.repertoire.add')}</button>` : ''}</div>`;
 }
 
 export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = true, canTrain = false, openReply: CoachQuestion | null = null, talk: string | null = null): { html: string; key: string } {
@@ -325,7 +325,7 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
       s,
       'intro',
       `<h2>${tr('coach.readyWhenYouAre')}</h2>`,
-      `${coachSummaryHtml(s.bundle, s.settings)}<p class="muted">${targets.length ? `${targets.length} stop${targets.length === 1 ? '' : 's'} selected. Press <kbd>↓</kbd> to jump to the first.` : 'No stops selected for this game.'} Press <kbd>→</kbd> to step through.</p>`,
+      `${coachSummaryHtml(s.bundle, s.settings)}<p class="muted">${targets.length ? tn('coach.stops', targets.length, { down: '<kbd>↓</kbd>', right: '<kbd>→</kbd>' }) : tr('coach.noStops', { right: '<kbd>→</kbd>' })}</p>`,
       targets.length ? btn('nextKey', icons.keyNext(14), tr('coach.firstKeyMove'), 'data-primary') : '',
       '',
       'intro',
@@ -460,7 +460,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
   else if (talk) acts.unshift(replies.questions);
   // Compare, Threat and Play out live in the tool row above the card, not here (one place each).
   acts.push(btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'));
-  acts.push(btn('openWhyNot', icons.info(14), 'Why not…', `aria-pressed="${!!s.whyNot}"`, 'Ask why another move is worse'));
+  acts.push(btn('openWhyNot', icons.info(14), tr('coach.whyNot'), `aria-pressed="${!!s.whyNot}"`, tr('coach.whyNotHelp')));
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);

@@ -76,7 +76,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   host.innerHTML = `
     <div class="puzzles-app" data-mode="rated">
-      <div class="puzzle-modebar" role="group" aria-label="${tr('training.puzzles.puzzleModes')}">${MODES.map((item) => `<button class="puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
+      <div class="tabs puzzle-modebar" role="group" aria-label="${tr('training.puzzles.puzzleModes')}">${MODES.map((item) => `<button class="tab puzzle-mode" data-mode="${item.id}" aria-pressed="${item.id === mode}">${item.label}</button>`).join('')}</div>
       <div class="puzzle-stage">
         <div class="puzzle-board-column"><div class="puzzle-board-box" role="group" aria-label="${tr('training.puzzles.puzzleBoard')}"></div><div class="puzzle-notice" role="status" aria-live="polite"></div></div>
         <div class="sr-only puzzle-announcement" role="status" aria-atomic="true"></div>
@@ -262,7 +262,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     try {
       const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
       if (!disposed && solve?.puzzle === current.puzzle && result.due_at) {
-        schedule = tr('laneE.returns', { value: formatDayMonth(result.due_at) });
+        schedule = tr('training.puzzles.returns', { value: formatDayMonth(result.due_at) });
         const status = side.querySelector('[data-puzzle-schedule]');
         if (status) status.textContent = schedule;
       }
@@ -572,7 +572,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     return solvePanel(solve, {
       title: mode === 'daily' ? tr('training.puzzles.daily', { value: localDate() }) : mode === 'themes' ? themeLabel(selectedTheme)
         : mode === 'mistakes' ? tr('training.puzzles.yourMistakes') : tr('training.puzzles.rated'),
-      guide: mode === 'rated' ? tr('laneE.guide') : undefined,
+      guide: mode === 'rated' ? tr('training.puzzles.guide') : undefined,
       schedule,
       canChangeTheme: mode === 'themes',
       stats, settings: settings(), replying, ply: displayedPly(solve),

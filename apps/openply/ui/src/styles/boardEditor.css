@@ -236,7 +236,7 @@
   gap: var(--sp-2);
   border-color: var(--primary-edge);
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-semibold);
 }
 .be-valid.is-bad {

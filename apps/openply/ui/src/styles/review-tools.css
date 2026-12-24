@@ -151,7 +151,7 @@
 .dj-pill[aria-pressed='true'] {
   background: color-mix(in srgb, var(--primary) 18%, transparent);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: var(--fw-semibold);
 }
 .dj-input,
@@ -197,23 +197,23 @@
   font-weight: var(--fw-bold);
 }
 .dj-badge.is-good {
-  background: color-mix(in srgb, var(--c-best, #52b788) 18%, transparent);
-  color: var(--c-best, #52b788);
+  background: color-mix(in srgb, var(--c-best) 18%, transparent);
+  color: var(--c-best);
 }
 .dj-badge.is-warn {
-  background: color-mix(in srgb, var(--c-blunder, #e63946) 16%, transparent);
-  color: var(--c-blunder, #e63946);
+  background: color-mix(in srgb, var(--c-blunder) 16%, transparent);
+  color: var(--c-blunder);
 }
 .dj-badge.is-info {
   background: color-mix(in srgb, var(--primary) 16%, transparent);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .dj-alert {
   padding: 7px 9px;
   border-radius: 8px;
   font-size: var(--fs-xs);
-  border: 1px solid color-mix(in srgb, var(--c-blunder, #e63946) 35%, transparent);
-  background: color-mix(in srgb, var(--c-blunder, #e63946) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-blunder) 35%, transparent);
+  background: color-mix(in srgb, var(--c-blunder) 10%, transparent);
 }
 .dj-note p {
   margin: 2px 0 0;
@@ -253,12 +253,12 @@
   font-size: var(--fs-xs);
 }
 .dj-pattern.is-warn {
-  border-color: color-mix(in srgb, var(--c-blunder, #e63946) 35%, transparent);
-  background: color-mix(in srgb, var(--c-blunder, #e63946) 8%, transparent);
+  border-color: color-mix(in srgb, var(--c-blunder) 35%, transparent);
+  background: color-mix(in srgb, var(--c-blunder) 8%, transparent);
 }
 .dj-pattern.is-good {
-  border-color: color-mix(in srgb, var(--c-best, #52b788) 35%, transparent);
-  background: color-mix(in srgb, var(--c-best, #52b788) 8%, transparent);
+  border-color: color-mix(in srgb, var(--c-best) 35%, transparent);
+  background: color-mix(in srgb, var(--c-best) 8%, transparent);
 }
 .dj-pattern p {
   margin: 3px 0 0;
@@ -812,6 +812,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* On a phone, and beside the board in a narrow window, the words matter more than the icons. */
+@media (max-width: 480px) {
+  .tools-row:not(.is-compact) > .chip-btn > svg {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .app[data-layout='rail'] .tools-row:not(.is-compact) > .chip-btn > svg {
+    display: none;
+  }
+  .app[data-layout='rail'] .tools-row:not(.is-compact) .chip-btn {
+    padding-inline: var(--sp-2);
+  }
+}
 .tools-more {
   position: relative;
   margin-left: auto;
@@ -1075,7 +1089,7 @@
   font-size: var(--fs-sm);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--border);
   background: var(--surface-2);
   color: inherit;
 }
@@ -1128,7 +1142,7 @@
 
 /* Opt-in "Ask Coach" drawer (Review and Insights) */
 .coach-chat {
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border: 1px solid var(--border);
   border-radius: var(--r-md, 10px);
   background: var(--surface);
   margin-top: 8px;
@@ -1145,7 +1159,7 @@
   padding: 2px 6px;
   font-size: var(--fs-xs);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--border);
   background: var(--surface-2);
   color: inherit;
   text-overflow: ellipsis;
@@ -1335,7 +1349,7 @@
   font-size: var(--fs-sm);
   padding: 6px 8px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border: 1px solid var(--border);
   background: var(--surface-2);
   color: inherit;
   resize: vertical;

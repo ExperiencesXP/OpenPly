@@ -40,6 +40,11 @@ button:disabled {
   cursor: default;
 }
 
+/* A link never falls back to the browser's blue: it takes the colour around it, and the underline marks it. */
+a {
+  color: inherit;
+}
+
 h1,
 h2,
 h3,

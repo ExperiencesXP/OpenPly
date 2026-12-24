@@ -48,7 +48,7 @@
   display: none;
 }
 .cc-title,
-.coach-body .cc-title {
+:is(.coach-body, .sum-coach) .cc-title {
   display: none;
 }
 .coach-chat-host > .coach-chat.is-inline .cc-title {
@@ -61,6 +61,8 @@
   gap: 6px;
   padding-top: var(--sp-2);
 }
+/* Without a box for questions there is no news to wait for: no empty line at the foot of the card. */
+.coach-chat .cc-body:has(> .cc-form[hidden]) > .cc-status:empty,
 .coach-chat.is-inline .cc-status:empty {
   display: none;
 }
@@ -68,25 +70,25 @@
   margin-right: auto;
 }
 
-/* In the coach's card it is the rest of the coach's words, not a box in a box. */
-.coach-body > .coach-chat {
+/* In the coach's card and on the summary it is the rest of the coach's words, not a box in a box. */
+:is(.coach-body, .sum-coach) > .coach-chat {
   margin: 0;
   border: 0;
   border-radius: 0;
   background: none;
 }
-.coach-body > .coach-chat .cc-body {
+:is(.coach-body, .sum-coach) > .coach-chat .cc-body {
   padding: var(--sp-2) 0 0;
 }
-.coach-body > .coach-chat.is-talking {
+:is(.coach-body, .sum-coach) > .coach-chat.is-talking {
   margin-top: var(--sp-2);
   border-top: 1px solid var(--border);
 }
-.coach-body > .coach-chat .cc-log {
+:is(.coach-body, .sum-coach) > .coach-chat .cc-log {
   max-height: none;
   overflow: visible;
 }
-.coach-body > .coach-chat .cc-input {
+:is(.coach-body, .sum-coach) > .coach-chat .cc-input {
   height: 36px;
   min-height: 36px;
 }
@@ -108,6 +110,22 @@
 }
 .coach-chat.is-inline .cc-actions {
   margin-top: 0;
+}
+
+/* The question box stays at the foot of the card, however long the talk above it is. */
+.app[data-layout='rail'] .coach-body > .is-talking .cc-form:not([hidden]) {
+  position: sticky;
+  bottom: -8px;
+  padding: var(--sp-1) 0 var(--sp-2);
+  background: var(--coach-bg);
+}
+.app[data-layout='rail'] .coach-body:has(> .is-talking .cc-form:not([hidden])) {
+  scroll-padding-bottom: 96px;
+}
+
+/* Clear of the pinned Start review button. */
+.app[data-layout='stack'] .sum-coach .cc-form {
+  scroll-margin-bottom: 72px;
 }
 
 /* While they talk, the card takes room from the panels beside the board, never from the board. */

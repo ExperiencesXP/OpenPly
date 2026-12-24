@@ -161,6 +161,8 @@ export class CoachChatDrawer {
   /** The first new turn, to be brought into view once the conversation is in its place. */
   private added: HTMLElement | null = null;
   private wants: 'next' | 'input' | null = null;
+  /** A question just failed: the reason and the box with the question in it must be in view. */
+  private failed = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -362,6 +364,13 @@ export class CoachChatDrawer {
     if (!this.card()) this.root.scrollIntoView({ block: 'nearest' });
   }
 
+  /** Bring the end of the conversation, the question box, into view. */
+  private revealForm(): void {
+    const card = this.card();
+    if (!card) this.form.scrollIntoView({ block: 'nearest' });
+    else card.scrollTop += Math.max(0, this.form.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom + 8);
+  }
+
   /** The scrolling part of the coach's card, while the conversation is in it. */
   private card(): HTMLElement | null {
     return this.root.closest<HTMLElement>('.coach-body');
@@ -380,13 +389,15 @@ export class CoachChatDrawer {
     if (wants === 'input' && !this.form.hidden) {
       this.wants = null;
       this.input.focus({ preventScroll: true });
-      if (card) card.scrollTop = card.scrollHeight;
+      this.revealForm();
     } else if (wants === 'next' && (added || this.earlier)) {
       this.wants = null;
       const next = this.starters.querySelector<HTMLElement>('button') ?? (this.log.lastElementChild as HTMLElement | null);
       if (next && !next.matches('button')) next.tabIndex = -1;
       next?.focus({ preventScroll: true });
     }
+    if (this.failed && !this.form.hidden && !this.body.hasAttribute('hidden')) this.revealForm();
+    this.failed = false;
   }
 
   /** The stylesheets give an expanded chat the room of its neighbours. */
@@ -604,6 +615,7 @@ export class CoachChatDrawer {
     if (status !== this.lastStatus) {
       this.lastStatus = status;
       this.status.innerHTML = status;
+      this.failed = !!state.error && !state.busy;
     }
     this.status.classList.toggle('is-error', !!state.error && !state.busy);
     // A failed question comes back to the box once, so it can be sent again.

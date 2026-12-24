@@ -69,7 +69,8 @@ try {
     return page.evaluate(() => window.asked.at(-1));
   };
   await page.click('[data-an=flip]'); // Repaint, so the drawer sees the new setting.
-  await page.click('#anCoachChat .cc-toggle');
+  // Without a model the coach is open from the start, and stays open once there is one.
+  if (await page.locator('#anCoachChat .cc-toggle').getAttribute('aria-expanded') !== 'true') await page.click('#anCoachChat .cc-toggle');
   assert.equal((await ask('Screenshot question')).localOnly, true);
   await page.click('[data-an=reset]');
   const later = await ask('Later question');
@@ -145,6 +146,8 @@ try {
   await page.waitForFunction(at => document.querySelector('#anFen')?.value === at, bare);
   await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
   const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
+  // The position is set before the screen has switched from Practice.
+  await page.locator('#anBoard cg-board').waitFor();
   const box = await page.locator('#anBoard cg-board').boundingBox();
   const square = (file, rank) =>
     page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);

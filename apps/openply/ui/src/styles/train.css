@@ -1,53 +1,12 @@
-/* Train hub: quiet desktop tabs become a full-width segmented control in portrait. */
+/* Train hub. Its tabs, and the tabs inside its sections, are the shared .tabs (components.css). */
 #view-train { background: var(--bg); }
 .train-head { padding-bottom: var(--sp-2); }
-.train-tabs {
-  display: flex;
-  gap: 2px;
-  overflow-x: auto;
-  flex: none;
-  padding: 0 var(--sp-6) var(--sp-3);
-  border-bottom: 1px solid var(--border);
-}
-.train-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  flex: none;
-  white-space: nowrap;
-  min-height: 38px;
-  padding: 0 var(--sp-4);
-  border-bottom: 2px solid transparent;
-  color: var(--text-muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  text-decoration: none;
-}
-.train-tab:hover { color: var(--text); background: var(--surface-hover); }
-.train-tab[aria-selected='true'] { color: var(--primary-text); border-bottom-color: var(--primary); }
-.train-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .train-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .puzzles-home { padding: var(--sp-6); }
 .puzzles-home h2 { font-size: var(--fs-xl); margin-bottom: var(--sp-2); }
 .puzzles-home p { color: var(--text-muted); }
-@media (max-width: 600px) and (orientation: portrait) {
-  .train-tabs {
-    margin: 0 var(--sp-3) var(--sp-3);
-    padding: 3px;
-    gap: 3px;
-    border: 0;
-    border-radius: 10px;
-    background: var(--surface);
-  }
-  .train-tab { flex: 1 0 auto; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: 7px; }
-  .train-tab[aria-selected='true'] { color: var(--text); background: var(--surface-3); border: 0; }
-}
-
 @media (max-width: 460px) {
-  .train-tabs { gap: 1px; overflow-x: auto; }
-  .train-tab { flex: 1 0 auto; padding: 0 5px; font-size: var(--fs-xs); }
-  .train-tab svg { display: none; }
+  .train-tabs svg { display: none; }
 }
 
 .drill-home { max-width: 960px; }
@@ -63,9 +22,9 @@
 .drill-chart { margin-block: var(--sp-4); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .drill-chart > div { display: grid; grid-template-columns: 2fr 3fr 3fr; align-items: center; gap: var(--sp-3); margin-block: var(--sp-2); }
 .drill-chart .practice-progress-track { margin-top: 4px; }
-.drill-chart .drill-speed i { background: #5a9bd5; }
+.drill-chart .drill-speed i { background: var(--arrow-blue); }
 .drill-themes { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block: var(--sp-3); }
-.practice-panel .drill-themes label { flex-direction: row; align-items: center; padding: 6px 10px; margin: 0; border-radius: 6px; background: var(--surface-3); cursor: pointer; }
+.practice-panel .drill-themes label { flex-direction: row; align-items: center; padding: 6px 10px; margin: 0; border-radius: var(--radius-sm); background: var(--surface-3); cursor: pointer; }
 .practice-panel .drill-themes input { width: auto; accent-color: var(--primary); }
 .drill-actions [aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }
 
@@ -94,3 +53,43 @@
   #view-train .practice-board { max-width: min(100%, max(360px, 100dvh - 410px)); margin-inline: auto; }
   #view-train .practice-coach { max-height: none; }
 }
+
+/* The two trainers with a board, a toolbar and a score card: Calculation and Clock. */
+.trainer { max-width: 1280px; margin: 0 auto; padding: var(--sp-6); color: var(--text); }
+.trainer .practice-home-head { flex-wrap: wrap; }
+.trainer-stats { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.trainer-stat { min-width: 96px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); text-align: center; }
+.trainer-stat strong { display: block; color: var(--primary-text); font-size: var(--fs-lg); }
+.trainer-stat span { color: var(--text-muted); font-size: var(--fs-xs); }
+.trainer-stats-note { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.trainer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
+.trainer-filters { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.trainer-segment { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.trainer-chip { min-height: 30px; padding: 0 var(--sp-3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.trainer-chip:hover { color: var(--text); }
+.trainer-chip[aria-pressed='true'] { background: var(--surface-3); color: var(--primary-text); }
+.trainer-picker { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.trainer-picker select { min-width: 0; max-width: 300px; height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--fs-sm); }
+.trainer-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 430px); align-items: start; gap: var(--sp-5); }
+.trainer-board-col { min-width: 0; max-width: 660px; }
+.trainer-panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.trainer-meta { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
+.trainer-meta h3 { font-size: var(--fs-lg); }
+.trainer-meta p { color: var(--text-muted); font-size: var(--fs-sm); }
+.trainer-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.trainer-badge { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text-muted); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: .04em; }
+.trainer-badge--primary { background: var(--accent-soft); color: var(--primary-text); }
+.trainer-scoreboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--sp-2); }
+.trainer-metric { padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); text-align: center; }
+.trainer-metric strong { display: block; font-size: var(--fs-lg); }
+.trainer-metric strong[data-tone='good'] { color: var(--primary-text); }
+.trainer-metric strong[data-tone='warn'] { color: var(--warn); }
+.trainer-metric strong[data-tone='bad'] { color: var(--loss); }
+.trainer-metric span { display: block; color: var(--text-muted); font-size: var(--fs-2xs); }
+.trainer-empty { padding: var(--sp-6); text-align: center; color: var(--text-muted); }
+@media (max-width: 920px) {
+  .trainer-layout { grid-template-columns: minmax(0, 1fr); }
+  .trainer-board-col { max-width: 100%; }
+}
+@media (max-width: 760px) { .trainer { padding: var(--sp-4); } }
+@media (max-width: 480px) { .trainer { padding: var(--sp-3); } }

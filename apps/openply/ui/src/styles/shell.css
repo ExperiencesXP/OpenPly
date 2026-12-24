@@ -862,7 +862,7 @@ button.fchip:hover {
   font-size: var(--fs-sm);
 }
 .lib-engine-setup a {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .engine-install {
   display: grid;
@@ -908,7 +908,7 @@ button.fchip:hover {
   display: grid;
 }
 .engine-version-state {
-  color: var(--primary);
+  color: var(--primary-text);
   font-weight: 600;
 }
 .engine-other-versions {

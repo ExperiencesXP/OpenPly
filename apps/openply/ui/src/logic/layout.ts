@@ -41,6 +41,9 @@ export function useRail(width: number, height: number): boolean {
 
 const floor8 = (n: number) => Math.max(120, Math.floor(n / 8) * 8);
 
+/** The side rail takes the room the board leaves free up to here; beyond it, lines get too long. */
+const RAIL_MAX = 440;
+
 /** Least height the panels under a tall board get (coach and tools beside the move list). */
 export const TALL_PANEL_MIN = 380;
 /** Stacking must grow the board by at least this factor to be worth it. */
@@ -90,7 +93,9 @@ export function computeLayout(width: number, height: number, pinned = false): La
       return tallLayout(width, height, board, true) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard, rail, coach, graph, strip, evalBar };
     }
     const board = floor8(Math.min(widthBound, heightBound));
-    return tallLayout(width, height, board, false) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard: 0, rail, coach, graph, strip, evalBar };
+    // A window that is wide for its height leaves room beside the board: the panels' text gets it.
+    const wide = Math.max(rail, Math.min(RAIL_MAX, width - PAD * 3 - evalBar - 8 - board));
+    return tallLayout(width, height, board, false) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard: 0, rail: wide, coach, graph, strip, evalBar };
   }
 
   // Stack (portrait). Coach card sits above the board, capped at ~26% of the height.

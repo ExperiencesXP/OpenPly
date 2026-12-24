@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
+import { boardAnimation } from '../../motion';
 
 export interface CalculationBoardArrow {
   orig: string;
@@ -38,7 +39,7 @@ export class CalculationBoard {
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: true,
-      animation: { enabled: true, duration: 200 },
+      animation: boardAnimation(200),
       highlight: { lastMove: false, check: true },
       movable: { free: false, color: undefined, dests: new Map(), showDests: false },
       premovable: { enabled: false },

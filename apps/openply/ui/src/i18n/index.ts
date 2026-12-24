@@ -17,4 +17,4 @@ export {
   resolveLocale,
   setLocale,
 } from './locale';
-export { registerCatalog, t, tn, type MessageKey } from './messages';
+export { catalogs, registerCatalog, t, tKnown, tn, type MessageKey } from './messages';

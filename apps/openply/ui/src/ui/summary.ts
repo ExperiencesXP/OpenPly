@@ -115,8 +115,8 @@ function classTable(s: AppState): string {
   const rows = classes.map((cls) => {
     const w = cls === 'tricky' ? tricky.w : counts.w[cls];
     const b = cls === 'tricky' ? tricky.b : counts.b[cls];
-    const label = cls === 'tricky' ? 'Tricky' : escapeHtml(classLabel(s.settings, cls));
-    const badge = cls === 'tricky' ? trickyBadge(22, 'Tricky, also counted in its original class') : classBadge(cls, 22);
+    const label = cls === 'tricky' ? tr('summary.tricky') : escapeHtml(classLabel(s.settings, cls));
+    const badge = cls === 'tricky' ? trickyBadge(22, tr('summary.trickyHelp')) : classBadge(cls, 22);
     const dim = w + b === 0 ? ' is-zero' : '';
     const cellBtn = (n: number, c: Color) =>
       n > 0
@@ -279,9 +279,9 @@ export function openingBlock(s: AppState): string {
   const { game, repertoire_deviation: deviation } = s.bundle!;
   const rep = game.user_color && deviation ? `<div class="repertoire-note">
     <strong>${escapeHtml(deviation.repertoire_name)}</strong>
-    <span>${deviation.deviation_by === 'user' ? 'You' : 'Your opponent'} left the repertoire at
-    <button class="link" data-action="goto" data-ply="${deviation.deviation_ply}" data-review="1">ply ${deviation.deviation_ply} · ${escapeHtml(deviation.played_san)}</button>.</span>
-    ${deviation.prepared_moves.length ? `<span>Prepared <b>${escapeHtml(deviation.prepared_moves.map(m => m.san).join(', '))}</b></span>` : ''}
+    <span>${tr(deviation.deviation_by === 'user' ? 'summary.youLeftRepertoire' : 'summary.opponentLeftRepertoire', { move:
+    `<button class="link" data-action="goto" data-ply="${deviation.deviation_ply}" data-review="1">${tr('summary.atPly', { ply: deviation.deviation_ply })} · ${escapeHtml(deviation.played_san)}</button>` })}</span>
+    ${deviation.prepared_moves.length ? `<span>${tr('summary.prepared', { moves: `<b>${escapeHtml(deviation.prepared_moves.map(m => m.san).join(', '))}</b>` })}</span>` : ''}
   </div>` : '';
   if (game.origin) {
     const origin = game.origin;
@@ -299,8 +299,8 @@ export function openingBlock(s: AppState): string {
     tr('summary.opening'),
     `<p class="op-name">${escapeHtml(o.name ?? tr('summary.unknownOpening'))}${o.eco ? ` <span class="tag">${escapeHtml(o.eco)}</span>` : ''}</p>
     <dl class="kvs">
-      ${row('Book depth', `${o.bookMoves} move${o.bookMoves === 1 ? '' : 's'} (${o.bookPlies} plies)`)}
-      ${row(rep ? 'Book deviation' : 'First deviation', o.firstDeviation ? `<button class="link" data-action="goto" data-ply="${o.firstDeviation.ply}" data-review="1">${escapeHtml(o.firstDeviation.label)}</button> by ${who(o.firstDeviation.by)}` : '\u2013')}
+      ${row(tr('summary.bookDepth'), tn('summary.bookDepthValue', o.bookMoves, { plies: o.bookPlies }))}
+      ${row(tr(rep ? 'summary.bookDeviation' : 'summary.firstDeviation'), o.firstDeviation ? `<button class="link" data-action="goto" data-ply="${o.firstDeviation.ply}" data-review="1">${escapeHtml(o.firstDeviation.label)}</button> ${tr('summary.by', { value: who(o.firstDeviation.by) })}` : '\u2013')}
       ${row(tr('summary.firstMistake'), o.firstMistake ? `<button class="link" data-action="goto" data-ply="${o.firstMistake.ply}" data-review="1">${escapeHtml(o.firstMistake.label)}</button> ${tr('summary.by', { value: who(o.firstMistake.by) })}` : tr('summary.none'))}
       ${row(tr('summary.evalLeavingTheory'), o.evalWhenLeaving ?? '\u2013')}
     </dl>${rep}`,
@@ -322,7 +322,7 @@ function extras(s: AppState): string {
     const tip = tr('summary.conversionTooltip', { value: m.thrower === 'w' ? tr('summary.white') : tr('summary.black'), before: m.before, after: m.after, value2: m.recovered ? tr('summary.andStillWon') : '' });
     const canConvert = !owner || m.thrower === owner;
     const convertBtn = canConvert
-      ? `<button class="cv-convert-btn" data-action="convertChallenge" data-ply="${m.ply}" title="Convert this position from before ${escapeHtml(moveNo)} with the exact original clock">Convert under clock</button>`
+      ? `<button class="cv-convert-btn" data-action="convertChallenge" data-ply="${m.ply}" title="${escapeHtml(tr('summary.convertHelp', { move: moveNo }))}">${tr('summary.convert')}</button>`
       : '';
     return `<li class="cv-item"><button class="cv-row" data-action="goto" data-ply="${m.ply}" data-review="1" title="${escapeHtml(tip)}"><span class="cv-tag" data-tone="${tone}">${escapeHtml(label)}</span><span class="cv-move">${escapeHtml(moveNo)}</span><span class="cv-eval">${escapeHtml(m.before)} \u2192 ${escapeHtml(m.after)}</span>${icons.chevronRight(14)}</button>${convertBtn}</li>`;
   };
@@ -359,13 +359,28 @@ function extras(s: AppState): string {
 /** The summary content (spec 2.1). Re-rendered when its inputs change; charts are re-attached. */
 export class SummaryView {
   private key = '';
+  /** What the coach says about the game. The conversation about it follows in the same section. */
+  private readonly line: HTMLElement;
+  private readonly talk: HTMLElement;
+  /** Everything after the coach. Redrawn on its own, so typing in the conversation survives. */
+  private readonly rest: HTMLElement;
   private graph: EvalGraph | null = null;
   private strip: ClockStrip | null = null;
 
   constructor(
     private readonly el: HTMLElement,
     private readonly ctl: Controller,
-  ) {}
+  ) {
+    el.innerHTML = '<section class="sum-coach"><div class="sum-line"></div></section><div class="sum-rest"></div>';
+    this.talk = el.querySelector<HTMLElement>('.sum-coach')!;
+    this.line = el.querySelector<HTMLElement>('.sum-line')!;
+    this.rest = el.querySelector<HTMLElement>('.sum-rest')!;
+  }
+
+  /** Take the conversation in, below the line about the game. */
+  adopt(conversation: HTMLElement): void {
+    if (conversation.parentElement !== this.talk) this.talk.append(conversation);
+  }
 
   update(s: AppState): void {
     if (!s.bundle) return;
@@ -408,12 +423,13 @@ export class SummaryView {
       this.strip?.destroy();
       this.graph = null;
       this.strip = null;
-      this.el.innerHTML = `<section class="sum-coach"><p>${tr('summary.noEngineAnalysisYetStep')}</p></section>${sumActions}`;
+      this.line.innerHTML = `<p>${tr('summary.noEngineAnalysisYetStep')}</p>`;
+      this.rest.innerHTML = sumActions;
       return;
     }
     const clockOk = hasClockData(b.game);
+    const line = `${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}<div class="sum-said">${coachSummaryHtml(b, s.settings)}</div>`;
     const html = `
-      <section class="sum-coach">${s.settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}${coachSummaryHtml(b, s.settings)}</section>
       ${reviewProgressBlock(s)}
       ${sumActions}
       ${section(
@@ -436,7 +452,8 @@ export class SummaryView {
     const before = this.snapshot();
     this.graph?.destroy();
     this.strip?.destroy();
-    this.el.innerHTML = html;
+    this.line.innerHTML = line;
+    this.rest.innerHTML = html;
     this.el.scrollTop = scroll;
     const g = this.el.querySelector<HTMLElement>('#sumGraph');
     const st = this.el.querySelector<HTMLElement>('#sumStrip');

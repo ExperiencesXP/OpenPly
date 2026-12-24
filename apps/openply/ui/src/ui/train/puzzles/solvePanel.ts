@@ -1,5 +1,5 @@
 import { comboLabel, soundsOn } from '../../../logic/puzzleFeedback';
-import { t as tr } from '../../../i18n';
+import { t as tr, tKnown } from '../../../i18n';
 import type { PuzzleStats } from '../../../data/puzzleTypes';
 import type { ReviewSettings } from '../../../data/types';
 import { traceLine } from '../../../logic/lineStudy';
@@ -7,13 +7,10 @@ import type { PuzzleSolveState } from '../../../logic/puzzles';
 import { classLabel } from '../../format';
 import { classBadge, escapeHtml as esc, icons } from '../../icons';
 
-const commonThemes = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate',
-  'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame', 'opening'] as const;
-
+/** A puzzle theme in the reader's words. A theme Lichess adds later shows its own name, spaced out. */
 export function themeLabel(theme: string): string {
-  const known = commonThemes.find(candidate => candidate === theme);
-  if (known) return tr(`training.theme.${known}`);
-  return theme.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/^./, letter => letter.toUpperCase());
+  return tKnown(`training.theme.${theme}`)
+    ?? theme.replace(/([a-z])([A-Z0-9])/g, '$1 $2').toLowerCase().replace(/^./, letter => letter.toUpperCase());
 }
 
 interface PanelOptions {
@@ -106,7 +103,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
     <header class="puzzle-meta">
       ${canChangeTheme ? `<button data-action="themes">${esc(title)} ${icons.chevronDown(15)}</button>` : `<strong>${esc(title)}</strong>`}
       <span>${tr('insights.rating')} <b data-puzzle-rating>${Math.round(stats.rating.rating)}</b></span><span data-puzzle-streak>${comboLabel(stats.current_streak)}</span>
-      <button class="chip-btn" data-action="sounds" aria-pressed="${soundsOn()}">${tr('laneE.sounds')}</button>
+      <button class="chip-btn" data-action="sounds" aria-pressed="${soundsOn()}">${tr('training.puzzles.sounds')}</button>
     </header>
     <div class="puzzle-coach">
       <div class="puzzle-coach-head">

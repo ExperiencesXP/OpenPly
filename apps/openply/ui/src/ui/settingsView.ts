@@ -1,4 +1,5 @@
 import { languageChoice, languages, onLocaleChange, setLanguage, t as tr } from '../i18n';
+import { keepTabInView } from './tabs';
 import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
@@ -275,6 +276,7 @@ export class SettingsView {
     this.host.querySelectorAll('.set-nav a').forEach((a) => {
       a.classList.toggle('is-current', (a as HTMLElement).dataset['jump'] === id);
     });
+    keepTabInView(this.host.querySelector<HTMLElement>('.set-nav'));
   }
 
   private scheduleSectionUpdate(): void {

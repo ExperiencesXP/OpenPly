@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TALL_PANEL_MIN, computeLayout, useRail } from './layout';
+import { PAD, TALL_PANEL_MIN, computeLayout, useRail } from './layout';
 
 describe('useRail (spec 6: width test, not aspect ratio)', () => {
   it('uses the rail when (width - 320) >= 420 and height >= 480', () => {
@@ -20,14 +20,23 @@ describe('useRail (spec 6: width test, not aspect ratio)', () => {
 });
 
 describe('computeLayout', () => {
-  it('landscape 1440x900: rail 320..380 and a large board', () => {
+  it('landscape 1440x900: rail 320..440 and a large board', () => {
     const l = computeLayout(1440, 900);
     expect(l.mode).toBe('rail');
     expect(l.rail).toBeGreaterThanOrEqual(320);
-    expect(l.rail).toBeLessThanOrEqual(380);
+    expect(l.rail).toBeLessThanOrEqual(440);
     expect(l.board).toBeGreaterThanOrEqual(560);
     expect(l.board % 8).toBe(0);
     expect(l.strip).toBe(56);
+  });
+  it('gives the rail the width the board cannot use, without making the board smaller', () => {
+    const l = computeLayout(1204, 860);
+    expect(l.rail).toBeGreaterThan(400);
+    // The board is as large as the height allows, and everything fits beside it.
+    expect(l.board).toBe(computeLayout(1100, 860).board);
+    expect(l.board + l.evalBar + 8 + l.rail + PAD * 3).toBeLessThanOrEqual(1204);
+    // No spare width: the rail keeps its own size.
+    expect(computeLayout(760, 860).rail).toBe(320);
   });
   it('portrait 390x844: coach card is at most ~26% of the height and the board fits the width', () => {
     const l = computeLayout(390, 844);

@@ -16,7 +16,8 @@ import type { Color, Speed } from '../data/types';
 import type { InsightsViewName } from './router';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
-import { formatNumber, t as tr } from '../i18n';
+import { formatDecimal, formatNumber, formatPercent, t as tr } from '../i18n';
+import { insightsUnit } from '../i18n/findings';
 
 export { PERIODS, type PeriodKey };
 
@@ -144,68 +145,71 @@ export const STATUS_HINT: Record<ClaimStatus, string> = {
 
 const MINUS = '\u2212';
 
-function signed(n: number, digits: number, suffix: string): string {
+function signed(n: number, digits: number): string {
   const v = Number(n.toFixed(digits));
-  if (v === 0) return `0${suffix}`;
-  return `${v > 0 ? '+' : MINUS}${Math.abs(v).toFixed(digits)}${suffix}`;
+  if (v === 0) return '0';
+  return `${v > 0 ? '+' : MINUS}${formatDecimal(Math.abs(v), digits)}`;
+}
+
+/** How a claim's figures are shown: scaled, rounded and with the short name of their unit. */
+function effectScale(c: Pick<Claim, 'unit' | 'basis'>): { by: number; digits: number; unit: 'pts' | 'acc' | 'rating' | null; plain: boolean } {
+  switch (c.unit) {
+    case 'share':
+      return { by: 100, digits: 0, unit: c.basis === 'descriptive' ? null : 'pts', plain: c.basis === 'descriptive' };
+    case 'accuracy_points':
+      return { by: 1, digits: 1, unit: 'acc', plain: false };
+    case 'rating_points':
+      return { by: 1, digits: 0, unit: 'rating', plain: false };
+    case 'points':
+      return { by: 1, digits: 2, unit: null, plain: false };
+  }
+}
+
+const effectUnit = (unit: 'pts' | 'acc' | 'rating' | null): string => (unit ? ` ${tr(`insightsLabel.effect.${unit}`)}` : '');
+
+/** The effect and its interval as shown, without words or number formats: the same in every language. */
+export function effectFigures(c: Pick<Claim, 'unit' | 'effect' | 'ci_low' | 'ci_high' | 'basis'>): number[] {
+  const { by, digits } = effectScale(c);
+  return [c.effect, c.ci_low, c.ci_high].map((n) => Number((n * by).toFixed(digits)));
 }
 
 /** The effect in the claim's own unit: a difference for tested claims, the value itself for counted facts. */
 export function formatEffect(c: Pick<Claim, 'unit' | 'effect' | 'basis'>): string {
-  const descriptive = c.basis === 'descriptive';
-  switch (c.unit) {
-    case 'share':
-      return descriptive ? `${Math.round(c.effect * 100)}%` : signed(c.effect * 100, 0, ' pts');
-    case 'accuracy_points':
-      return signed(c.effect, 1, ' acc');
-    case 'rating_points':
-      return signed(c.effect, 0, ' rating');
-    case 'points':
-      return signed(c.effect, 2, '');
-  }
+  const { by, digits, unit, plain } = effectScale(c);
+  return plain ? formatPercent(c.effect) : `${signed(c.effect * by, digits)}${effectUnit(unit)}`;
 }
 
 /** `95% interval −31 to −9 pts`, or null when the claim carries no interval. */
 export function formatInterval(c: Pick<Claim, 'unit' | 'ci_low' | 'ci_high' | 'basis' | 'effect'>): string | null {
   if (c.ci_low === c.ci_high) return null;
-  const f = (n: number): string => {
-    switch (c.unit) {
-      case 'share':
-        return c.basis === 'descriptive' ? `${Math.round(n * 100)}%` : signed(n * 100, 0, '');
-      case 'accuracy_points':
-        return signed(n, 1, '');
-      case 'rating_points':
-        return signed(n, 0, '');
-      case 'points':
-        return signed(n, 2, '');
-    }
-  };
-  const unit = c.unit === 'share' && c.basis !== 'descriptive' ? ' pts' : c.unit === 'accuracy_points' ? ' acc' : '';
+  const { by, digits, unit: name, plain } = effectScale(c);
+  const f = (n: number): string => (plain ? formatPercent(n) : signed(n * by, digits));
+  // The rating's unit stands with the effect it belongs to.
+  const unit = name === 'rating' ? '' : effectUnit(name);
   return tr('insights.interval', { value: f(c.ci_low), value2: f(c.ci_high), unit });
-}
-
-/** `games` -> `game`, `losses` -> `loss`. */
-export function singular(unit: string): string {
-  return unit.endsWith('sses') ? unit.slice(0, -2) : unit.replace(/s$/, '');
 }
 
 /** `40 games`. */
 export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
-  const unit = c.n === 1 ? singular(c.n_unit) : c.n_unit;
-  return `${formatNumber(c.n)} ${unit}`;
+  return `${formatNumber(c.n)} ${insightsUnit(c.n_unit, c.n)}`;
 }
 
 /** One line telling what is missing before a claim can be established, or null. */
 export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
-  const unit = c.needs_more === 1 ? singular(c.n_unit) : c.n_unit;
+  const unit = insightsUnit(c.n_unit, c.needs_more);
   return tr('insights.moreNeededBeforeThisCan', { needs_more: c.needs_more, unit });
 }
 
-export function formatImpact(points: number | null | undefined): string | null {
+/** The estimated rating points, rounded as shown, or null when there is nothing to show. */
+export function impactPoints(points: number | null | undefined): number | null {
   if (points == null || !Number.isFinite(points) || points <= 0) return null;
-  const rounded = points >= 20 ? Math.round(points / 5) * 5 : Math.max(1, Math.round(points));
-  return tr('insights.aboutRating', { rounded });
+  return points >= 20 ? Math.round(points / 5) * 5 : Math.max(1, Math.round(points));
+}
+
+export function formatImpact(points: number | null | undefined): string | null {
+  const rounded = impactPoints(points);
+  return rounded === null ? null : tr('insights.aboutRating', { rounded });
 }
 
 export function kindLabel(k: ClaimKind): string {

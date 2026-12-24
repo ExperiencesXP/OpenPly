@@ -1,5 +1,5 @@
 .training-today {
-  max-width: 1080px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: var(--sp-6);
   line-height: 1.5;
@@ -25,12 +25,14 @@
   border-bottom: 1px solid var(--border);
 }
 .training-counts > div:last-child { border-bottom: 0; }
-.training-counts dd { margin-left: auto; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
+.training-counts dd { flex: none; margin-left: auto; font-size: var(--fs-xl); font-weight: var(--fw-bold); }
 .today-route { list-style: none; padding: 0; margin: 0; }
 .today-route strong, .today-combo { color: var(--primary-text); }
 .today-route strong { flex: none; font-variant-numeric: tabular-nums; }
 .today-route small { display: block; color: var(--text-muted); font-size: var(--fs-sm); }
-.training-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
+/* Here it is a sentence, the reason for the exercise. */
+.practice-coach .practice-kicker { letter-spacing: normal; text-transform: none; }
+.training-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); }
 .training-actions form { flex: 1 0 100%; }
 .training-today .practice-board { max-width: calc(100dvh - 260px); }
 .training-today .practice-coach p { margin-bottom: var(--sp-3); }

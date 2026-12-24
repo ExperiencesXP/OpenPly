@@ -1,5 +1,5 @@
 import { t as tr } from '../i18n';
-import { DEFAULT_CLASS_LABELS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import { DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
 import { coachPersonaPicker } from './coach';
@@ -40,17 +40,17 @@ export function row(label: string, control: string, hint = ''): string {
 function pauseSettings(st: ReviewSettings): string {
   const selected: readonly PauseType[] = st.pause_on_move_types ?? DEFAULT_PAUSE_TYPES;
   const boxes = PAUSE_TYPES.map((type) => {
-    const label = type === 'book_end' ? 'Book end' : type === 'tricky' ? 'Tricky (!?)' : DEFAULT_CLASS_LABELS[type];
+    const label = type === 'book_end' ? tr('settings.bookEnd') : type === 'tricky' ? tr('settings.tricky') : tr(`class.${type}`);
     return `<label><input type="checkbox" data-action="pauseType" value="${type}" ${selected.includes(type) ? 'checked' : ''}> ${label}</label>`;
   }).join('');
-  return row('Pause on chosen move types', `
-    <div class="pause-types" role="group" aria-label="Pause on chosen move types">${boxes}</div>
+  return row(tr('settings.pauseTypes'), `
+    <div class="pause-types" role="group" aria-label="${escapeHtml(tr('settings.pauseTypes'))}">${boxes}</div>
     ${seg(st, 'highlight_key_moves_for', [
-      { value: 'me', label: 'My moves only' },
-      { value: 'opponent', label: 'Opponent' },
-      { value: 'both', label: 'Both' },
-    ], 'Pause and highlight moves for')}`,
-    'Next key move (↓), previous (↑), Tour and autoplay use these stops. Book end marks the last book move. Clear all to play through.');
+      { value: 'me', label: tr('settings.myMovesOnly') },
+      { value: 'opponent', label: tr('settings.opponent') },
+      { value: 'both', label: tr('settings.both') },
+    ], tr('settings.pauseFor'))}`,
+    tr('settings.pauseTypesHelp'));
 }
 
 export function boardCoachSection(st: ReviewSettings): string {
@@ -183,7 +183,7 @@ export function layersSection(st: ReviewSettings): string {
   return `<section>
     <h3>${tr('settings.classLayers')}</h3>
     ${toggle(st, 'turning_point_layer', tr('settings.turningPoints'), tr('settings.turningPointHelp'))}
-    ${toggle(st, 'risky_layer', 'Tricky (!?)', 'Show moves that left just one good reply and whether it was found. Accuracy stays the same. Tricky stops can be selected independently.')}
+    ${toggle(st, 'risky_layer', tr('settings.tricky'), tr('settings.trickyHelp'))}
   </section>`;
 }
 

@@ -41,6 +41,11 @@ export function t(key: MessageKey, params: Record<string, string | number> = {})
   return fill(message[new Intl.PluralRules(documentLanguage()).select(count)] ?? message.other, params);
 }
 
+/** The text of a key built from an id in the archive, or null when the catalogs do not know that id. */
+export function tKnown(key: string): string | null {
+  return Object.hasOwn(en, key) ? t(key as MessageKey) : null;
+}
+
 /** `t` for counted messages: `tn('count.games', 3)` → `3 games`. */
 export function tn(key: MessageKey, count: number, params: Record<string, string | number> = {}): string {
   return t(key, { ...params, count });
