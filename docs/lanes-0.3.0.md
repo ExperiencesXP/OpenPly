@@ -325,7 +325,7 @@ Without a model the coach talks in Review, its summary and Train, and is missing
 **Done when** the coach answers on every main screen without a model, and a reader can go from a finding
 to an example game to a training session by talking to it.
 
-## Lane G: consistent design (after H, I and J are merged)
+## Lane G: consistent design (merged)
 
 **Owns:** `ui/src/styles` and shared components.
 
@@ -350,5 +350,5 @@ to an example game to a training session by talking to it.
 
 ## Order
 
-A to F, H to M and T are merged. G is last. The candidate
+All lanes are merged. The candidate
 follows after a full check and a trial install.
