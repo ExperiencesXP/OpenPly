@@ -69,7 +69,8 @@ try {
     return page.evaluate(() => window.asked.at(-1));
   };
   await page.click('[data-an=flip]'); // Repaint, so the drawer sees the new setting.
-  await page.click('#anCoachChat .cc-toggle');
+  // Without a model the coach is open from the start, and stays open once there is one.
+  if (await page.locator('#anCoachChat .cc-toggle').getAttribute('aria-expanded') !== 'true') await page.click('#anCoachChat .cc-toggle');
   assert.equal((await ask('Screenshot question')).localOnly, true);
   await page.click('[data-an=reset]');
   const later = await ask('Later question');

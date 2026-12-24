@@ -400,7 +400,7 @@
 }
 .set-card section + section {
   border-top: 1px solid var(--border);
-  margin-top: var(--sp-2);
+  margin-top: var(--sp-3);
 }
 .set-msg {
   display: flex;

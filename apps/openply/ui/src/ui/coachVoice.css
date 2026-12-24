@@ -61,6 +61,8 @@
   gap: 6px;
   padding-top: var(--sp-2);
 }
+/* Without a box for questions there is no news to wait for: no empty line at the foot of the card. */
+.coach-chat .cc-body:has(> .cc-form[hidden]) > .cc-status:empty,
 .coach-chat.is-inline .cc-status:empty {
   display: none;
 }
