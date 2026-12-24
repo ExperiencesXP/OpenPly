@@ -27,6 +27,7 @@ import { documentLanguage } from './i18n';
 import { exposeDebugGlobals } from './ui/debugGlobals';
 import { installIconTooltips } from './ui/iconTooltips';
 import { Shell } from './ui/shell';
+import { passStartGate } from './ui/startGate';
 
 // The interface language, for screen readers and hyphenation; dates and numbers follow the system locale.
 document.documentElement.lang = documentLanguage();
@@ -49,7 +50,8 @@ async function createSource(): Promise<AppSource> {
   return new PreviewSource(previewSize());
 }
 
-void createSource().then((source) => {
+void createSource().then(async (source) => {
+  await passStartGate(host, source);
   const shell = new Shell(host, source);
   void shell.start();
   // Handy for the browser console while reviewing the design; the preview also feeds deep links here.

@@ -11,7 +11,7 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 const base = server.resolvedUrls.local[0];
 let browser;
 
-async function open(width, height, hash) {
+async function open(width, height, hash, games = 3) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', deviceScaleFactor: process.env.SHOTS ? 2 : 1 });
   page.setDefaultTimeout(8000);
   page.errors = [];
@@ -19,7 +19,7 @@ async function open(width, height, hash) {
   page.on('request', request => {
     if (!/^(blob|data):/.test(request.url()) && !request.url().startsWith(base)) page.errors.push(`contacted ${request.url()}`);
   });
-  await page.goto(`${base}?games=3${hash}`);
+  await page.goto(`${base}?games=${games}${hash}`);
   // Everything a model would be asked goes through these.
   await page.waitForFunction(() => window.openply?.source);
   await page.evaluate(() => {
@@ -44,15 +44,16 @@ async function open(width, height, hash) {
 const configure = page => page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_provider: 'ollama', coach_ai_ollama_model: 'fake' }));
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: join(process.env.SHOTS, `${name}-${page.viewportSize().width}.png`) }) : null);
 /** The drawer fits: nothing sticks out sideways, and the input can be reached. */
-async function fits(page, where) {
+async function fits(page, where, reach = '.cc-input') {
   const wide = await page.evaluate(() => {
     const el = [...document.querySelectorAll('.coach-chat')].find(x => x.getClientRects().length);
     const r = el.getBoundingClientRect();
     return { left: r.left, right: r.right, page: document.documentElement.scrollWidth, width: innerWidth };
   });
   assert.ok(wide.left >= -1 && wide.right <= wide.width + 1 && wide.page <= wide.width + 1, `${where}: ${JSON.stringify(wide)}`);
-  await page.locator('.coach-chat:visible .cc-input').scrollIntoViewIfNeeded();
-  assert.ok(await page.locator('.coach-chat:visible .cc-input').isVisible(), `${where}: input`);
+  const last = page.locator(`.coach-chat:visible ${reach}`);
+  await last.scrollIntoViewIfNeeded();
+  assert.ok(await last.isVisible(), `${where}: ${reach}`);
 }
 
 async function askStarter(page, where) {
@@ -117,6 +118,50 @@ async function talk(page) {
   await page.waitForTimeout(100);
   assert.equal(await said.count(), total, 'the talk is still there');
   assert.equal(await page.evaluate(() => document.querySelector('#board').offsetWidth), size, 'the board keeps its size');
+}
+
+const offer = (page, words) => page.locator('[data-cc-built]:visible', { hasText: words });
+const lastAnswer = page => page.locator('.cc-msg.is-coach:visible').last();
+
+/** Insights without a model: from a finding to an example game, and on to its training. */
+async function insightsTalk(page) {
+  await offer(page, 'What should I work on first?').click();
+  await fits(page, 'insights talk', '.cc-starters');
+  await offer(page, 'Which games').click();
+  await shot(page, 'insights-talk');
+  await page.locator('.cc-next:visible button').first().click();
+  await page.waitForFunction(() => location.hash.startsWith('#/review/'));
+  await page.evaluate(() => { location.hash = '#/insights'; });
+  await lastAnswer(page).waitFor();
+  for (let n = 0; n < 6 && !(await offer(page, 'train').count()); n += 1) await page.locator('[data-cc-built]:visible').first().click();
+  await offer(page, 'train').first().click();
+  await page.locator('.cc-next:visible button', { hasText: 'Train this' }).click();
+  await page.waitForFunction(() => location.hash.startsWith('#/train'));
+}
+
+/** The Analysis board without a model: the position, the move just tried and the engine's line. */
+async function analysisTalk(page) {
+  await page.locator('[data-an=load]').first().click();
+  await page.locator('#anLoadText').fill(await page.evaluate(() => {
+    const { moves } = window.openply.review.store.state.bundle.game;
+    return moves.slice(0, 26).map((m, i) => (i % 2 ? m.san : `${i / 2 + 1}. ${m.san}`)).join(' ');
+  }));
+  await page.locator('[data-an=loadApply]').click();
+  for (const step of ['first', ...Array(22).fill('next')]) await page.locator(`.an-nav [data-an=${step}]`).click();
+  await offer(page, 'What did').click();
+  await offer(page, 'Who is better').or(offer(page, 'What does')).first().click();
+  const tried = page.locator('.cc-msg.is-coach:visible');
+  const count = await tried.count();
+  assert.ok(count >= 2);
+  await fits(page, 'analysis talk', '.cc-starters');
+  await shot(page, 'analysis-talk');
+  await offer(page, 'How does it go on').click();
+  // The answer belongs to its position: another one has its own questions, and there is a way back.
+  const fen = await page.locator('#anFen').inputValue();
+  await page.locator('.cc-next:visible button').first().click();
+  await page.waitForFunction(was => document.querySelector('#anFen').value !== was, fen);
+  await page.locator('[data-cc-about]:visible').last().click();
+  await page.waitForFunction(was => document.querySelector('#anFen').value === was, fen);
 }
 
 /** With a model that is slow and then fails: the built-in coach goes on, and nothing typed is lost. */
@@ -199,13 +244,16 @@ const only = process.env.ONLY?.split(',');
 async function check([width, height]) {
   for (const [name, reach] of Object.entries(screens)) {
     if (only && !only.includes(name)) continue;
-    const page = await open(width, height, '#/review/game-3');
+    // A few games are too few for the report to find anything.
+    const page = await open(width, height, '#/review/game-3', name === 'insights' ? 200 : 3);
     await page.locator('[data-action=tour]').first().waitFor();
     if (name !== 'train') {
       await reach(page);
       await page.waitForTimeout(150);
       assert.equal(await page.locator('.cc-input:visible, [data-cc-own]:visible, [data-action=guideAskCoach]').count(), 0, `${name}: no typed questions without a model`);
       if (name === 'review') await talk(page);
+      if (name === 'insights') await insightsTalk(page);
+      if (name === 'analysis') await analysisTalk(page);
       assert.deepEqual(await page.evaluate(() => window.asked), [], `${name}: nothing asked without a model`);
       await configure(page);
       if (name === 'analysis' || name === 'insights') {
@@ -224,6 +272,9 @@ async function check([width, height]) {
     assert.equal(request.scope, { summary: 'game', insights: 'archive' }[name] ?? 'position', name);
     if (name === 'train') assert.ok(request.exercise?.solution.length, 'the finished exercise goes along');
     assert.equal((await page.evaluate(() => window.asked)).length, 1, `${name}: one question, one request`);
+    if (name === 'insights' || name === 'analysis') {
+      assert.ok(request.history.some(turn => turn.built_in && turn.role === 'assistant'), `${name}: the model hears what was already said`);
+    }
     if (name === 'review') {
       assert.ok(request.history.some(turn => turn.built_in && turn.role === 'assistant'), 'the model hears what was already said');
       await failing(page);

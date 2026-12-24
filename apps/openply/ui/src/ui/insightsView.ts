@@ -29,7 +29,10 @@ import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
 import { ShareImageDialog } from './shareImage';
 import { CoachChatDrawer } from './coachChat';
-import { applyCoachProgress, chatHistory, emptyCoachChat, failCoachTurn, latestAnswer, pushAssistantTurn, pushUserTurn, resetCoachChatMessages, type CoachChatState } from '../logic/coachChat';
+import { spansToPlain } from './format';
+import { CoachConversation, coachAiConfigured } from '../logic/coachChat';
+import { insightsAbout, insightsCoachView, insightsTalk } from '../logic/insightsCoach';
+import { trainingVoice } from '../logic/puzzleCoach';
 import { scrollBehavior } from './motion';
 import { formatNumber, onLocaleChange, t as tr } from '../i18n';
 import { regradeAll } from '../logic/gradingUpdate';
@@ -105,9 +108,11 @@ export class InsightsView {
   /** The section the reader is in; the sidebar highlights it. */
   private section: string | null = null;
   private scrollFrame: number | null = null;
-  private chat: CoachChatState = emptyCoachChat();
+  private readonly chat: CoachConversation;
   private chatDrawer: CoachChatDrawer | null = null;
-  private chatToken = 0;
+  private chatShown = false;
+  /** The filters the shown report was loaded with; the ones in the header may be ahead of it. */
+  private reportFilters: InsightsFilters = { ...DEFAULT_INSIGHTS_FILTERS };
 
   private els!: { views: HTMLElement; filters: HTMLElement; accuracy: HTMLElement; depths: HTMLElement; analysed: HTMLElement; body: HTMLElement };
 
@@ -116,6 +121,7 @@ export class InsightsView {
     private readonly deps: Deps,
   ) {
     this.accuracyMethod = deps.getAccuracyMethod();
+    this.chat = new CoachConversation(deps.source, () => this.paintChat());
     this.build();
     onLocaleChange(() => {
       this.host.querySelector('#insTitle')!.textContent = tr('nav.insights');
@@ -158,14 +164,18 @@ export class InsightsView {
     this.chatDrawer = new CoachChatDrawer(
       q('#insCoachChat'),
       {
-        toggle: (open) => this.setChat({ ...this.chat, open }),
-        ask: (question, model) => void this.askCoach(question, model),
-        clear: () => {
-          this.chatToken++;
-          this.setChat(resetCoachChatMessages(this.chat));
-        },
+        toggle: (open) => this.chat.set({ ...this.chat.state, open }),
+        // Archive-level chat: the shell grounds it in this filter's established claims and game briefs.
+        ask: (question, model) => void this.chat.ask(question, insightsAbout(this.view, this.filters), {
+          scope: 'archive',
+          insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
+          model: model || null,
+        }),
+        tell: (reply) => this.chat.tell(reply, spansToPlain(reply.answer, 'best', this.deps.getSettings()), 'best', insightsAbout(this.view, this.reportFilters)),
+        clear: () => this.chat.reset(),
         act: (action) => {
           if (action.kind === 'game') this.deps.go({ name: 'review', gameId: action.gameId });
+          else if (action.kind === 'train-claim') this.trainClaim(action.claimId);
         },
       },
       { scope: 'archive', box: 'insights', placeholder: () => tr('coachChat.placeholderArchive') },
@@ -261,44 +271,21 @@ export class InsightsView {
 
   /* --------------------------------------------------------------- Ask Coach */
 
-  private setChat(next: CoachChatState): void {
-    this.chat = next;
-    this.paintChat();
-  }
-
   private paintChat(): void {
     const settings = this.deps.getSettings?.();
     if (!this.chatDrawer || !settings) return;
-    this.chatDrawer.update(this.chat, settings, !!this.deps.source.coachChat, {
-      about: null,
-      starters: [tr('coachChat.ask.archiveFirst'), tr('coachChat.ask.archiveStrength'), tr('coachChat.ask.archiveGame')],
-      actions: (latestAnswer(this.chat)?.games ?? []).map((game) => ({ kind: 'game', gameId: game.id, label: briefLabel(this.report?.games[game.id], game.label) })),
-    });
-  }
-
-  /** Archive-level chat: the shell grounds it in this filter's established claims and game briefs. */
-  private async askCoach(question: string, model: string): Promise<void> {
-    const text = question.trim();
-    if (!text || this.chat.busy || !this.deps.source.coachChat) return;
-    const history = chatHistory(this.chat);
-    const ticket = ++this.chatToken;
-    this.setChat(pushUserTurn(this.chat, text));
-    try {
-      const reply = await this.deps.source.coachChat({
-        scope: 'archive',
-        insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
-        history,
-        question: text,
-        model: model || null,
-      }, (event) => {
-        if (ticket === this.chatToken) this.setChat(applyCoachProgress(this.chat, event));
-      });
-      if (ticket !== this.chatToken) return;
-      this.setChat(pushAssistantTurn(this.chat, reply));
-    } catch (e) {
-      if (ticket !== this.chatToken) return;
-      this.setChat(failCoachTurn(this.chat, e instanceof Error ? e.message : String(e)));
+    const { chat, reportFilters: filters } = this;
+    if (!this.chatShown) {
+      this.chatShown = true;
+      // Without a model the questions are all there is, so they are in view from the start.
+      if (!coachAiConfigured(settings)) chat.state = { ...chat.state, open: true };
     }
+    const report = this.error ? null : this.report;
+    // Kept, so a question to the model leaves out what no longer holds.
+    chat.state = insightsTalk(chat.state, report, filters);
+    const canAsk = !!this.deps.source.coachChat;
+    this.chatDrawer.update(chat.state, settings, canAsk,
+      insightsCoachView(chat.state, report, this.view, filters, settings, trainingVoice(settings), canAsk));
   }
 
   /* -------------------------------------------------------------------- data */
@@ -352,10 +339,12 @@ export class InsightsView {
     this.els.body.setAttribute('aria-busy', 'true');
     this.render();
     try {
-      const wire = wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset());
+      const filters = { ...this.filters };
+      const wire = wireFilter(filters, Date.now(), new Date().getTimezoneOffset());
       const report = await this.deps.source.getInsights(wire);
       if (ticket !== this.version) return;
       this.report = report;
+      this.reportFilters = filters;
       this.accuracyMethod = method;
       this.chartStates = { accuracy: { ...initialChartInteraction }, rating: { ...initialChartInteraction } };
       this.loadedAt = Date.now();
@@ -745,8 +734,7 @@ export class InsightsView {
         this.renderSpeedToggle(el);
         break;
       case 'train-claim': {
-        const claim = this.report?.claims.find((item) => item.id === el.dataset['id']);
-        if (claim) this.train(claimFocus(claim));
+        this.trainClaim(el.dataset['id']);
         break;
       }
       case 'train-opening': {
@@ -806,6 +794,11 @@ export class InsightsView {
         this.els.body.querySelector<HTMLElement>(`[data-action="claim-filter"][data-filter="${this.claimFilter}"]`)?.focus({ preventScroll: true });
         break;
     }
+  }
+
+  private trainClaim(id: string | undefined): void {
+    const claim = this.report?.claims.find((item) => item.id === id);
+    if (claim) this.train(claimFocus(claim));
   }
 
   private train(focus: TrainingFocus): void {

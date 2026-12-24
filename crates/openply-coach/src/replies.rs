@@ -94,14 +94,14 @@ pub struct CoachReply {
 }
 
 /// How many moves of the engine's line the plan shows.
-const PLAN_MOVES: usize = 6;
+pub(crate) const PLAN_MOVES: usize = 6;
 /// A capture is worth calling a threat when it wins at least this much, in pawn units.
 pub(crate) const THREAT_GAIN: i32 = 2;
 /// Expected points between the move played and another one that count as a real difference.
-const CLEAR_GAP: f64 = 0.05;
+pub(crate) const CLEAR_GAP: f64 = 0.05;
 /// Below this gap in expected points no answer speaks of a real difference: the words for the two
 /// positions can differ all the same.
-const SLIGHT_GAP: f64 = 0.10;
+pub(crate) const SLIGHT_GAP: f64 = 0.10;
 /// A lead in material that makes trading pieces good advice.
 const CONVERT_POINTS: i32 = 3;
 
@@ -137,7 +137,12 @@ fn reply(question: CoachQuestion, answer: Vec<Span>) -> CoachReply {
 
 /// One line in this personality's words. Every question has its own key, so the words vary from move
 /// to move on their own.
-fn say(ctx: &PlyCtx, varier: &mut Varier, key: &'static str, slots: &Slots) -> Option<Vec<Span>> {
+pub(crate) fn say(
+    ctx: &PlyCtx,
+    varier: &mut Varier,
+    key: &'static str,
+    slots: &Slots,
+) -> Option<Vec<Span>> {
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x6000_0006);
     let mut spans = copy::say(
         varier,
@@ -246,7 +251,7 @@ fn main_line(ctx: &PlyCtx) -> Vec<String> {
 }
 
 /// The engine's main line from this position, in words where the line has a clear point.
-fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+pub(crate) fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     let line = crate::ply::san_line(&ctx.before, &main_line(ctx), PLAN_MOVES);
     if line.len() < 2 {
         return None;
@@ -290,30 +295,41 @@ fn best_reply(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     Some(answer)
 }
 
+/// The position after `moves` of `line`.
+pub(crate) fn line_end(from: &Chess, line: &[String], moves: usize) -> Option<Chess> {
+    let mut at = from.clone();
+    for uci in line.iter().take(moves) {
+        at = crate::motifs::play_uci(&at, uci)?;
+    }
+    Some(at)
+}
+
+/// Whether a count of the material means something here: no check to answer and no capture that wins
+/// something for the side to move.
+pub(crate) fn is_settled(at: &Chess) -> bool {
+    !at.is_check()
+        && !at
+            .capture_moves()
+            .into_iter()
+            .any(|mv| openply_analysis::see::capture_gain(at, mv) > 0)
+}
+
 /// Who is ahead in material after `moves` of `line`, unless the line stops in the middle of an
 /// exchange. `when` opens the sentence: two answers of one conversation can end on the same count.
-fn line_balance(
+pub(crate) fn line_balance(
     ctx: &PlyCtx,
     from: &Chess,
     line: &[String],
     moves: usize,
     when: &str,
 ) -> Option<Vec<Span>> {
-    let mut at = from.clone();
-    for uci in line.iter().take(moves) {
-        at = crate::motifs::play_uci(&at, uci)?;
-    }
+    let at = line_end(from, line, moves)?;
     if at.is_checkmate() {
         return Some(vec![Span::Text {
             text: "it ends in checkmate.".to_string(),
         }]);
     }
-    let unsettled = at.is_check()
-        || at
-            .capture_moves()
-            .into_iter()
-            .any(|mv| openply_analysis::see::capture_gain(&at, mv) > 0);
-    if unsettled {
+    if !is_settled(&at) {
         return None;
     }
     let lead = helpers::material_lead(&at, shakmaty::Color::White);
@@ -335,7 +351,7 @@ fn line_balance(
     Some(vec![Span::Text { text }])
 }
 
-fn points(n: i32) -> String {
+pub(crate) fn points(n: i32) -> String {
     format!("{n} point{}", if n == 1 { "" } else { "s" })
 }
 
@@ -370,7 +386,7 @@ fn threat(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     Some(answer)
 }
 
-fn threat_slots(ctx: &PlyCtx, threat: &Threat) -> Slots {
+pub(crate) fn threat_slots(ctx: &PlyCtx, threat: &Threat) -> Slots {
     let (piece, sq) = threat.target.map_or(("", String::new()), |(role, square)| {
         (helpers::piece_name(role), square.to_string())
     });

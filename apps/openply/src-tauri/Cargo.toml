@@ -45,6 +45,9 @@ tracing-subscriber = { workspace = true }
 tokio = { workspace = true }
 shakmaty = { workspace = true }
 tempfile = { workspace = true }
+# Free disk space, and the reason SQLite gave for a copy that failed.
+fs4 = { workspace = true }
+rusqlite = { workspace = true }
 # Versions come from the workspace; the desktop runtime (`wry`) is the only feature this crate
 # adds on top of the declarations in the root Cargo.toml.
 tauri = { workspace = true, features = ["wry"] }
@@ -63,6 +66,5 @@ windows-native-keyring-store = { workspace = true }
 zbus-secret-service-keyring-store = { workspace = true }
 
 [dev-dependencies]
-rusqlite = { workspace = true }
 # Verify the webview command payloads against a real temporary archive without a display.
 tauri = { workspace = true, features = ["test"] }

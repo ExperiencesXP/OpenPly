@@ -2,7 +2,7 @@ import type { ReviewBookmark } from './reviewBookmarks';
 import type { DecisionEntry } from '../logic/decisionJournal';
 import type { EngineComparison } from './appTypes';
 import type { ReviewProgress } from '../logic/reviewProgress';
-import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, ReviewBundle, ReviewSettings, Span } from './types';
+import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span } from './types';
 
 /**
  * Everything the review UI needs from its backend. The FixtureSource below it implements this
@@ -39,6 +39,12 @@ export interface ReviewSource {
   analyseInfinite?(fen: string, update: (ev: PositionEvaluation) => void, signal: AbortSignal): Promise<void>;
   /** Bounded one-position analysis for branch feedback. Desktop command: `analyse_position`. */
   analysePosition?(fen: string, depth: number): Promise<PositionEvaluation>;
+  /**
+   * The coach's answers about one position, from searches the board already has: `evaluation` of the
+   * position, and for the move `uci` that led to it, `before` of the one it was played in. Local.
+   * Desktop command: `position_talk`.
+   */
+  positionTalk?(evaluation: PositionEvaluation, before: PositionEvaluation | null, uci: string | null): Promise<PositionReply[]>;
   /** Unclamped (1..40) local-engine analysis for depth studies. Desktop: `analyse_position_exact`. */
   analysePositionExact?(fen: string, depth: number): Promise<PositionEvaluation>;
   /** Two configured UCI engines on one position and depth. Desktop command: `compare_engines`. */

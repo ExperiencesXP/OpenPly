@@ -180,6 +180,32 @@ pub fn grade(game: &Game, evals: &GameEvals) -> GameAnalysis {
     .expect("the fixture game grades")
 }
 
+/// An archive last opened by 0.2.0 with one damaged page. Opening it works, and a whole copy fails.
+pub fn uncopyable_archive(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("openply.sqlite");
+    drop(Archive::open(&path).expect("open archive"));
+    let conn = rusqlite::Connection::open(&path).expect("open archive");
+    conn.execute_batch(
+        "CREATE TABLE damaged (x); INSERT INTO damaged VALUES (zeroblob(100000));
+         PRAGMA user_version = 16;",
+    )
+    .expect("add a table");
+    let (page, size): (u32, u32) = conn
+        .query_row(
+            "SELECT rootpage, page_size FROM sqlite_master, pragma_page_size
+             WHERE name = 'damaged'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("find its page");
+    drop(conn);
+    let mut bytes = std::fs::read(&path).expect("read archive");
+    let (page, size) = (page as usize, size as usize);
+    bytes[(page - 1) * size..page * size].fill(0xff);
+    std::fs::write(&path, bytes).expect("damage the page");
+    path
+}
+
 /// An archive containing the fixture game, its evals and its graded analysis.
 pub fn archive_with_analysis() -> (tempfile::TempDir, Archive, Game, GameAnalysis) {
     let dir = tempfile::tempdir().expect("temp dir");

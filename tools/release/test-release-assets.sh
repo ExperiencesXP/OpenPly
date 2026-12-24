@@ -90,3 +90,33 @@ if command -v minisign > /dev/null; then
 else
   echo "minisign is not installed; skipped the signing round trip." >&2
 fi
+
+# A candidate's Debian package must sort below the final release and above the one before it.
+if command -v dpkg-deb > /dev/null; then
+  deb_version="$(dirname "$script")/deb-version.sh"
+  package() {
+    mkdir -p "$tmp/deb/DEBIAN" "$tmp/deb/usr/bin"
+    printf 'Package: open-ply\nVersion: %s\nArchitecture: amd64\nMaintainer: Test\nDescription: Test\n' "$1" \
+      > "$tmp/deb/DEBIAN/control"
+    echo app > "$tmp/deb/usr/bin/openply-app"
+    chmod 755 "$tmp/deb/usr/bin/openply-app"
+    dpkg-deb --root-owner-group --build "$tmp/deb" "$tmp/$1.deb" > /dev/null
+  }
+  package 0.3.0-1
+  # What this guards against: dpkg takes the candidate for the newer one.
+  dpkg --compare-versions "$(dpkg-deb --field "$tmp/0.3.0-1.deb" Version)" gt 0.3.0
+  contents="$(dpkg-deb --contents "$tmp/0.3.0-1.deb")"
+  bash "$deb_version" "$tmp/0.3.0-1.deb" > /dev/null
+  candidate="$(dpkg-deb --field "$tmp/0.3.0-1.deb" Version)"
+  [[ "$candidate" == '0.3.0~1' ]]
+  [[ "$(dpkg-deb --contents "$tmp/0.3.0-1.deb")" == "$contents" ]]
+  dpkg --compare-versions "$candidate" lt 0.3.0
+  dpkg --compare-versions "$candidate" gt 0.2.0
+  dpkg --compare-versions "$candidate" lt '0.3.0~2'
+  package 0.3.0
+  before="$(sha256sum "$tmp/0.3.0.deb")"
+  bash "$deb_version" "$tmp/0.3.0.deb" > /dev/null
+  [[ "$(sha256sum "$tmp/0.3.0.deb")" == "$before" ]]
+else
+  echo "dpkg-deb is not installed; skipped the Debian version check." >&2
+fi

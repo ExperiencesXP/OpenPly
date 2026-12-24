@@ -1,6 +1,8 @@
 import type { ArchiveBackupStatus } from '../data/appTypes';
-import { t as tr, tn } from '../i18n';
+import { formatDateTime, t as tr, tn } from '../i18n';
 import { escapeHtml as esc, icons } from './icons';
+import { formatBytes } from './updateSettings';
+import { goBackHtml } from './upgradeNotice';
 
 export interface BackupSectionState {
   status: ArchiveBackupStatus | null;
@@ -41,6 +43,15 @@ export function backupSection(state: BackupSectionState, available: boolean, sec
       <button class="chip-btn" type="button" data-action="restoreArchive" ${busy ? 'disabled' : ''}>${state.busy === 'restore' ? spin : icons.retry(14)}<span>${tr('backup.restore')}</span></button>
     </div>`;
 
+  const copies = state.status?.upgrade_copies ?? [];
+  const copiesHtml = copies.length
+    ? `<section><h3>${esc(tr('upgrade.copiesTitle'))}</h3>${copies.map((copy) => `<div class="up-copy">
+        <p><b>${esc(tr('upgrade.copyMade', { date: formatDateTime(copy.made_ms), size: formatBytes(copy.bytes) }))}</b><br>${esc(copy.path)}</p>
+        <details><summary>${esc(tr('upgrade.goBack'))}</summary>${goBackHtml(copy)}</details>
+        <div class="btn-row"><button class="chip-btn" type="button" data-action="deleteUpgradeCopy" data-name="${esc(copy.name)}" ${busy ? 'disabled' : ''}>${esc(tr('upgrade.delete'))}</button></div>
+      </div>`).join('')}</section>`
+    : '';
+
   const msgHtml = state.msg
     ? `<p class="set-msg ${state.msg.ok ? 'is-ok' : 'is-warn'}" role="${state.msg.ok ? 'status' : 'alert'}">${state.msg.ok ? icons.check(15) : icons.warn(15)}<span>${esc(state.msg.text)}</span></p>`
     : '';
@@ -51,5 +62,5 @@ export function backupSection(state: BackupSectionState, available: boolean, sec
     ${pendingHtml}
     ${buttons}
     ${msgHtml}
-  </section>`;
+  </section>${copiesHtml}`;
 }

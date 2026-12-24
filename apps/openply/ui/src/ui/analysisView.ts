@@ -3,7 +3,7 @@ import { t as tr } from '../i18n';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { playUci } from '../data/chessutil';
-import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, ReviewSettings, Score } from '../data/types';
+import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
@@ -17,7 +17,7 @@ import { AnalysisBoard } from './analysisBoard';
 import { DepthStabilityPanel } from './depthStability';
 import { bindImagePaste, isBoardImage, pickBoardImage } from './imageImport';
 import { BoardEditor } from './boardEditor';
-import { classLabel, spansToHtml } from './format';
+import { classLabel, spansToHtml, spansToPlain } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
 import { downloadPgnFile } from './pgnEditDialog';
@@ -25,7 +25,8 @@ import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
-import { CoachConversation, latestAnswer, lineActions, type CoachAbout } from '../logic/coachChat';
+import { analysisCoachView, analysisTalk } from '../logic/analysisCoach';
+import { CoachConversation, coachAiConfigured, type CoachAbout } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -142,6 +143,11 @@ export class AnalysisView {
   private editor: BoardEditor | null = null;
   private readonly chat: CoachConversation;
   private chatDrawer: CoachChatDrawer | null = null;
+  private chatShown = false;
+  /** What the coach last said about each position visited, by the key of its conversation. */
+  private readonly talks = new Map<string, PositionReply[]>();
+  private talkKey = '';
+  private talkBusy = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -280,6 +286,7 @@ export class AnalysisView {
       {
         toggle: (open) => this.chat.set({ ...this.chat.state, open }),
         ask: (question, model) => this.askCoach(question, model),
+        tell: (reply) => this.chat.tell(reply, spansToPlain(reply.answer, 'best', this.settings()), 'best', this.coachAbout()),
         clear: () => this.chat.reset(),
         playLine: (fen, line) => this.playCoachLine(fen, line),
         goTo: (about) => {
@@ -436,12 +443,55 @@ export class AnalysisView {
   /* --------------------------------------------------------------- Ask Coach */
 
   private paintChat(): void {
-    const answer = latestAnswer(this.chat.state);
-    this.chatDrawer?.update(this.chat.state, this.settings(), !!this.deps.source.coachChat, {
-      about: this.coachAbout(),
-      starters: [tr('coachChat.ask.plan'), tr('coachChat.ask.threats'), tr('coachChat.ask.candidates')],
-      actions: answer ? lineActions(answer) : [],
-    });
+    if (!this.chatDrawer) return;
+    const { chat } = this;
+    const settings = this.settings();
+    if (!this.chatShown) {
+      this.chatShown = true;
+      // Without a model the questions are all there is, so they are in view from the start.
+      if (!coachAiConfigured(settings)) chat.state = { ...chat.state, open: true };
+    }
+    // Kept, so a question to the model leaves out what no longer holds.
+    chat.state = analysisTalk(chat.state, this.talks);
+    const about = this.coachAbout();
+    const { fen } = this.tree.current;
+    const canAsk = !!this.deps.source.coachChat;
+    this.chatDrawer.update(chat.state, settings, canAsk,
+      analysisCoachView(chat.state, this.talks.get(about.key), about, fen, this.searched(fen), settings, canAsk));
+  }
+
+  /** The search of a position, when a search it is: a tablebase result has no line to explain. */
+  private searched(fen: string): PositionEvaluation | null {
+    const ev = this.evals.get(fen);
+    return ev && ev.source !== 'tablebase' ? { ...ev.evaluation, fen } : null;
+  }
+
+  /**
+   * Hear what the coach has to say about the position on the board, again whenever its search or
+   * the coach's voice has changed. One question at a time: an endless search reports often.
+   */
+  private async hearCoach(): Promise<void> {
+    const ask = this.deps.source.positionTalk?.bind(this.deps.source);
+    if (!ask || this.talkBusy) return;
+    const node = this.tree.current;
+    const evaluation = this.searched(node.fen);
+    const before = node.parent ? this.searched(node.parent.fen) : null;
+    const { coach_persona, coach_detail } = this.settings();
+    const key = JSON.stringify([node.id, evaluation, before, coach_persona, coach_detail]);
+    if (key === this.talkKey) return;
+    this.talkKey = key;
+    this.talkBusy = true;
+    try {
+      // A finished game has something to say without any search.
+      this.talks.set(node.id, await ask(evaluation ?? { fen: node.fen, depth: 0, lines: [] }, before, before ? node.uci : null));
+    } catch {
+      this.talks.delete(node.id);
+    } finally {
+      this.talkBusy = false;
+    }
+    if (!this.active || !this.built) return;
+    this.paintChat();
+    void this.hearCoach();
   }
 
   private coachAbout(): CoachAbout {
@@ -1030,6 +1080,7 @@ export class AnalysisView {
       }
     }
     this.renderEngine();
+    void this.hearCoach();
   }
 
   private render(schedule = true): void {
@@ -1056,6 +1107,7 @@ export class AnalysisView {
     this.renderTablebase();
     this.stabilityPanel?.refresh();
     this.paintChat();
+    void this.hearCoach();
     this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
     if (schedule) this.schedule();
   }

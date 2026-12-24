@@ -12,6 +12,7 @@
 //! * [`cloud`]: the opt-in Lichess cloud-eval seed for the queue.
 //! * [`archive_backup`]: Settings → Backup, and the restore a start applies before opening the
 //!   archive.
+//! * [`start`]: asks before an upgrade when the archive could not be copied first.
 //!
 //! The app is single-instance: a second launch (including an `openply://` click) focuses the running
 //! window and the link is delivered to the webview as a `deep-link` event.
@@ -41,6 +42,7 @@ pub mod review_tools;
 pub mod sealed_live;
 pub mod secrets;
 pub mod settings;
+pub mod start;
 #[cfg(test)]
 mod testing;
 pub mod updater;
@@ -148,6 +150,116 @@ fn emit_link(app: &AppHandle, link: &DeepLink) {
     }
 }
 
+/// Open the archive and start everything that works on it. [`start::StartGate`] decides when.
+fn open_app(
+    app: &AppHandle,
+    archive_path: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // ---- archive, settings, queue ------------------------------------------------
+    let (threads, hash_mb) = commands::engine_budget();
+    let engine_state = Arc::new(engine::EngineState::new());
+    let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
+    let position_analyser = runner.position_analyser();
+    let events = Arc::new(WebviewEvents { app: app.clone() });
+    let backend = Arc::new(
+        Backend::open(
+            archive_path,
+            engine_state.clone(),
+            Box::new(runner),
+            threads,
+            hash_mb,
+            events,
+        )?
+        .with_position_analyser(position_analyser),
+    );
+    // Everything that can fail comes first, so a failed start leaves nothing half open.
+    let practice = Arc::new(crate::practice::PracticeBackend::open(archive_path)?);
+    tracing::info!(
+        archive = %archive_path.display(),
+        threads,
+        hash_mb,
+        "OpenPly shell starting"
+    );
+    // Before the worker starts: jobs restored from the last session wait for an engine.
+    let scan = engine_state.begin_discovery();
+    if let Some(worker) = backend.worker() {
+        tauri::async_runtime::spawn(worker);
+    }
+    app.manage(backend.clone());
+    let watcher = Arc::new(watched_pgn::WatchedPgn::new(backend.clone()));
+    app.manage(watcher.clone());
+    let watch_handle = app.clone();
+    tauri::async_runtime::spawn(watcher.run(move |update| {
+        if let Err(error) = watch_handle.emit(watched_pgn::EVENT, update) {
+            tracing::warn!(%error, "could not emit watched PGN update");
+        }
+    }));
+    app.manage(Arc::new(voice_models::VoiceModels::new(
+        voice_models::VoiceModels::default_root(archive_path),
+    )));
+    app.manage(Arc::new(maia_models::MaiaModels::new(
+        maia_models::MaiaModels::default_root(archive_path),
+    )));
+    app.manage(Arc::new(updater::AppUpdater::new(
+        updater::AppUpdater::default_root(archive_path),
+        Arc::new(WebviewEvents { app: app.clone() }),
+    )));
+    app.manage(practice);
+
+    // ---- engine discovery (once, in the background) -------------------------------
+    let discovery = backend.clone();
+    let (done, ready) = tokio::sync::watch::channel(false);
+    app.manage(ready);
+    tauri::async_runtime::spawn(async move {
+        // Dropped on every way out of this task.
+        let _scan = scan;
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));
+        let data_dir = discovery.data_dir();
+        let explicit = discovery
+            .get_settings()
+            .engine_path
+            .map(std::path::PathBuf::from);
+        let candidates = openply_engine::discover::discover_filtered(
+            explicit.as_deref(),
+            exe_dir.as_deref(),
+            |path| {
+                engine_path::check_path(path, &data_dir)
+                    .inspect_err(|error| tracing::warn!(%error, "ignored engine path"))
+                    .is_ok()
+            },
+        )
+        .await;
+        let summary: Vec<String> = candidates
+            .iter()
+            .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
+            .collect();
+        // A setup action may have completed while discovery was probing candidates.
+        if discovery
+            .get_settings()
+            .engine_path
+            .map(std::path::PathBuf::from)
+            != explicit
+        {
+            return;
+        }
+        match discovery.adopt_engine(candidates) {
+            Some(path) => tracing::info!(
+                found = summary.len(),
+                engine = %path.display(),
+                candidates = ?summary,
+                "engine discovered"
+            ),
+            None => tracing::warn!(
+                "no engine discovered; analysis stays unavailable until one is installed"
+            ),
+        }
+        let _ = done.send(true);
+    });
+    Ok(())
+}
+
 /// Start the shell. Blocks until the last window closes.
 pub fn run() {
     let filter = tracing_subscriber::EnvFilter::try_from_env("OPENPLY_LOG")
@@ -192,117 +304,16 @@ pub fn run() {
             let handle = app.handle().clone();
             app.manage(Arc::new(deeplink::DeepLinkInbox::default()));
 
-            // ---- archive, settings, queue ------------------------------------------------
-            let archive_path = commands::archive_path();
-            // A restore chosen in Settings is applied before anything opens the archive.
-            archive_backup::apply_staged_restore(&archive_path, now_ms());
-            // Including a restored one, which may be older than this version.
-            archive_backup::back_up_before_upgrade(&archive_path, now_ms());
-            let (threads, hash_mb) = commands::engine_budget();
-            let engine_state = Arc::new(engine::EngineState::new());
-            let runner = engine::EngineRunner::new(engine_state.clone(), threads, hash_mb);
-            let position_analyser = runner.position_analyser();
-            let events = Arc::new(WebviewEvents {
-                app: handle.clone(),
-            });
-            let backend = Arc::new(
-                Backend::open(
-                    &archive_path,
-                    engine_state.clone(),
-                    Box::new(runner),
-                    threads,
-                    hash_mb,
-                    events,
-                )?
-                .with_position_analyser(position_analyser),
-            );
-            tracing::info!(
-                archive = %archive_path.display(),
-                threads,
-                hash_mb,
-                "OpenPly shell starting"
-            );
-            // Before the worker starts: jobs restored from the last session wait for an engine.
-            let scan = engine_state.begin_discovery();
-            if let Some(worker) = backend.worker() {
-                tauri::async_runtime::spawn(worker);
+            // ---- archive, settings, queue, engine ------------------------------------------
+            let gate = Arc::new(start::StartGate::prepare(
+                &commands::archive_path(),
+                now_ms(),
+            ));
+            app.manage(gate.clone());
+            // Otherwise the window asks what to do first.
+            if gate.failure().is_none() {
+                gate.open(|archive_path| open_app(&handle, archive_path))?;
             }
-            app.manage(backend.clone());
-            let watcher = Arc::new(watched_pgn::WatchedPgn::new(backend.clone()));
-            app.manage(watcher.clone());
-            let watch_handle = handle.clone();
-            tauri::async_runtime::spawn(watcher.run(move |update| {
-                if let Err(error) = watch_handle.emit(watched_pgn::EVENT, update) {
-                    tracing::warn!(%error, "could not emit watched PGN update");
-                }
-            }));
-            app.manage(Arc::new(voice_models::VoiceModels::new(
-                voice_models::VoiceModels::default_root(&archive_path),
-            )));
-            app.manage(Arc::new(maia_models::MaiaModels::new(
-                maia_models::MaiaModels::default_root(&archive_path),
-            )));
-            app.manage(Arc::new(updater::AppUpdater::new(
-                updater::AppUpdater::default_root(&archive_path),
-                Arc::new(WebviewEvents {
-                    app: handle.clone(),
-                }),
-            )));
-            app.manage(Arc::new(crate::practice::PracticeBackend::open(
-                &archive_path,
-            )?));
-
-            // ---- engine discovery (once, in the background) -------------------------------
-            let discovery = backend.clone();
-            let (done, ready) = tokio::sync::watch::channel(false);
-            app.manage(ready);
-            tauri::async_runtime::spawn(async move {
-                // Dropped on every way out of this task.
-                let _scan = scan;
-                let exe_dir = std::env::current_exe()
-                    .ok()
-                    .and_then(|exe| exe.parent().map(|parent| parent.to_path_buf()));
-                let data_dir = discovery.data_dir();
-                let explicit = discovery
-                    .get_settings()
-                    .engine_path
-                    .map(std::path::PathBuf::from);
-                let candidates = openply_engine::discover::discover_filtered(
-                    explicit.as_deref(),
-                    exe_dir.as_deref(),
-                    |path| {
-                        engine_path::check_path(path, &data_dir)
-                            .inspect_err(|error| tracing::warn!(%error, "ignored engine path"))
-                            .is_ok()
-                    },
-                )
-                .await;
-                let summary: Vec<String> = candidates
-                    .iter()
-                    .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
-                    .collect();
-                // A setup action may have completed while discovery was probing candidates.
-                if discovery
-                    .get_settings()
-                    .engine_path
-                    .map(std::path::PathBuf::from)
-                    != explicit
-                {
-                    return;
-                }
-                match discovery.adopt_engine(candidates) {
-                    Some(path) => tracing::info!(
-                        found = summary.len(),
-                        engine = %path.display(),
-                        candidates = ?summary,
-                        "engine discovered"
-                    ),
-                    None => tracing::warn!(
-                        "no engine discovered; analysis stays unavailable until one is installed"
-                    ),
-                }
-                let _ = done.send(true);
-            });
 
             // ---- deep links ---------------------------------------------------------------
             let links = handle.clone();
@@ -328,6 +339,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            start::start_status,
+            start::start_choose,
+            start::quit_app,
             ipc::list_games,
             ipc::count_games,
             library_organization::list_library_tags,
@@ -386,6 +400,7 @@ pub fn run() {
             ipc::resume_analysis,
             ipc::analysis_queue,
             ipc::analyse_position,
+            ipc::position_talk,
             ipc::analyse_position_exact,
             ipc::analyse_infinite,
             ipc::stop_infinite,
@@ -412,6 +427,8 @@ pub fn run() {
             ipc::cancel_archive_restore,
             ipc::archive_backup_status,
             ipc::dismiss_restore_result,
+            ipc::dismiss_upgrade_notice,
+            ipc::delete_upgrade_copy,
             ipc::restart_app,
             ipc::compare_engines,
             ipc::install_link_host,
@@ -487,9 +504,15 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    app.run(|_, event| match event {
+    app.run(|app, event| match event {
         tauri::RunEvent::Ready => STARTED.store(true, std::sync::atomic::Ordering::Relaxed),
-        tauri::RunEvent::Exit => archive_backup::finish_archive(&commands::archive_path()),
+        // Leaving instead of upgrading writes nothing to the archive.
+        tauri::RunEvent::Exit => {
+            let gate = app.try_state::<Arc<start::StartGate>>();
+            if gate.is_some_and(|gate| gate.opened()) {
+                archive_backup::finish_archive(&commands::archive_path());
+            }
+        }
         _ => {}
     });
 

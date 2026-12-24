@@ -360,10 +360,38 @@ export interface RestoreResult {
   error: string | null;
 }
 
+/** Why the copy of the archive before an upgrade could not be made. */
+export interface ArchiveCopyFailure {
+  reason: 'disk_full' | 'not_writable' | 'other';
+  folder: string;
+  /** What the copy and the upgrade take, and what the disk has. */
+  needed_bytes: number | null;
+  free_bytes: number | null;
+  /** Only when the disk is too full. */
+  missing_bytes: number | null;
+  /** The technical message. */
+  detail: string;
+}
+
+export type StartChoice = 'try_again' | 'without_copy';
+
+/** A copy of the archive that was kept before an upgrade. */
+export interface UpgradeCopy {
+  name: string;
+  path: string;
+  bytes: number;
+  made_ms: number;
+  schema_version: number;
+}
+
 export interface ArchiveBackupStatus {
   /** The backup the next start restores. */
   restore_pending: BackupInfo | null;
   last_restore: RestoreResult | null;
+  /** Newest first. */
+  upgrade_copies: UpgradeCopy[];
+  /** The newest copy, until the reader has been told about it. */
+  upgrade_notice: UpgradeCopy | null;
 }
 
 export interface LinkHostReport {
@@ -549,6 +577,12 @@ export interface AppSource extends ReviewSource {
   installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;
 
+  /** Desktop only: why the user has to be asked before the archive is opened, or null once it is open. */
+  startStatus?(): Promise<ArchiveCopyFailure | null>;
+  /** Desktop only: null once the archive is open, or why another try to copy it failed. */
+  startChoose?(choice: StartChoice): Promise<ArchiveCopyFailure | null>;
+  quitApp?(): Promise<void>;
+
   /** Desktop only: save a copy of the archive where the user chooses (null when cancelled). */
   backupArchive?(): Promise<BackupSaved | null>;
   /** Desktop only: check a backup the user picks and restore it at the next start (null when cancelled). */
@@ -556,6 +590,8 @@ export interface AppSource extends ReviewSource {
   cancelArchiveRestore?(): Promise<void>;
   archiveBackupStatus?(): Promise<ArchiveBackupStatus>;
   dismissRestoreResult?(): Promise<void>;
+  dismissUpgradeNotice?(): Promise<void>;
+  deleteUpgradeCopy?(name: string): Promise<void>;
   /** Desktop only: restart OpenPly (the promise never settles). */
   restartApp?(): Promise<void>;
 

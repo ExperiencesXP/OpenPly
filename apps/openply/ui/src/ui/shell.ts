@@ -19,6 +19,7 @@ import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
 import { openGradingUpdateModal } from './gradingUpdate';
+import { showUpgradeNotice } from './upgradeNotice';
 import { shouldShowGradingNotice } from '../logic/gradingUpdate';
 import { trainIcon } from './train/icon';
 
@@ -238,7 +239,9 @@ export class Shell {
     if (this.review.store.state.settings.update_check_on_startup === true) {
       void this.checkUpdatesOnStartup();
     }
-    void this.maybeShowGradingNotice();
+    void showUpgradeNotice(this.source, () => this.navigate({ name: 'settings', section: 'backup' }))
+      .catch(() => undefined)
+      .then(() => this.maybeShowGradingNotice());
   }
 
   /** First launch after the grading rules changed: offer to regrade the archive (see gradingUpdate). */

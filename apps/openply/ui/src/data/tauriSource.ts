@@ -8,6 +8,7 @@ import type {
   AnalysisProgress,
   AppSource,
   ArchiveBackupStatus,
+  ArchiveCopyFailure,
   BackupInfo,
   BackupSaved,
   BatchReport,
@@ -29,6 +30,7 @@ import type {
   RequestOutcome,
   SealedLiveWarning,
   SyncOutcome,
+  StartChoice,
   SyncProgress,
   WatchedPgnStatus,
   WatchedPgnUpdate,
@@ -89,7 +91,7 @@ import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -270,6 +272,10 @@ export class TauriSource implements AppSource {
 
   analysePosition(fen: string, depth: number): Promise<PositionEvaluation> {
     return call<PositionEvaluation>('analyse_position', { fen, depth });
+  }
+
+  positionTalk(evaluation: PositionEvaluation, before: PositionEvaluation | null, uci: string | null): Promise<PositionReply[]> {
+    return call<PositionReply[]>('position_talk', { eval: evaluation, before, uci });
   }
 
   analysePositionExact(fen: string, depth: number): Promise<PositionEvaluation> {
@@ -558,6 +564,18 @@ export class TauriSource implements AppSource {
     return call<string | null>('pick_engine_file');
   }
 
+  startStatus(): Promise<ArchiveCopyFailure | null> {
+    return call<ArchiveCopyFailure | null>('start_status');
+  }
+
+  startChoose(choice: StartChoice): Promise<ArchiveCopyFailure | null> {
+    return call<ArchiveCopyFailure | null>('start_choose', { choice });
+  }
+
+  quitApp(): Promise<void> {
+    return call<void>('quit_app');
+  }
+
   backupArchive(): Promise<BackupSaved | null> {
     return call<BackupSaved | null>('backup_archive');
   }
@@ -576,6 +594,14 @@ export class TauriSource implements AppSource {
 
   dismissRestoreResult(): Promise<void> {
     return call<void>('dismiss_restore_result');
+  }
+
+  dismissUpgradeNotice(): Promise<void> {
+    return call<void>('dismiss_upgrade_notice');
+  }
+
+  deleteUpgradeCopy(name: string): Promise<void> {
+    return call<void>('delete_upgrade_copy', { name });
   }
 
   restartApp(): Promise<void> {

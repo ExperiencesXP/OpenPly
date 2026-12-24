@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use openply_coach::{CoachNote, Span};
+use openply_coach::{CoachNote, PositionReply, Span};
 use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
     TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
@@ -725,6 +725,17 @@ pub async fn analyse_position(
     state.analyse_position(&fen, depth).await
 }
 
+/// The coach's questions and answers about one position, from searches the board already has.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn position_talk(
+    state: Shared<'_>,
+    eval: PositionEval,
+    before: Option<PositionEval>,
+    uci: Option<String>,
+) -> Result<Vec<PositionReply>, AppError> {
+    Ok(state.position_talk(&eval, before.as_ref(), uci.as_deref()))
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn analyse_infinite(
     state: Shared<'_>,
@@ -870,6 +881,23 @@ pub async fn archive_backup_status(
 pub async fn dismiss_restore_result(state: Shared<'_>) -> Result<(), AppError> {
     blocking(state.inner(), |backend| {
         crate::archive_backup::dismiss_result(&backend.database_path)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dismiss_upgrade_notice(state: Shared<'_>) -> Result<(), AppError> {
+    blocking(state.inner(), |backend| {
+        crate::archive_backup::dismiss_upgrade_notice(&backend.database_path)
+    })
+    .await
+}
+
+/// Delete a copy of the archive that was kept before an upgrade.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_upgrade_copy(state: Shared<'_>, name: String) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::delete_upgrade_copy(&backend.database_path, &name)
     })
     .await
 }

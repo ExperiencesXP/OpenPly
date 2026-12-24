@@ -79,10 +79,82 @@ pub(crate) const KEYS: &[&str] = &[
     "talk_streak",
     "talk_opening",
     "talk_preferred",
+    "pos_standing",
+    "pos_check",
+    "pos_threat_mate",
+    "pos_threat_capture",
+    "pos_threat_met",
+    "pos_best",
+    "pos_close",
+    "pos_gap",
+    "pos_tried_best",
+    "pos_tried_near",
+    "pos_tried_same",
+    "pos_tried_change",
 ];
 
 fn shared(key: &str) -> Pool {
     match key {
+        "pos_standing" => &[
+            "On this board, {phrase}.",
+            "The engine's verdict: {phrase}.",
+            "As things stand, {phrase}.",
+        ],
+        "pos_check" => &[
+            "{M} {m:are|is} in check, so that comes first.",
+            "The check comes first: {m} {m:have|has} to answer it before anything else.",
+            "{M} {m:have|has} to deal with the check now.",
+        ],
+        "pos_threat_mate" => &[
+            "{O} {o:are|is} threatening {san2}, which is mate.",
+            "The threat is mate with {san2}.",
+            "Given a free move, {o} would mate with {san2}.",
+        ],
+        "pos_threat_capture" => &[
+            "{O} {o:are|is} threatening {san2}, taking the {piece} on {sq}.",
+            "The threat is {san2}, which takes the {piece} on {sq}.",
+            "Given a free move, {o} would play {san2} and take the {piece} on {sq}.",
+        ],
+        "pos_threat_met" => &[
+            "{san} deals with it.",
+            "The engine's move, {san}, takes care of that.",
+            "After {san} it no longer works.",
+        ],
+        "pos_best" => &[
+            "{san} is the engine's first choice.",
+            "The engine puts {san} first.",
+            "{san} is the move at the top of the engine's list.",
+        ],
+        "pos_close" => &[
+            "{san2} is about as good.",
+            "{san2} comes out about the same.",
+            "There is little between it and {san2}.",
+        ],
+        "pos_gap" => &[
+            "With the next choice, {san2}, {phrase}.",
+            "The next move on the list is {san2}, and after it {phrase}.",
+            "Compare it with the next choice: after {san2} {phrase}.",
+        ],
+        "pos_tried_best" => &[
+            "{san} was the engine's own choice. After it, {phrase}.",
+            "Nothing was lost: {san} is what the engine plays too, and {phrase}.",
+            "{san} is the engine's first move as well. Now {phrase}.",
+        ],
+        "pos_tried_near" => &[
+            "Not much: {san} is close to the engine's choice, {san2}, and {phrase}.",
+            "{san} is nearly as good as {san2}, the engine's move. Now {phrase}.",
+            "The engine prefers {san2}, but {san} is close to it, and {phrase}.",
+        ],
+        "pos_tried_same" => &[
+            "{san} gives something away compared with {san2}, but the verdict stays the same: {phrase}.",
+            "The engine prefers {san2}. After {san} the position is less good for {m}, though {phrase} either way.",
+            "{san2} keeps more of the position than {san}. In both cases {phrase}.",
+        ],
+        "pos_tried_change" => &[
+            "With {san2} {ending}. After {san}, {phrase}.",
+            "It changes the verdict. With the engine's {san2} {ending}, and after {san} {phrase}.",
+            "The engine's move is {san2}, and with it {ending}. After {san}, {phrase}.",
+        ],
         "look_reply" => &[
             "Look for the best reply before moving on. The engine expects {san2}.",
             "Ask what {o} {o:want|wants} to do next. The engine's answer is {san2}.",
@@ -385,6 +457,11 @@ fn shared(key: &str) -> Pool {
 
 fn mentor(key: &str) -> Option<Pool> {
     Some(match key {
+        "pos_standing" => &[
+            "Take a moment to look at the whole board. The verdict: {phrase}.",
+            "Before looking for a move, know where things are: {phrase}.",
+            "Start with the big picture. Here {phrase}.",
+        ],
         "look_reply" => &[
             "Get into the habit of asking what comes back. Here it is {san2}.",
             "Put yourself in the other chair for a moment: {san2} is the natural reply.",
@@ -525,6 +602,16 @@ fn mentor(key: &str) -> Option<Pool> {
 
 fn tactician(key: &str) -> Option<Pool> {
     Some(match key {
+        "pos_standing" => &[
+            "Here is the score: {phrase}!",
+            "Quick verdict: {phrase}!",
+            "Look at that, {phrase}!",
+        ],
+        "pos_best" => &[
+            "{san}! That is the engine's first shot.",
+            "Go for {san}! The engine has it on top.",
+            "The move is {san}, straight from the top of the engine's list!",
+        ],
         "look_reply" => &[
             "What hits back? {san2}!",
             "Forcing replies first, then the rest. The engine likes {san2}.",
@@ -665,6 +752,11 @@ fn tactician(key: &str) -> Option<Pool> {
 
 fn strategist(key: &str) -> Option<Pool> {
     Some(match key {
+        "pos_standing" => &[
+            "Weighing everything up, {phrase}.",
+            "On balance, {phrase}.",
+            "Taken as a whole, {phrase}.",
+        ],
         "look_reply" => &[
             "Consider what {o} {o:want|wants} from the position. {san2} is the move that serves it.",
             "The position now invites {san2}. Decide how to meet it.",
@@ -805,6 +897,11 @@ fn strategist(key: &str) -> Option<Pool> {
 
 fn competitor(key: &str) -> Option<Pool> {
     Some(match key {
+        "pos_standing" => &[
+            "The scoreboard says it: {phrase}.",
+            "Know the score first: {phrase}.",
+            "Where the points are heading: {phrase}.",
+        ],
         "look_reply" => &[
             "Assume the best reply: {san2}. Plan for that one.",
             "{san2} is what a strong player would answer. Be ready.",
