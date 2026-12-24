@@ -534,6 +534,9 @@ export class SettingsView {
         case 'dismissRestoreResult':
           void this.dismissRestoreResult();
           break;
+        case 'deleteUpgradeCopy':
+          void this.deleteUpgradeCopy(el.dataset['name'] ?? '');
+          break;
         case 'togglePrereleases': {
           const enabled = this.deps.ctl.store.state.settings.update_channel === 'prerelease';
           void this.saveUpdateSetting({ update_channel: enabled ? 'stable' : 'prerelease' }, tr('updateSettings.channelSaved'));
@@ -1029,6 +1032,23 @@ export class SettingsView {
       await this.deps.source.dismissRestoreResult?.();
     } catch {
       // Dismissing only hides the notice; it comes back on the next visit.
+    }
+    await this.refreshBackup();
+  }
+
+  private async deleteUpgradeCopy(name: string): Promise<void> {
+    const confirmed = await openConfirmModal({
+      title: tr('upgrade.deleteTitle'),
+      text: tr('upgrade.deleteText', { name }),
+      confirmLabel: tr('upgrade.deleteConfirm'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await this.deps.source.deleteUpgradeCopy?.(name);
+      this.backup = { ...this.backup, msg: { ok: true, text: tr('upgrade.deleted') } };
+    } catch (e) {
+      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
     }
     await this.refreshBackup();
   }

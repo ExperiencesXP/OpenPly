@@ -60,6 +60,24 @@ fn conversations_read_like_conversations() {
     }
 }
 
+/// A balanced game once opened its summary in lower case.
+#[test]
+fn every_summary_starts_with_a_capital() {
+    for number in 1..=3 {
+        let (game, analysis, _) = testkit::preview_game(number);
+        for persona in CoachPersona::ALL {
+            let voice = CoachVoice {
+                persona,
+                ..CoachVoice::default()
+            };
+            let line = plain(&crate::game_summary_line_with_voice(
+                &game, &analysis, voice,
+            ));
+            assert!(line.starts_with(char::is_uppercase), "{line}");
+        }
+    }
+}
+
 /// 24.Rxd4 and what followed on the board.
 const ROOK_LINE: &[&str] = &["d1d4", "c5d4", "e1e7", "a7b6", "f4d4", "b6a5", "b2b4"];
 

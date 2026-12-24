@@ -11,6 +11,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
   exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
+- **One coach:** The coach's note, its questions and the answers from your own AI model are now one
+  conversation in the coach's card. Each answer says whether it is built in or which model wrote it.
+  Without a model everything but typed questions works. To keep the two apart, use Settings → Coach AI →
+  Keep Ask Coach apart.
+- **A coach you can talk to:** Answers lead on to further questions, such as "What if I had played
+  Nf3?" or "Did my opponent see it?", on good moves as well as mistakes. On the summary the coach talks
+  about the whole game: where it turned, what went well, what to work on and which moment to replay.
+- **The coach in Today:** The coach opens, comments on and closes each daily session, in your chosen
+  personality and length. Turn it off with "Coach comments". Ask Coach is there too once an exercise is
+  finished.
 - **Puzzle feedback:** A wrong move now shows a check, capture, mate or stalemate it allows. You also see
   your best run of solved puzzles, which survives days off, and can turn on short sounds.
 - **Analysis queue settings:** Choose what pausing does to a running game, what Prioritise does while the
@@ -54,6 +64,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   least accurate games and says so.
 
 ### Changed
+- **Coach personalities** now ask different questions first and repeat themselves less over a long game.
+- **Exercises from your games:** In Train, an exercise from a reviewed game starts with what the coach
+  said about that move.
+- **Session recap:** The recap in Today is laid out in cards and leaves out themes such as "Short" and
+  "Master", which Today no longer picks to practise either.
 - **Missed puzzles come back:** Starter and downloaded puzzles you miss return after 1, 3, 7 and 21 days,
   until you solve them. Trying again in the same exercise keeps the first result.
 - **Tricky badge:** The purple !? is now a round badge like the other move labels, on the board, in the
@@ -85,8 +100,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Archive format (schema 18):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots and to store training results. 0.2.0 and earlier refuse to open an
   upgraded archive. OpenPly first saves a copy next to it, named like
-  `openply-before-upgrade-v16-20261222-180000.sqlite`; to go back, close OpenPly and put that copy in
-  place of `openply.sqlite`. With a large archive the first start takes longer. Close your
+  `openply-before-upgrade-v16-20261222-180000.sqlite`; to go back, close OpenPly and your
+  browser, move `openply.sqlite`, `openply.sqlite-wal` and `openply.sqlite-shm` (the last two may be
+  missing) to another folder, then copy (do not move) the saved copy to `openply.sqlite`. With a large archive the first start takes longer. Close your
   browser and OpenPly before upgrading: a 0.2 link host or app that is already running keeps the
   archive open. Older copies are not changed by this and do not have the protection described under
   Fixed.
@@ -102,6 +118,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Going back after an upgrade:** Closing OpenPly now empties the archive's write-ahead log. Before, a
+  log left behind could damage the saved copy when it was put in place of the archive.
+- **Upgrade through Ply Link:** The archive is now also copied before the upgrade when the browser starts
+  the link host before OpenPly has been opened.
+- **Game summary:** The summary of a balanced game starts with a capital letter.
 - **Open exercise:** Review now finds the exercise in large puzzle collections too.
 - **Ask Coach in Train:** On wide screens the conversation opens beside the board instead of over it.
 - **Prioritise while paused:** Prioritising a game while the analysis queue is paused now analyses it, and

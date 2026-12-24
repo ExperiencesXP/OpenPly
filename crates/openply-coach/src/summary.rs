@@ -129,7 +129,7 @@ fn leader_text(white_ep: &[f64], perspective: &Perspective) -> String {
             leader.was()
         )
     } else {
-        "the game stayed balanced for a long time".to_string()
+        "The game stayed balanced for a long time".to_string()
     }
 }
 

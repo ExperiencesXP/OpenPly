@@ -185,7 +185,7 @@ end to end with a fake page, with OpenSkak not installed.
 Archive schema 18, and results from Clock, Calculation and Blunder
 Shield. The copy before a schema upgrade is on `main` (`back_up_before_upgrade`), so do not add another.
 
-## Lane H: more to say
+## Lane H: more to say (merged)
 
 **Owns:** `crates/openply-coach` except `grounding*`, `ui/src/i18n/coach.ts`, and the coach fields in
 `src-tauri/src/bundle.rs` and `ui/src/data/types.ts`.
@@ -218,7 +218,7 @@ reader steers, still built in, offline and drawn only from the stored analysis.
 **Done when** a reader can spend a few minutes on one key move and on the summary without a model, and
 no answer repeats or contradicts another.
 
-## Lane I: one coach
+## Lane I: one coach (merged)
 
 **Owns:** `ui/src/ui/coach.ts`, `coachChat.ts`, `trainCoach.ts`, `coachAiSettings.ts`, `coachVoice.css`,
 `ui/src/logic/coachChat.ts`, `src-tauri/src/coach_ai.rs` and `crates/openply-coach/src/grounding*`.
@@ -242,7 +242,7 @@ personality and conversation, which works without a model and gets better with o
 **Done when** a reader who never configures a model does not notice anything missing, and one who does
 never has to choose which coach to ask.
 
-## Lane J: the coach in training
+## Lane J: the coach in training (merged)
 
 **Owns:** `ui/src/ui/train/today`, `ui/src/logic/trainingToday.ts` and `puzzleCoach.ts`.
 
@@ -262,7 +262,7 @@ Train without Ask Coach.
 **Done when** a session has a beginning, a middle and an end in the coach's own words, in all three
 languages.
 
-## Lane K: upgrading from 0.2.0
+## Lane K: upgrading from 0.2.0 (merged)
 
 **Owns:** `tools/release` and new upgrade tests.
 
@@ -280,6 +280,51 @@ Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
 
 **Done when** the upgrade is covered by a test in CI and the report says plainly what was not tried.
 
+## Lane L: a safe first start
+
+**Owns:** `src-tauri/src/archive_backup.rs`, `crates/openply-core/src/backup.rs`, `ui/src/ui/backupSettings.ts`,
+`.github/workflows/release*` and `tools/release`.
+
+Lane K proved that the upgrade loses nothing and left three things open.
+
+- When the copy before the upgrade cannot be made, only the log says so. Do not upgrade silently: tell
+  the reader why it failed and how much space is missing, and let them try again, continue without a
+  copy, or quit. Nothing is written to the archive before they choose. The Ply Link host cannot ask, so
+  it must not upgrade without a copy; it says so and leaves the archive to the app.
+- After an upgrade, say once in the app that a copy was kept and where, with the steps for going back.
+  Offer to delete it in Settings, never on its own.
+- Remove `.partial` files that an interrupted copy left behind, and only those.
+- On Debian and Ubuntu `0.3.0-1` counts as newer than `0.3.0`, so the final version is refused after a
+  candidate. Give the candidate's package a version that sorts below the final one (`0.3.0~1`) without
+  changing the app's own version, its tag or the updater. Test the order with `dpkg --compare-versions`,
+  and check the RPM and Windows packages for the same problem.
+
+**Done when** nobody can lose the way back without having chosen it, and a candidate updates to the final
+version on every packaged system, or the pull request says where that could not be tested.
+
+## Lane M: the coach outside Review
+
+**Owns:** the built-in answers for Analysis and Insights: new files, `ui/src/state/coachContext.ts`,
+`ui/src/logic/coachChat.ts`, and the places in `analysisView.ts` and `insightsView.ts` where the coach is
+mounted.
+
+Without a model the coach talks in Review, its summary and Train, and is missing in Analysis and Insights.
+
+- **Insights:** talk about the findings on the screen: what to work on first and why, how sure it is, which
+  games show it, whether it is getting better, and what to train. Every number comes from the report. A
+  weak finding is called weak. Answers link to the example games and start the matching training.
+- **Analysis:** talk about the position on the board once the local engine has looked at it: who is better
+  and why, what the threat is, what the best move does, what a move the reader tried changes. Reuse the
+  explanations in `openply-coach`; add a command for one position if there is none. Answers belong to
+  their position and go stale when the engine changes its mind.
+- Use the same conversation, follow-ups (`next`), personalities and length as in Review. With a model the
+  typed questions continue the same conversation.
+- Say nothing where there is nothing true to say. Nothing contacts a service, and positions from
+  screenshots stay on this computer.
+
+**Done when** the coach answers on every main screen without a model, and a reader can go from a finding
+to an example game to a training session by talking to it.
+
 ## Lane G: consistent design (after H, I and J are merged)
 
 **Owns:** `ui/src/styles` and shared components.
@@ -291,11 +336,19 @@ Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
   in Insights, which come from Rust.
 - The coach card in Review is crowded at 1280x860: with an answer open, the questions and the action
   buttons leave little room for text. Give the text more space.
+- With an AI model, a failed question leaves the text box below the fold of the card at 1280x860. Keep it
+  in view.
+- On the summary the coach speaks in two cards, the conversation and the line about the game. Make them
+  one, with the line first.
 - After a missed exercise in Today, "Try again" and "Continue" look equally important.
+- `todayCoach.theme.*` holds translated puzzle theme names. Use them in Puzzles too, and translate the
+  lesson titles that come from Rust, such as "Mate in one".
 - Rename the `laneE.*` texts in `ui/src/i18n` to `training.*` names and sort them in.
+- Lane M is adding the coach to Analysis and Insights at the same time. Leave the coach's place on those
+  two screens to it.
 - Remove one-off styles that shared ones replace. Change no features.
 
 ## Order
 
-A to F and T are merged. H, I, J and K run in parallel. The orchestrator merges K, H, I and J, then runs
-G. The candidate follows after a full check and a trial install.
+A to F, H to K and T are merged. G, L and M run in parallel. The candidate
+follows after a full check and a trial install.

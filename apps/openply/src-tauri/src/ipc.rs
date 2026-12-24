@@ -874,6 +874,23 @@ pub async fn dismiss_restore_result(state: Shared<'_>) -> Result<(), AppError> {
     .await
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dismiss_upgrade_notice(state: Shared<'_>) -> Result<(), AppError> {
+    blocking(state.inner(), |backend| {
+        crate::archive_backup::dismiss_upgrade_notice(&backend.database_path)
+    })
+    .await
+}
+
+/// Delete a copy of the archive that was kept before an upgrade.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_upgrade_copy(state: Shared<'_>, name: String) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::delete_upgrade_copy(&backend.database_path, &name)
+    })
+    .await
+}
+
 /// Restart OpenPly, e.g. to apply a staged restore. Never returns.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn restart_app(app: tauri::AppHandle) {

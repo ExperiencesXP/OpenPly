@@ -37,6 +37,20 @@ OPENPLY_NO_KEYCHAIN=1 OPENPLY_UPGRADE_ARCHIVE=/tmp/upgrade/large.sqlite \
   --ignored --nocapture an_archive_of_any_size
 ```
 
+## Versions of a candidate's packages
+
+`0.3.0-1` has to count as older than `0.3.0`, or the final version is refused after the candidate.
+
+| Package | Version of `0.3.0-1` | Older than `0.3.0`? |
+| --- | --- | --- |
+| Debian, Ubuntu | `0.3.0~1`, written by `../deb-version.sh` (Tauri writes `0.3.0-1`, which is newer) | Yes, tested |
+| RPM (not published) | `0.3.0~1`, written by Tauri | Yes, by `rpm.vercmp` |
+| Windows MSI | `0.3.0.1`; Windows ignores the fourth number, and Tauri's installer replaces any version | By reading its source |
+| Windows NSIS | `0.3.0-1`, compared as semantic versions | By reading its source |
+| AppImage, macOS disk image | No version check when the file is replaced | Not applicable |
+
+The app, its tag, the file names and the updater keep `0.3.0-1`.
+
 ## Results
 
 Measured in December 2026 on a 4-core Linux container with an optimised build. The archive had 3,000
