@@ -31,6 +31,17 @@ pub fn motif_label(id: &str) -> &'static str {
         "hanging_piece" => "Hanging piece",
         "trapped_piece" => "Trapped piece",
         "overloaded_defender" => "Overloaded defender",
+        "double_check" => "Double check",
+        "discovered_check" => "Discovered check",
+        "removed_defender" => "Removed defender",
+        "deflection" => "Deflection",
+        "decoy" => "Decoy",
+        "interference" => "Interference",
+        "intermezzo" => "In-between move",
+        "desperado" => "Desperado",
+        "x_ray" => "X-ray",
+        "battery" => "Battery",
+        "zugzwang" => "Zugzwang",
         _ => "Tactic",
     }
 }
@@ -410,5 +421,17 @@ fn record(
             acc.allowed += 1;
             acc.allowed_examples.push(example);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_motif_has_its_own_label() {
+        let labels: HashSet<&str> = MOTIF_IDS.iter().map(|id| motif_label(id)).collect();
+        assert_eq!(labels.len(), MOTIF_IDS.len());
+        assert!(!labels.contains(motif_label("unknown")));
     }
 }

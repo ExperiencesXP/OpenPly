@@ -5,9 +5,11 @@ use crate::{Arrow, ArrowColor, brilliant::move_in, motifs::Motif};
 use helpers::{san_of, uci_of};
 use openply_analysis::sacrifice::{self, Idea};
 
+mod board;
 mod comparison;
 mod endings;
 mod plans;
+mod tactics;
 
 pub(crate) struct Candidate {
     pub concept: &'static str,
@@ -74,6 +76,9 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
         {
             list.extend(comparison::loose(ctx));
         }
+        if list.is_empty() {
+            list.extend(board::error(&c, ctx));
+        }
     } else if !ctx.after.is_game_over() {
         list = collect(&c, &ctx.played_motifs, ctx.class == MoveClass::Brilliant);
         if ctx.class == MoveClass::Brilliant {
@@ -83,7 +88,12 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
     // On a good move a personality leads with the kind of idea it cares about. An error keeps its
     // order: what it cost comes first for everyone.
     let taste = |v: &Candidate| {
-        if ctx.class.is_positive() && ctx.class != MoveClass::Brilliant && v.rank < 90 {
+        if ctx.class.is_positive()
+            && ctx.voice.persona == crate::CoachPersona::Tactician
+            && tactics::is_tactic(v.concept)
+        {
+            40
+        } else if ctx.class.is_positive() && ctx.class != MoveClass::Brilliant && v.rank < 90 {
             // A doubled or isolated pawn is no way to introduce a good move.
             let weak = v.concept == "structure" && is_weak_pawn(ctx.after.board(), ctx.to);
             if weak {
@@ -120,7 +130,14 @@ pub(crate) fn alternatives(ctx: &PlyCtx, uci: &str) -> Vec<Candidate> {
     let Ok(after) = ctx.before.clone().play(mv) else {
         return Vec::new();
     };
-    let Some(c) = PositionChange::new(&ctx.before, &after, mv, ctx.phase, &ctx.perspective) else {
+    let Some(c) = PositionChange::new(
+        &ctx.before,
+        &after,
+        mv,
+        ctx.phase,
+        &ctx.perspective,
+        ctx.wording_turn(),
+    ) else {
         return Vec::new();
     };
     if after.is_stalemate() {
@@ -152,10 +169,11 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
     }
     for m in motifs {
         match m.id {
-            "discovered_attack" => list.extend(discovered(c, m)),
+            // An uncovered check has its own motif, which says more.
+            "discovered_attack" if !c.after.is_check() => list.extend(discovered(c, m)),
             "overloaded_defender" => list.extend(overload(c, m)),
             "fork" | "pin_absolute" | "pin_relative" => {
-                if let Some(spans) = crate::ply::describe_motif(c.after, m) {
+                if let Some(spans) = crate::ply::describe_motif(c.after, m, c.turn) {
                     list.push(Candidate::new(
                         m.id,
                         if m.id == "fork" { 92 } else { 75 },
@@ -166,6 +184,14 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
             _ => {}
         }
     }
+    // The offer already says who is drawn where, with the moves.
+    let offered = list.iter().any(|v| v.concept == "sacrifice");
+    list.extend(
+        tactics::recognize(c, motifs)
+            .into_iter()
+            .filter(|v| !offered || !matches!(v.concept, "deflection" | "decoy")),
+    );
+    list.extend(board::recognize(c));
     list.extend(endings::recognize(c));
     list.extend(plans::rook(c));
     list.extend(plans::outpost(c));
@@ -192,7 +218,11 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
         capture_row(c),
     );
     add("fianchetto", 46, fianchetto_idea(c));
-    add("structure", 42, pawn_structure(c.after.board(), c.to));
+    add(
+        "structure",
+        42,
+        pawn_structure(c.after.board(), c.to, c.turn),
+    );
     add("development", 30, development_idea(c));
     add("centre", 25, center_pawn_idea(c));
     list
@@ -202,58 +232,51 @@ fn sq(m: &Motif, i: usize) -> Option<Square> {
     m.squares.get(i)?.parse().ok()
 }
 
+/// A slider that now attacks a piece. An uncovered check is the `discovered_check` motif.
 fn discovered(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
     let (from, to) = (sq(m, 0)?, sq(m, 1)?);
     let b = c.after.board();
-    let role = b.role_at(to)?;
-    if role != Role::King && c.after.is_check() {
+    let threat = c.after.clone().swap_turn().ok()?;
+    let caps = threat.capture_moves();
+    let takes = |piece: Square| {
+        caps.iter()
+            .any(|mv| mv.from() == Some(piece) && mv.to() == to)
+    };
+    if !takes(from) {
         return None;
     }
-    let both = if role == Role::King {
-        c.after.checkers().contains(c.to)
-    } else {
-        let turn = c.after.clone().swap_turn().ok()?;
-        let caps = turn.capture_moves();
-        if !caps
-            .iter()
-            .any(|mv| mv.from() == Some(from) && mv.to() == to)
-        {
-            return None;
-        }
-        caps.iter()
-            .any(|mv| mv.from() == Some(c.to) && mv.to() == to)
-    };
+    let both = takes(c.to);
+    let (slider, target) = (piece_name(b.role_at(from)?), piece_name(b.role_at(to)?));
+    let (open, link, close) = copy::wording(
+        c.turn,
+        "discovered_attack",
+        &[
+            ("the move uncovers the ", ", which now attacks the ", ""),
+            ("a line opens for the ", ", and it now attacks the ", ""),
+            (
+                "this is a discovered attack: the ",
+                " now bears on the ",
+                "",
+            ),
+            ("with the line open, the ", " attacks the ", " as well"),
+        ],
+    )?;
     let mut spans = vec![
-        text(format!(
-            "the move uncovers the {} on ",
-            piece_name(b.role_at(from)?)
-        )),
+        text(format!("{open}{slider} on ")),
         square(from),
-        text(if role == Role::King {
-            " giving discovered check to the king on ".to_string()
-        } else {
-            format!(", which now attacks the {} on ", piece_name(role))
-        }),
+        text(format!("{link}{target} on ")),
         square(to),
     ];
     if both {
         spans.extend([
             text(format!(". The {} on ", piece_name(b.role_at(c.to)?))),
             square(c.to),
-            text(if role == Role::King {
-                " makes it a double check"
-            } else {
-                " attacks the same target"
-            }),
+            text(" attacks the same target."),
         ]);
+    } else {
+        spans.push(text(format!("{close}.")));
     }
-    spans.push(text("."));
-    let mut result = Candidate::new(
-        "discovery",
-        if both || role == Role::King { 90 } else { 72 },
-        spans,
-    )
-    .mark(from, to);
+    let mut result = Candidate::new("discovery", if both { 90 } else { 72 }, spans).mark(from, to);
     if both {
         result = result.mark(c.to, to)
     }
@@ -302,15 +325,25 @@ fn overload(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
             }) else {
                 continue;
             };
+            let (duty, end) = copy::wording(
+                c.turn,
+                "overloaded_defender",
+                &[
+                    (" is the only defender of both ", ""),
+                    (" has two jobs, as the only defender of ", ""),
+                    (" is overloaded: nothing else guards ", ""),
+                    (" has to guard ", " alone"),
+                ],
+            )?;
             let spans = vec![
                 text(format!("the {} on ", piece_name(board.role_at(guard)?))),
                 square(guard),
-                text(" is the only defender of both "),
+                text(duty),
                 square(first),
                 text(" and "),
                 square(second),
                 text(format!(
-                    ". If the threat is ignored, {} followed by {} draws it away and allows {}.",
+                    "{end}. If the threat is ignored, {} followed by {} draws it away and allows {}.",
                     san_of(&pos, &uci_of(take))?.0,
                     san_of(&next, &uci_of(answer))?.0,
                     san_of(&last, &uci_of(finish))?.0

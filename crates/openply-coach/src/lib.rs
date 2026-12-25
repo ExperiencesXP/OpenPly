@@ -6,8 +6,9 @@
 //!
 //! * **Deterministic.** The same [`Game`] and [`GameAnalysis`] always produce the same notes, byte
 //!   for byte, so a review never changes its wording between sessions. Template choice starts from
-//!   a stable hash of the game id and the ply, and is then nudged so the same situation does not
-//!   repeat the previous ply's sentence. A note's wording can therefore change when an *earlier*
+//!   a stable hash of the personality, the game id and the ply, and is then nudged so the same
+//!   situation does not repeat the previous ply's sentence. Sentences about the board rotate through
+//!   their own wordings (`copy::wording`): each game starts elsewhere in the rotation. A note's wording can therefore change when an *earlier*
 //!   ply of the same game is re-graded into a different situation; the notes are always produced
 //!   together, in ply order, from the whole analysis.
 //! * **Specific.** Every sentence that can name a piece or a square does, from the engine's PV and
@@ -56,6 +57,8 @@ mod position_tests;
 mod talk_tests;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod variety_tests;
 #[cfg(test)]
 mod voice_tests;
 
@@ -430,7 +433,7 @@ mod tests {
             "missed brilliant must not be emitted"
         );
         let text = testkit::plain(&note.better);
-        assert!(text.starts_with("Bxf7+ was better"), "{text}");
+        assert!(text.starts_with("Bxf7+ "), "{text}");
         assert!(!text.to_lowercase().contains("was brilliant"), "{text}");
         assert!(
             !note.why.is_empty(),
@@ -453,7 +456,7 @@ mod tests {
             .expect("good note");
         assert!(good_note.missed.is_empty());
         assert!(
-            testkit::plain(&good_note.better).starts_with("Bxf7+ was better"),
+            testkit::plain(&good_note.better).starts_with("Bxf7+ "),
             "{}",
             testkit::plain(&good_note.better)
         );
@@ -551,11 +554,12 @@ mod tests {
             .find(|note| note.ply == 29)
             .expect("note for the failed lure");
         let text = testkit::plain(&note.why);
-        assert!(text.contains("Nxf6 recaptures"), "{text}");
+        assert!(text.contains("Nxf6"), "{text}");
         assert!(text.contains("rook on h8"), "{text}");
-        assert!(text.contains("guard d8"), "{text}");
-        assert!(text.contains("Qxd8"), "{text}");
-        assert!(text.contains("cannot win the queen"), "{text}");
+        assert!(
+            testkit::says(&text, &["king on e7", "guard|keep", "d8", "Qxd8"]),
+            "{text}"
+        );
     }
 
     #[test]
@@ -568,7 +572,7 @@ mod tests {
         for note in coach_notes(&game, &analysis) {
             let text = testkit::plain(&note.why);
             assert!(
-                !text.contains("looked like a sacrifice"),
+                !testkit::says(&text, &["sacrifice|recapture|The idea would|aims at"]),
                 "ply {}: {text}",
                 note.ply
             );
@@ -631,14 +635,23 @@ mod tests {
         let notes = coach_notes(&game, &analysis);
         assert!(testkit::plain(&notes[0].why).contains("Qc7"));
         assert!(!testkit::note_text(&notes[0]).contains("Nxe5"));
-        assert!(testkit::plain(&notes[1].why).contains("Bxd8, taking the queen on d8"));
-        assert!(testkit::plain(&notes[1].better).contains("queen moves out of the bishop"));
-        assert!(testkit::plain(&notes[2].why).contains("takes the queen on d8"));
+        let why = testkit::plain(&notes[1].why);
+        assert!(testkit::says(&why, &["Bxd8", "the queen on d8"]), "{why}");
+        let better = testkit::plain(&notes[1].better);
+        assert!(
+            testkit::says(&better, &["queen", "bishop", "d8", "c7"]),
+            "{better}"
+        );
+        let why = testkit::plain(&notes[2].why);
+        assert!(
+            testkit::says(&why, &["the bishop on g5", "the queen on d8"]),
+            "{why}"
+        );
         assert!(
             notes[2]
                 .deeper
                 .iter()
-                .any(|r| testkit::plain(r) == "the engine preferred Bxd5.")
+                .any(|r| testkit::says(&testkit::plain(r), &["the engine", "Bxd5"]))
         );
     }
 
@@ -662,13 +675,18 @@ mod tests {
             .find(|n| n.ply == 10)
             .expect("b5 note");
         let why = testkit::plain(&note.why);
-        assert!(
-            why.starts_with("this loses the pawn on b5 to Nxb5."),
-            "{why}"
-        );
+        assert!(testkit::says(&why, &["the pawn on b5", "Nxb5"]), "{why}");
         // Level before, worse after: the balance tips, and no percentages in the sentence.
+        let slots = crate::copy::Slots {
+            mover: crate::actor::Actor::opponent(),
+            other: crate::actor::Actor::you(),
+            ..Default::default()
+        };
         assert!(
-            crate::copy::STAKES_TIPS.iter().any(|t| why.contains(t)),
+            crate::copy::STAKES_TIPS
+                .iter()
+                .filter_map(|t| crate::copy::render(t, &slots))
+                .any(|spans| why.contains(&testkit::plain(&spans))),
             "{why}"
         );
         assert!(!why.contains('%'), "{why}");
@@ -742,7 +760,13 @@ mod tests {
         let mut notes = coach_notes(&game, &analysis);
         let note = notes.remove(0);
         let why = testkit::plain(&note.why);
-        assert!(why.contains("forced") || why.contains("only"), "{why}");
+        assert!(
+            testkit::says(
+                &why,
+                &["forced|only|one legal move|no choice|nothing to choose"]
+            ),
+            "{why}"
+        );
         assert!(!note.retry_available);
     }
 
@@ -801,14 +825,17 @@ mod tests {
         );
         let why = testkit::plain(&note.why);
         assert!(
-            why.contains("forks the king on e8 and the rook on a8"),
+            ["knight on c7", "king on e8", "rook on a8"]
+                .iter()
+                .all(|name| why.contains(name)),
             "{why}"
         );
+        assert!(!note.deeper.contains(&note.why));
         assert!(
             !note
                 .deeper
                 .iter()
-                .any(|row| testkit::plain(row).contains("forks"))
+                .any(|row| testkit::plain(row).contains("rook on a8"))
         );
     }
 
@@ -822,7 +849,9 @@ mod tests {
         let note = &coach_notes(&game, &testkit::analysis_for(&game, &[]))[0];
         let why = testkit::plain(&note.why);
         assert!(
-            why.contains("pawn on d5 forks the rook on c6 and the rook on e6"),
+            ["pawn on d5", "rook on c6", "rook on e6"]
+                .iter()
+                .all(|name| why.contains(name)),
             "{why}"
         );
         assert!(
@@ -887,7 +916,13 @@ mod tests {
                 .best("d5c7", &["d5c7", "e8f8"])],
         );
         let note = &coach_notes(&game, &analysis)[0];
-        assert!(testkit::plain(&note.better).contains("forks the king on e8 and the rook on a8"));
+        let better = testkit::plain(&note.better);
+        assert!(
+            ["knight on c7", "king on e8", "rook on a8"]
+                .iter()
+                .all(|name| better.contains(name)),
+            "{better}"
+        );
         let button = note
             .buttons
             .iter()
@@ -902,22 +937,23 @@ mod tests {
             (
                 "4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1",
                 "Bb5",
-                "absolute pin to the king on e8",
+                ["bishop on b5", "knight on c6", "king on e8"],
             ),
             (
                 "3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
                 "Bg5",
-                "relative pin to the queen on d8",
+                ["bishop on g5", "knight on f6", "queen on d8"],
             ),
             (
                 "3rk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
                 "Bg5",
-                "relative pin to the rook on d8",
+                ["bishop on g5", "knight on f6", "rook on d8"],
             ),
         ] {
             let game = testkit::game_from_fen_san("test:pin", fen, &[san]);
             let analysis = testkit::analysis_for(&game, &[]);
-            assert!(testkit::plain(&coach_notes(&game, &analysis)[0].why).contains(expected));
+            let why = testkit::plain(&coach_notes(&game, &analysis)[0].why);
+            assert!(expected.iter().all(|name| why.contains(name)), "{why}");
         }
     }
 
@@ -1009,17 +1045,23 @@ mod tests {
         let opp_blunder = you_notes.iter().find(|n| n.ply == 18).unwrap();
         let better_opp = testkit::plain(&opp_blunder.better);
         assert!(
-            better_opp.contains("Your opponent's score would have been"),
+            testkit::says(&better_opp, &["our opponent's score|for your opponent."]),
             "{better_opp}"
         );
-        assert!(!better_opp.contains("Your score"), "{better_opp}");
+        assert!(
+            !testkit::says(&better_opp, &["Your score|your score|for you."]),
+            "{better_opp}"
+        );
 
         // User is Black: ply 18 is now the user's blunder -> "Your score would have been".
         game.user_color = Some(openply_core::Color::Black);
         let as_black = coach_notes_with_addressing(&game, &analysis, CoachAddressing::You);
         let my_blunder = as_black.iter().find(|n| n.ply == 18).unwrap();
         assert!(
-            testkit::plain(&my_blunder.better).contains("Your score would have been"),
+            testkit::says(
+                &testkit::plain(&my_blunder.better),
+                &["Your score|your score|for you"]
+            ),
             "{}",
             testkit::plain(&my_blunder.better)
         );
@@ -1040,7 +1082,10 @@ mod tests {
         }
         let color_blunder = color_notes.iter().find(|n| n.ply == 18).unwrap();
         assert!(
-            testkit::plain(&color_blunder.better).contains("Black's score would have been"),
+            testkit::says(
+                &testkit::plain(&color_blunder.better),
+                &["Black's score|for Black"]
+            ),
             "{}",
             testkit::plain(&color_blunder.better)
         );
@@ -1049,7 +1094,10 @@ mod tests {
         let name_notes = coach_notes_with_addressing(&game, &analysis, CoachAddressing::Names);
         let name_blunder = name_notes.iter().find(|n| n.ply == 18).unwrap();
         assert!(
-            testkit::plain(&name_blunder.better).contains("Allies's score would have been"),
+            testkit::says(
+                &testkit::plain(&name_blunder.better),
+                &["Allies's score|for Allies"]
+            ),
             "{}",
             testkit::plain(&name_blunder.better)
         );

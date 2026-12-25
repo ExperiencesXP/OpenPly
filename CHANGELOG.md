@@ -8,6 +8,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A coach with more to say:** What the coach notices on the board, such as a developing move, a capture,
+  a check or a new weakness, is now put in at least four different ways, and every personality has about
+  twice as many phrases. Notes repeat themselves far less within a game, and two games with the same
+  opening no longer begin with the same comments.
+- **The coach looks at the board first:** Notes now point out concrete things a move changed, such as a battery,
+  a first defender, a blockade, connected rooks, an escape square for the king, a weakened square or the
+  loss of the bishop pair. Generic lines about the engine's rating are now rare on good moves.
+- **Eleven more tactical patterns:** Double and discovered checks, removed defenders, deflections, decoys,
+  interference, in-between moves, desperados, X-rays, batteries and zugzwang are recognized in the coach's
+  notes, Insights and Why not. A skewer is now named only when it wins something.
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
   exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
