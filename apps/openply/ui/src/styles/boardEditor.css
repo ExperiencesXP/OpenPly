@@ -46,9 +46,15 @@
 .be-board {
   width: min(440px, 52vh);
   height: min(440px, 52vh);
+  container-type: inline-size;
+}
+/* Rounded and clipped on the board itself: the frame can be a few pixels larger, and painting it
+   would show as an uneven edge. */
+.be-board > cg-container {
+  /* The review layout sets --board on its own view; the coordinates here scale with this box. */
+  --board: 100cqw;
   border-radius: var(--radius);
   overflow: hidden;
-  background: var(--board-light);
 }
 .be-board.cg-wrap {
   position: relative;

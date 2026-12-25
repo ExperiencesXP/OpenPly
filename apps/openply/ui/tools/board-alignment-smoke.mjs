@@ -3,7 +3,9 @@
 //
 // For each board it checks, in local layout pixels, that every piece and square is translated by a
 // whole number of squares of the board's own size (the size the checkerboard, the coordinates and
-// the SVG overlay are drawn at), and that the board is centred in its frame. Each board is checked
+// the SVG overlay are drawn at), that the file letters are evenly spaced, and that the board is centred
+// in its frame. The board editor's markers must cover their squares, also in windows whose size leaves
+// the frame larger than the board. Each board is checked
 // as it normally opens and after opening while an ancestor was scaled by 1% (as during an entrance
 // animation or while a window settles its size or display scale), the case that used to leave
 // pieces a few pixels off towards the far corner.
@@ -71,7 +73,29 @@ try {
       const centre = Math.max(Math.abs((c.left - w.left) - (w.right - c.right)), Math.abs((c.top - w.top) - (w.bottom - c.bottom))) / 2;
       const marks = wrap.querySelector('.op-board-marks')?.getBoundingClientRect();
       const overlay = marks ? Math.max(Math.abs(marks.left - c.left), Math.abs(marks.width - c.width)) : 0;
-      return { worst, at, centre, overlay, pieces: board.querySelectorAll('piece').length };
+      const files = [...container.querySelectorAll('coords.files coord')].map((el) => el.getBoundingClientRect().left).sort((a, b) => a - b);
+      const coords = Math.max(0, ...files.map((left, i) => Math.abs(left - c.left - i * (c.width / 8))));
+      // One marker per square, placed as the editor places them after a screenshot import.
+      let markers = 0;
+      const flags = wrap.closest('.be-dialog')?.querySelector('#beFlags');
+      if (flags) {
+        const spans = Array.from({ length: 64 }, (_, i) => {
+          const span = document.createElement('span');
+          span.style.gridArea = `${1 + Math.floor(i / 8)} / ${1 + i % 8}`;
+          span.append(document.createElement('button'));
+          return span;
+        });
+        flags.append(...spans);
+        spans.forEach((span, i) => {
+          const f = span.getBoundingClientRect();
+          const cell = c.width / 8;
+          const x = c.left + (i % 8) * cell;
+          const y = c.top + Math.floor(i / 8) * cell;
+          markers = Math.max(markers, Math.abs(f.left - x), Math.abs(f.top - y), Math.abs(f.right - x - cell), Math.abs(f.bottom - y - cell));
+        });
+        for (const span of spans) span.remove();
+      }
+      return { worst, at, centre, overlay, coords, markers, pieces: board.querySelectorAll('piece').length };
     });
 
   for (const scale of [1, 1.25, 1.5]) {
@@ -100,6 +124,8 @@ try {
           const label = `${name} @${scale}x${scaled ? ' (opened while scaled)' : ''}`;
           if (r.worst > TOLERANCE) failures.push(`${label}: ${r.at} is ${r.worst.toFixed(2)}px off the grid`);
           if (r.centre > 0.6) failures.push(`${label}: board is ${r.centre.toFixed(2)}px off centre in its frame`);
+          if (r.coords > 0.1) failures.push(`${label}: file letters are ${r.coords.toFixed(2)}px off their files`);
+          if (r.markers > 0.1) failures.push(`${label}: editor markers are ${r.markers.toFixed(2)}px off their squares`);
           if (r.overlay > 0.05) failures.push(`${label}: overlay is ${r.overlay.toFixed(2)}px off the board`);
         }
         assert.deepEqual(failures, [], `\n${failures.join('\n')}`);
@@ -118,7 +144,15 @@ try {
           await page.waitForTimeout(700);
         }
         await check(board.name);
-        if (board.name === 'Board editor') await page.keyboard.press('Escape');
+        if (board.name === 'Board editor') {
+          for (const [width, height] of [[1003, 701], [412, 915]]) {
+            await page.setViewportSize({ width, height });
+            await page.waitForTimeout(250);
+            await check(`Board editor ${width}x${height}`);
+          }
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.keyboard.press('Escape');
+        }
       }
       // Today and Practice share one board; the preview has no session to open, so mount it directly.
       if (scaled) await setScaled(true);
