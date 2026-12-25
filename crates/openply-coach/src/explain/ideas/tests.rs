@@ -131,7 +131,9 @@ fn chess_features_outrank_generic_activity() {
     for (fen, san, expected) in [
         ("7k/8/8/8/4P3/2N5/8/4K3 w - - 0 1", "Nd5", "outpost on d5"),
         ("7k/8/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "open d-file"),
-        ("7k/3p4/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "semi-open d-file"),
+        ("8/3pk3/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "semi-open d-file"),
+        // Nothing guards the pawn here, which says more than the file does.
+        ("7k/3p4/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "pawn on d7"),
         ("7k/8/8/8/8/3R4/8/R3K3 w - - 0 1", "Rad1", "back each other"),
         (
             "7k/8/8/3P4/8/8/8/R3K3 w - - 0 1",
