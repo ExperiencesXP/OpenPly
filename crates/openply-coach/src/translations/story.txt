@@ -1,0 +1,1001 @@
+# English template, then Spanish and German. The tokens are explained in lang.rs.
+
+en "left a piece to be taken"
+es "dejado una pieza a merced del rival"
+de "eine Figur zum Schlagen stehen gelassen"
+
+en "allowed a tactic"
+es "permitido una táctica"
+de "eine Taktik zugelassen"
+
+en "slipped in the endgame"
+es "cometido un desliz en el final"
+de "im Endspiel gepatzt"
+
+en "miscounted an exchange"
+es "calculado mal un cambio"
+de "einen Abtausch falsch berechnet"
+
+en "allowed a fork"
+es "permitido un ataque doble"
+de "eine Gabel zugelassen"
+
+en "ran into a pin or a skewer"
+es "caído en una clavada o una enfilada"
+de "eine Fesselung oder einen Spieß zugelassen"
+
+en "allowed a discovered attack"
+es "permitido un ataque a la descubierta"
+de "einen Abzugsangriff zugelassen"
+
+en "let a piece get trapped"
+es "dejado que atraparan una pieza"
+de "eine Figur einsperren lassen"
+
+en "let a key defender be taken"
+es "dejado que capturaran a un defensor clave"
+de "einen wichtigen Verteidiger schlagen lassen"
+
+en "left a pawn to be taken"
+es "dejado un peón a merced del rival"
+de "einen Bauern zum Schlagen stehen gelassen"
+
+en "let a pawn through"
+es "dejado pasar un peón"
+de "einen Bauern durchgelassen"
+
+en "second"
+es "segunda"
+de "zweite"
+
+en "third"
+es "tercera"
+de "dritte"
+
+en "fourth"
+es "cuarta"
+de "vierte"
+
+en "fifth"
+es "quinta"
+de "fünfte"
+
+en "latest"
+es "última"
+de "jüngste"
+
+en "This is where the game turned."
+es "Aquí es donde cambió la partida."
+de "Hier drehte sich die Partie."
+
+en "The game turns on this move."
+es "La partida gira en esta jugada."
+de "Die Partie dreht sich mit diesem Zug."
+
+en "This is the turning point of the game."
+es "Este es el punto de inflexión de la partida."
+de "Das ist der Wendepunkt der Partie."
+
+en "From here on the game takes another course."
+es "Desde aquí la partida toma otro rumbo."
+de "Von hier an nimmt die Partie einen anderen Lauf."
+
+en "Of all the moves in this game, this one changed the most."
+es "De todas las jugadas de esta partida, esta fue la que más cambió."
+de "Von allen Zügen dieser Partie hat dieser am meisten verändert."
+
+en "The turning point comes with this move."
+es "El punto de inflexión llega con esta jugada."
+de "Der Wendepunkt kommt mit diesem Zug."
+
+en "If only one position from this game gets a second look, make it this one: the game turned here."
+es "Si solo una posición de esta partida merece otra mirada, que sea esta: aquí cambió la partida."
+de "Wenn nur eine Stellung dieser Partie einen zweiten Blick bekommt, dann diese: Hier drehte sich die Partie."
+
+en "The game turned here, so it is a good place to pause."
+es "Aquí cambió la partida, así que es un buen sitio para hacer una pausa."
+de "Hier drehte sich die Partie, also ist das eine gute Stelle zum Innehalten."
+
+en "This was the turning point, and the most useful position to replay."
+es "Este fue el punto de inflexión, y la posición más útil para repetir."
+de "Das war der Wendepunkt und die nützlichste Stellung zum Nachspielen."
+
+en "This is the move that changed the game, so try to explain it in one sentence."
+es "Esta es la jugada que cambió la partida, así que intenta explicarla en una frase."
+de "Das ist der Zug, der die Partie änderte, also versuch, ihn in einem Satz zu erklären."
+
+en "Set up this position again after the game: it is where things turned."
+es "Coloca otra vez esta posición después de la partida: es donde todo cambió."
+de "Bau diese Stellung nach der Partie noch einmal auf: Hier drehte sich alles."
+
+en "The game turned on this decision, which makes it the best one to learn from."
+es "La partida giró con esta decisión, y por eso es la mejor para aprender."
+de "Die Partie drehte sich mit dieser Entscheidung, und deshalb lernt man aus ihr am meisten."
+
+en "Mark this position: the game turned right here!"
+es "Marca esta posición: ¡la partida cambió justo aquí!"
+de "Merk dir diese Stellung: Genau hier drehte sich die Partie!"
+
+en "This is the move the whole game turns on!"
+es "¡Esta es la jugada sobre la que gira toda la partida!"
+de "An diesem Zug hängt die ganze Partie!"
+
+en "Turning point!"
+es "¡Punto de inflexión!"
+de "Wendepunkt!"
+
+en "Here it is: the move that swings the whole game!"
+es "Aquí está: ¡la jugada que da la vuelta a toda la partida!"
+de "Da ist er: der Zug, der die ganze Partie dreht!"
+
+en "Hold on tight, because everything changes here!"
+es "Agárrate fuerte, ¡porque aquí cambia todo!"
+de "Halt dich fest, denn hier ändert sich alles!"
+
+en "This is the moment that decides the story!"
+es "¡Este es el momento que decide la historia!"
+de "Das ist der Moment, der die Geschichte entscheidet!"
+
+en "The course of the game changes with this move."
+es "El curso de la partida cambia con esta jugada."
+de "Der Lauf der Partie ändert sich mit diesem Zug."
+
+en "This is the turning point: the position is a different one from here on."
+es "Este es el punto de inflexión: desde aquí la posición es otra."
+de "Das ist der Wendepunkt: Von hier an ist die Stellung eine andere."
+
+en "From this move on it is a different game."
+es "Desde esta jugada es una partida distinta."
+de "Von diesem Zug an ist es eine andere Partie."
+
+en "The balance of the game shifts for good here."
+es "El equilibrio de la partida cambia aquí para siempre."
+de "Das Gleichgewicht der Partie verschiebt sich hier endgültig."
+
+en "Everything before this led up to it, and everything after follows from it."
+es "Todo lo anterior llevaba hasta aquí, y todo lo posterior sale de aquí."
+de "Alles davor führte hierher, und alles danach folgt daraus."
+
+en "This is the hinge of the game."
+es "Este es el eje de la partida."
+de "Das ist der Angelpunkt der Partie."
+
+en "The score turned on this move."
+es "El marcador giró con esta jugada."
+de "Der Spielstand drehte sich mit diesem Zug."
+
+en "This was the big swing of the game."
+es "Este fue el gran vuelco de la partida."
+de "Das war der große Umschwung der Partie."
+
+en "Turning point. The rest of the score follows from here."
+es "Punto de inflexión. El resto del marcador sale de aquí."
+de "Wendepunkt. Der Rest des Ergebnisses folgt von hier."
+
+en "No move in this game moved the score more."
+es "Ninguna jugada de esta partida movió más el marcador."
+de "Kein Zug dieser Partie bewegte den Stand stärker."
+
+en "This is the entry that decided the balance sheet."
+es "Este es el apunte que decidió el balance."
+de "Das ist der Posten, der die Bilanz entschied."
+
+en "The game changed hands around this move."
+es "La partida cambió de manos en torno a esta jugada."
+de "Um diesen Zug herum wechselte die Partie den Besitzer."
+
+en "This is the {count} time {m} {phrase}, after {san} on move {n2}."
+es "Es la {count} vez que {m} {m:has|ha} {phrase}, después de {san} en la jugada {n2}."
+de "Das ist das {count} Mal, dass {m} {phrase} {m:hast|hat}, nach {san} im {n2}. Zug."
+
+en "{M} also {phrase} with {san} on move {n2}."
+es "{m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "{m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "The same thing happened with {san} on move {n2}: {m} {phrase}."
+es "Lo mismo pasó con {san} en la jugada {n2}: {m} {m:habías|había} {phrase}."
+de "Dasselbe passierte mit {san} im {n2}. Zug: {m} {m:hast|hat} {phrase}."
+
+en "It resembles {san} on move {n2}, when {m} {phrase}."
+es "Se parece a {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}."
+de "Es ähnelt {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}."
+
+en "Earlier, with {san} on move {n2}, {m} also {phrase}."
+es "Antes, con {san} en la jugada {n2}, {m} también {m:habías|había} {phrase}."
+de "Schon früher, mit {san} im {n2}. Zug, {m:hast|hat} {m} {phrase}."
+
+en "{M} {phrase} before in this game: {san} on move {n2}."
+es "{m} ya {m:habías|había} {phrase} antes en esta partida: {san} en la jugada {n2}."
+de "{m} {m:hast|hat} in dieser Partie schon einmal {phrase}: {san} im {n2}. Zug."
+
+en "Compare it with {san} on move {n2}, when {m} also {phrase}. A pattern is good news: one habit fixes both."
+es "Compárala con {san} en la jugada {n2}, cuando {m} también {m:habías|había} {phrase}. Un patrón es buena noticia: una costumbre corrige los dos."
+de "Vergleiche es mit {san} im {n2}. Zug, als {m} ebenfalls {phrase} {m:hast|hat}. Ein Muster ist eine gute Nachricht: Eine Gewohnheit behebt beides."
+
+en "{M} {phrase} with {san} on move {n2} as well. That makes it a habit to work on, not bad luck."
+es "{m} también {m:habías|había} {phrase} con {san} en la jugada {n2}. Eso lo convierte en una costumbre que trabajar, no en mala suerte."
+de "{m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}. Damit ist es eine Gewohnheit, an der sich arbeiten lässt, und kein Pech."
+
+en "It is the same theme as {san} on move {n2}, when {m} {phrase}. Look at the two side by side."
+es "Es el mismo tema que {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}. Mira las dos una al lado de la otra."
+de "Es ist dasselbe Thema wie {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}. Sieh dir beide nebeneinander an."
+
+en "Remember {san} on move {n2}? {M} {phrase} there too, so this is worth a little practice."
+es "¿Recuerdas {san} en la jugada {n2}? Ahí {m} también {m:habías|había} {phrase}, así que merece un poco de práctica."
+de "Erinnerst du dich an {san} im {n2}. Zug? Auch dort {m:hast|hat} {m} {phrase}, also lohnt sich hier etwas Übung."
+
+en "Two moves with one lesson: {m} also {phrase} with {san} on move {n2}."
+es "Dos jugadas con una lección: {m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Zwei Züge mit einer Lektion: {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "It has come up before: {m} {phrase} with {san} on move {n2}. Knowing the pattern is half the cure."
+es "Ya había salido antes: {m} {m:habías|había} {phrase} con {san} en la jugada {n2}. Conocer el patrón es la mitad del remedio."
+de "Das gab es schon einmal: {m} {m:hast|hat} mit {san} im {n2}. Zug {phrase}. Das Muster zu kennen ist die halbe Heilung."
+
+en "Same trick as {san} on move {n2}: {m} {phrase} again!"
+es "El mismo truco que {san} en la jugada {n2}: ¡{m} {m:has|ha} {phrase} otra vez!"
+de "Derselbe Trick wie {san} im {n2}. Zug: {m} {m:hast|hat} wieder {phrase}!"
+
+en "{M} {phrase} with {san} on move {n2}, and here it is again!"
+es "{m} {m:habías|había} {phrase} con {san} en la jugada {n2}, ¡y aquí está otra vez!"
+de "{m} {m:hast|hat} mit {san} im {n2}. Zug {phrase}, und hier ist es wieder!"
+
+en "That is the {count} time {m} {phrase}! The first was {san} on move {n2}."
+es "¡Es la {count} vez que {m} {m:has|ha} {phrase}! La primera fue {san} en la jugada {n2}."
+de "Das ist das {count} Mal, dass {m} {phrase} {m:hast|hat}! Das erste war {san} im {n2}. Zug."
+
+en "Seen this film before: {m} {phrase} with {san} on move {n2}!"
+es "Esta película ya la hemos visto: ¡{m} {m:habías|había} {phrase} con {san} en la jugada {n2}!"
+de "Den Film kennen wir schon: {m} {m:hast|hat} mit {san} im {n2}. Zug {phrase}!"
+
+en "First {san} on move {n2}, now this: {m} {phrase} again!"
+es "Primero {san} en la jugada {n2}, ahora esto: ¡{m} {m:has|ha} {phrase} otra vez!"
+de "Erst {san} im {n2}. Zug, jetzt das: {m} {m:hast|hat} wieder {phrase}!"
+
+en "Once more! {M} {phrase} with {san} on move {n2} as well."
+es "¡Una vez más! {m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Und noch einmal! {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "A theme of this game: {m} {phrase} with {san} on move {n2}, too."
+es "Un tema de esta partida: {m} {m:habías|había} {phrase} también con {san} en la jugada {n2}."
+de "Ein Thema dieser Partie: {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "It repeats the problem of {san} on move {n2}, when {m} {phrase}."
+es "Repite el problema de {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}."
+de "Es wiederholt das Problem von {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}."
+
+en "One weakness runs through the game. {M} {phrase} with {san} on move {n2} as well."
+es "Una debilidad recorre la partida. {m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Eine Schwäche zieht sich durch die Partie. {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "The same weakness showed with {san} on move {n2}, when {m} {phrase}."
+es "La misma debilidad se vio con {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}."
+de "Dieselbe Schwäche zeigte sich mit {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}."
+
+en "There is a pattern here: {m} also {phrase} with {san} on move {n2}."
+es "Aquí hay un patrón: {m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Hier gibt es ein Muster: {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "It belongs together with {san} on move {n2}, when {m} {phrase}."
+es "Va unida a {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}."
+de "Es gehört zu {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}."
+
+en "Paid for once already: {m} {phrase} with {san} on move {n2}."
+es "Ya se pagó una vez: {m} {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Schon einmal bezahlt: {m} {m:hast|hat} mit {san} im {n2}. Zug {phrase}."
+
+en "That is the {count} time {m} {phrase}, counting {san} on move {n2}."
+es "Es la {count} vez que {m} {m:has|ha} {phrase}, contando {san} en la jugada {n2}."
+de "Das ist das {count} Mal, dass {m} {phrase} {m:hast|hat}, {san} im {n2}. Zug mitgezählt."
+
+en "Same bill as {san} on move {n2}, when {m} {phrase}."
+es "La misma factura que {san} en la jugada {n2}, cuando {m} {m:habías|había} {phrase}."
+de "Dieselbe Rechnung wie {san} im {n2}. Zug, als {m} {phrase} {m:hast|hat}."
+
+en "A repeat expense: {m} {phrase} with {san} on move {n2} as well."
+es "Un gasto repetido: {m} también {m:habías|había} {phrase} con {san} en la jugada {n2}."
+de "Eine wiederkehrende Ausgabe: {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "{M} already {phrase} with {san} on move {n2}, so this one is billed twice."
+es "{m} ya {m:habías|había} {phrase} con {san} en la jugada {n2}, así que esta se cobra dos veces."
+de "{m} {m:hast|hat} schon mit {san} im {n2}. Zug {phrase}, also wird das hier doppelt berechnet."
+
+en "The {count} entry of the same kind: {m} {phrase} with {san} on move {n2}, too."
+es "Por {count} vez en la misma cuenta: {m} {m:habías|había} {phrase} también con {san} en la jugada {n2}."
+de "Das {count} Mal auf derselben Rechnung: {m} {m:hast|hat} auch mit {san} im {n2}. Zug {phrase}."
+
+en "{M} {m:were|was} losing after {san} on move {n2}, and {m:are|is} now back in the game."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, y ahora {m:vuelves|vuelve} a estar en la partida."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust und {m:bist|ist} jetzt wieder in der Partie."
+
+en "After {san} on move {n2} {m} {m:were|was} losing. That is no longer the case."
+es "Tras {san} en la jugada {n2} {m} {m:estabas|estaba} perdiendo. Ya no es así."
+de "Nach {san} im {n2}. Zug {m:standst|stand} {m} auf Verlust. Das ist nicht mehr der Fall."
+
+en "{M} {m:have|has} recovered from the losing position after {san} on move {n2}."
+es "{m} se {m:has|ha} recuperado de la posición perdedora tras {san} en la jugada {n2}."
+de "{m} {m:hast dich|hat sich} von der Verluststellung nach {san} im {n2}. Zug erholt."
+
+en "The position after {san} on move {n2} was losing for {m}, and now it is not."
+es "La posición tras {san} en la jugada {n2} era perdedora para {m:obj}, y ahora no lo es."
+de "Die Stellung nach {san} im {n2}. Zug war für {m:acc} verloren, und jetzt ist sie es nicht mehr."
+
+en "{M} {m:are|is} back in the game, having been losing after {san} on move {n2}."
+es "{m} {m:vuelves|vuelve} a estar en la partida, después de ir perdiendo tras {san} en la jugada {n2}."
+de "{m} {m:bist|ist} wieder in der Partie, nach einer Verluststellung seit {san} im {n2}. Zug."
+
+en "Since {san} on move {n2} {m} {m:have|has} come back from a losing position."
+es "Desde {san} en la jugada {n2} {m} {m:has|ha} remontado una posición perdedora."
+de "Seit {san} im {n2}. Zug {m:bist|ist} {m} aus einer Verluststellung zurückgekommen."
+
+en "{M} {m:were|was} losing after {san} on move {n2}, and staying in the game paid off."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, y seguir en la partida dio sus frutos."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust, und das Dranbleiben hat sich ausgezahlt."
+
+en "Remember {san} on move {n2}? {M} {m:were|was} losing there, and kept going. The game is open again."
+es "¿Recuerdas {san} en la jugada {n2}? Ahí {m} {m:estabas|estaba} perdiendo, y {m:seguiste|siguió|siguieron}. La partida vuelve a estar abierta."
+de "Erinnerst du dich an {san} im {n2}. Zug? Dort {m:standst|stand} {m} auf Verlust und {m:machtest|machte} weiter. Die Partie ist wieder offen."
+
+en "This is why it pays to keep playing: {m} {m:were|was} losing after {san} on move {n2}."
+es "Por esto vale la pena seguir jugando: {m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}."
+de "Deshalb lohnt es sich weiterzuspielen: {m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust."
+
+en "{M} {m:were|was} losing after {san} on move {n2}, and now there is a game again."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, y ahora vuelve a haber partida."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust, und jetzt ist es wieder eine Partie."
+
+en "{M} did not give up after {san} on move {n2}, and the position is playable again."
+es "{m} no se {m:rendiste|rindió|rindieron} tras {san} en la jugada {n2}, y la posición vuelve a ser jugable."
+de "{m} {m:hast|hat} nach {san} im {n2}. Zug nicht aufgegeben, und die Stellung ist wieder spielbar."
+
+en "Look how far this has come since {san} on move {n2}, when {m} {m:were|was} losing."
+es "Mira cuánto ha avanzado esto desde {san} en la jugada {n2}, cuando {m} {m:estabas|estaba} perdiendo."
+de "Schau, wie weit es seit {san} im {n2}. Zug gekommen ist, als {m} auf Verlust {m:standst|stand}."
+
+en "{M} {m:were|was} losing after {san} on move {n2}, and now the game is on again!"
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, ¡y ahora vuelve a haber partida!"
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust, und jetzt geht die Partie wieder los!"
+
+en "Comeback! {M} {m:were|was} losing after {san} on move {n2}."
+es "¡Remontada! {m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}."
+de "Comeback! {m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust."
+
+en "Losing after {san} on move {n2}, and right back in it now: that is {m}!"
+es "Perdiendo tras {san} en la jugada {n2}, y ahora de lleno en la partida: ¡así {m:juegas|juega} {m}!"
+de "Auf Verlust nach {san} im {n2}. Zug, und jetzt voll wieder dabei: So {m:spielst|spielt} {m}!"
+
+en "Back from the brink! {M} {m:were|was} losing after {san} on move {n2}."
+es "¡De vuelta desde el abismo! {m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}."
+de "Zurück vom Abgrund! {m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust."
+
+en "{M} {m:were|was} going down after {san} on move {n2}, and look now!"
+es "{m} se {m:hundías|hundía} tras {san} en la jugada {n2}, ¡y mira ahora!"
+de "Nach {san} im {n2}. Zug {m:warst|war} {m} am Untergehen, und schau jetzt!"
+
+en "Never count {m} out: this was losing after {san} on move {n2}!"
+es "Nunca hay que dar por perdida la partida {m:de}: ¡esto estaba perdido tras {san} en la jugada {n2}!"
+de "Schreib {m:acc} nie ab: Nach {san} im {n2}. Zug war das verloren!"
+
+en "The losing position after {san} on move {n2} has been repaired, and {m} {m:have|has} a playable game."
+es "La posición perdedora tras {san} en la jugada {n2} está reparada, y {m} {m:tienes|tiene} una partida jugable."
+de "Die Verluststellung nach {san} im {n2}. Zug ist repariert, und {m} {m:hast|hat} eine spielbare Partie."
+
+en "{M} {m:have|has} rebuilt the position since {san} on move {n2}, when it was losing."
+es "{m} {m:has|ha} reconstruido la posición desde {san} en la jugada {n2}, cuando estaba perdida."
+de "{m} {m:hast|hat} die Stellung seit {san} im {n2}. Zug wieder aufgebaut, als sie verloren war."
+
+en "The defence since {san} on move {n2} has worked for {m}."
+es "La defensa desde {san} en la jugada {n2} ha funcionado para {m:obj}."
+de "Die Verteidigung seit {san} im {n2}. Zug hat für {m:acc} funktioniert."
+
+en "{M} {m:have|has} put the position back in order after {san} on move {n2}, when it was losing."
+es "{m} {m:has|ha} puesto otra vez en orden la posición tras {san} en la jugada {n2}, cuando estaba perdida."
+de "{m} {m:hast|hat} die Stellung nach {san} im {n2}. Zug, als sie verloren war, wieder in Ordnung gebracht."
+
+en "The problems left by {san} on move {n2} are largely solved, and {m} {m:are|is} no longer losing."
+es "Los problemas que dejó {san} en la jugada {n2} están en gran parte resueltos, y {m} ya no {m:estás|está} perdiendo."
+de "Die Probleme durch {san} im {n2}. Zug sind weitgehend gelöst, und {m} {m:stehst|steht} nicht mehr auf Verlust."
+
+en "From a losing position after {san} on move {n2}, {m} {m:have|has} worked back to a sound one."
+es "De una posición perdedora tras {san} en la jugada {n2}, {m} {m:has|ha} vuelto a una sólida."
+de "Aus einer Verluststellung nach {san} im {n2}. Zug {m:hast dich|hat sich} {m} zu einer soliden zurückgearbeitet."
+
+en "{M} {m:were|was} losing after {san} on move {n2}. The point is up for grabs again."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}. El punto vuelve a estar en juego."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust. Der Punkt ist wieder zu haben."
+
+en "Written off after {san} on move {n2}, and back in the running now: {m}."
+es "Sin opciones aparentes tras {san} en la jugada {n2}, y ahora de vuelta en la pelea: {m:así juegas|así juega {m}|así juegan {m}}."
+de "Abgeschrieben nach {san} im {n2}. Zug, und jetzt wieder im Rennen: {m}."
+
+en "{M} {m:have|has} clawed back the deficit from {san} on move {n2}."
+es "{m} {m:has|ha} recuperado el déficit que dejó {san} en la jugada {n2}."
+de "{m} {m:hast|hat} den Rückstand durch {san} im {n2}. Zug wieder aufgeholt."
+
+en "{M} {m:were|was} losing after {san} on move {n2}, and the debt is paid off."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, y la deuda está saldada."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust, und die Schuld ist beglichen."
+
+en "The loss that loomed after {san} on move {n2} is off the books for now."
+es "La derrota que asomaba tras {san} en la jugada {n2} sale por ahora de los libros."
+de "Die Niederlage, die nach {san} im {n2}. Zug drohte, ist vorerst aus den Büchern."
+
+en "Back from a losing score after {san} on move {n2}: {m} {m:are|is} in the game."
+es "De vuelta de un marcador perdedor tras {san} en la jugada {n2}: {m} {m:estás|está} en la partida."
+de "Zurück von einem verlorenen Stand nach {san} im {n2}. Zug: {m} {m:bist|ist} in der Partie."
+
+en "{Mp} clock is down to {n} seconds here."
+es "{mp:el reloj} baja aquí a {n} segundos."
+de "{mp:die Uhr} steht hier bei {n} Sekunden."
+
+en "Time becomes a factor: {m} {m:have|has} {n} seconds left."
+es "El tiempo pasa a contar: {m:te|le} quedan {n} segundos {m:a}."
+de "Die Zeit wird zum Faktor: {m} {m:hast|hat} noch {n} Sekunden."
+
+en "{M} {m:have|has} {n} seconds left from this point."
+es "Desde este punto {m:te|le} quedan {n} segundos {m:a}."
+de "{m} {m:hast|hat} von hier an noch {n} Sekunden."
+
+en "{M} {m:are|is} down to {n} seconds."
+es "{m:a} ya solo {m:te|le} quedan {n} segundos."
+de "{m} {m:hast|hat} nur noch {n} Sekunden."
+
+en "With {n} seconds on the clock, {m} {m:have|has} to play faster from here."
+es "Con {n} segundos en el reloj, {m} {m:tienes|tiene} que jugar más rápido desde aquí."
+de "Mit {n} Sekunden auf der Uhr {m:musst|muss} {m} ab hier schneller spielen."
+
+en "From here {m} {m:play|plays} with {n} seconds left on the clock."
+es "Desde aquí {m} {m:juegas|juega} con {n} segundos en el reloj."
+de "Von hier an {m:spielst|spielt} {m} mit noch {n} Sekunden auf der Uhr."
+
+en "{M} {m:have|has} {n} seconds left, so from here simple and safe moves are worth more than perfect ones."
+es "{m:a} {m:te|le} quedan {n} segundos, así que desde aquí las jugadas sencillas y seguras valen más que las perfectas."
+de "{m} {m:hast|hat} noch {n} Sekunden, also sind einfache und sichere Züge ab hier mehr wert als perfekte."
+
+en "With {n} seconds left, {mp} moves need to be simple. Judge the rest of the game with that in mind."
+es "Con {n} segundos restantes, {mp:las jugadas} tienen que ser sencillas. Juzga el resto de la partida teniendo eso en cuenta."
+de "Mit noch {n} Sekunden müssen {mp:die Züge} einfach sein. Beurteile den Rest der Partie mit diesem Wissen."
+
+en "The clock is down to {n} seconds for {m}. Everything gets harder from here."
+es "El reloj baja a {n} segundos para {m:obj}. Desde aquí todo se vuelve más difícil."
+de "Die Uhr steht für {m:acc} bei {n} Sekunden. Von hier an wird alles schwerer."
+
+en "With {n} seconds left for {m}, one check for loose pieces is the best use of time."
+es "Con {n} segundos para {m:obj}, comprobar si hay piezas sueltas es el mejor uso del tiempo."
+de "Mit noch {n} Sekunden für {m:acc} ist eine Prüfung auf ungedeckte Figuren die beste Nutzung der Zeit."
+
+en "{Mp} clock shows {n} seconds, so be kind when judging the moves that follow."
+es "{mp:el reloj} marca {n} segundos, así que juzga con indulgencia las jugadas que siguen."
+de "{mp:die Uhr} zeigt {n} Sekunden, also beurteile die folgenden Züge nachsichtig."
+
+en "At {n} seconds, a simple plan helps more than a long calculation, and that goes for {m} here."
+es "Con {n} segundos, un plan sencillo ayuda más que un cálculo largo, y eso vale aquí para {m:obj}."
+de "Bei {n} Sekunden hilft ein einfacher Plan mehr als eine lange Berechnung, und das gilt hier für {m:acc}."
+
+en "Tick, tock: {n} seconds left for {m}!"
+es "Tic, tac: ¡quedan {n} segundos para {m:obj}!"
+de "Tick, tack: noch {n} Sekunden für {m:acc}!"
+
+en "Time trouble! {M} {m:have|has} {n} seconds left."
+es "¡Apuros de tiempo! {m:a} {m:te|le} quedan {n} segundos."
+de "Zeitnot! {m} {m:hast|hat} noch {n} Sekunden."
+
+en "Only {n} seconds on {mp} clock now!"
+es "¡Solo quedan {n} segundos en {mp:el reloj}!"
+de "Nur noch {n} Sekunden auf {mp:derf Uhr}!"
+
+en "{Mp} clock is running hot: {n} seconds left!"
+es "{mp:el reloj} echa humo: ¡quedan {n} segundos!"
+de "{mp:die Uhr} läuft heiß: noch {n} Sekunden!"
+
+en "{n} seconds for {m}, so think fast!"
+es "{n} segundos para {m:obj}, ¡así que a pensar rápido!"
+de "{n} Sekunden für {m:acc}, also schnell denken!"
+
+en "The clock joins the attack, with {n} seconds left for {m}!"
+es "El reloj se suma al ataque, ¡con {n} segundos para {m:obj}!"
+de "Die Uhr greift mit an, mit noch {n} Sekunden für {m:acc}!"
+
+en "Time is now part of the position: {m} {m:have|has} {n} seconds left."
+es "El tiempo forma ya parte de la posición: {m:te|le} quedan {n} segundos {m:a}."
+de "Die Zeit gehört jetzt zur Stellung: {m} {m:hast|hat} noch {n} Sekunden."
+
+en "With {n} seconds left, long plans are over for {m}."
+es "Con {n} segundos restantes, se acabaron los planes largos para {m:obj}."
+de "Mit noch {n} Sekunden sind lange Pläne für {m:acc} vorbei."
+
+en "{Mp} clock, at {n} seconds, starts to shape the decisions."
+es "{mp:el reloj}, con {n} segundos, empieza a condicionar las decisiones."
+de "{mp:die Uhr} steht bei {n} Sekunden und beginnt, die Entscheidungen zu prägen."
+
+en "At {n} seconds, {m} {m:need|needs} moves that explain themselves."
+es "Con {n} segundos, {m} {m:necesitas|necesita} jugadas que se expliquen solas."
+de "Bei {n} Sekunden {m:brauchst|braucht} {m} Züge, die sich selbst erklären."
+
+en "{M} {m:have|has} {n} seconds left, which favours simple positions."
+es "{m:a} {m:te|le} quedan {n} segundos, lo que favorece las posiciones sencillas."
+de "{m} {m:hast|hat} noch {n} Sekunden, und das spricht für einfache Stellungen."
+
+en "The clock becomes a weakness for {m}, with {n} seconds left."
+es "El reloj se convierte en una debilidad para {m:obj}, con {n} segundos restantes."
+de "Die Uhr wird für {m:acc} zur Schwäche, mit noch {n} Sekunden."
+
+en "{n} seconds left for {m}. The clock is now worth as much as a piece."
+es "Quedan {n} segundos para {m:obj}. El reloj vale ahora tanto como una pieza."
+de "Noch {n} Sekunden für {m:acc}. Die Uhr ist jetzt so viel wert wie eine Figur."
+
+en "{Mp} clock is down to {n} seconds, and that is a second way to lose the point."
+es "{mp:el reloj} baja a {n} segundos, y esa es otra forma de perder el punto."
+de "{mp:die Uhr} steht bei {n} Sekunden, und das ist ein zweiter Weg, den Punkt zu verlieren."
+
+en "Time check: {n} seconds for {m}."
+es "Control de tiempo: {n} segundos para {m:obj}."
+de "Blick auf die Uhr: {n} Sekunden für {m:acc}."
+
+en "{M} {m:have|has} {n} seconds in the bank."
+es "{m} {m:tienes|tiene} {n} segundos en el banco."
+de "{m} {m:hast|hat} {n} Sekunden auf dem Konto."
+
+en "The time budget is nearly used up: {n} seconds for {m}."
+es "El presupuesto de tiempo está casi agotado: {n} segundos para {m:obj}."
+de "Das Zeitbudget ist fast aufgebraucht: {n} Sekunden für {m:acc}."
+
+en "{n} seconds left, and from here {m} {m:play|plays} the clock as well."
+es "Quedan {n} segundos, y desde aquí {m} también {m:juegas|juega} contra el reloj."
+de "Noch {n} Sekunden, und von hier an {m:spielst|spielt} {m} auch gegen die Uhr."
+
+en "The known theory of the {opening} ends here."
+es "Aquí termina la teoría conocida de la apertura {opening}."
+de "Hier endet die bekannte Theorie der Eröffnung {opening}."
+
+en "This is the first move outside the opening book ({opening})."
+es "Esta es la primera jugada fuera del libro de aperturas ({opening})."
+de "Das ist der erste Zug außerhalb des Eröffnungsbuchs ({opening})."
+
+en "The game leaves the book line, {opening}."
+es "La partida deja la línea del libro, {opening}."
+de "Die Partie verlässt die Buchvariante, {opening}."
+
+en "With this move the game leaves the {opening} book."
+es "Con esta jugada la partida deja el libro de la apertura {opening}."
+de "Mit diesem Zug verlässt die Partie das Buch der Eröffnung {opening}."
+
+en "The opening book covers the {opening} up to here and no further."
+es "El libro de aperturas cubre {opening} hasta aquí y no más."
+de "Das Eröffnungsbuch deckt {opening} bis hierher ab und nicht weiter."
+
+en "Up to this point the game was known theory ({opening})."
+es "Hasta este punto la partida era teoría conocida ({opening})."
+de "Bis zu diesem Punkt war die Partie bekannte Theorie ({opening})."
+
+en "The opening book ends here ({opening}), so from now on ideas matter more than memory."
+es "El libro de aperturas termina aquí ({opening}), así que desde ahora importan más las ideas que la memoria."
+de "Das Eröffnungsbuch endet hier ({opening}), also zählen von jetzt an Ideen mehr als Auswendiggelerntes."
+
+en "This is the first move past the book in the {opening}. Knowing the plans helps more than knowing more moves."
+es "Esta es la primera jugada fuera del libro en la apertura {opening}. Conocer los planes ayuda más que saber más jugadas."
+de "Das ist der erste Zug nach dem Buch in der Eröffnung {opening}. Die Pläne zu kennen hilft mehr, als mehr Züge zu kennen."
+
+en "Theory stops here ({opening}). A good place to ask what each piece still needs."
+es "La teoría se detiene aquí ({opening}). Un buen momento para preguntar qué necesita todavía cada pieza."
+de "Die Theorie hört hier auf ({opening}). Eine gute Stelle zu fragen, was jede Figur noch braucht."
+
+en "From here there is no book to lean on ({opening}), so look for the least active piece."
+es "Desde aquí no hay libro en el que apoyarse ({opening}), así que busca la pieza menos activa."
+de "Von hier an gibt es kein Buch als Stütze ({opening}), also such die am wenigsten aktive Figur."
+
+en "The {opening} moves are behind us, and now the thinking starts."
+es "Las jugadas de la apertura {opening} quedan atrás, y ahora empieza la reflexión."
+de "Die Züge der Eröffnung {opening} liegen hinter uns, und jetzt beginnt das Nachdenken."
+
+en "This is where the {opening} becomes a game of its own. Think about plans, not lines."
+es "Aquí es donde la apertura {opening} se convierte en una partida propia. Piensa en planes, no en variantes."
+de "Hier wird aus der Eröffnung {opening} eine eigene Partie. Denk in Plänen, nicht in Varianten."
+
+en "Out of the book ({opening}). Now the real fight starts!"
+es "Fuera del libro ({opening}). ¡Ahora empieza la lucha de verdad!"
+de "Raus aus dem Buch ({opening}). Jetzt beginnt der echte Kampf!"
+
+en "Theory over ({opening}), calculation on!"
+es "Se acabó la teoría ({opening}), ¡empieza el cálculo!"
+de "Theorie vorbei ({opening}), Rechnen an!"
+
+en "The {opening} book closes here. Game on!"
+es "El libro de la apertura {opening} se cierra aquí. ¡A jugar!"
+de "Das Buch der Eröffnung {opening} schließt hier. Los geht’s!"
+
+en "No more book moves: the {opening} is live!"
+es "No más jugadas de libro: ¡la apertura {opening} está en vivo!"
+de "Keine Buchzüge mehr: Die Eröffnung {opening} ist live!"
+
+en "The {opening} goes off script right here!"
+es "¡La apertura {opening} se sale del guion justo aquí!"
+de "Die Eröffnung {opening} verlässt genau hier das Drehbuch!"
+
+en "Theory ends, trouble begins: welcome to the {opening}!"
+es "Termina la teoría, empiezan los líos: ¡esto es la apertura {opening}!"
+de "Theorie endet, Ärger beginnt: Willkommen in der Eröffnung {opening}!"
+
+en "The {opening} has been set up, and the plans begin here."
+es "La apertura {opening} está montada, y los planes empiezan aquí."
+de "Die Eröffnung {opening} ist aufgebaut, und hier beginnen die Pläne."
+
+en "Theory ends here ({opening}). What remains is the structure it left behind."
+es "La teoría termina aquí ({opening}). Lo que queda es la estructura que dejó."
+de "Die Theorie endet hier ({opening}). Was bleibt, ist die Struktur, die sie hinterlassen hat."
+
+en "The opening, {opening}, gives way to independent play."
+es "La apertura, {opening}, da paso al juego independiente."
+de "Die Eröffnung, {opening}, geht in eigenständiges Spiel über."
+
+en "The {opening} leaves both sides with a structure, and the play starts from it."
+es "La apertura {opening} deja a ambos bandos una estructura, y el juego parte de ella."
+de "Die Eröffnung {opening} hinterlässt beiden Seiten eine Struktur, und von ihr geht das Spiel aus."
+
+en "From here the pieces, not the books, decide what the {opening} is worth."
+es "Desde aquí son las piezas, no los libros, las que deciden cuánto vale la apertura {opening}."
+de "Von hier an entscheiden die Figuren und nicht die Bücher, was die Eröffnung {opening} wert ist."
+
+en "The book on the {opening} closes, and the middlegame plans take over."
+es "El libro sobre la apertura {opening} se cierra, y mandan los planes del medio juego."
+de "Das Buch über die Eröffnung {opening} schließt sich, und die Mittelspielpläne übernehmen."
+
+en "End of the free moves: the {opening} book stops here."
+es "Fin de las jugadas gratis: el libro de la apertura {opening} se detiene aquí."
+de "Ende der Gratiszüge: Das Buch der Eröffnung {opening} hört hier auf."
+
+en "Out of the {opening} book. From here every point has to be earned."
+es "Fuera del libro de la apertura {opening}. Desde aquí hay que ganarse cada punto."
+de "Raus aus dem Buch der Eröffnung {opening}. Ab hier muss jeder Punkt verdient werden."
+
+en "Book over ({opening}). The score starts counting now."
+es "Se acabó el libro ({opening}). El marcador empieza a contar ahora."
+de "Buch vorbei ({opening}). Der Spielstand zählt ab jetzt."
+
+en "The {opening} book has paid out all it has."
+es "El libro de la apertura {opening} ha pagado todo lo que tenía."
+de "Das Buch der Eröffnung {opening} hat alles ausgezahlt, was es hatte."
+
+en "No more free theory in the {opening}: from here it costs clock time."
+es "No hay más teoría gratis en la apertura {opening}: desde aquí cuesta tiempo de reloj."
+de "Keine Gratistheorie mehr in der Eröffnung {opening}: Ab hier kostet es Bedenkzeit."
+
+en "The {opening} moves were on the house. These are not."
+es "Las jugadas de la apertura {opening} eran cortesía de la casa. Estas no."
+de "Die Züge der Eröffnung {opening} gingen aufs Haus. Diese nicht."
+
+en "{M} {m:have|has} now played {n} strong moves in a row, starting with {san} on move {n2}."
+es "{m} {m:llevas|lleva} ya {n} jugadas fuertes seguidas, empezando con {san} en la jugada {n2}."
+de "{m} {m:hast|hat} jetzt {n} starke Züge in Folge gespielt, angefangen mit {san} im {n2}. Zug."
+
+en "That makes {n} strong moves in a row since {san} on move {n2}."
+es "Con esta son {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "Das macht {n} starke Züge in Folge seit {san} im {n2}. Zug."
+
+en "{n} strong moves in a row for {m}, from {san} on move {n2} onwards."
+es "{n} jugadas fuertes seguidas para {m:obj}, desde {san} en la jugada {n2}."
+de "{n} starke Züge in Folge für {m:acc}, ab {san} im {n2}. Zug."
+
+en "Since {san} on move {n2} {m} {m:have|has} played {n} strong moves without a break."
+es "Desde {san} en la jugada {n2} {m} {m:has|ha} hecho {n} jugadas fuertes sin pausa."
+de "Seit {san} im {n2}. Zug {m:hast|hat} {m} ohne Unterbrechung {n} starke Züge gespielt."
+
+en "The run of strong moves that began with {san} on move {n2} is now {n} long."
+es "La racha de jugadas fuertes que empezó con {san} en la jugada {n2} llega ya a {n}."
+de "Die Serie starker Züge, die mit {san} im {n2}. Zug begann, ist jetzt {n} lang."
+
+en "{M} {m:are|is} on a run of {n} strong moves, the first being {san} on move {n2}."
+es "{m} {m:llevas|lleva} una racha de {n} jugadas fuertes, la primera {san} en la jugada {n2}."
+de "{m} {m:hast|hat} einen Lauf von {n} starken Zügen, der erste war {san} im {n2}. Zug."
+
+en "Take a moment to enjoy this: {n} strong moves in a row since {san} on move {n2}."
+es "Tómate un momento para disfrutarlo: {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "Nimm dir einen Moment, um das zu genießen: {n} starke Züge in Folge seit {san} im {n2}. Zug."
+
+en "{n} good decisions in a row, starting with {san} on move {n2}. That is real consistency."
+es "{n} buenas decisiones seguidas, empezando con {san} en la jugada {n2}. Eso es verdadera constancia."
+de "{n} gute Entscheidungen in Folge, angefangen mit {san} im {n2}. Zug. Das ist echte Beständigkeit."
+
+en "{M} {m:have|has} been steady since {san} on move {n2}: {n} strong moves in a row."
+es "{m} {m:mantienes|mantiene} la firmeza desde {san} en la jugada {n2}: {n} jugadas fuertes seguidas."
+de "{m} {m:spielst|spielt} seit {san} im {n2}. Zug beständig: {n} starke Züge in Folge."
+
+en "From {san} on move {n2} until now, {n} strong moves in a row. Remember what the thinking was like here."
+es "De {san} en la jugada {n2} hasta ahora, {n} jugadas fuertes seguidas. Recuerda cómo era aquí la forma de pensar."
+de "Von {san} im {n2}. Zug bis jetzt {n} starke Züge in Folge. Merk dir, wie das Denken hier war."
+
+en "This is what focus looks like: {n} strong moves in a row since {san} on move {n2}."
+es "Así se ve la concentración: {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "So sieht Konzentration aus: {n} starke Züge in Folge seit {san} im {n2}. Zug."
+
+en "{n} strong moves in a row for {m}. It began with {san} on move {n2}."
+es "{n} jugadas fuertes seguidas para {m:obj}. Empezó con {san} en la jugada {n2}."
+de "{n} starke Züge in Folge für {m:acc}. Es begann mit {san} im {n2}. Zug."
+
+en "{n} strong moves in a row since {san} on move {n2}. On fire!"
+es "{n} jugadas fuertes seguidas desde {san} en la jugada {n2}. ¡En racha!"
+de "{n} starke Züge in Folge seit {san} im {n2}. Zug. Das brennt!"
+
+en "What a run: {n} in a row, starting with {san} on move {n2}!"
+es "Qué racha: ¡{n} seguidas, empezando con {san} en la jugada {n2}!"
+de "Was für ein Lauf: {n} in Folge, angefangen mit {san} im {n2}. Zug!"
+
+en "{n} strong moves on the trot for {m}!"
+es "¡{n} jugadas fuertes al hilo para {m:obj}!"
+de "{n} starke Züge am Stück für {m:acc}!"
+
+en "{M} {m:are|is} flying: {n} strong moves in a row since {san} on move {n2}!"
+es "{m} {m:vuelas|vuela}: ¡{n} jugadas fuertes seguidas desde {san} en la jugada {n2}!"
+de "{m} {m:fliegst|fliegt}: {n} starke Züge in Folge seit {san} im {n2}. Zug!"
+
+en "Count them: {n} strong moves in a row for {m}!"
+es "Cuéntalas: ¡{n} jugadas fuertes seguidas para {m:obj}!"
+de "Zähl sie: {n} starke Züge in Folge für {m:acc}!"
+
+en "Everything lands: {n} strong moves in a row since {san} on move {n2}!"
+es "Todo entra: ¡{n} jugadas fuertes seguidas desde {san} en la jugada {n2}!"
+de "Alles sitzt: {n} starke Züge in Folge seit {san} im {n2}. Zug!"
+
+en "{n} strong moves in a row since {san} on move {n2}: steady, consistent play."
+es "{n} jugadas fuertes seguidas desde {san} en la jugada {n2}: juego firme y constante."
+de "{n} starke Züge in Folge seit {san} im {n2}. Zug: ruhiges, beständiges Spiel."
+
+en "The play has been consistent since {san} on move {n2}, with {n} strong moves in a row."
+es "El juego ha sido constante desde {san} en la jugada {n2}, con {n} jugadas fuertes seguidas."
+de "Das Spiel ist seit {san} im {n2}. Zug beständig, mit {n} starken Zügen in Folge."
+
+en "{M} {m:have|has} kept the thread for {n} moves, from {san} on move {n2}."
+es "{m} {m:has|ha} mantenido el hilo durante {n} jugadas, desde {san} en la jugada {n2}."
+de "{m} {m:hast|hat} seit {san} im {n2}. Zug über {n} Züge den Faden gehalten."
+
+en "One good decision has followed another since {san} on move {n2}: {n} strong moves in a row."
+es "Una buena decisión ha seguido a otra desde {san} en la jugada {n2}: {n} jugadas fuertes seguidas."
+de "Eine gute Entscheidung folgte seit {san} im {n2}. Zug auf die andere: {n} starke Züge in Folge."
+
+en "The moves since {san} on move {n2} fit together, {n} strong ones in a row."
+es "Las jugadas desde {san} en la jugada {n2} encajan entre sí, {n} fuertes seguidas."
+de "Die Züge seit {san} im {n2}. Zug passen zusammen, {n} starke in Folge."
+
+en "{n} strong moves in a row show a clear plan, beginning with {san} on move {n2}."
+es "{n} jugadas fuertes seguidas muestran un plan claro, empezando con {san} en la jugada {n2}."
+de "{n} starke Züge in Folge zeigen einen klaren Plan, beginnend mit {san} im {n2}. Zug."
+
+en "{n} moves in a row with next to nothing dropped, since {san} on move {n2}."
+es "{n} jugadas seguidas sin ceder casi nada, desde {san} en la jugada {n2}."
+de "{n} Züge in Folge fast ohne Verlust, seit {san} im {n2}. Zug."
+
+en "A clean run of {n} moves for {m}, from {san} on move {n2}."
+es "Una racha limpia de {n} jugadas para {m:obj}, desde {san} en la jugada {n2}."
+de "Eine saubere Serie von {n} Zügen für {m:acc}, ab {san} im {n2}. Zug."
+
+en "{n} out of {n} strong moves since {san} on move {n2}."
+es "{n} de {n} jugadas fuertes desde {san} en la jugada {n2}."
+de "{n} von {n} starken Zügen seit {san} im {n2}. Zug."
+
+en "{M} {m:have|has} strung together {n} strong moves since {san} on move {n2}."
+es "{m} {m:has|ha} encadenado {n} jugadas fuertes desde {san} en la jugada {n2}."
+de "{m} {m:hast|hat} seit {san} im {n2}. Zug {n} starke Züge aneinandergereiht."
+
+en "{n} in a row in the plus column, from {san} on move {n2}."
+es "{n} seguidas en la columna del haber, desde {san} en la jugada {n2}."
+de "{n} in Folge auf der Habenseite, ab {san} im {n2}. Zug."
+
+en "The winning habit: {n} strong moves in a row since {san} on move {n2}."
+es "La costumbre ganadora: {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "Die Siegergewohnheit: {n} starke Züge in Folge seit {san} im {n2}. Zug."
+
+en "It is the right answer to {san}."
+es "Es la respuesta correcta a {san}."
+de "Es ist die richtige Antwort auf {san}."
+
+en "{san} gave a chance, and this takes it."
+es "{san} dio una ocasión, y esto la aprovecha."
+de "{san} gab eine Chance, und dieser Zug nutzt sie."
+
+en "This makes the most of {san}."
+es "Esto saca el máximo partido de {san}."
+de "Das macht das Beste aus {san}."
+
+en "{san} was an error, and this is the reply it called for."
+es "{san} era un error, y esta es la respuesta que pedía."
+de "{san} war ein Fehler, und das ist die Antwort, die er verlangte."
+
+en "It makes use of the error {san}."
+es "Aprovecha el error {san}."
+de "Es nutzt den Fehler {san}."
+
+en "After {san} there was something to gain, and this gains it."
+es "Tras {san} había algo que ganar, y esto lo gana."
+de "Nach {san} gab es etwas zu gewinnen, und dieser Zug gewinnt es."
+
+en "{san} changed the position, and this responds to it."
+es "{san} cambió la posición, y esto responde a ello."
+de "{san} änderte die Stellung, und dieser Zug reagiert darauf."
+
+en "The question after {san} was what had changed. This is the answer."
+es "La pregunta tras {san} era qué había cambiado. Esta es la respuesta."
+de "Die Frage nach {san} war, was sich geändert hatte. Das ist die Antwort."
+
+en "{san} left a chance, and this shows how to take one."
+es "{san} dejó una ocasión, y esto muestra cómo aprovechar una."
+de "{san} ließ eine Chance, und das zeigt, wie man eine nutzt."
+
+en "An error like {san} is only a chance when someone notices it, and {m} did."
+es "Un error como {san} solo es una ocasión si alguien lo nota, y {m} lo {m:notaste|notó|notaron}."
+de "Ein Fehler wie {san} ist nur eine Chance, wenn ihn jemand bemerkt, und {m} {m:hast|hat} ihn bemerkt."
+
+en "{san} gave {m} something to work with, and it was not missed."
+es "{san} {m:te|le|les} dio {m:a} algo con lo que trabajar, y no se dejó pasar."
+de "{san} gab {m:dat} etwas in die Hand, und es wurde nicht übersehen."
+
+en "This is a good habit: after {san}, stop and look for what it allows."
+es "Es una buena costumbre: después de {san}, detente y busca qué permite."
+de "Das ist eine gute Gewohnheit: Halt nach {san} inne und schau, was der Zug erlaubt."
+
+en "{san} left a target, and this goes straight for it!"
+es "{san} dejó un objetivo, ¡y esto va directo a por él!"
+de "{san} ließ ein Ziel zurück, und dieser Zug geht direkt darauf los!"
+
+en "The right reply to {san}!"
+es "¡La respuesta correcta a {san}!"
+de "Die richtige Antwort auf {san}!"
+
+en "{san} asked for it, and here it comes!"
+es "{san} lo pedía a gritos, ¡y aquí llega!"
+de "{san} hat darum gebeten, und hier kommt es!"
+
+en "{san} was loose, and {m} {m:pounce|pounces}!"
+es "{san} aflojó algo, ¡y {m} se {m:lanzas|lanza} a por ello!"
+de "{san} war locker, und {m} {m:schlägst|schlägt} zu!"
+
+en "No mercy for {san}!"
+es "¡Sin piedad con {san}!"
+de "Keine Gnade für {san}!"
+
+en "{san} opened the door, and in {m} {m:go|goes}!"
+es "{san} abrió la puerta, ¡y {m} {m:entras|entra}!"
+de "{san} öffnete die Tür, und {m} {m:gehst|geht} hinein!"
+
+en "{san} loosened the position, and this uses it."
+es "{san} aflojó la posición, y esto lo aprovecha."
+de "{san} lockerte die Stellung, und dieser Zug nutzt das."
+
+en "It is the logical consequence of {san}."
+es "Es la consecuencia lógica de {san}."
+de "Es ist die logische Folge von {san}."
+
+en "This is what {san} made possible."
+es "Esto es lo que {san} hizo posible."
+de "Das hat {san} möglich gemacht."
+
+en "{san} conceded something, and this move takes it."
+es "{san} concedió algo, y esta jugada lo toma."
+de "{san} gestand etwas zu, und dieser Zug nimmt es."
+
+en "The position changed with {san}, and {m} {m:adapt|adapts} to it at once."
+es "La posición cambió con {san}, y {m} se {m:adaptas|adapta} enseguida."
+de "Die Stellung änderte sich mit {san}, und {m} {m:stellst dich|stellt sich} sofort darauf ein."
+
+en "It turns the error {san} into something useful."
+es "Convierte el error {san} en algo útil."
+de "Es macht aus dem Fehler {san} etwas Nützliches."
+
+en "{san} left something on the table, and {m} {m:collect|collects}."
+es "{san} dejó algo sobre la mesa, y {m} lo {m:recoges|recoge}."
+de "{san} ließ etwas auf dem Tisch liegen, und {m} {m:sammelst|sammelt} es ein."
+
+en "Paid in full for {san}."
+es "{san}, cobrada por completo."
+de "Für {san} voll abkassiert."
+
+en "{san} was an offer, and this accepts it."
+es "{san} era una oferta, y esto la acepta."
+de "{san} war ein Angebot, und dieser Zug nimmt es an."
+
+en "{san} came at a price, and this collects it."
+es "{san} tenía un precio, y esto lo cobra."
+de "{san} hatte einen Preis, und dieser Zug kassiert ihn."
+
+en "{M} {m:cash|cashes} in on {san}."
+es "{m} {m:sacas|saca} provecho de {san}."
+de "{m} {m:schlägst|schlägt} Kapital aus {san}."
+
+en "An error like {san} has to be charged for, and it is."
+es "Un error como {san} hay que cobrarlo, y se cobra."
+de "Ein Fehler wie {san} muss berechnet werden, und das wird er."
+
+en "{M} {phrase} more than once, the first time with {san} on move {n2}."
+es "{m} {m:habías|había} {phrase} más de una vez, la primera con {san} en la jugada {n2}."
+de "{m} {m:hast|hat} mehr als einmal {phrase}, zuerst mit {san} im {n2}. Zug."
+
+en "One thing came back: {m} {phrase} {n} times, starting with {san} on move {n2}."
+es "Una cosa volvió: {m} {m:habías|había} {phrase} {n} veces, empezando con {san} en la jugada {n2}."
+de "Eines kam wieder: {m} {m:hast|hat} {n}-mal {phrase}, angefangen mit {san} im {n2}. Zug."
+
+en "A repeated theme was that {m} {phrase}, first with {san} on move {n2}."
+es "Un tema repetido fue que {m} {m:habías|había} {phrase}, primero con {san} en la jugada {n2}."
+de "Ein wiederkehrendes Thema: {m} {m:hast|hat} {phrase}, zuerst mit {san} im {n2}. Zug."
+
+en "{M} {phrase} {n} times in all; the first was {san} on move {n2}."
+es "{m} {m:habías|había} {phrase} {n} veces en total; la primera fue {san} en la jugada {n2}."
+de "{m} {m:hast|hat} insgesamt {n}-mal {phrase}; das erste Mal war {san} im {n2}. Zug."
+
+en "The same slip came up {n} times: {m} {phrase}, first with {san} on move {n2}."
+es "El mismo desliz apareció {n} veces: {m} {m:habías|había} {phrase}, primero con {san} en la jugada {n2}."
+de "Derselbe Ausrutscher kam {n}-mal vor: {m} {m:hast|hat} {phrase}, zuerst mit {san} im {n2}. Zug."
+
+en "It started with {san} on move {n2}: {m} {phrase}, and not for the last time."
+es "Empezó con {san} en la jugada {n2}: {m} {m:habías|había} {phrase}, y no por última vez."
+de "Es begann mit {san} im {n2}. Zug: {m} {m:hast|hat} {phrase}, und nicht zum letzten Mal."
+
+en "{M} {m:were|was} losing after {san} on move {n2} and got back into the game."
+es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2} y {m:volviste|volvió|volvieron} a la partida."
+de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust und {m:kamst|kam} in die Partie zurück."
+
+en "After {san} on move {n2} {m} {m:were|was} losing, and still got back into the game."
+es "Tras {san} en la jugada {n2} {m} {m:estabas|estaba} perdiendo, y aun así {m:volviste|volvió|volvieron} a la partida."
+de "Nach {san} im {n2}. Zug {m:standst|stand} {m} auf Verlust und {m:kamst|kam} trotzdem in die Partie zurück."
+
+en "{M} recovered from the losing position after {san} on move {n2}."
+es "{m} se {m:recuperaste|recuperó|recuperaron} de la posición perdedora tras {san} en la jugada {n2}."
+de "{m} {m:hast dich|hat sich} von der Verluststellung nach {san} im {n2}. Zug erholt."
+
+en "It was a losing position for {m} after {san} on move {n2}, and it did not stay that way."
+es "Era una posición perdedora para {m:obj} tras {san} en la jugada {n2}, y no se quedó así."
+de "Nach {san} im {n2}. Zug war es für {m:acc} eine Verluststellung, und dabei blieb es nicht."
+
+en "{M} came back from a losing position, the one after {san} on move {n2}."
+es "{m} {m:remontaste|remontó|remontaron} una posición perdedora, la de después de {san} en la jugada {n2}."
+de "{m} {m:bist|ist} aus einer Verluststellung zurückgekommen, der nach {san} im {n2}. Zug."
+
+en "There was a comeback in it: {m} {m:were|was} losing after {san} on move {n2}."
+es "Hubo una remontada: {m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}."
+de "Es gab ein Comeback: {m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust."
+
+en "{M} had a run of at least {n} strong moves, starting with {san} on move {n2}."
+es "{m} {m:tuviste|tuvo|tuvieron} una racha de al menos {n} jugadas fuertes, empezando con {san} en la jugada {n2}."
+de "{m} {m:hattest|hatte} eine Serie von mindestens {n} starken Zügen, angefangen mit {san} im {n2}. Zug."
+
+en "{M} put together at least {n} strong moves in a row from {san} on move {n2}."
+es "{m} {m:encadenaste|encadenó|encadenaron} al menos {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "{m} {m:hast|hat} ab {san} im {n2}. Zug mindestens {n} starke Züge in Folge gespielt."
+
+en "At least {n} strong moves in a row came from {m}, starting with {san} on move {n2}."
+es "Hubo al menos {n} jugadas fuertes seguidas para {m:obj}, empezando con {san} en la jugada {n2}."
+de "Mindestens {n} starke Züge in Folge kamen von {m:dat}, angefangen mit {san} im {n2}. Zug."
+
+en "One stretch stands out for {m}: at least {n} strong moves in a row from {san} on move {n2}."
+es "Un tramo destaca para {m:obj}: al menos {n} jugadas fuertes seguidas desde {san} en la jugada {n2}."
+de "Eine Strecke sticht für {m:acc} heraus: mindestens {n} starke Züge in Folge ab {san} im {n2}. Zug."
+
+en "From {san} on move {n2}, {m} played at least {n} strong moves in a row."
+es "Desde {san} en la jugada {n2}, {m} {m:hiciste|hizo|hicieron} al menos {n} jugadas fuertes seguidas."
+de "Ab {san} im {n2}. Zug {m:hast|hat} {m} mindestens {n} starke Züge in Folge gespielt."
+
+en "{san} on move {n2} began a run of at least {n} strong moves for {m}."
+es "{san} en la jugada {n2} abrió una racha de al menos {n} jugadas fuertes para {m:obj}."
+de "{san} im {n2}. Zug eröffnete eine Serie von mindestens {n} starken Zügen für {m:acc}."
+
+en "{Mp} clock ran down to {n} seconds along the way."
+es "{mp:el reloj} bajó por el camino hasta {n} segundos."
+de "{mp:die Uhr} lief unterwegs bis auf {n} Sekunden herunter."
+
+en "Time trouble played a part: {m} got down to {n} seconds."
+es "Los apuros de tiempo influyeron: {m} {m:bajaste|bajó|bajaron} a {n} segundos."
+de "Zeitnot spielte eine Rolle: {m} {m:hattest|hatte} nur noch {n} Sekunden."
+
+en "{M} had to play on with {n} seconds or less."
+es "{m} {m:tuviste|tuvo|tuvieron} que seguir jugando con {n} segundos o menos."
+de "{m} {m:musstest|musste} mit {n} Sekunden oder weniger weiterspielen."
+
+en "{M} had {n} seconds left at one point."
+es "{m:a} {m:te|le} quedaban en un momento {n} segundos."
+de "{m} {m:hattest|hatte} zeitweise nur noch {n} Sekunden."
+
+en "The clock mattered as well, with {m} down to {n} seconds."
+es "El reloj también importó, con {n} segundos para {m:obj}."
+de "Auch die Uhr zählte, mit nur noch {n} Sekunden für {m:acc}."
+
+en "{Mp} time ran short: {n} seconds were left at one point."
+es "{mp:el tiempo} empezó a faltar: en un momento quedaban {n} segundos."
+de "{mp:die Zeit} wurde knapp: Zeitweise blieben {n} Sekunden."

@@ -8,7 +8,7 @@
 //! | `{san}`, `{sq}`, `{n}`, `{pv}` … | The value, as in English. |
 //! | `{p}`, `{piece}` | A piece with its article and square: "der Springer auf f3", "el caballo de f3". |
 //! | `{p:den}`, `{p:einem}`, `{p:al}` | The same in another case, or with another article. |
-//! | `{p:-}` | The bare name: "Springer". |
+//! | `{p:-}`, `{p:-den}` | The bare name: "Bauer", or "Bauern" as the German accusative has it. |
 //! | `{p:er\|sie}` | The first for a masculine piece, the second for a feminine one. |
 //! | `{p:#steht\|stehen}` | The first for one piece or square, the second for several. |
 //! | `{n:Zug\|Züge}` | The first for 1, the second for every other figure. |
@@ -265,29 +265,27 @@ impl Writer {
     fn say(&mut self, say: &Say, shape: &Shape<'_>) {
         let Some(translated) = translation(say.template, self.language) else {
             #[cfg(test)]
-            panic!("no {:?} for: {}", self.language, say.template);
+            missing::note(say.template);
             // A sentence in the wrong language still tells the reader what happened.
-            #[cfg(not(test))]
+            for span in Prose::from(Node::Say(std::sync::Arc::new(Say {
+                template: say.template,
+                slots: say.slots.clone(),
+                parts: say.parts.clone(),
+            })))
+            .english()
             {
-                for span in Prose::from(Node::Say(std::sync::Arc::new(Say {
-                    template: say.template,
-                    slots: say.slots.clone(),
-                    parts: say.parts.clone(),
-                })))
-                .english()
-                {
-                    match span {
-                        Span::Text { text } => self.verbatim(&text),
-                        other => self.span(other),
-                    }
+                match span {
+                    Span::Text { text } => self.verbatim(&text),
+                    other => self.span(other),
                 }
-                return;
             }
+            return;
         };
         self.capital |= starts_sentence(say.template);
         let form = translated
             .split(" ~ ")
             .nth(shape.form)
+            .or_else(|| translated.split(" ~ ").next())
             .unwrap_or(translated);
         self.template(form, say);
     }
@@ -486,6 +484,7 @@ impl Writer {
         if self.language == CoachLanguage::De {
             let (article, inflected) = match (case, feminine) {
                 ("-", _) => ("", false),
+                ("-den", _) => ("", !feminine),
                 ("" | "der", false) => ("der ", false),
                 ("" | "der" | "den", true) => ("die ", false),
                 ("den", false) => ("den ", true),
@@ -707,5 +706,22 @@ fn possessive(article: &str, language: CoachLanguage) -> &'static str {
                 "tu"
             }
         }
+    }
+}
+
+/// The templates a test asked for that have no translation.
+#[cfg(test)]
+pub(crate) mod missing {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+
+    static MISSING: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+
+    pub(crate) fn note(template: &'static str) {
+        MISSING.lock().unwrap().insert(template);
+    }
+
+    pub(crate) fn all() -> Vec<&'static str> {
+        MISSING.lock().unwrap().iter().copied().collect()
     }
 }

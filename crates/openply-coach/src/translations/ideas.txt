@@ -1,0 +1,1805 @@
+# English template, then Spanish and German. The tokens are explained in lang.rs.
+
+en "this is stalemate. The king is not in check and there are no legal moves, so the game is drawn."
+es "es ahogado. El rey no está en jaque y no hay jugadas legales, así que la partida es tablas."
+de "das ist patt. Der König steht nicht im Schach, und es gibt keinen legalen Zug, also ist die Partie remis."
+
+en "the game is drawn by insufficient material. Neither side can checkmate."
+es "la partida es tablas por material insuficiente. Ningún bando puede dar mate."
+de "die Partie ist wegen unzureichenden Materials remis. Keine Seite kann mattsetzen."
+
+en "it secures a draw by stalemate."
+es "asegura las tablas por ahogado."
+de "der Zug sichert das Remis durch Patt."
+
+en "the move uncovers the {s}, which now attacks the {t}."
+es "la jugada descubre {s:el}, que ahora ataca {t:el}."
+de "der Zug gibt die Linie {s:des} frei, und jetzt gerät {t} unter Angriff."
+
+en "a line opens for the {s}, and it now attacks the {t}."
+es "se abre una línea para {s:el}, que ahora ataca {t:el}."
+de "eine Linie öffnet sich für {s:den}, und jetzt gerät {t} unter Angriff."
+
+en "this is a discovered attack: the {s} now bears on the {t}."
+es "es un ataque a la descubierta: {s} apunta ahora {t:al}."
+de "das ist ein Abzugsangriff: {s} wirkt jetzt auf {t:den}."
+
+en "with the line open, the {s} attacks the {t}."
+es "con la línea abierta, {s} ataca {t:el}."
+de "auf der offenen Linie greift {s} {t:den} an."
+
+en "with the line open, the {s} attacks the {t} as well."
+es "con la línea abierta, {s} ataca también {t:el}."
+de "auf der offenen Linie greift {s} auch {t:den} an."
+
+en "The {c} attacks the same target."
+es "{c} ataca el mismo objetivo."
+de "{c} greift dasselbe Ziel an."
+
+en "the {g} is the only defender of both {a} and {b}."
+es "{g} es el único defensor de {a} y de {b}."
+de "{g} ist der einzige Verteidiger von {a} und {b}."
+
+en "the {g} has two jobs, as the only defender of {a} and {b}."
+es "{g} tiene dos tareas, como único defensor de {a} y {b}."
+de "{g} hat zwei Aufgaben, als einziger Verteidiger von {a} und {b}."
+
+en "the {g} is overloaded: nothing else guards {a} and {b}."
+es "{g} tiene sobrecarga: nada más defiende {a} y {b}."
+de "{g} ist überlastet: Nichts anderes deckt {a} und {b}."
+
+en "the {g} has to guard {a} and {b} alone."
+es "{g} tiene que defender {a} y {b} sin ayuda."
+de "{g} muss {a} und {b} allein decken."
+
+en "If the threat is ignored, {x} followed by {y} draws it away and allows {z}."
+es "Si se ignora la amenaza, {x} seguido de {y} desvía al defensor y permite {z}."
+de "Wird die Drohung ignoriert, lenkt {x} mit {y} den Verteidiger ab und ermöglicht {z}."
+
+en "the {p} can still be taken with {san}."
+es "{p} todavía se puede capturar con {san}."
+de "{p} kann immer noch mit {san} geschlagen werden."
+
+en "the {p} can be taken with {san}."
+es "{p} se puede capturar con {san}."
+de "{p} kann mit {san} geschlagen werden."
+
+en " to draw the {d} away from {from}"
+es " para desviar {d:el} de {from}"
+de " , um {d:den} von {from} wegzulocken"
+
+en "the {p} is left under attack{draw}"
+es "{p} queda bajo ataque{draw}"
+de "{p} bleibt im Angriff stehen{draw}"
+
+en "the {p} is offered{draw}"
+es "se ofrece {p:el}{draw}"
+de "{p} wird angeboten{draw}"
+
+en "{x} delivers checkmate"
+es "{x} da jaque mate"
+de "{x} setzt matt ~ setzt {x} matt"
+
+en "{x} recaptures with check"
+es "{x} recaptura con jaque"
+de "{x} schlägt mit Schach zurück ~ schlägt {x} mit Schach zurück"
+
+en "{x} recaptures"
+es "{x} recaptura"
+de "{x} schlägt zurück ~ schlägt {x} zurück"
+
+en "{x} takes the {v}"
+es "{x} captura {v:el}"
+de "{x} schlägt {v:den} ~ schlägt {x} {v:den}"
+
+en ". The only reply, {san}, clears {f} for the {r}. {end}."
+es ". La única respuesta, {san}, despeja {f} para {r:el}. {end}."
+de ". Die einzige Antwort, {san}, räumt {f} für {r:den}. {end}."
+
+en ". After the only reply, {san}, {end}."
+es ". Tras la única respuesta, {san}, {end}."
+de ". Nach der einzigen Antwort {san} {end:2}."
+
+en ". If {san}, {f} is vacated and {end}."
+es ". Si {san}, {f} queda libre y {end}."
+de ". Nach {san} wird {f} frei, und {end}."
+
+en ". If {san}, {end}."
+es ". Si {san}, {end}."
+de ". Auf {san} {end:2}."
+
+en "castling brings the rook to {to}, adding pressure to the pinned {t}."
+es "el enroque lleva la torre a {to} y aumenta la presión sobre {t:el}, {t:clavado|clavada}."
+de "die Rochade bringt den Turm nach {to} und erhöht den Druck auf {t:den} in der Fesselung."
+
+en "castling puts a rook on {to}, where it bears down on the pinned {t}."
+es "el enroque pone una torre en {to}, desde donde presiona {t:al}, {t:clavado|clavada}."
+de "die Rochade stellt einen Turm auf {to}, wo er auf {t:den} drückt, der Fesselung wegen ein festes Ziel."
+
+en "the rook lands on {to} with castling and attacks the pinned {t}."
+es "la torre llega a {to} con el enroque y ataca {t:el}, {t:clavado|clavada}."
+de "der Turm kommt mit der Rochade nach {to} und greift {t:den} in der Fesselung an."
+
+en "the king castles, and the rook on {to} now hits the pinned {t}."
+es "el rey enroca, y la torre de {to} golpea ahora {t:el}, {t:clavado|clavada}."
+de "der König rochiert, und der Turm auf {to} trifft jetzt {t:den} in der Fesselung."
+
+en "the rook moves to {to}, adding pressure to the pinned {t}."
+es "la torre va a {to} y aumenta la presión sobre {t:el}, {t:clavado|clavada}."
+de "der Turm zieht nach {to} und erhöht den Druck auf {t:den} in der Fesselung."
+
+en "the pinned {t} now has the rook on {to} to deal with."
+es "{t}, {t:clavado|clavada}, tiene que vérselas ahora con la torre de {to}."
+de "{t} ist gefesselt und hat es jetzt mit dem Turm auf {to} zu tun."
+
+en "from {to} the rook attacks the {t}, which is pinned."
+es "desde {to} la torre ataca {t:el}, que está {t:clavado|clavada}."
+de "von {to} aus greift der Turm {t:den} an, und {t:der|die} ist gefesselt."
+
+en "the rook goes to {to} and leans on the pinned {t}."
+es "la torre va a {to} y presiona {t:al}, {t:clavado|clavada}."
+de "der Turm geht nach {to} und drückt auf {t:den} in der Fesselung."
+
+en "the {t} is pinned, and now the rook on {to} attacks it."
+es "{t} está {t:clavado|clavada}, y ahora la torre de {to} ataca ahí."
+de "{t} ist gefesselt, und jetzt greift der Turm auf {to} {t:ihn|sie} an."
+
+en "the rook on {to} supports the passed pawn on {p} from behind."
+es "la torre de {to} apoya por detrás el peón pasado de {p}."
+de "der Turm auf {to} stützt den Freibauern auf {p} von hinten."
+
+en "behind the passed pawn on {p}, the rook on {to} helps it forward."
+es "detrás del peón pasado de {p}, la torre de {to} lo ayuda a avanzar."
+de "hinter dem Freibauern auf {p} hilft ihm der Turm auf {to} voran."
+
+en "the rook gets behind the passed pawn on {p}, to {to}."
+es "la torre se pone detrás del peón pasado de {p}, en {to}."
+de "der Turm stellt sich hinter den Freibauern auf {p}, nach {to}."
+
+en "rooks belong behind passed pawns, and from {to} this one backs the pawn on {p}."
+es "las torres van detrás de los peones pasados, y desde {to} esta apoya el peón de {p}."
+de "Türme gehören hinter Freibauern, und von {to} aus stützt dieser den Bauern auf {p}."
+
+en "from {to} the rook pushes the passed pawn on {p} from behind."
+es "desde {to} la torre empuja por detrás el peón pasado de {p}."
+de "von {to} aus schiebt der Turm den Freibauern auf {p} von hinten an."
+
+en "the rook reaches the seventh rank on {to} and attacks the pawn on {p} from the side."
+es "la torre llega a la séptima fila en {to} y ataca de lado el peón de {p}."
+de "der Turm erreicht auf {to} die siebte Reihe und greift den Bauern auf {p} von der Seite an."
+
+en "a rook on the seventh rank: from {to} it attacks the pawn on {p}."
+es "una torre en la séptima fila: desde {to} ataca el peón de {p}."
+de "ein Turm auf der siebten Reihe: Von {to} aus greift er den Bauern auf {p} an."
+
+en "the rook gets in on {to}, where the pawn on {p} is a target from the side."
+es "la torre entra en {to}, donde el peón de {p} es un blanco lateral."
+de "der Turm dringt auf {to} ein, wo der Bauer auf {p} von der Seite ein Ziel ist."
+
+en "from {to}, on the seventh rank, the rook hits the pawn on {p}."
+es "desde {to}, en la séptima fila, la torre golpea el peón de {p}."
+de "von {to} aus, auf der siebten Reihe, trifft der Turm den Bauern auf {p}."
+
+en "the rooks on {to} and {other} now back each other up on the {f}-file."
+es "las torres de {to} y {other} se apoyan ahora en la columna {f}."
+de "die Türme auf {to} und {other} stützen sich jetzt gegenseitig auf der {f}-Linie."
+
+en "both rooks stand on the {f}-file now, on {to} and {other}."
+es "las dos torres están ahora en la columna {f}, en {to} y {other}."
+de "beide Türme stehen jetzt auf der {f}-Linie, auf {to} und {other}."
+
+en "the rook joins the one on {other}, so two rooks work together on the {f}-file."
+es "la torre se une a la de {other}, así que dos torres trabajan juntas en la columna {f}."
+de "der Turm gesellt sich zu dem auf {other}, also arbeiten zwei Türme auf der {f}-Linie zusammen."
+
+en "the rook on {to} lines up with the rook on {other} on the {f}-file."
+es "la torre de {to} se alinea con la torre de {other} en la columna {f}."
+de "der Turm auf {to} stellt sich mit dem Turm auf {other} auf die {f}-Linie."
+
+en "the rook on {to} contests the {kind} {f}-file with the rook on {rival}."
+es "la torre de {to} disputa la columna {f} {kind} a la torre de {rival}."
+de "der Turm auf {to} macht dem Turm auf {rival} die {kind} {f}-Linie streitig."
+
+en "the rook on {to} faces the rook on {rival} on the {kind} {f}-file."
+es "la torre de {to} se enfrenta a la torre de {rival} en la columna {f} {kind}."
+de "der Turm auf {to} steht dem Turm auf {rival} auf der {kind:2} {f}-Linie gegenüber."
+
+en "the {kind} {f}-file is disputed: the rook on {to} stands opposite the rook on {rival}."
+es "la columna {f} {kind} está en disputa: la torre de {to} está frente a la torre de {rival}."
+de "die {kind} {f}-Linie ist umkämpft: Der Turm auf {to} steht dem Turm auf {rival} gegenüber."
+
+en "from {to} the rook challenges the rook on {rival} for the {kind} {f}-file."
+es "desde {to} la torre desafía a la torre de {rival} por la columna {f} {kind}."
+de "von {to} aus fordert der Turm den Turm auf {rival} um die {kind} {f}-Linie heraus."
+
+en "the rook on {to} occupies the {kind} {f}-file."
+es "la torre de {to} ocupa la columna {f} {kind}."
+de "der Turm auf {to} besetzt die {kind} {f}-Linie."
+
+en "the rook takes up the {kind} {f}-file from {to}."
+es "la torre se hace con la columna {f} {kind} desde {to}."
+de "der Turm übernimmt von {to} aus die {kind} {f}-Linie."
+
+en "the {kind} {f}-file has a rook on it now, on {to}."
+es "la columna {f} {kind} tiene ahora una torre, en {to}."
+de "auf der {kind:2} {f}-Linie steht jetzt ein Turm, auf {to}."
+
+en "from {to} the rook looks along the {kind} {f}-file."
+es "desde {to} la torre mira a lo largo de la columna {f} {kind}."
+de "von {to} aus blickt der Turm die {kind} {f}-Linie entlang."
+
+en "along the {kind} {f}-file, the rook on {to} looks at the pawn on {pawn}."
+es "por la columna {f} {kind}, la torre de {to} mira al peón de {pawn}."
+de "auf der {kind:2} {f}-Linie blickt der Turm auf {to} auf den Bauern auf {pawn}."
+
+en "the rook on {to} has the {kind} {f}-file, with the pawn on {pawn} at the end of it."
+es "la torre de {to} tiene la columna {f} {kind}, con el peón de {pawn} al final."
+de "der Turm auf {to} hat die {kind} {f}-Linie, an deren Ende der Bauer auf {pawn} steht."
+
+en "the {p} occupies an outpost on {to}. The pawn on {g} supports it and no opposing pawn on either adjacent file can drive it away."
+es "{p} ocupa un puesto avanzado en {to}. El peón de {g} lo apoya y ningún peón rival de las columnas vecinas puede echarlo."
+de "{p} besetzt einen Vorposten auf {to}. Der Bauer auf {g} stützt ihn, und kein gegnerischer Bauer auf den Nachbarlinien kann ihn vertreiben."
+
+en "the {p} has an outpost on {to}: the pawn on {g} holds it there, and no enemy pawn can chase it off."
+es "{p} tiene un puesto avanzado en {to}: el peón de {g} lo sostiene, y ningún peón rival puede atacarlo."
+de "{p} hat einen Vorposten auf {to}: Der Bauer auf {g} hält ihn, und kein gegnerischer Bauer kann ihn verjagen."
+
+en "the {p} settles on an outpost on {to}, backed by the pawn on {g} and out of reach of the enemy pawns."
+es "{p} se instala en un puesto avanzado en {to}, con el apoyo del peón de {g} y fuera del alcance de los peones rivales."
+de "{p} lässt sich auf einem Vorposten auf {to} nieder, gestützt vom Bauern auf {g} und außer Reichweite der gegnerischen Bauern."
+
+en "with the pawn on {g} behind it, the {p} sits on an outpost on {to} that no enemy pawn can attack."
+es "con el peón de {g} detrás, {p} ocupa en {to} un puesto avanzado que ningún peón rival puede atacar."
+de "mit dem Bauern auf {g} dahinter sitzt {p} auf {to} auf einem Vorposten, den kein gegnerischer Bauer angreifen kann."
+
+en "It attacks the {t}."
+es "Ataca {t:el}."
+de "Von da gerät {t} unter Angriff."
+
+en "From there it attacks the {t}."
+es "Desde ahí ataca {t:el}."
+de "Von dort aus ist {t} das Ziel."
+
+en "The {t} is in its sights."
+es "{t} está en su punto de mira."
+de "{t} ist im Visier."
+
+en "It also hits the {t}."
+es "También golpea {t:el}."
+de "Auch {t} wird getroffen."
+
+en "the pawn on {to} challenges the pawn on {t}, which supports the pawn on {s}."
+es "el peón de {to} desafía al peón de {t}, que apoya el peón de {s}."
+de "der Bauer auf {to} fordert den Bauern auf {t} heraus, der den Bauern auf {s} stützt."
+
+en "the pawn on {to} goes after the pawn on {t}, the one that holds up the pawn on {s}."
+es "el peón de {to} va a por el peón de {t}, el que sostiene el peón de {s}."
+de "der Bauer auf {to} geht auf den Bauern auf {t} los, der den Bauern auf {s} hält."
+
+en "the pawn on {s} relies on the pawn on {t}, and the pawn on {to} puts that support under pressure."
+es "el peón de {s} depende del peón de {t}, y el peón de {to} pone ese apoyo bajo presión."
+de "der Bauer auf {s} braucht den Bauern auf {t}, und der Bauer auf {to} setzt diese Stütze unter Druck."
+
+en "to loosen the pawn on {s}, the pawn on {to} attacks its supporter on {t}."
+es "para debilitar el peón de {s}, el peón de {to} ataca su apoyo en {t}."
+de "um den Bauern auf {s} zu lockern, greift der Bauer auf {to} dessen Stütze auf {t} an."
+
+en "the pawn on {to} attacks the chain at {t}, the square that props up the pawn on {s}."
+es "el peón de {to} ataca la cadena en {t}, la casilla que sostiene el peón de {s}."
+de "der Bauer auf {to} greift die Kette auf {t} an, dem Feld, das den Bauern auf {s} stützt."
+
+en "the pawn on {to} challenges the pawn on {t}."
+es "el peón de {to} desafía al peón de {t}."
+de "der Bauer auf {to} fordert den Bauern auf {t} heraus."
+
+en "the pawn comes to {to} and asks the pawn on {t} a question."
+es "el peón llega a {to} y le plantea una pregunta al peón de {t}."
+de "der Bauer kommt nach {to} und stellt dem Bauern auf {t} eine Frage."
+
+en "the pawn on {t} comes under attack from the pawn on {to}."
+es "el peón de {t} queda bajo el ataque del peón de {to}."
+de "der Bauer auf {t} wird vom Bauern auf {to} angegriffen."
+
+en "there is tension in the pawns now, between {to} and {t}."
+es "ahora hay tensión de peones entre {to} y {t}."
+de "zwischen {to} und {t} gibt es jetzt Spannung unter den Bauern."
+
+en "{m} {m:attack|attacks} the pawn on {t} with the pawn on {to}."
+es "{m} {m:atacas|ataca} el peón de {t} con el peón de {to}."
+de "{m} {m:greifst|greift} den Bauern auf {t} mit dem Bauern auf {to} an."
+
+en "the pawns on {to} and {t} are now in contact."
+es "los peones de {to} y {t} están ahora en contacto."
+de "die Bauern auf {to} und {t} stehen jetzt in Kontakt."
+
+en "the pawn on {t} is put to the test by the pawn on {to}."
+es "el peón de {to} pone a prueba el peón de {t}."
+de "der Bauer auf {to} stellt den Bauern auf {t} auf die Probe."
+
+en "with the pawn on {to}, a trade against the pawn on {t} is in the air."
+es "con el peón en {to}, el cambio con el peón de {t} está en el aire."
+de "mit dem Bauern auf {to} liegt ein Tausch gegen den Bauern auf {t} in der Luft."
+
+en "After {san}, the {f}-file opens for the rook on {r}."
+es "Tras {san}, la columna {f} se abre para la torre de {r}."
+de "Nach {san} öffnet sich die {f}-Linie für den Turm auf {r}."
+
+en "If {san}, the {f}-file opens up for the rook on {r}."
+es "Si {san}, se abre la columna {f} para la torre de {r}."
+de "Auf {san} hin geht die {f}-Linie für den Turm auf {r} auf."
+
+en "Taking with {san} would open the {f}-file for the rook on {r}."
+es "Capturar con {san} abriría la columna {f} para la torre de {r}."
+de "Das Schlagen mit {san} würde dem Turm auf {r} die {f}-Linie öffnen."
+
+en "The rook on {r} gets an open {f}-file after {san}."
+es "La torre de {r} consigue una columna {f} abierta después de {san}."
+de "Der Turm auf {r} bekommt nach {san} eine offene {f}-Linie."
+
+en "It also opens the diagonal from {b} to {x}."
+es "También abre la diagonal de {b} a {x}."
+de "Der Zug öffnet auch die Diagonale von {b} nach {x}."
+
+en "The bishop on {b} now has a clear line to the {t}."
+es "El alfil de {b} tiene ahora la línea libre hacia {t:el}."
+de "Der Läufer auf {b} hat jetzt freie Sicht auf {t:den}."
+
+en "The move also lets the bishop on {b} look at the {t}."
+es "La jugada también permite al alfil de {b} mirar {t:al}."
+de "Der Zug lässt auch den Läufer auf {b} auf {t:den} blicken."
+
+en "Behind it, the diagonal from {b} to the {t} is open."
+es "Detrás, la diagonal de {b} {t:al} queda abierta."
+de "Dahinter ist die Diagonale von {b} zu {t:dem} offen."
+
+en "this prevents {san}."
+es "esto impide {san}."
+de "das verhindert {san}."
+
+en "{san} was the threat, and this stops it."
+es "{san} era la amenaza, y esto la detiene."
+de "{san} war die Drohung, und das stoppt sie."
+
+en "the threat was {san}, and it is no longer mate."
+es "la amenaza era {san}, y ya no es mate."
+de "die Drohung war {san}, und das ist jetzt kein Matt mehr."
+
+en "{san} was coming, and this takes care of it."
+es "venía {san}, y esto lo resuelve."
+de "{san} lag in der Luft, und das ist damit erledigt."
+
+en "it takes the sting out of {san}."
+es "le quita el veneno a {san}."
+de "der Zug nimmt {san} die Schärfe."
+
+en "gives the king an escape"
+es "da una salida al rey"
+de "verschafft dem König einen Ausweg"
+
+en "captures the attacker"
+es "captura la pieza atacante"
+de "schlägt den Angreifer"
+
+en "After {a}, {b} {how}."
+es "Tras {a}, {b} {how}."
+de "Nach {a} hilft {b}: Der Zug {how}."
+
+en "Now {a} can be met by {b}, which {how}."
+es "Ahora a {a} se puede responder {b}, que {how}."
+de "Auf {a} geht jetzt {b}, denn der Zug {how}."
+
+en "If {a}, then {b} {how}."
+es "Si {a}, entonces {b} {how}."
+de "Auf {a} folgt {b} und {how}."
+
+en "The answer to {a} is {b}: it {how}."
+es "La respuesta a {a} es {b}: {how}."
+de "Die Antwort auf {a} ist {b}: Der Zug {how}."
+
+en "this stops the knight fork from {src}. After {a}, {b} takes the knight and saves the {t}."
+es "esto frena el ataque doble del caballo desde {src}. Tras {a}, {b} captura el caballo y salva {t:el}."
+de "das stoppt die Springergabel von {src} aus. Nach {a} schlägt {b} den Springer und rettet {t:den}."
+
+en "the knight on {src} was ready to fork with {a}. Now {b} takes it and saves the {t}."
+es "el caballo de {src} estaba listo para un ataque doble con {a}. Ahora {b} lo captura y salva {t:el}."
+de "der Springer auf {src} war bereit, mit {a} zu gabeln. Jetzt schlägt ihn {b} und rettet {t:den}."
+
+en "{a} would have been a fork, and now {b} takes the knight, so the {t} is safe."
+es "{a} habría sido un ataque doble, y ahora {b} captura el caballo, así que {t} está a salvo."
+de "{a} wäre eine Gabel gewesen, und jetzt schlägt {b} den Springer, also ist {t} sicher."
+
+en "a knight fork was in the air: {a} hits the king and the {t}. This prepares {b} as the answer."
+es "había un ataque doble de caballo en el aire: {a} golpea al rey y {t:al}. Esto prepara {b} como respuesta."
+de "eine Springergabel lag in der Luft: {a} trifft den König und {t:den}. Das bereitet {b} als Antwort vor."
+
+en "the {p} blockades the pawn on {from} and prevents promotion on {to}."
+es "{p} bloquea el peón de {from} e impide la promoción en {to}."
+de "{p} blockiert den Bauern auf {from} und verhindert die Umwandlung auf {to}."
+
+en "the {p} stands in front of the pawn on {from}, so it cannot promote on {to}."
+es "{p} está delante del peón de {from}, así que no puede promocionar en {to}."
+de "{p} steht vor dem Bauern auf {from}, also kann er auf {to} nicht umwandeln."
+
+en "with the {p} on {to}, the pawn on {from} has nowhere to go."
+es "con {p:el} en {to}, el peón de {from} no tiene adónde ir."
+de "auf {to} steht jetzt {p}, und der Bauer auf {from} kommt nicht weiter."
+
+en "the pawn on {from} was one step from {to}, and the {p} gets there first."
+es "el peón de {from} estaba a un paso de {to}, y {p} llega antes."
+de "der Bauer auf {from} war einen Schritt von {to} entfernt, und {p} ist zuerst da."
+
+en "the {p} now guards {to}. If {a}, {b} takes the {x}."
+es "{p} vigila ahora {to}. Si {a}, {b} captura {x:2}."
+de "{p} bewacht jetzt {to}. Auf {a} schlägt {b} {x:2}."
+
+en "{to} is under guard now: after {a}, {b} takes the {x}."
+es "{to} está ahora bajo control: tras {a}, {b} captura {x:2}."
+de "{to} ist jetzt gedeckt: Nach {a} schlägt {b} {x:2}."
+
+en "the {p} covers {to}, because {a} can now be answered by {b}, taking the {x}."
+es "{p} controla {to}, porque a {a} se puede responder ahora {b}, que captura {x:2}."
+de "{p} deckt {to}, denn auf {a} schlägt jetzt {b} {x:2}."
+
+en "from {post} the {p} watches {to}. Should {a} come, {b} takes the {x}."
+es "desde {post} {p} vigila {to}. Si llega {a}, {b} captura {x:2}."
+de "von {post} aus bewacht {p} {to}. Kommt {a}, schlägt {b} {x:2}."
+
+en "new queen"
+es "nueva dama ~ la nueva dama"
+de "neue Dame ~ die neue Dame"
+
+en "invading rook"
+es "torre invasora ~ la torre invasora"
+de "eindringender Turm ~ den eindringenden Turm"
+
+en "the {p} leaves its pawn-supported outpost on {from}. The alternative keeps it there."
+es "{p} abandona en {from} un puesto avanzado apoyado por un peón. La alternativa lo mantiene ahí."
+de "{p} verlässt den vom Bauern gestützten Vorposten auf {from}. Die Alternative behält ihn."
+
+en "the {p} had an outpost on {from}, held by the pawn on {g}, and gives it up here. The alternative keeps it there."
+es "{p} tenía un puesto avanzado en {from}, sostenido por el peón de {g}, y lo abandona aquí. La alternativa lo conserva."
+de "{p} hatte einen Vorposten auf {from}, gehalten vom Bauern auf {g}, und gibt ihn hier auf. Die Alternative behält ihn."
+
+en "{from} was an outpost for the {p}, and this move leaves it behind. The alternative stays put."
+es "{from} era un puesto avanzado para {p:el}, y esta jugada lo deja atrás. La alternativa se queda."
+de "{from} war ein Vorposten für {p:den}, und dieser Zug lässt ihn zurück. Die Alternative bleibt dort."
+
+en "on {from} the {p} had the pawn on {g} to support it and no enemy pawn to fear. The alternative lets it stay."
+es "en {from} {p} tenía el apoyo del peón de {g} y ningún peón rival que temer. La alternativa conserva el puesto."
+de "auf {from} hatte {p} den Bauern auf {g} als Stütze und keinen gegnerischen Bauern zu fürchten. Die Alternative behält diesen Platz."
+
+en "the pawn leaves the shield around the king on {k}."
+es "el peón abandona la protección del rey de {k}."
+de "der Bauer verlässt den Schutzwall um den König auf {k}."
+
+en "the king on {k} has one pawn fewer in its shield now."
+es "el rey de {k} tiene ahora un peón menos que lo proteja."
+de "der König auf {k} hat jetzt einen Bauern weniger in seinem Schutzwall."
+
+en "the pawn on {from} was part of the shield around the king on {k}, and it has moved away."
+es "el peón de {from} formaba parte de la protección del rey de {k}, y se ha ido."
+de "der Bauer auf {from} gehörte zum Schutzwall um den König auf {k}, und er ist weggezogen."
+
+en "this takes a pawn from the shield in front of the king on {k}."
+es "esto quita un peón de la protección delante del rey de {k}."
+de "das nimmt einen Bauern aus dem Schutzwall vor dem König auf {k}."
+
+en "this opens a route to the king on {k}."
+es "esto abre un camino hacia el rey de {k}."
+de "das öffnet einen Weg zum König auf {k}."
+
+en "the way to the king on {k} is open now."
+es "el camino hacia el rey de {k} está ahora abierto."
+de "der Weg zum König auf {k} ist jetzt offen."
+
+en "this lets a check through to the king on {k}."
+es "esto deja pasar un jaque al rey de {k}."
+de "das lässt ein Schach gegen den König auf {k} durch."
+
+en "the king on {k} can be reached after this."
+es "después de esto se puede llegar al rey de {k}."
+de "der König auf {k} ist danach erreichbar."
+
+en "After {san}, the {c} gives check."
+es "Tras {san}, {c} da jaque."
+de "Nach {san} gibt {c} Schach."
+
+en "{O} can play {san}, with check from the {c}."
+es "{o} {o:puedes|puede} jugar {san}, con jaque {c:del}."
+de "{o} {o:kannst|kann} {san} spielen, mit Schach {c:des}."
+
+en "The {c} gives check after {san}."
+es "{c} da jaque después de {san}."
+de "{c} gibt nach {san} Schach."
+
+en "The point is {san}: check from the {c}."
+es "La clave es {san}: jaque {c:del}."
+de "Der Punkt ist {san}: Schach {c:des}."
+
+en "The king has no legal escape square."
+es "El rey no tiene ninguna casilla de escape legal."
+de "Der König hat kein legales Fluchtfeld."
+
+en "The king itself cannot move then."
+es "El rey no puede moverse entonces."
+de "Der König selbst kann dann nicht ziehen."
+
+en "No square is free for the king after that."
+es "No queda ninguna casilla libre para el rey después."
+de "Danach ist kein Feld für den König frei."
+
+en "The king then has nowhere to step."
+es "El rey no tiene entonces adónde ir."
+de "Der König kann dann nirgendwohin."
+
+en "The king can only move to {e}."
+es "El rey solo puede ir a {e}."
+de "Der König kann nur nach {e} ziehen."
+
+en "The only square left for the king is {e}."
+es "La única casilla que le queda al rey es {e}."
+de "Das einzige Feld, das dem König bleibt, ist {e}."
+
+en "That leaves the king just {e}."
+es "Eso le deja al rey solo {e}."
+de "Damit bleibt dem König nur {e}."
+
+en "The king then has one square, {e}."
+es "El rey tiene entonces una sola casilla, {e}."
+de "Der König hat dann ein einziges Feld, {e}."
+
+en "queening would stalemate {o}. Promoting to a {r} on {to} keeps the game going."
+es "coronar dama ahogaría {o:a}. Promocionar a {r:-} en {to} mantiene viva la partida."
+de "eine Dame würde {o:acc} pattsetzen. Die Umwandlung in {r:einen} auf {to} hält die Partie am Leben."
+
+en "a queen on {to} would be stalemate, so the pawn becomes a {r} and the game goes on."
+es "una dama en {to} sería ahogado, así que el peón se convierte en {r:-} y la partida sigue."
+de "eine Dame auf {to} wäre patt, also wird der Bauer {r:zum|zur} {r:-}, und die Partie geht weiter."
+
+en "the {r} on {to} is the right choice: a queen would stalemate {o}."
+es "{r} en {to} es la elección correcta: una dama ahogaría {o:a}."
+de "{r} auf {to} ist die richtige Wahl: Eine Dame würde {o:acc} pattsetzen."
+
+en "with a queen on {to}, {o} would be in stalemate, a draw. The {r} avoids that."
+es "con una dama en {to}, {o} {o:estarías ahogado|estaría en ahogado|estarían en ahogado}, tablas. {r} lo evita."
+de "mit einer Dame auf {to} {o:stündest|stünde} {o} patt, also remis. {r} vermeidet das."
+
+en "a queen would miss the check. Promoting to a {r} on {to} gives check."
+es "una dama no daría jaque. Promocionar a {r:-} en {to} sí lo da."
+de "eine Dame gäbe kein Schach. Die Umwandlung in {r:einen} auf {to} gibt Schach."
+
+en "the new {r} on {to} gives check, and a queen there would not."
+es "{r:el nuevo|la nueva} {r:-} en {to} da jaque, y una dama ahí no lo daría."
+de "{r:der neue|die neue} {r:-} auf {to} gibt Schach, eine Dame täte das dort nicht."
+
+en "promoting to a {r} on {to} comes with check, unlike promoting to a queen."
+es "promocionar a {r:-} en {to} viene con jaque, a diferencia de coronar dama."
+de "die Umwandlung in {r:einen} auf {to} kommt mit Schach, anders als die in eine Dame."
+
+en "a {r} instead of a queen, because it gives check from {to}."
+es "{r:un} en lugar de una dama, porque da jaque desde {to}."
+de "{r:ein} statt einer Dame, weil es so von {to} aus Schach gibt."
+
+en "the kings face each other on {to} and {k}. This takes the opposition."
+es "los reyes se enfrentan en {to} y {k}. Esto toma la oposición."
+de "die Könige stehen sich auf {to} und {k} gegenüber. Das nimmt die Opposition."
+
+en "the king takes the opposition: it stands on {to}, opposite the king on {k}."
+es "el rey toma la oposición: está en {to}, frente al rey de {k}."
+de "der König nimmt die Opposition: Er steht auf {to}, dem König auf {k} gegenüber."
+
+en "with the kings on {to} and {k}, {m} {m:have|has} the opposition."
+es "con los reyes en {to} y {k}, {m} {m:tienes|tiene} la oposición."
+de "mit den Königen auf {to} und {k} {m:hast|hat} {m} die Opposition."
+
+en "the king steps to {to}, straight across from the king on {k}, and takes the opposition."
+es "el rey va a {to}, justo enfrente del rey de {k}, y toma la oposición."
+de "der König geht nach {to}, genau gegenüber dem König auf {k}, und nimmt die Opposition."
+
+en "The other king has to move."
+es "El otro rey tiene que moverse."
+de "Der andere König muss ziehen."
+
+en "{O} {o:have|has} only king moves now."
+es "{o} solo {o:tienes|tiene} jugadas de rey ahora."
+de "{o} {o:hast|hat} jetzt nur noch Königszüge."
+
+en "{O} must now move the king."
+es "{o} {o:tienes|tiene} que mover el rey ahora."
+de "{o} {o:musst|muss} jetzt den König ziehen."
+
+en "The king on {k} has to give way."
+es "El rey de {k} tiene que ceder el paso."
+de "Der König auf {k} muss weichen."
+
+en "the king reaches {to}, a key square ahead of the pawn on {p}. It can help clear the way to promotion."
+es "el rey llega a {to}, una casilla clave por delante del peón de {p}. Puede ayudar a despejar el camino a la promoción."
+de "der König erreicht {to}, ein Schlüsselfeld vor dem Bauern auf {p}. Er kann helfen, den Weg zur Umwandlung freizumachen."
+
+en "{to} is a key square for the pawn on {p}, and the king is there now."
+es "{to} es una casilla clave para el peón de {p}, y el rey ya está ahí."
+de "{to} ist ein Schlüsselfeld für den Bauern auf {p}, und der König steht jetzt dort."
+
+en "the king gets ahead of the pawn on {p}: {to} is one of its key squares."
+es "el rey se adelanta al peón de {p}: {to} es una de sus casillas clave."
+de "der König geht dem Bauern auf {p} voran: {to} ist eines seiner Schlüsselfelder."
+
+en "with the king on the key square {to}, the pawn on {p} has help on its way to promotion."
+es "con el rey en la casilla clave {to}, el peón de {p} tiene ayuda en su camino a la promoción."
+de "mit dem König auf dem Schlüsselfeld {to} hat der Bauer auf {p} Hilfe auf dem Weg zur Umwandlung."
+
+en "the pawn on {p} is outside the opposing king’s reach on its way to {goal}."
+es "el peón de {p} está fuera del alcance del rey rival en su camino a {goal}."
+de "der Bauer auf {p} ist auf dem Weg nach {goal} außer Reichweite des gegnerischen Königs."
+
+en "the king on {k} is too far away to stop the pawn on {p} from reaching {goal}."
+es "el rey de {k} está demasiado lejos para impedir que el peón de {p} llegue a {goal}."
+de "der König auf {k} ist zu weit weg, um den Bauern auf {p} vor {goal} aufzuhalten."
+
+en "nobody catches the pawn on {p}: the king on {k} cannot get to {goal} in time."
+es "nadie alcanza el peón de {p}: el rey de {k} no llega a {goal} a tiempo."
+de "niemand holt den Bauern auf {p} ein: Der König auf {k} kommt nicht rechtzeitig nach {goal}."
+
+en "the pawn on {p} outruns the king on {k} on its way to {goal}."
+es "el peón de {p} corre más que el rey de {k} en su camino a {goal}."
+de "der Bauer auf {p} läuft dem König auf {k} auf dem Weg nach {goal} davon."
+
+en "If both pawns run, this one queens first{c}."
+es "Si los dos peones corren, este corona antes{c}."
+de "Laufen beide Bauern, wandelt dieser zuerst um{c}."
+
+en "In a straight race, it queens first{c}."
+es "En una carrera directa, corona antes{c}."
+de "In einem direkten Wettlauf wandelt er zuerst um{c}."
+
+en "The pawn on {rival} is too slow: this one queens first{c}."
+es "El peón de {rival} es demasiado lento: este corona antes{c}."
+de "Der Bauer auf {rival} ist zu langsam: Dieser wandelt zuerst um{c}."
+
+en "Against the pawn on {rival}, it queens first{c}."
+es "Contra el peón de {rival}, corona antes{c}."
+de "Gegen den Bauern auf {rival} wandelt er zuerst um{c}."
+
+en " with check"
+es " con jaque"
+de " , mit Schach"
+
+en "The new queen can take the other queen immediately."
+es "La nueva dama puede capturar a la otra dama de inmediato."
+de "Die neue Dame kann die andere Dame sofort schlagen."
+
+en "The first queen can then capture the second one at once."
+es "La primera dama puede entonces capturar a la segunda en el acto."
+de "Die erste Dame kann dann die zweite auf der Stelle schlagen."
+
+en "The other pawn can queen too, but the new queen simply takes it."
+es "El otro peón también puede coronar, pero la nueva dama simplemente lo captura."
+de "Der andere Bauer kann auch umwandeln, aber die neue Dame schlägt einfach zu."
+
+en "If the other pawn queens as well, the new queen can take it."
+es "Si el otro peón también corona, la nueva dama puede capturarlo."
+de "Wandelt der andere Bauer ebenfalls um, kann die neue Dame ihn schlagen."
+
+en "the king can no longer catch the pawn on {p} if it runs straight to promotion."
+es "el rey ya no puede alcanzar el peón de {p} si corre directo a la promoción."
+de "der König kann den Bauern auf {p} nicht mehr einholen, wenn der direkt zur Umwandlung läuft."
+
+en "the pawn on {p} is now out of the king’s reach if it runs."
+es "el peón de {p} queda ahora fuera del alcance del rey si corre."
+de "der Bauer auf {p} ist jetzt außer Reichweite des Königs, wenn er läuft."
+
+en "after this, the pawn on {p} gets through before the king can stop it."
+es "después de esto, el peón de {p} pasa antes de que el rey pueda detenerlo."
+de "danach kommt der Bauer auf {p} durch, bevor der König ihn aufhalten kann."
+
+en "the king had to stay close to the pawn on {p}, which can now run through to promotion."
+es "el rey tenía que quedarse cerca del peón de {p}, que ahora puede correr hasta la promoción."
+de "der König musste in der Nähe des Bauern auf {p} bleiben, der jetzt zur Umwandlung durchlaufen kann."
+
+en "after {san}, the opposing king takes the opposition. The kings face each other on {a} and {b}."
+es "tras {san}, el rey rival toma la oposición. Los reyes se enfrentan en {a} y {b}."
+de "nach {san} nimmt der gegnerische König die Opposition. Die Könige stehen sich auf {a} und {b} gegenüber."
+
+en "this gives {o} the opposition: after {san} the kings face each other on {a} and {b}."
+es "esto le da la oposición {o:a}: tras {san} los reyes se enfrentan en {a} y {b}."
+de "das gibt {o:dat} die Opposition: Nach {san} stehen sich die Könige auf {a} und {b} gegenüber."
+
+en "{san} takes the opposition, with the kings on {a} and {b}."
+es "{san} toma la oposición, con los reyes en {a} y {b}."
+de "{san} nimmt die Opposition, die Könige stehen dann auf {a} und {b}."
+
+en "{o} can take the opposition with {san}, which leaves the kings on {a} and {b}."
+es "{o} {o:puedes|puede} tomar la oposición con {san}, lo que deja los reyes en {a} y {b}."
+de "{o} {o:kannst|kann} mit {san} die Opposition nehmen, dann stehen die Könige auf {a} und {b}."
+
+en "{a} forks the king and the {t}."
+es "{a} hace un ataque doble al rey y {t:al}."
+de "{a} gabelt den König und {t:den}."
+
+en "{a} is a fork: it hits the king and the {t}."
+es "{a} es un ataque doble: golpea al rey y {t:al}."
+de "{a} ist eine Gabel: Der Zug trifft den König und {t:den}."
+
+en "the danger is {a}, a fork of the king and the {t}."
+es "el peligro es {a}, un ataque doble al rey y {t:al}."
+de "die Gefahr ist {a}, eine Gabel gegen den König und {t:den}."
+
+en "a knight fork decides it: {a} attacks the king and the {t} together."
+es "un ataque doble de caballo lo decide: {a} ataca a la vez al rey y {t:al}."
+de "eine Springergabel entscheidet: {a} greift den König und {t:den} zugleich an."
+
+en "in this line, {line} ends in checkmate."
+es "en esta variante, {line} termina en jaque mate."
+de "in dieser Variante endet {line} mit Schachmatt."
+
+en "one way it can end is {line}, which is checkmate."
+es "una forma en que puede acabar es {line}, que es jaque mate."
+de "eine Möglichkeit, wie es enden kann, ist {line}, und das ist schachmatt."
+
+en "the line {line} finishes in checkmate."
+es "la variante {line} acaba en jaque mate."
+de "die Variante {line} endet mit Schachmatt."
+
+en "play it out: {line} is checkmate."
+es "juégala hasta el final: {line} es jaque mate."
+de "spiel es aus: {line} ist schachmatt."
+
+en "in this line, {line} costs {m} {n} points of material."
+es "en esta variante, {line} {m:te|le} cuesta {m:a} {n} {n:punto|puntos} de material."
+de "in dieser Variante kostet {line} {m:acc} {n} {n:Punkt|Punkte} Material."
+
+en "after {line}, {m} {m:have|has} given up {n} points of material."
+es "tras {line}, {m} {m:has|ha} cedido {n} {n:punto|puntos} de material."
+de "nach {line} {m:hast|hat} {m} {n} {n:Punkt|Punkte} Material abgegeben."
+
+en "the line {line} wins {n} points of material for {o}."
+es "la variante {line} gana {n} {n:punto|puntos} de material para {o:obj}."
+de "die Variante {line} gewinnt {n} {n:Punkt|Punkte} Material für {o:acc}."
+
+en "one way it goes wrong is {line}, at a cost of {n} points of material."
+es "una forma en que sale mal es {line}, con un coste de {n} {n:punto|puntos} de material."
+de "eine Möglichkeit, wie es schiefgeht, ist {line}, zum Preis von {n} {n:Punkt|Punkten} Material."
+
+en "the {t} is defended by the {g}, but {san} still gains material in the exchange."
+es "{t} tiene la defensa {g:del}, pero {san} gana material igualmente en el cambio."
+de "{t} ist von {g:dem} gedeckt, aber {san} gewinnt im Abtausch trotzdem Material."
+
+en "the {g} protects the {t}, but not well enough: {san} wins material."
+es "{g} protege {t:el}, pero no lo suficiente: {san} gana material."
+de "{g} deckt {t:den}, aber nicht gut genug: {san} gewinnt Material."
+
+en "{san} wins material, even with the {g} defending the {t}."
+es "{san} gana material, incluso con {g:el} defendiendo {t:el}."
+de "{san} gewinnt Material, obwohl {g} {t:den} verteidigt."
+
+en "count the exchange on {v}: {san} comes out ahead, although the {g} defends the {t}."
+es "cuenta el cambio en {v}: {san} sale ganando, aunque {g} defiende {t:el}."
+de "rechne den Abtausch auf {v} durch: {san} kommt besser heraus, obwohl {g} {t:den} verteidigt."
+
+en "the {t} can be taken with {san}. The {g} cannot recapture."
+es "{t} se puede capturar con {san}. {g} no puede recapturar."
+de "{t} kann mit {san} geschlagen werden. {g} kann nicht zurückschlagen."
+
+en "the {g} looks like a defender of the {t}, but it cannot take back after {san}."
+es "{g} parece defender {t:el}, pero no puede recapturar después de {san}."
+de "{g} sieht wie ein Verteidiger {t:des} aus, kann aber nach {san} nicht zurückschlagen."
+
+en "{san} takes the {t}, and the {g} is not able to recapture."
+es "{san} captura {t:el}, y {g} no puede recapturar."
+de "{san} schlägt {t:den}, und {g} kann nicht zurückschlagen."
+
+en "the {t} only seems to be protected: after {san} the {g} cannot take back."
+es "{t} solo parece tener protección: tras {san}, {g} no puede recapturar."
+de "{t} wirkt nur gedeckt: Nach {san} kann {g} nicht zurückschlagen."
+
+en "the {t} is undefended and {san} takes it."
+es "{t} no tiene defensa y {san} {t:lo|la} captura."
+de "{t} ist ungedeckt, und {san} schlägt zu."
+
+en "nothing defends the {t}, so {san} simply takes it."
+es "nada defiende {t:el}, así que {san} simplemente {t:lo|la} captura."
+de "nichts verteidigt {t:den}, also schlägt {san} einfach zu."
+
+en "the {t} has no defender, and {san} picks it up."
+es "{t} no tiene defensor, y {san} se {t:lo|la} lleva."
+de "{t} hat keinen Verteidiger, und {san} sammelt {t:ihn|sie} ein."
+
+en "{san} takes the {t} for free, because nothing protects it."
+es "{san} captura {t:el} gratis, porque nada {t:lo|la} protege."
+de "{san} schlägt {t:den} umsonst, weil nichts {t:ihn|sie} schützt."
+
+en "the {t} stands without a defender: {san} takes it."
+es "{t} está sin defensor: {san} {t:lo|la} captura."
+de "{t} steht ohne Verteidiger da: {san} schlägt zu."
+
+en "it avoids stalemate by leaving {san} available."
+es "evita el ahogado al dejar disponible {san}."
+de "der Zug vermeidet das Patt, weil {san} möglich bleibt."
+
+en "it keeps the game alive: {san} is still a legal move."
+es "mantiene viva la partida: {san} sigue siendo una jugada legal."
+de "der Zug hält die Partie am Leben: {san} ist weiterhin legal."
+
+en "{o} still {o:have|has} {san} there, so it is not stalemate."
+es "{o} todavía {o:tienes|tiene} {san} ahí, así que no es ahogado."
+de "{o} {o:hast|hat} dort noch {san}, also ist es nicht patt."
+
+en "it leaves {o} the move {san}, so there is no stalemate."
+es "le deja {o:a} la jugada {san}, así que no hay ahogado."
+de "der Zug lässt {o:dat} {san}, also gibt es kein Patt."
+
+en "it prevents {san} and keeps the {t} safe from that capture."
+es "impide {san} y mantiene {t:el} a salvo de esa captura."
+de "der Zug verhindert {san} und bewahrt {t:den} vor diesem Schlagen."
+
+en "it rules out {san}, so the {t} stays safe from that capture."
+es "descarta {san}, así que {t} queda a salvo de esa captura."
+de "der Zug schließt {san} aus, also bleibt {t} vor diesem Schlagen sicher."
+
+en "after it, {san} is not possible, and the {t} survives."
+es "después, {san} no es posible, y {t} sobrevive."
+de "danach ist {san} nicht möglich, und {t} überlebt."
+
+en "the {t} is safer there, because {san} is no longer possible."
+es "{t} está más a salvo ahí, porque {san} ya no es posible."
+de "{t} steht dort sicherer, denn {san} ist nicht mehr möglich."
+
+en "it prevents the check {san}."
+es "impide el jaque {san}."
+de "der Zug verhindert das Schach {san}."
+
+en "it does not allow the check {san}."
+es "no permite el jaque {san}."
+de "der Zug lässt das Schach {san} nicht zu."
+
+en "after it, {o} {o:do|does} not have the check {san}."
+es "después, {o} no {o:tienes|tiene} el jaque {san}."
+de "danach {o:hast|hat} {o} das Schach {san} nicht."
+
+en "it takes away the check {san}."
+es "elimina el jaque {san}."
+de "der Zug nimmt das Schach {san} weg."
+
+en "it blocks the rook’s entry on {to}."
+es "impide que la torre entre en {to}."
+de "der Zug verhindert das Eindringen des Turms auf {to}."
+
+en "it keeps the rook out of {to}."
+es "mantiene la torre fuera de {to}."
+de "der Zug hält den Turm von {to} fern."
+
+en "it closes the way to {to} for the rook."
+es "cierra a la torre el camino hacia {to}."
+de "der Zug verschließt dem Turm den Weg nach {to}."
+
+en "after it, the rook does not get in on {to}."
+es "después, la torre no entra en {to}."
+de "danach kommt der Turm auf {to} nicht hinein."
+
+en "now {a} would allow {b}, taking the {t}."
+es "ahora {a} permitiría {b}, que captura {t:el}."
+de "jetzt würde {a} den Zug {b} erlauben, der {t:den} schlägt."
+
+en "there, {a} runs into {b}, which takes the {t}."
+es "ahí, {a} choca con {b}, que captura {t:el}."
+de "dort läuft {a} in {b}, und {t} fällt."
+
+en "it has an answer to {a}: {b} takes the {t}."
+es "tiene respuesta para {a}: {b} captura {t:el}."
+de "der Zug hat eine Antwort auf {a}: {b} schlägt {t:den}."
+
+en "after it, {a} fails to {b}, which takes the {t}."
+es "después, {a} falla por {b}, que captura {t:el}."
+de "danach scheitert {a} an {b}, denn das schlägt {t:den}."
+
+en "in the line {line}, the {t} stays on the board. The played line allows {x}."
+es "en la variante {line}, {t} sigue en el tablero. La variante jugada permite {x}."
+de "in der Variante {line} bleibt {t} auf dem Brett. Die gespielte Variante erlaubt {x}."
+
+en "the {t} survives the line {line}, while the move played allows {x}."
+es "{t} sobrevive a la variante {line}, mientras que la jugada hecha permite {x}."
+de "{t} überlebt die Variante {line}, während der gespielte Zug {x} erlaubt."
+
+en "it keeps the {t}: compare {line} with the game, where {x} can follow."
+es "conserva {t:el}: compara {line} con la partida, donde puede seguir {x}."
+de "der Zug behält {t:den}: Vergleiche {line} mit der Partie, wo {x} folgen kann."
+
+en "the {t} is still there after {line}. The move played allows {x}."
+es "{t} sigue ahí después de {line}. La jugada hecha permite {x}."
+de "{t} ist nach {line} noch da. Der gespielte Zug erlaubt {x}."
+
+en "none"
+es "ninguna"
+de "kein einziges Feld"
+
+en "one square"
+es "una casilla"
+de "ein Feld"
+
+en "the {a} no longer protects the {b} on {0}, so {san} is possible."
+es "{a} ya no protege {b:el} de {0}, así que es posible {san}."
+de "{a} deckt {b:den} auf {0} nicht mehr, also ist {san} möglich."
+
+en "the {a} was guarding the {b} on {0}. After it leaves {1}, {san} is possible."
+es "{a} protegía {b:el} de {0}. Al dejar {1}, es posible {san}."
+de "{a} deckte {b:den} auf {0}. Nach dem Wegzug von {1} ist {san} möglich."
+
+en "leaving {1} takes a defender away from the {b} on {0}, which allows {san}."
+es "dejar {1} le quita un defensor {b:al} de {0}, lo que permite {san}."
+de "der Wegzug von {1} nimmt {b:dem} auf {0} einen Verteidiger, und das erlaubt {san}."
+
+en "the {b} on {0} had the {a} as a defender. With the {a} away from {1}, {san} takes it."
+es "{b} de {0} contaba con la defensa {a:del}. Sin ella desde {1}, {san} gana la pieza."
+de "{b} auf {0} war von {a:dem} gedeckt. Steht auf {1} niemand mehr, schlägt {san} zu."
+
+en "the {a} leaves {0}, the square in front of the passed pawn on {1}."
+es "{a} deja {0}, la casilla delante del peón pasado de {1}."
+de "{a} verlässt {0}, das Feld vor dem Freibauern auf {1}."
+
+en "the {a} was blocking the passed pawn on {1}. Now the pawn can move to {0}."
+es "{a} bloqueaba el peón pasado de {1}. Ahora el peón puede avanzar a {0}."
+de "{a} blockierte den Freibauern auf {1}. Jetzt kann der Bauer nach {0} ziehen."
+
+en "moving the {a} off {0} lets the passed pawn on {1} advance."
+es "quitar {a:el} de {0} deja avanzar el peón pasado de {1}."
+de "der Wegzug {a:des} von {0} lässt den Freibauern auf {1} vorrücken."
+
+en "with the {a} gone from {0}, nothing stands in front of the passed pawn on {1}."
+es "sin {a:el} en {0}, no queda nada delante del peón pasado de {1}."
+de "ohne {a:den} auf {0} steht nichts mehr vor dem Freibauern auf {1}."
+
+en "the bishop takes the {a} on {0} and can be taken back, which costs {m} the bishop pair."
+es "el alfil captura {a:el} de {0} y puede ser recapturado, lo que {m:te|le} cuesta {m:a} la pareja de alfiles."
+de "der Läufer schlägt {a:den} auf {0} und kann zurückgeschlagen werden, was {m:acc} das Läuferpaar kostet."
+
+en "after a recapture on {0}, {m} {m:have|has} only the bishop on {1} left."
+es "tras una recaptura en {0}, {m:a} solo {m:te|le} queda el alfil de {1}."
+de "nach dem Zurückschlagen auf {0} {m:hast|hat} {m} nur noch den Läufer auf {1}."
+
+en "this gives up the bishop pair for the {a} on {0}."
+es "esto entrega la pareja de alfiles por {a:el} de {0}."
+de "das gibt das Läuferpaar für {a:den} auf {0} her."
+
+en "trading the bishop for the {a} on {0} leaves the bishop on {1} without its partner."
+es "cambiar el alfil por {a:el} de {0} deja sin compañero al alfil de {1}."
+de "der Tausch des Läufers gegen {a:den} auf {0} lässt den Läufer auf {1} ohne Partner zurück."
+
+en "after the pawn leaves {0}, no pawn can guard {1} and {2} any more, close to the king on {3}."
+es "después de que el peón deje {0}, ningún peón puede proteger ya {1} y {2}, cerca del rey de {3}."
+de "nachdem der Bauer {0} verlassen hat, kann kein Bauer mehr {1} und {2} decken, nahe beim König auf {3}."
+
+en "the pawn move weakens {1} and {2}, two squares near the king on {3}."
+es "la jugada de peón debilita {1} y {2}, dos casillas cerca del rey de {3}."
+de "der Bauernzug schwächt {1} und {2}, zwei Felder nahe beim König auf {3}."
+
+en "{1} and {2} lose their last pawn guard, and the king on {3} stands close to them."
+es "{1} y {2} pierden su última protección de peón, y el rey de {3} está cerca de ellas."
+de "{1} und {2} verlieren ihre letzte Bauerndeckung, und der König auf {3} steht dicht dabei."
+
+en "with the pawn gone from {0}, the squares {1} and {2} near the king on {3} are out of reach for every pawn."
+es "sin el peón en {0}, las casillas {1} y {2}, cerca del rey de {3}, quedan fuera del alcance de cualquier peón."
+de "ohne den Bauern auf {0} sind die Felder {1} und {2} nahe beim König auf {3} für jeden Bauern außer Reichweite."
+
+en "after the pawn leaves {0}, no pawn can guard {1} any more, close to the king on {2}."
+es "después de que el peón deje {0}, ningún peón puede proteger ya {1}, cerca del rey de {2}."
+de "nachdem der Bauer {0} verlassen hat, kann kein Bauer mehr {1} decken, nahe beim König auf {2}."
+
+en "the pawn move weakens {1}, a square near the king on {2}."
+es "la jugada de peón debilita {1}, una casilla cerca del rey de {2}."
+de "der Bauernzug schwächt {1}, ein Feld nahe beim König auf {2}."
+
+en "{1} loses its last pawn guard, and the king on {2} stands close to it."
+es "{1} pierde su última protección de peón, y el rey de {2} está cerca."
+de "{1} verliert seine letzte Bauerndeckung, und der König auf {2} steht dicht dabei."
+
+en "with the pawn gone from {0}, the square {1} near the king on {2} is out of reach for every pawn."
+es "sin el peón en {0}, la casilla {1}, cerca del rey de {2}, queda fuera del alcance de cualquier peón."
+de "ohne den Bauern auf {0} ist das Feld {1} nahe beim König auf {2} für jeden Bauern außer Reichweite."
+
+en "after the pawn leaves {0}, no pawn can guard {1} any more."
+es "después de que el peón deje {0}, ningún peón puede proteger ya {1}."
+de "nachdem der Bauer {0} verlassen hat, kann kein Bauer mehr {1} decken."
+
+en "the pawn move leaves a hole on {1}, a square no pawn can cover now."
+es "la jugada de peón deja un agujero en {1}, una casilla que ningún peón puede cubrir ya."
+de "der Bauernzug hinterlässt ein Loch auf {1}, einem Feld, das jetzt kein Bauer mehr decken kann."
+
+en "{1} loses its last pawn guard, so an enemy piece there could not be chased away by a pawn."
+es "{1} pierde su última protección de peón, así que ningún peón podría echar de ahí a una pieza rival."
+de "{1} verliert seine letzte Bauerndeckung, also könnte kein Bauer eine gegnerische Figur von dort vertreiben."
+
+en "with the pawn on {2}, the square {1} is out of reach for every pawn on that side."
+es "con el peón en {2}, la casilla {1} queda fuera del alcance de cualquier peón de ese bando."
+de "mit dem Bauern auf {2} ist das Feld {1} für jeden Bauern dieser Seite außer Reichweite."
+
+en "the {a} on {0} stands in the way of the bishop on {1}, which goes from {b} to {c}."
+es "{a} de {0} le corta el paso al alfil de {1}, que pasa de {b} a {c}."
+de "{a} auf {0} steht dem Läufer auf {1} im Weg, der statt {b:2} nur noch {c} hat."
+
+en "with the {a} on {0}, the bishop on {1} reaches {c}, down from {b}."
+es "con {a:el} en {0}, el alfil de {1} alcanza {c}, cuando antes tenía {b}."
+de "mit {a:dem} auf {0} erreicht der Läufer auf {1} noch {c}, vorher waren es {b}."
+
+en "the {a} blocks the diagonal of the bishop on {1}. It had {b} and now has {c}."
+es "{a} bloquea la diagonal del alfil de {1}. Tenía {b} y ahora tiene {c}."
+de "{a} blockiert die Diagonale des Läufers auf {1}. Er hatte {b} und hat jetzt {c}."
+
+en "the bishop on {1} loses part of its diagonal to the {a} on {0}."
+es "el alfil de {1} pierde parte de su diagonal por {a:el} de {0}."
+de "der Läufer auf {1} verliert durch {a:den} auf {0} einen Teil seiner Diagonale."
+
+en "two"
+es "dos"
+de "zwei"
+
+en "three"
+es "tres"
+de "drei"
+
+en "four"
+es "cuatro"
+de "vier"
+
+en "the {a} goes from {0} to {1} while {b} minor pieces still wait on their first squares."
+es "{a} va de {0} a {1} mientras {b} piezas menores siguen en sus casillas iniciales."
+de "{a} geht von {0} nach {1}, während {b} Leichtfiguren noch auf ihren Ausgangsfeldern warten."
+
+en "this spends a move on the {a}, with {b} minor pieces still at home."
+es "esto gasta una jugada en {a:el}, con {b} piezas menores aún en casa."
+de "das kostet einen Zug für {a:den}, während {b} Leichtfiguren noch unentwickelt sind."
+
+en "{b} minor pieces are still at home, and this turn goes to the {a}."
+es "{b} piezas menores siguen en casa, y este turno es para {a:el}."
+de "{b} Leichtfiguren sind noch unentwickelt, und dieser Zug gehört {a:dem}."
+
+en "the {a} moves to {1}, and {b} minor pieces have yet to join the game."
+es "{a} va a {1}, y {b} piezas menores aún no han entrado en juego."
+de "{a} zieht nach {1}, und {b} Leichtfiguren sind noch nicht im Spiel."
+
+en "the knight goes to the edge on {0} and gives up its hold on {1} and {2}."
+es "el caballo va al borde en {0} y deja de controlar {1} y {2}."
+de "der Springer geht auf {0} an den Rand und gibt den Zugriff auf {1} und {2} auf."
+
+en "from the edge on {0} the knight no longer covers {1} and {2}."
+es "desde el borde en {0} el caballo ya no controla {1} y {2}."
+de "vom Rand auf {0} deckt der Springer {1} und {2} nicht mehr."
+
+en "the knight leaves {3} for the side of the board, and {1} and {2} lose its cover."
+es "el caballo deja {3} por el borde del tablero, y {1} y {2} pierden su protección."
+de "der Springer verlässt {3} Richtung Brettrand, und {1} und {2} verlieren seine Deckung."
+
+en "on {0} the knight is far from the centre. It covered {1} and {2} before."
+es "en {0} el caballo está lejos del centro. Antes controlaba {1} y {2}."
+de "auf {0} steht der Springer weit vom Zentrum. Vorher deckte er {1} und {2}."
+
+en "the knight goes to the edge on {0} and gives up its hold on {1}."
+es "el caballo va al borde en {0} y deja de controlar {1}."
+de "der Springer geht auf {0} an den Rand und gibt den Zugriff auf {1} auf."
+
+en "from the edge on {0} the knight no longer covers {1}."
+es "desde el borde en {0} el caballo ya no controla {1}."
+de "vom Rand auf {0} deckt der Springer {1} nicht mehr."
+
+en "the knight leaves {2} for the side of the board, and {1} loses its cover."
+es "el caballo deja {2} por el borde del tablero, y {1} pierde su protección."
+de "der Springer verlässt {2} Richtung Brettrand, und {1} verliert seine Deckung."
+
+en "on {0} the knight is far from the centre. It covered {1} before."
+es "en {0} el caballo está lejos del centro. Antes controlaba {1}."
+de "auf {0} steht der Springer weit vom Zentrum. Vorher deckte er {1}."
+
+en "the {a} on {0} stands between the rooks on {1} and {2}."
+es "{a} de {0} se interpone entre las torres de {1} y {2}."
+de "{a} auf {0} steht zwischen den Türmen auf {1} und {2}."
+
+en "the rooks on {1} and {2} were connected. The {a} on {0} now separates them."
+es "las torres de {1} y {2} estaban conectadas. {a} de {0} ahora las separa."
+de "die Türme auf {1} und {2} waren verbunden. {a} auf {0} trennt sie jetzt."
+
+en "with the {a} on {0}, the rooks on {1} and {2} no longer protect each other."
+es "con {a:el} en {0}, las torres de {1} y {2} ya no se protegen entre sí."
+de "mit {a:dem} auf {0} decken sich die Türme auf {1} und {2} nicht mehr gegenseitig."
+
+en "the {a} goes to {0} and cuts the link between the rooks on {1} and {2}."
+es "{a} va a {0} y corta la conexión entre las torres de {1} y {2}."
+de "{a} geht nach {0} und kappt die Verbindung zwischen den Türmen auf {1} und {2}."
+
+en "the {a} leaves {0} and no longer covers {1} and {2}."
+es "{a} deja {0} y ya no controla {1} y {2}."
+de "{a} verlässt {0} und deckt {1} und {2} nicht mehr."
+
+en "from {3} the {a} does less: {1} and {2} are no longer in its reach."
+es "desde {3} {a} hace menos: {1} y {2} ya no están a su alcance."
+de "von {3} aus leistet {a} weniger: {1} und {2} sind nicht mehr in Reichweite."
+
+en "moving the {a} from {0} to {3} gives up its control of {1} and {2}."
+es "llevar {a:el} de {0} a {3} renuncia al control de {1} y {2}."
+de "der Weg {a:des} von {0} nach {3} gibt die Kontrolle über {1} und {2} auf."
+
+en "on {0} the {a} covered {1} and {2}. From {3} it does not."
+es "en {0} {a} controlaba {1} y {2}. Desde {3} no."
+de "auf {0} deckte {a} {1} und {2}. Von {3} aus nicht."
+
+en "this allows {san}, which attacks the {a} on {0}."
+es "esto permite {san}, que ataca {a:el} de {0}."
+de "das erlaubt {san} mit Angriff auf {a:den} auf {0}."
+
+en "the answer {san} hits the {a} on {0}."
+es "la respuesta {san} golpea {a:el} de {0}."
+de "die Antwort {san} trifft {a:den} auf {0}."
+
+en "{o} can reply {san} and attack the {a} on {0}."
+es "{o} {o:puedes|puede} responder {san} y atacar {a:el} de {0}."
+de "{o} {o:kannst|kann} mit {san} antworten und {a:den} auf {0} angreifen."
+
+en "after {san} the {a} on {0} is under attack."
+es "tras {san}, {a} de {0} queda bajo ataque."
+de "nach {san} ist {a} auf {0} angegriffen."
+
+en "this allows {san}, which pins the {a} on {0} to the king."
+es "esto permite {san}, que clava {a:el} de {0} contra el rey."
+de "das erlaubt {san} und fesselt {a:den} auf {0} an den König."
+
+en "the answer {san} pins the {a} on {0}, with the king behind it."
+es "la respuesta {san} clava {a:el} de {0}, con el rey detrás."
+de "die Antwort {san} fesselt {a:den} auf {0}, dahinter steht der König."
+
+en "{o} can reply {san}, and the {a} on {0} is pinned to the king."
+es "{o} {o:puedes|puede} responder {san}, y {a} de {0} queda {a:clavado|clavada} contra el rey."
+de "{o} {o:kannst|kann} mit {san} antworten, und {a} auf {0} ist an den König gefesselt."
+
+en "after {san} the {a} on {0} cannot leave its line, because of the king behind it."
+es "tras {san}, {a} de {0} no puede salir de su línea, porque detrás está el rey."
+de "nach {san} kann {a} auf {0} die Linie nicht verlassen, weil der König dahinter steht."
+
+en "the {a} no longer guards {0}, and {san} makes use of it."
+es "{a} ya no protege {0}, y {san} lo aprovecha."
+de "{a} deckt {0} nicht mehr, und {san} nutzt das aus."
+
+en "on {1} the {a} kept {0} covered. Now {san} is possible."
+es "en {1} {a} mantenía {0} bajo control. Ahora es posible {san}."
+de "auf {1} hielt {a} {0} gedeckt. Jetzt ist {san} möglich."
+
+en "with the {a} gone from {1}, the square {0} is open for {san}."
+es "sin {a:el} en {1}, la casilla {0} queda abierta para {san}."
+de "ohne {a:den} auf {1} ist das Feld {0} offen für {san}."
+
+en "leaving {1} gives up control of {0}, which allows {san}."
+es "dejar {1} renuncia al control de {0}, lo que permite {san}."
+de "der Wegzug von {1} gibt die Kontrolle über {0} auf, und das erlaubt {san}."
+
+en "the king reaches {0}, next to the passed pawn on {1}."
+es "el rey llega a {0}, junto al peón pasado de {1}."
+de "der König erreicht {0}, neben dem Freibauern auf {1}."
+
+en "the king joins the passed pawn on {1} and can walk along with it."
+es "el rey se une al peón pasado de {1} y puede acompañarlo."
+de "der König gesellt sich zum Freibauern auf {1} und kann ihn begleiten."
+
+en "from {0} the king supports the passed pawn on {1}."
+es "desde {0} el rey apoya el peón pasado de {1}."
+de "von {0} aus unterstützt der König den Freibauern auf {1}."
+
+en "the passed pawn on {1} now has the king on {0} at its side."
+es "el peón pasado de {1} tiene ahora a su lado al rey de {0}."
+de "der Freibauer auf {1} hat jetzt den König auf {0} an seiner Seite."
+
+en "the king walks from {0} to {1}, closer to the centre. Without queens on the board it can take part."
+es "el rey va de {0} a {1}, más cerca del centro. Sin damas en el tablero puede participar."
+de "der König geht von {0} nach {1}, näher ans Zentrum. Ohne Damen auf dem Brett kann er mitspielen."
+
+en "with the queens gone the king becomes a piece to use, and {1} brings it nearer to the centre."
+es "sin las damas, el rey se convierte en una pieza útil, y {1} lo acerca al centro."
+de "ohne die Damen wird der König zur Spielfigur, und {1} bringt ihn näher ans Zentrum."
+
+en "the king heads for the centre by way of {1}."
+es "el rey se dirige al centro pasando por {1}."
+de "der König steuert über {1} das Zentrum an."
+
+en "the king leaves {0} for {1} and gets closer to the middle of the board."
+es "el rey deja {0} por {1} y se acerca al centro del tablero."
+de "der König verlässt {0} Richtung {1} und kommt der Brettmitte näher."
+
+en "the {a} takes the bishop on {0}. {M} {m:keep|keeps} both bishops and {o} {o:have|has} only one left."
+es "{a} captura el alfil de {0}. {m} {m:conservas|conserva} los dos alfiles y {o:a} solo {o:te|le} queda uno."
+de "{a} schlägt den Läufer auf {0}. {m} {m:behältst|behält} beide Läufer, und {o} {o:hast|hat} nur noch einen."
+
+en "with the bishop on {0} gone, only {m} still {m:have|has} the bishop pair."
+es "sin el alfil de {0}, solo {m} {m:conservas|conserva} la pareja de alfiles."
+de "ohne den Läufer auf {0} {m:hast|hat} nur noch {m} das Läuferpaar."
+
+en "the {a} removes the bishop on {0}, so the bishop pair now belongs to {m} alone."
+es "{a} elimina el alfil de {0}, así que solo {m} {m:tienes|tiene} ahora la pareja de alfiles."
+de "{a} beseitigt den Läufer auf {0}, also {m:hast|hat} jetzt {m} allein das Läuferpaar."
+
+en "taking the bishop on {0} leaves {m} with two bishops against one."
+es "capturar el alfil de {0} {m:te|le} deja {m:a} dos alfiles contra uno."
+de "das Schlagen des Läufers auf {0} lässt {m:dat} zwei Läufer gegen einen."
+
+en "the {a} takes the bishop on {0} and breaks up {op} bishop pair."
+es "{a} captura el alfil de {0} y deshace {op:la pareja} de alfiles."
+de "{a} schlägt den Läufer auf {0} und sprengt {op:das Läuferpaar}."
+
+en "with the bishop on {0} gone, {o} no longer {o:have|has} the bishop pair."
+es "sin el alfil de {0}, {o} ya no {o:tienes|tiene} la pareja de alfiles."
+de "ohne den Läufer auf {0} {o:hast|hat} {o} das Läuferpaar nicht mehr."
+
+en "the {a} captures on {0}, which leaves {o} with a single bishop."
+es "{a} captura en {0}, lo que {o:te|le} deja {o:a} un solo alfil."
+de "{a} schlägt auf {0} und lässt {o:dat} nur einen Läufer."
+
+en "taking the bishop on {0} ends {op} bishop pair."
+es "capturar el alfil de {0} acaba con {op:la pareja} de alfiles."
+de "das Schlagen des Läufers auf {0} beendet {op:das Läuferpaar}."
+
+en "after the capture on {0} the bishops on {1} and {2} are the only minor pieces left, and they run on opposite colours."
+es "tras la captura en {0}, los alfiles de {1} y {2} son las únicas piezas menores que quedan, y van por colores distintos."
+de "nach dem Schlagen auf {0} sind die Läufer auf {1} und {2} die einzigen verbliebenen Leichtfiguren, und sie laufen auf verschiedenen Farben."
+
+en "the capture on {0} leaves bishops of opposite colours on {1} and {2}. Neither can ever challenge the other."
+es "la captura en {0} deja alfiles de distinto color en {1} y {2}. Ninguno podrá desafiar nunca al otro."
+de "das Schlagen auf {0} lässt ungleichfarbige Läufer auf {1} und {2} übrig. Keiner kann den anderen je angreifen."
+
+en "the {a} captures on {0}. Each side keeps one bishop, on {1} and {2}, and they never meet on the same colour."
+es "{a} captura en {0}. Cada bando conserva un alfil, en {1} y {2}, y nunca coinciden en el mismo color."
+de "{a} schlägt auf {0}. Jede Seite behält einen Läufer, auf {1} und {2}, und sie treffen sich nie auf derselben Farbe."
+
+en "with the exchange on {0} done, the bishop on {1} and the bishop on {2} cover squares of different colours."
+es "hecho el cambio en {0}, el alfil de {1} y el alfil de {2} controlan casillas de distinto color."
+de "nach dem Abtausch auf {0} decken der Läufer auf {1} und der Läufer auf {2} Felder verschiedener Farbe."
+
+en "pawn ending"
+es "final de peones"
+de "Bauernendspiel"
+
+en "kings and pawns"
+es "reyes y peones"
+de "Könige und Bauern"
+
+en "rook ending"
+es "final de torres"
+de "Turmendspiel"
+
+en "kings, rooks and pawns"
+es "reyes, torres y peones"
+de "Könige, Türme und Bauern"
+
+en "queen ending"
+es "final de damas"
+de "Damenendspiel"
+
+en "kings, queens and pawns"
+es "reyes, damas y peones"
+de "Könige, Damen und Bauern"
+
+en "knight ending"
+es "final de caballos"
+de "Springerendspiel"
+
+en "kings, knights and pawns"
+es "reyes, caballos y peones"
+de "Könige, Springer und Bauern"
+
+en "the {a} takes the {b} on {0}, and the game is now a {c}."
+es "{a} captura {b:el} de {0}, y la partida es ahora un {c}."
+de "{a} schlägt {b:den} auf {0}, und die Partie ist jetzt ein {c}."
+
+en "the capture on {0} leads into a {c}, with only {d} left."
+es "la captura en {0} lleva a un {c}, donde solo quedan {d}."
+de "das Schlagen auf {0} führt in ein {c}, es bleiben nur {d}."
+
+en "after the {a} takes on {0}, only {d} remain: a {c}."
+es "después de que {a} capture en {0}, solo quedan {d}: un {c}."
+de "nachdem {a} auf {0} geschlagen hat, bleiben nur {d}: ein {c}."
+
+en "taking the {b} on {0} simplifies to a {c}."
+es "capturar {b:el} de {0} simplifica a un {c}."
+de "das Schlagen {b:des} auf {0} vereinfacht zu einem {c}."
+
+en "the {a} takes the queen on {0}, and there are no queens left on the board."
+es "{a} captura la dama de {0}, y ya no quedan damas en el tablero."
+de "{a} schlägt die Dame auf {0}, und es sind keine Damen mehr auf dem Brett."
+
+en "with the capture on {0} both queens are gone."
+es "con la captura en {0} desaparecen las dos damas."
+de "mit dem Schlagen auf {0} sind beide Damen weg."
+
+en "the {a} captures the last queen on {0}. The game goes on without queens."
+es "{a} captura la última dama en {0}. La partida sigue sin damas."
+de "{a} schlägt die letzte Dame auf {0}. Die Partie geht ohne Damen weiter."
+
+en "taking on {0} leaves both sides without a queen."
+es "capturar en {0} deja a ambos bandos sin dama."
+de "das Schlagen auf {0} lässt beide Seiten ohne Dame."
+
+en "the queen from {1} takes the queen on {0}. After a recapture the game goes on without queens."
+es "la dama de {1} captura la dama de {0}. Tras una recaptura la partida sigue sin damas."
+de "die Dame von {1} schlägt die Dame auf {0}. Nach dem Zurückschlagen geht die Partie ohne Damen weiter."
+
+en "this trades the queens on {0}."
+es "esto cambia las damas en {0}."
+de "das tauscht die Damen auf {0}."
+
+en "the queens come off with the exchange on {0}."
+es "las damas desaparecen con el cambio en {0}."
+de "die Damen verschwinden mit dem Abtausch auf {0}."
+
+en "the queen takes on {0} and can be recaptured, which leaves no queens on the board."
+es "la dama captura en {0} y puede ser recapturada, lo que no deja damas en el tablero."
+de "die Dame schlägt auf {0} und kann zurückgeschlagen werden, dann bleibt keine Dame auf dem Brett."
+
+en "{m} {m:are|is} {c} of material ahead and {m:offer|offers} to trade the {a} for the {b} on {0}. Fewer pieces make the lead count for more."
+es "{m} {m:tienes|tiene} {c} de ventaja material y {m:ofreces|ofrece} cambiar {a:el} por {b:el} de {0}. Con menos piezas, la ventaja cuenta más."
+de "{m} {m:liegst|liegt} im Material mit {c:2} vorn und {m:bietest|bietet} an, {a:den} gegen {b:den} auf {0} zu tauschen. Mit weniger Figuren zählt der Vorsprung mehr."
+
+en "the {a} takes the {b} on {0}. An even trade suits the side that is {c} of material ahead."
+es "{a} captura {b:el} de {0}. Un cambio igualado conviene al bando que tiene {c} de ventaja material."
+de "{a} schlägt {b:den} auf {0}. Ein gleicher Abtausch passt der Seite, die im Material mit {c:2} vorn liegt."
+
+en "trading the {a} for the {b} on {0} simplifies while {m} {m:are|is} {c} of material ahead."
+es "cambiar {a:el} por {b:el} de {0} simplifica mientras {m} {m:tienes|tiene} {c} de ventaja material."
+de "der Tausch {a:des} gegen {b:den} auf {0} vereinfacht, während {m} im Material mit {c:2} vorn {m:liegst|liegt}."
+
+en "with a lead of {c}, {m} {m:exchange|exchanges} the {a} for the {b} on {0} and {m:keep|keeps} the lead with fewer pieces left."
+es "con una ventaja de {c}, {m} {m:cambias|cambia} {a:el} por {b:el} de {0} y {m:conservas|conserva} la ventaja con menos piezas."
+de "mit einem Vorsprung von {c:2} {m:tauschst|tauscht} {m} {a:den} gegen {b:den} auf {0} und {m:behältst|behält} den Vorsprung bei weniger Figuren."
+
+en "the {a} takes the pawn on {0}, which was part of the cover of the king on {1}."
+es "{a} captura el peón de {0}, que formaba parte de la protección del rey de {1}."
+de "{a} schlägt den Bauern auf {0}, der zur Deckung des Königs auf {1} gehörte."
+
+en "with the pawn on {0} gone, the king on {1} has one pawn less in front of it."
+es "sin el peón de {0}, el rey de {1} tiene un peón menos delante."
+de "ohne den Bauern auf {0} hat der König auf {1} einen Bauern weniger vor sich."
+
+en "the {a} captures on {0} and opens up the pawn cover of the king on {1}."
+es "{a} captura en {0} y abre la cobertura de peones del rey de {1}."
+de "{a} schlägt auf {0} und reißt die Bauerndeckung des Königs auf {1} auf."
+
+en "taking on {0} removes a pawn that sheltered the king on {1}."
+es "capturar en {0} elimina un peón que protegía al rey de {1}."
+de "das Schlagen auf {0} beseitigt einen Bauern, der den König auf {1} schützte."
+
+en "moving the pawn from {0} opens a diagonal for the bishop on {1}. It now reaches {a}, up from {b}."
+es "mover el peón de {0} abre una diagonal para el alfil de {1}. Ahora alcanza {a}, cuando antes tenía {b}."
+de "der Bauernzug von {0} öffnet dem Läufer auf {1} eine Diagonale. Er erreicht jetzt {a}, vorher waren es {b}."
+
+en "the pawn leaves {0} and lets the bishop on {1} out: {a} instead of {b}."
+es "el peón deja {0} y da salida al alfil de {1}: {a} en lugar de {b}."
+de "der Bauer verlässt {0} und lässt den Läufer auf {1} heraus: {a} statt {b}."
+
+en "the bishop on {1} gets a longer diagonal now that {0} is clear, with {a} to choose from."
+es "el alfil de {1} consigue una diagonal más larga ahora que {0} está libre, con {a} donde elegir."
+de "der Läufer auf {1} bekommt eine längere Diagonale, weil {0} frei ist, mit {a:2} zur Auswahl."
+
+en "with the pawn gone from {0}, the bishop on {1} reaches {a}."
+es "sin el peón en {0}, el alfil de {1} alcanza {a}."
+de "ohne den Bauern auf {0} erreicht der Läufer auf {1} {a}."
+
+en "this gives the king on {0} an escape square on {1}, so the back rank is less of a worry."
+es "esto le da al rey de {0} una casilla de escape en {1}, así que la última fila preocupa menos."
+de "das gibt dem König auf {0} ein Fluchtfeld auf {1}, die Grundreihe ist also weniger ein Problem."
+
+en "the pawn move makes room for the king: {1} is now open to it if a check comes along the back rank."
+es "la jugada de peón le hace sitio al rey: ahora puede ir a {1} si llega un jaque por la última fila."
+de "der Bauernzug macht dem König Platz: {1} steht ihm jetzt offen, falls ein Schach auf der Grundreihe kommt."
+
+en "the king on {0} had no way off the back rank. Now it has {1}."
+es "el rey de {0} no podía salir de la última fila. Ahora tiene {1}."
+de "der König auf {0} kam nicht von der Grundreihe weg. Jetzt hat er {1}."
+
+en "a little air for the king on {0}. It can step up to {1} when it needs to."
+es "un poco de aire para el rey de {0}. Puede subir a {1} cuando lo necesite."
+de "ein wenig Luft für den König auf {0}. Er kann bei Bedarf nach {1} ausweichen."
+
+en "the pawn on {0} marches towards the king on {1}, while the king on {2} stands far from it."
+es "el peón de {0} avanza hacia el rey de {1}, mientras que el rey de {2} está lejos de él."
+de "der Bauer auf {0} marschiert auf den König auf {1} zu, während der König auf {2} weit davon entfernt steht."
+
+en "a pawn storm: the pawn reaches {0} and heads for the king on {1}."
+es "un asalto de peones: el peón llega a {0} y va hacia el rey de {1}."
+de "ein Bauernsturm: Der Bauer erreicht {0} und nimmt Kurs auf den König auf {1}."
+
+en "the pawn advances to {0} against the king on {1}. It is not one of the pawns around the king on {2}."
+es "el peón avanza a {0} contra el rey de {1}. No es uno de los peones que rodean al rey de {2}."
+de "der Bauer rückt nach {0} gegen den König auf {1} vor. Er gehört nicht zu den Bauern um den König auf {2}."
+
+en "the pawn goes to {0} to open lines against the king on {1}."
+es "el peón va a {0} para abrir líneas contra el rey de {1}."
+de "der Bauer geht nach {0}, um Linien gegen den König auf {1} zu öffnen."
+
+en "the pawn on {0} takes the square {1} away from the {a} on {2}."
+es "el peón de {0} le quita la casilla {1} {a:al} de {2}."
+de "der Bauer auf {0} nimmt {a:dem} auf {2} das Feld {1}."
+
+en "with the pawn on {0} covering {1}, the {a} on {2} can no longer settle there."
+es "con el peón de {0} controlando {1}, {a} de {2} ya no puede instalarse ahí."
+de "der Bauer auf {0} deckt {1}, und {a} auf {2} kann sich dort nicht mehr niederlassen."
+
+en "the pawn goes to {0} and keeps the {a} on {2} out of {1}."
+es "el peón va a {0} y mantiene {a:el} de {2} fuera de {1}."
+de "der Bauer geht nach {0} und hält {a:den} auf {2} von {1} fern."
+
+en "{1} was open to the {a} on {2}. The pawn on {0} now guards it."
+es "{1} estaba disponible para {a:el} de {2}. Ahora lo vigila el peón de {0}."
+de "{1} stand {a:dem} auf {2} offen. Der Bauer auf {0} bewacht es jetzt."
+
+en "the pawn gains space on {0}. The pawn on {1} supports it, and it covers {2} and {3}."
+es "el peón gana espacio en {0}. El peón de {1} lo apoya, y controla {2} y {3}."
+de "der Bauer gewinnt auf {0} Raum. Der Bauer auf {1} stützt ihn, und er deckt {2} und {3}."
+
+en "with the pawn on {0}, {m} {m:claim|claims} more room and {m:control|controls} {2} and {3}."
+es "con el peón en {0}, {m} {m:ganas|gana} más espacio y {m:controlas|controla} {2} y {3}."
+de "mit dem Bauern auf {0} {m:gewinnst|gewinnt} {m} mehr Raum und {m:kontrollierst|kontrolliert} {2} und {3}."
+
+en "the pawn pushes on to {0}, backed by the pawn on {1}, and takes space."
+es "el peón sigue hasta {0}, con el apoyo del peón de {1}, y gana espacio."
+de "der Bauer stößt nach {0} vor, gestützt vom Bauern auf {1}, und gewinnt Raum."
+
+en "the pawn advances into the other half on {0}, where it covers {2} and {3}."
+es "el peón avanza a la otra mitad en {0}, donde controla {2} y {3}."
+de "der Bauer rückt auf {0} in die andere Hälfte vor, wo er {2} und {3} deckt."
+
+en "the pawn on {0} backs up the pawn on {1}."
+es "el peón de {0} apoya el peón de {1}."
+de "der Bauer auf {0} stützt den Bauern auf {1}."
+
+en "the pawn on {1} now has a pawn behind it, on {0}."
+es "el peón de {1} tiene ahora un peón detrás, en {0}."
+de "der Bauer auf {1} hat jetzt einen Bauern hinter sich, auf {0}."
+
+en "the pawn goes to {0} to support its neighbour on {1}."
+es "el peón va a {0} para apoyar a su vecino de {1}."
+de "der Bauer geht nach {0}, um seinen Nachbarn auf {1} zu stützen."
+
+en "the pawns on {0} and {1} form a chain, with {0} holding {1}."
+es "los peones de {0} y {1} forman una cadena, en la que {0} sostiene {1}."
+de "die Bauern auf {0} und {1} bilden eine Kette, in der {0} {1} hält."
+
+en "the pawn on {0} covers {2} and supports a later push of the pawn from {1}."
+es "el peón de {0} controla {2} y apoya un avance posterior del peón de {1}."
+de "der Bauer auf {0} deckt {2} und unterstützt einen späteren Vorstoß des Bauern von {1}."
+
+en "with {2} now covered from {0}, the pawn on {1} can think about advancing there."
+es "con {2} ahora bajo control desde {0}, el peón de {1} puede pensar en avanzar ahí."
+de "{2} ist jetzt von {0} aus gedeckt, und der Bauer auf {1} kann an den Vorstoß dorthin denken."
+
+en "the pawn move to {0} gets {2} ready for the pawn on {1}."
+es "la jugada de peón a {0} prepara {2} para el peón de {1}."
+de "der Bauernzug nach {0} bereitet {2} für den Bauern auf {1} vor."
+
+en "the pawn on {0} guards {2}, where the pawn on {1} may want to go next."
+es "el peón de {0} vigila {2}, adonde el peón de {1} quizá quiera ir después."
+de "der Bauer auf {0} bewacht {2}, wohin der Bauer auf {1} als Nächstes gehen könnte."
+
+en "castling brings the king to {2} and connects the rooks on {0} and {1}."
+es "el enroque lleva el rey a {2} y conecta las torres de {0} y {1}."
+de "die Rochade bringt den König nach {2} und verbindet die Türme auf {0} und {1}."
+
+en "after castling, nothing stands between the rooks on {0} and {1}."
+es "después del enroque, no hay nada entre las torres de {0} y {1}."
+de "nach der Rochade steht nichts mehr zwischen den Türmen auf {0} und {1}."
+
+en "the king goes to {2} and the rooks on {0} and {1} now protect each other."
+es "el rey va a {2} y las torres de {0} y {1} ahora se protegen entre sí."
+de "der König geht nach {2}, und die Türme auf {0} und {1} decken sich jetzt gegenseitig."
+
+en "castling links the rooks on {0} and {1} along the back rank."
+es "el enroque une las torres de {0} y {1} en la primera fila."
+de "die Rochade verbindet die Türme auf {0} und {1} auf der Grundreihe."
+
+en "this connects the rooks on {0} and {1}."
+es "esto conecta las torres de {0} y {1}."
+de "das verbindet die Türme auf {0} und {1}."
+
+en "the back rank is clear between {0} and {1}, so the rooks now protect each other."
+es "la primera fila está libre entre {0} y {1}, así que las torres ahora se protegen entre sí."
+de "die Grundreihe ist zwischen {0} und {1} frei, also decken sich die Türme jetzt gegenseitig."
+
+en "with the {a} on {2}, nothing stands between the rooks on {0} and {1}."
+es "con {a:el} en {2}, no hay nada entre las torres de {0} y {1}."
+de "mit {a:dem} auf {2} steht nichts mehr zwischen den Türmen auf {0} und {1}."
+
+en "the {a} move links the rooks on {0} and {1}."
+es "la jugada {a:del} une las torres de {0} y {1}."
+de "der Zug {a:des} verbindet die Türme auf {0} und {1}."
+
+en "the {a} leaves {0} and clears the {b} for castling."
+es "{a} deja {0} y despeja el {b} para el enroque."
+de "{a} verlässt {0} und macht den {b} für die Rochade frei."
+
+en "nothing stands between the king on {1} and the rook on {2} any more, so the {b} is clear for castling."
+es "ya no hay nada entre el rey de {1} y la torre de {2}, así que el {b} está libre para el enroque."
+de "zwischen dem König auf {1} und dem Turm auf {2} steht nichts mehr, der {b} ist also frei für die Rochade."
+
+en "with the {a} off {0}, the squares between the king on {1} and the rook on {2} are free."
+es "sin {a:el} en {0}, las casillas entre el rey de {1} y la torre de {2} están libres."
+de "ohne {a:den} auf {0} sind die Felder zwischen dem König auf {1} und dem Turm auf {2} frei."
+
+en "the {a} was the last piece between the king on {1} and the rook on {2}."
+es "{a} era la última pieza entre el rey de {1} y la torre de {2}."
+de "{a} war die letzte Figur zwischen dem König auf {1} und dem Turm auf {2}."
+
+en "this frees the {a} on {0} from the pin by the {b} on {1}."
+es "esto libera {a:el} de {0} de la clavada {b:del} de {1}."
+de "das befreit {a:den} auf {0} aus der Fesselung durch {b:den} auf {1}."
+
+en "the {a} on {0} is no longer pinned by the {b} on {1}."
+es "{a} de {0} ya no está bajo la clavada {b:del} de {1}."
+de "{a} auf {0} ist nicht mehr durch {b:den} auf {1} gefesselt."
+
+en "the {b} on {1} had the {a} on {0} pinned to the king. That pin is over."
+es "{b} de {1} tenía {a:el} de {0} en una clavada contra el rey. Esa clavada se acabó."
+de "{b} auf {1} fesselte {a:den} auf {0} an den König. Diese Fesselung ist vorbei."
+
+en "the {a} on {0} can move again, because the {b} on {1} no longer pins it to the king."
+es "{a} de {0} puede moverse otra vez, porque {b} de {1} ya no mantiene la clavada contra el rey."
+de "{a} auf {0} kann wieder ziehen, weil {b} auf {1} {a:ihn|sie} nicht mehr an den König fesselt."
+
+en "the {a} on {0} offers a trade with the {b} on {1}."
+es "{a} de {0} ofrece un cambio con {b:el} de {1}."
+de "{a} auf {0} bietet {b:dem} auf {1} den Tausch an."
+
+en "the {a} goes to {0} to face the {b} on {1}. Either side can now trade."
+es "{a} va a {0} para enfrentarse {b:al} de {1}. Cualquiera de los dos bandos puede cambiar ahora."
+de "{a} geht nach {0} und stellt sich {b:dem} auf {1} entgegen. Beide Seiten können jetzt tauschen."
+
+en "from {0} the {a} challenges the {b} on {1} to an exchange."
+es "desde {0} {a} desafía {b:al} de {1} a un cambio."
+de "von {0} aus fordert {a} {b:den} auf {1} zum Abtausch heraus."
+
+en "the {a} on {0} and the {b} on {1} can now take each other, an even trade."
+es "{a} de {0} y {b} de {1} pueden ahora capturarse, un cambio igualado."
+de "{a} auf {0} und {b} auf {1} können sich jetzt gegenseitig schlagen, ein gleicher Tausch."
+
+en "the {a} now protects the {b} on {0}, which the {c} on {1} attacks."
+es "{a} protege ahora {b:el} de {0}, bajo el ataque {c:del} de {1}."
+de "{a} deckt jetzt {b:den} auf {0}, {b:den|die} {c} auf {1} angreift."
+
+en "the {c} on {1} was attacking the {b} on {0}. The {a} on {2} now guards it."
+es "{c} de {1} atacaba {b:el} de {0}. {a} de {2} ahora lo defiende."
+de "{c} auf {1} griff {b:den} auf {0} an. {a} auf {2} deckt {b:ihn|sie} jetzt."
+
+en "from {2} the {a} covers the {b} on {0} against the {c} on {1}."
+es "desde {2} {a} cubre {b:el} de {0} contra {c:el} de {1}."
+de "von {2} aus deckt {a} {b:den} auf {0} gegen {c:den} auf {1}."
+
+en "the {a} comes to the defence of the {b} on {0}, the target of the {c} on {1}."
+es "{a} acude en defensa {b:del} de {0}, el objetivo {c:del} de {1}."
+de "{a} kommt {b:dem} auf {0} zu Hilfe, dem Ziel {c:des} auf {1}."
+
+en "the {a} on {1} gives the {b} on {0} its first defender."
+es "{a} de {1} le da {b:al} de {0} su primer defensor."
+de "{a} auf {1} gibt {b:dem} auf {0} den ersten Verteidiger."
+
+en "nothing guarded the {b} on {0} before. Now the {a} on {1} does."
+es "antes nada protegía {b:el} de {0}. Ahora lo hace {a} de {1}."
+de "vorher deckte nichts {b:den} auf {0}. Jetzt tut es {a} auf {1}."
+
+en "from {1} the {a} looks after the {b} on {0}, which had no defender."
+es "desde {1} {a} cuida {b:el} de {0}, que no tenía defensor."
+de "von {1} aus kümmert sich {a} um {b:den} auf {0}, {b:der|die} keinen Verteidiger hatte."
+
+en "the {b} on {0} was undefended, and the {a} on {1} now covers it."
+es "{b} de {0} no tenía defensa, y {a} de {1} ahora se la da."
+de "{b} auf {0} war ungedeckt, und {a} auf {1} übernimmt jetzt die Deckung."
+
+en "the {a} on {1} adds a defender to the {b} on {0}, now attacked {c} and defended {d}."
+es "{a} de {1} añade un defensor {b:al} de {0}, que ahora tiene este balance de ataques y defensas: {c} y {d}."
+de "{a} auf {1} gibt {b:dem} auf {0} einen weiteren Verteidiger, jetzt {c} angegriffen und {d} gedeckt."
+
+en "with the {a} on {1}, the {b} on {0} is attacked {c} and defended {d}."
+es "con {a:el} en {1}, {b} de {0} tiene este balance: {c} bajo ataque, {d} con defensa."
+de "mit {a:dem} auf {1} ist {b} auf {0} {c} angegriffen und {d} gedeckt."
+
+en "the {b} on {0} is attacked {c}. The {a} on {1} means it is now defended {d}."
+es "{b} de {0} está bajo ataque {c}. Con {a:el} en {1} tiene ahora defensa {d}."
+de "{b} auf {0} ist {c} angegriffen. Durch {a:den} auf {1} ist {b:er|sie} jetzt {d} gedeckt."
+
+en "from {1} the {a} gives the {b} on {0} extra support: attacked {c}, defended {d}."
+es "desde {1} {a} da más apoyo {b:al} de {0}: bajo ataque {c}, con defensa {d}."
+de "von {1} aus gibt {a} {b:dem} auf {0} zusätzlichen Halt: {c} angegriffen, {d} gedeckt."
+
+en "once"
+es "una vez"
+de "einmal"
+
+en "twice"
+es "dos veces"
+de "zweimal"
+
+en "{n} times"
+es "{n} veces"
+de "{n}-mal"
+
+en "the {a} on {1} now attacks the pawn on {0}, which has no defender."
+es "{a} de {1} ataca ahora el peón de {0}, que no tiene defensor."
+de "{a} auf {1} greift jetzt den Bauern auf {0} an, der keinen Verteidiger hat."
+
+en "from {1} the {a} goes after the undefended pawn on {0}."
+es "desde {1} {a} va a por el peón indefenso de {0}."
+de "von {1} aus geht {a} auf den ungedeckten Bauern auf {0} los."
+
+en "the pawn on {0} is undefended, and the {a} on {1} now attacks it."
+es "el peón de {0} está indefenso, y {a} de {1} ahora lo ataca."
+de "der Bauer auf {0} ist ungedeckt, und {a} auf {1} greift ihn jetzt an."
+
+en "the {a} takes aim at the pawn on {0}. Nothing protects it."
+es "{a} apunta al peón de {0}. Nada lo protege."
+de "{a} nimmt den Bauern auf {0} ins Visier. Nichts deckt ihn."
+
+en "the {a} on {1} joins the attack on the pawn on {0}, now attacked {b} and defended {c}."
+es "{a} de {1} se suma al ataque contra el peón de {0}, ahora atacado {b} y defendido {c}."
+de "{a} auf {1} schließt sich dem Angriff auf den Bauern auf {0} an, jetzt {b} angegriffen und {c} gedeckt."
+
+en "with the {a} on {1}, the pawn on {0} is attacked {b} and defended only {c}."
+es "con {a:el} en {1}, el peón de {0} está atacado {b} y defendido solo {c}."
+de "mit {a:dem} auf {1} ist der Bauer auf {0} {b} angegriffen und nur {c} gedeckt."
+
+en "the {a} adds pressure on {0}. The pawn there is attacked {b} and defended {c}."
+es "{a} aumenta la presión en {0}. El peón de ahí está atacado {b} y defendido {c}."
+de "{a} erhöht den Druck auf {0}. Der Bauer dort ist {b} angegriffen und {c} gedeckt."
+
+en "the pawn on {0} is defended {c}. The {a} on {1} means it is now attacked {b}."
+es "el peón de {0} está defendido {c}. Con {a:el} en {1} está ahora atacado {b}."
+de "der Bauer auf {0} ist {c} gedeckt. Durch {a:den} auf {1} ist er jetzt {b} angegriffen."
+
+en "the {a} on {0} blocks the passed pawn on {1}."
+es "{a} de {0} bloquea el peón pasado de {1}."
+de "{a} auf {0} blockiert den Freibauern auf {1}."
+
+en "the passed pawn on {1} cannot advance while the {a} stands on {0}."
+es "el peón pasado de {1} no puede avanzar mientras {a} esté en {0}."
+de "der Freibauer auf {1} kann nicht vorrücken, solange {a} auf {0} steht."
+
+en "the {a} settles on {0}, right in front of the passed pawn on {1}."
+es "{a} se instala en {0}, justo delante del peón pasado de {1}."
+de "{a} lässt sich auf {0} nieder, direkt vor dem Freibauern auf {1}."
+
+en "on {0} the {a} stops the passed pawn on {1} from going any further."
+es "en {0} {a} impide que el peón pasado de {1} siga avanzando."
+de "auf {0} hindert {a} den Freibauern auf {1} am Weiterziehen."
+
+en "the {a} on {0} lines up behind the {b} on {1}. Both aim at the {c} on {2}."
+es "{a} de {0} se alinea detrás {b:del} de {1}. Las dos piezas apuntan {c:al} de {2}."
+de "{a} auf {0} stellt sich hinter {b:den} auf {1}. Beide zielen auf {c:den} auf {2}."
+
+en "the {a} on {0} and the {b} on {1} form a battery against the {c} on {2}."
+es "{a} de {0} y {b} de {1} forman una batería contra {c:el} de {2}."
+de "{a} auf {0} und {b} auf {1} bilden eine Batterie gegen {c:den} auf {2}."
+
+en "the {b} on {1} and the {a} on {0} now work on the same line, towards the {c} on {2}."
+es "{b} de {1} y {a} de {0} trabajan ahora en la misma línea, hacia {c:el} de {2}."
+de "{b} auf {1} und {a} auf {0} wirken jetzt auf derselben Linie, in Richtung {c:des} auf {2}."
+
+en "with the {a} on {0} backing up the {b} on {1}, there is a battery pointed at the {c} on {2}."
+es "con {a:el} de {0} apoyando {b:al} de {1}, hay una batería que apunta {c:al} de {2}."
+de "{a} auf {0} steht hinter {b:dem} auf {1}, und die Batterie zielt auf {c:den} auf {2}."
+
+en "the rook lifts to {0} and can swing across to {1}, towards the king on {2}."
+es "la torre sube a {0} y puede pasar a {1}, hacia el rey de {2}."
+de "der Turm hebt sich nach {0} und kann nach {1} schwenken, in Richtung des Königs auf {2}."
+
+en "a rook lift: from {0} the rook can reach {1}, on the side of the king on {2}."
+es "una subida de torre: desde {0} la torre puede llegar a {1}, en el lado del rey de {2}."
+de "ein Turmschwenk: Von {0} aus kann der Turm {1} erreichen, auf der Seite des Königs auf {2}."
+
+en "the rook leaves the back of the board for {0}. The rank is open as far as {1}, near the king on {2}."
+es "la torre deja el fondo del tablero por {0}. La fila está abierta hasta {1}, cerca del rey de {2}."
+de "der Turm verlässt den hinteren Brettrand Richtung {0}. Die Reihe ist bis {1} offen, nahe beim König auf {2}."
+
+en "on {0} the rook is ready to slide over to {1} and join play against the king on {2}."
+es "en {0} la torre está lista para pasar a {1} y sumarse al juego contra el rey de {2}."
+de "auf {0} ist der Turm bereit, nach {1} hinüberzugleiten und gegen den König auf {2} mitzuspielen."
+
+en "the pawn on "
+es "el peón de "
+de "den Bauern auf "
+
+en "the square "
+es "la casilla "
+de "das Feld "
+
+en "from {0} the {a} eyes {b}{1}, right next to the king on {2}."
+es "desde {0} {a} mira {b}{1}, justo al lado del rey de {2}."
+de "von {0} aus hat {a} {b}{1} im Blick, direkt neben dem König auf {2}."
+
+en "the {a} on {0} now points at {b}{1}, beside the king on {2}."
+es "{a} de {0} tiene ahora a tiro {b}{1}, junto al rey de {2}."
+de "{a} auf {0} nimmt jetzt {b}{1} aufs Korn, neben dem König auf {2}."
+
+en "the {a} on {0} bears on {b}{1}, one step from the king on {2}."
+es "{a} de {0} presiona {b}{1}, a un paso del rey de {2}."
+de "{a} auf {0} drückt auf {b}{1}, einen Schritt vom König auf {2} entfernt."
+
+en "on {0} the {a} looks towards the king on {2} and has {b}{1} in its reach."
+es "en {0} {a} mira hacia el rey de {2} y tiene a su alcance {b}{1}."
+de "auf {0} blickt {a} in Richtung des Königs auf {2} und hat {b}{1} in Reichweite."
+
+en "the {a} takes a central post on {0} and now covers {1} and {2}."
+es "{a} ocupa un puesto central en {0} y ahora controla {1} y {2}."
+de "{a} bezieht einen zentralen Posten auf {0} und deckt jetzt {1} und {2}."
+
+en "on {0} the {a} stands in the centre, with {1} and {2} newly in its reach."
+es "en {0} {a} está en el centro, con {1} y {2} ahora a su alcance."
+de "auf {0} steht {a} im Zentrum, {1} und {2} sind neu in Reichweite."
+
+en "the {a} moves into the centre. From {0} it covers {1} and {2}, which it did not before."
+es "{a} entra en el centro. Desde {0} controla {1} y {2}, algo que antes no hacía."
+de "{a} rückt ins Zentrum. Von {0} aus kommen {1} und {2} neu unter Kontrolle."
+
+en "the {a} is centralised on {0}, where it also controls {1} and {2}."
+es "{a} queda {a:centralizado|centralizada} en {0}, donde también controla {1} y {2}."
+de "{a} ist auf {0} zentralisiert und deckt dort auch {1} und {2}."
+
+en "from {0} the knight can continue to {1} or {2}."
+es "desde {0} el caballo puede seguir a {1} o {2}."
+de "von {0} aus kann der Springer nach {1} oder {2} weiterziehen."
+
+en "the knight goes to {0}, one jump away from {1} and {2}."
+es "el caballo va a {0}, a un salto de {1} y {2}."
+de "der Springer geht nach {0}, einen Sprung von {1} und {2} entfernt."
+
+en "the knight on {0} has {1} and {2} within reach."
+es "el caballo de {0} tiene {1} y {2} a su alcance."
+de "der Springer auf {0} hat {1} und {2} in Reichweite."
+
+en "{1} and {2} are now one jump away for the knight on {0}."
+es "{1} y {2} están ahora a un salto del caballo de {0}."
+de "{1} und {2} sind jetzt einen Sprung vom Springer auf {0} entfernt."
+
+en "from {0} the knight can continue to {1}."
+es "desde {0} el caballo puede seguir a {1}."
+de "von {0} aus kann der Springer nach {1} weiterziehen."
+
+en "the knight goes to {0}, one jump away from {1}."
+es "el caballo va a {0}, a un salto de {1}."
+de "der Springer geht nach {0}, einen Sprung von {1} entfernt."
+
+en "the knight on {0} now has {1} within reach."
+es "el caballo de {0} tiene ahora {1} a su alcance."
+de "der Springer auf {0} hat jetzt {1} in Reichweite."
+
+en "{0} is a stepping stone for the knight. {1} is its next possible stop."
+es "{0} es un trampolín para el caballo. {1} es su próxima parada posible."
+de "{0} ist ein Sprungbrett für den Springer. {1} ist sein nächster möglicher Halt."
+
+en "from {0} the {a} now covers {1} and {2}."
+es "desde {0} {a} controla ahora {1} y {2}."
+de "von {0} aus deckt {a} jetzt {1} und {2}."
+
+en "the {a} goes to {0}, where it bears on {1} and {2}."
+es "{a} va a {0}, donde actúa sobre {1} y {2}."
+de "{a} geht nach {0} und wirkt dort auf {1} und {2}."
+
+en "on {0} the {a} reaches {1} and {2}, which it did not cover from {3}."
+es "en {0} {a} alcanza {1} y {2}, que no controlaba desde {3}."
+de "auf {0} erreicht {a} {1} und {2}, was von {3} aus nicht ging."
+
+en "the {a} leaves {3} for {0} and adds {1} and {2} to the squares it covers."
+es "{a} deja {3} por {0} y añade {1} y {2} a las casillas que controla."
+de "{a} verlässt {3} Richtung {0} und nimmt {1} und {2} neu unter Kontrolle."
+
+en "the {a} makes way on {0}, so the pawn on {1} can advance."
+es "{a} hace sitio en {0}, así que el peón de {1} puede avanzar."
+de "{a} macht auf {0} Platz, also kann der Bauer auf {1} vorrücken."
+
+en "with the {a} gone from {0}, the pawn on {1} is free to move up."
+es "sin {a:el} en {0}, el peón de {1} puede avanzar."
+de "ohne {a:den} auf {0} hat der Bauer auf {1} freie Bahn."
+
+en "moving the {a} off {0} unblocks the pawn on {1}."
+es "quitar {a:el} de {0} desbloquea el peón de {1}."
+de "der Wegzug {a:des} von {0} macht den Weg für den Bauern auf {1} frei."
+
+en "the {a} no longer stands in front of the pawn on {1}."
+es "{a} ya no está delante del peón de {1}."
+de "{a} steht nicht mehr vor dem Bauern auf {1}."
+
+en "open"
+es "abierta"
+de "offene ~ offenen"
+
+en "semi-open"
+es "semiabierta"
+de "halboffene ~ halboffenen"
