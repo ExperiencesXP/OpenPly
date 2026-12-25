@@ -34,19 +34,27 @@ env:
 jobs:
   control:
     permissions:
+      actions: read
       contents: read
       statuses: write
     strategy:
       fail-fast: false
       matrix:
-        mode: [engine, idle]
-        repeat: [0, 1, 2, 3, 4, 5, 6, 7]
+        mode: [driven, plain]
+        repeat: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-windows-latest
+          path: packages
+          run-id: 51807069795
+          github-token: ${{ github.token }}
+      - run: npm --prefix apps/openply/ui ci --ignore-scripts
       - run: python -u tests/desktop/control.py ${{ matrix.mode }}
         env:
           PROBE: ${{ matrix.mode }}-${{ matrix.repeat }}

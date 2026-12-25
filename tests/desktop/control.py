@@ -1,19 +1,23 @@
-"""TEMPORARY: what the hosted machine does without OpenPly."""
-import subprocess, sys, time
-from installed import mark, stockfish
+"""TEMPORARY: open and close the installed app many times, with and without the test driver."""
+import gzip, os, subprocess, sys, tempfile, time
+from pathlib import Path
+from installed import FIXTURE, install, mark, ui
 
 mode = sys.argv[1]
-mark("start " + mode)
-if mode == "engine":
-    stockfish()
-    p = subprocess.Popen(["engines/stockfish.exe"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
-    p.stdin.write("setoption name Threads value 2\nsetoption name Hash value 512\nposition startpos moves f2f3 e7e5\ngo movetime 45000\n")
-    p.stdin.flush()
-    time.sleep(46)
-    p.stdin.write("quit\n"); p.stdin.close(); p.wait(30)
-    mark("engine quit")
-else:
-    time.sleep(50)
-for n in range(6):
+root = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])).resolve()
+os.environ["OPENPLY_DATA_DIR"] = str(root)
+exe, _ = install("nsis", Path("packages/0.3.0.exe").resolve(), "0.3.0")
+(root / "openply.sqlite").write_bytes(gzip.decompress(FIXTURE.read_bytes()))
+mark("installed " + mode)
+for n in range(10):
+    if mode == "driven":
+        ui(exe, "upgrade" if n == 0 else "final")
+    else:
+        app = subprocess.Popen([exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(6)
+        subprocess.run(["pwsh", "-NoProfile", "-Command", f"(Get-Process -Id {app.pid}).CloseMainWindow()"], check=True, timeout=60)
+        app.wait(30)
+    mark(f"closed {n + 1}")
+for n in range(2):
     time.sleep(12)
     mark(f"alive {12 * (n + 1)}s after")
