@@ -1937,6 +1937,7 @@ mod tests {
     /// What the fake runner was asked to do, one entry per game it ran.
     #[derive(Default)]
     struct RunLog {
+        before_pass_done: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         calls: AtomicUsize,
         in_flight: AtomicUsize,
         max_in_flight: AtomicUsize,
@@ -2066,6 +2067,9 @@ mod tests {
                         }
                     }
                     evals = deep_evals(request.game, depth);
+                    if let Some(hook) = lock(&self.log.before_pass_done).take() {
+                        hook();
+                    }
                     let _ = progress.send(Progress::PassDone {
                         pass: pass_index,
                         searched: (0..total).collect(),
@@ -2693,12 +2697,15 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_pass_that_cannot_be_stored_fails_the_job_once() {
-        let h = harness(Settings::default(), Some(Duration::from_millis(15)));
+        let h = harness(Settings::default(), None);
+        // Delete after the worker loaded the game but before it can store its first pass.
+        let archive = h.archive.clone();
+        let id = h.game.id.clone();
+        *lock(&h.log.before_pass_done) = Some(Box::new(move || {
+            lock(&archive).delete_games(&[id]).expect("delete");
+        }));
         h.queue.request(&h.id(), AnalysisDepth::Deep);
         wait_for(AnalysisPhase::Running, &h.sink).await;
-        lock(&h.archive)
-            .delete_games(std::slice::from_ref(&h.game.id))
-            .expect("delete");
         // The worker frees the queue just before it reports, so idle alone comes too early.
         wait_for(AnalysisPhase::Failed, &h.sink).await;
         h.idle().await;
