@@ -1,6 +1,12 @@
 # OpenPly
 ### Open-source chess intelligence. Understand your game. Own your progress.
 
+> **Product vision (partially historical):** This document captures OpenPly's original product
+> vision. The standalone desktop direction remains current, while sections describing **OpenSkak**
+> as the browser extension (§3 and references in §4–§5) are historical: on `main`, OpenPly ships its
+> own first-party browser extension (`extension/`) for Firefox and Chromium and keeps OpenSkak
+> working as an optional client. See [README.md](README.md) and [docs/](docs/) for current behaviour.
+
 ## 1. Overview
 
 **OpenPly** is a completely open-source desktop app for chess game review, analysis, performance
@@ -84,6 +90,10 @@ sealed until the game is over (see §5).
 ---
 
 ## 3. OpenPly and OpenSkak
+
+> **Historical note:** OpenPly now ships its own first-party browser extension (`extension/`) on
+> `main` for Firefox and Chromium; OpenSkak remains an optional client rather than the sole browser
+> extension.
 
 OpenPly has a companion: **OpenSkak**, a Firefox extension. They are separate apps in separate
 repositories. Each builds, ships and works without the other; together they work better.

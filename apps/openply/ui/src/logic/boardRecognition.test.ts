@@ -79,7 +79,7 @@ describe('local board recognition', () => {
   });
 
   it('ignores clocks, sidebars and highlights in the full Review screenshot', async () => {
-    const position = await recognise(fixture('../../../docs/images/review.png'));
+    const position = await recognise(fixture('fixtures/review-screenshot.png'));
     expect(position.flipped).toBe(true);
     expect(recognisedFen(position)).toBe('r6r/p1Q1bkpp/4pp2/5P2/1p6/2P5/PP1P2PP/nNB1qBK1 w - - 0 1');
   });
