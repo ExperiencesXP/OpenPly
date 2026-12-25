@@ -41,7 +41,12 @@ cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bu
 `build.beforeBuildCommand`/`beforeDevCommand` run `npm --prefix ui …`; the Tauri CLI runs them
 from `apps/openply` (the parent of `src-tauri`), which is where the `ui/` project lives.
 
-Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive opened` and
+Logs go to stderr and to `logs/openply.log` in the data folder; the Ply Link host writes only to
+`logs/openply-link.log`. Each keeps at most three files of 1 MiB. `OPENPLY_LOG=debug` raises the
+level (`OPENPLY_LINK_LOG` for the host). Both outputs pass through `openply_link::redact`, and the
+text of a log field appears only when the field is listed in `openply_link::logging`: use a listed
+name for text that can never identify a person or a game, and quote user input in error messages.
+Startup logs `archive opened` and
 `engine discovered` with the candidates, which is what the smoke test checks.
 
 ## Managed Stockfish
