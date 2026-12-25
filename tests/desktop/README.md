@@ -28,3 +28,13 @@ VMs. The tests install and remove software and may change file and URL associati
 This does not test signing, interactive installer screens, default user data locations, the
 in-app updater, browser registration, extension delivery, macOS or AppImage. The release
 workflow does not consume any artifacts from these tests.
+
+## A run without a log
+
+Now and then a Windows VM stops responding during the `installed` job: GitHub cancels it at the
+time limit and keeps no log. When PR 190 was written this hit 8 of 48 Windows runs: 7 of 36
+with NSIS and 1 of 12 with MSI. The cause is unknown. In the runs that reported their progress from the VM, it
+stopped at different points within seconds of the app closing, once after every check had passed.
+It did not happen on 56 VMs that ran only Stockfish, sat idle, opened and closed the app ten times,
+ran two analyses, or ran only the upgrade. Rerun such a job. A real failure ends with a log:
+`installed.py` stops itself after eight minutes and prints where it was.
