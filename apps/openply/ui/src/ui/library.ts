@@ -30,6 +30,7 @@ import {
   withoutSpoilers,
   type LibraryFilters,
   type RowAnalysis,
+  type VirtualWindow,
 } from '../logic/library';
 import { accuracyReportFor } from '../logic/accuracy';
 import { batchFacts, formatEta, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
@@ -119,6 +120,7 @@ export class LibraryView {
   private active = false;
   private focusIndex = 0;
   private compact = false;
+  private lastWindow: VirtualWindow | null = null;
   private nodes = new Map<string, HTMLElement>();
   private sigs = new Map<string, string>();
   private searchTimer: number | null = null;
@@ -185,7 +187,7 @@ export class LibraryView {
     this.renderSyncButton();
     deps.accounts.subscribe(() => {
       this.renderSyncButton();
-      this.refreshVisible(true);
+      this.refreshVisible();
     });
     deps.accounts.onGamesChanged = () => this.reload();
     deps.accounts.onOwnershipChanged = () => this.reload();
@@ -302,7 +304,7 @@ export class LibraryView {
 
   private bind(): void {
     const { scroll, search } = this.els;
-    scroll.addEventListener('scroll', () => this.paint(), { passive: true });
+    scroll.addEventListener('scroll', () => this.paintRows(true), { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
       const compact = this.host.clientWidth < 700;
       if (compact !== this.compact) {
@@ -389,9 +391,7 @@ export class LibraryView {
       void this.refreshCollections();
       void this.load(true);
     } else {
-      this.refreshVisible(false);
       this.paint();
-      this.renderQueue();
     }
   }
 
@@ -430,7 +430,7 @@ export class LibraryView {
     const safe = withoutSpoilerFilters(this.filters);
     const same = safe.result === this.filters.result && safe.ownerResult === this.filters.ownerResult && safe.sort === this.filters.sort;
     if (this.spoilerFree && !same) this.setFilters(safe);
-    else this.refreshVisible(true);
+    else this.refreshVisible();
   }
 
   private syncControls(): void {
@@ -683,23 +683,30 @@ export class LibraryView {
   }
 
   private paint(): void {
-    const { scroll, spacer, rows } = this.els;
-    const h = scroll.clientHeight;
-    // The header sits outside the scroller: give it the scrollbar's width so the columns line up.
-    this.host.querySelector<HTMLElement>('.lib-list')?.style.setProperty('--sb', `${scroll.offsetWidth - scroll.clientWidth}px`);
-    const w = virtualWindow(scroll.scrollTop, h, this.rowH, this.items.length);
-    spacer.style.height = `${w.totalHeight}px`;
+    const { scroll, spacer } = this.els;
+    spacer.style.height = `${this.items.length * this.rowH}px`;
     this.renderOverlay();
     this.renderCount();
     this.renderBatch();
     this.renderQueue();
+    // Measure after updating the list height, when the scrollbar may have appeared.
+    this.host.querySelector<HTMLElement>('.lib-list')?.style.setProperty('--sb', `${scroll.offsetWidth - scroll.clientWidth}px`);
+    this.paintRows();
+  }
 
+  /** Scrolling changes only the virtual window. Batch counts scan the entire filtered archive. */
+  private paintRows(scrolling = false): void {
+    const { scroll, rows } = this.els;
+    const w = virtualWindow(scroll.scrollTop, scroll.clientHeight, this.rowH, this.items.length);
+    if (scrolling && this.lastWindow?.start === w.start && this.lastWindow.end === w.end) return;
+    this.lastWindow = w;
     const wanted = new Set<string>();
     const accountNames = this.deps.accounts.names();
     const frag: HTMLElement[] = [];
     for (let i = w.start; i < w.end; i++) {
       const row = this.items[i] as LibraryRow;
       wanted.add(row.id);
+      if (scrolling && this.sigs.has(row.id)) continue;
       const merged = this.merge(row);
       const sig = this.signature(merged, i, accountNames);
       let node = this.nodes.get(row.id);
@@ -716,7 +723,6 @@ export class LibraryView {
       }
       node.style.transform = `translateY(${i * this.rowH}px)`;
       node.style.height = `${this.rowH}px`;
-      node.dataset['index'] = String(i);
     }
     for (const [id, node] of this.nodes) {
       if (!wanted.has(id)) {
@@ -726,25 +732,18 @@ export class LibraryView {
       }
     }
     for (const n of frag) rows.appendChild(n);
-    this.syncTabStops();
+    this.syncTabStops(w);
     this.queueDetails(w.start, w.end);
     if (needsMore(w, this.items.length, this.done)) void this.load(false);
   }
 
-  private syncTabStops(): void {
-    const current = this.nodes.size ? this.nodes : null;
-    if (!current) return;
-    let hasStop = false;
+  private syncTabStops(w: VirtualWindow): void {
+    const stop = this.focusIndex >= w.start && this.focusIndex < w.end ? this.focusIndex : w.start;
     for (const node of this.nodes.values()) {
-      const isStop = Number(node.dataset['index']) === this.focusIndex;
-      hasStop ||= isStop;
+      const tabIndex = Number(node.dataset['index']) === stop ? 0 : -1;
       node.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-tag, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => {
-        el.tabIndex = isStop ? 0 : -1;
+        if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
       });
-    }
-    if (!hasStop) {
-      const first = [...this.nodes.values()].sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))[0];
-      first?.querySelectorAll<HTMLElement>('.lr-main, .lr-fav, .lr-edit, .lr-tag, .lr-act, .lr-selbox, .lr-origin-link, .lr-player-link, .lr-opening-link').forEach((el) => (el.tabIndex = 0));
     }
   }
 
@@ -913,7 +912,7 @@ export class LibraryView {
     const editBtn = `<button class="lr-edit" data-action="editPgn" data-id="${escapeHtml(row.id)}" aria-label="${tr('libraryView.library.editPGNFor', { value: escapeHtml(row.title) })}" title="${tr('libraryView.library.editPGN')}">${icons.edit(16)}</button>`;
     const tagBtn = this.deps.source.editLibraryTag
       ? `<button class="lr-tag" data-action="editTags" data-id="${escapeHtml(row.id)}" aria-label="${tr('libraryView.library.editTagsFor', { value: escapeHtml(row.title) })}" title="${tr('libraryView.library.editTags')}">${icons.tag(16)}</button>` : '';
-    const actions = `<div class="lr-actions">${favBtn}${editBtn}${tagBtn}</div>`;
+    const actions = `<div class="lr-actions${tagBtn ? ' has-tag' : ''}">${favBtn}${editBtn}${tagBtn}</div>`;
     const accHtml = `<span class="lr-acc${acc ? '' : ' is-none'}" title="${hidden ? tr('libraryView.library.accuracyHidden') : acc ? tr('libraryView.library.yourAccuracyInThisGame') : tr('libraryView.library.accuracyAppearsOnceTheGameIs')}"><b>${acc || '–'}</b><span>${tr('libraryView.library.accMore')}</span></span>`;
     const resHtml = `<span class="lr-res res-${out}${badge.marker ? ' has-owner-marker' : ''}" aria-hidden="true"${hidden ? ` title="${tr('libraryView.library.resultHidden')}"` : ''}><span>${hidden ? icons.eyeOff(14) : escapeHtml(badge.text)}</span>${badge.marker ? `<small class="lr-owner-marker">${escapeHtml(badge.marker)}</small>` : ''}</span>`;
     const whoHtml = `<span class="lr-who"><span class="lr-opp">${title}</span>${names2}${gameLink(row.id, label, hidden)}</span>`;
@@ -1006,12 +1005,12 @@ export class LibraryView {
       this.details.set(id, { analysis_depth: undefined });
     }
     this.sigs.delete(id);
-    if (this.active) this.paint();
+    if (this.active) this.paintRows();
   }
 
   /** Re-render everything on screen (accounts or settings changed what the rows say). */
-  private refreshVisible(force: boolean): void {
-    if (force) this.sigs.clear();
+  private refreshVisible(): void {
+    this.sigs.clear();
     if (this.active) this.paint();
   }
 
@@ -1032,7 +1031,8 @@ export class LibraryView {
     }
     if (p.status === 'failed' || p.status === 'cancelled') this.deps.live.forget(p.gameId);
     this.sigs.delete(row.id);
-    if (this.active) this.paint();
+    if (this.active && isPassDone(p)) this.renderBatch();
+    if (this.active && this.nodes.has(row.id)) this.paintRows();
   }
 
   /** The games that are not on the loaded page still need their stored depth kept current. */
@@ -1497,7 +1497,7 @@ export class LibraryView {
     const top = index * this.rowH;
     if (top < scroll.scrollTop) scroll.scrollTop = top;
     else if (top + this.rowH > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = top + this.rowH - scroll.clientHeight;
-    this.paint();
+    this.paintRows();
     const node = [...this.nodes.values()].find((n) => Number(n.dataset['index']) === index);
     node?.querySelector<HTMLElement>('.lr-main')?.focus({ preventScroll: true });
   }

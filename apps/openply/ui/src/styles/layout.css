@@ -319,8 +319,12 @@
   z-index: 5;
   background: var(--bg);
 }
-/* Expanded, it takes the place of every panel but the controls; the board stays in view. */
-.app .rail:has(.coach-chat.is-expanded:not([hidden])) > :not(.coach-chat-host, .controls) {
+/* Expanded chat replaces the other panels except the controls. Target the panels directly
+   so a change inside the rail doesn't invalidate styles for every move and badge. */
+.app .rail:has(.coach-chat.is-expanded:not([hidden])) > :is(
+  #openingHeader, #openingExplorer, .session-host, .guide-host, .review-tools-bar,
+  .coach, .review-drawer, .summary, .moves, .mstrip
+) {
   display: none;
 }
 .app .rail:has(.coach-chat.is-expanded:not([hidden])) > .coach-chat-host {
