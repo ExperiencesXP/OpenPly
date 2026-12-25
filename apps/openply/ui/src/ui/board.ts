@@ -2,6 +2,7 @@ import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { Config } from '@lichess-org/chessground/config';
 import { Chess } from 'chess.js';
+import { documentLanguage, t as tr } from '../i18n';
 import type { Controller } from '../state/actions';
 import { boardModel, type BoardModel } from '../state/boardModel';
 import type { AppState } from '../state/store';
@@ -9,6 +10,7 @@ import { needsPromotion } from '../logic/retry';
 import { BadgeLayer } from './boardBadge';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
+import { escapeHtml } from './icons';
 import { boardAnimation } from './motion';
 
 /** The board: Chessground plus redesigned arrows/marks overlay, class badge and promotion chooser. */
@@ -136,7 +138,7 @@ export class BoardView {
 
   private renderPromotion(s: AppState): void {
     const pr = s.promotion;
-    const key = pr ? `${pr.from}${pr.to}${pr.color}` : '';
+    const key = pr ? `${documentLanguage()}|${pr.from}${pr.to}${pr.color}` : '';
     if (key === this.lastPromoKey) return;
     this.lastPromoKey = key;
     if (!pr) {
@@ -144,8 +146,8 @@ export class BoardView {
       return;
     }
     const c = pr.color === 'w' ? 'white' : 'black';
-    const opt = (p: 'q' | 'r' | 'b' | 'n', name: string) =>
-      `<button class="promo-opt" data-promo="${p}" aria-label="Promote to ${name}"><span class="promo-piece cg-wrap"><piece class="${name} ${c}"></piece></span></button>`;
-    this.promoEl.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="Choose a promotion piece">${opt('q', 'queen')}${opt('n', 'knight')}${opt('r', 'rook')}${opt('b', 'bishop')}</div></div>`;
+    const opt = (p: 'q' | 'r' | 'b' | 'n', name: 'queen' | 'knight' | 'rook' | 'bishop') =>
+      `<button class="promo-opt" data-promo="${p}" aria-label="${escapeHtml(tr('boardPromo.promoteTo', { piece: tr(`boardPromo.${name}`) }))}"><span class="promo-piece cg-wrap"><piece class="${name} ${c}"></piece></span></button>`;
+    this.promoEl.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="${escapeHtml(tr('boardPromo.choose'))}">${opt('q', 'queen')}${opt('n', 'knight')}${opt('r', 'rook')}${opt('b', 'bishop')}</div></div>`;
   }
 }

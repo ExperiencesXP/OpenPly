@@ -70,6 +70,7 @@ import { drawSkillRadar, intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
 import { formatDecimal, formatNumber, formatPercent, t as tr, tn } from '../i18n';
 import { findingText, insightsLabel, ladderLabel, platformLabel } from '../i18n/findings';
+import { principleText } from '../i18n/principles';
 
 /**
  * Markup of the Insights screen. Everything here is a pure function of its input (the report, the
@@ -375,9 +376,11 @@ function principleExample(e: PrincipleInsight['examples'][number], r: InsightsRe
   const href = formatRoute({ name: 'review', gameId: e.game_id, ply: e.ply });
   const when = brief?.started_at != null ? formatPlayed(brief.started_at, now) : e.started_at != null ? formatPlayed(e.started_at, now) : '';
   const game = [brief ? briefLabel(brief, e.game_id) : '', when].filter(Boolean).join(' \u00b7 ');
-  return `<a class="prx-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" aria-label="${esc(tr('insights.reviewExample', { label, title: e.title }))}">
-    <span class="prx-ex-top"><b class="prx-ex-move">${esc(label)}</b><span class="prx-ex-title">${esc(e.title)}</span></span>
-    <span class="prx-ex-why">${esc(e.explanation)}</span>
+  const title = principleText(e.title);
+  const explanation = principleText(e.explanation);
+  return `<a class="prx-ex" href="${esc(href)}" data-game="${esc(e.game_id)}" data-ply="${e.ply}" aria-label="${esc(tr('insights.reviewExample', { label, title }))}">
+    <span class="prx-ex-top"><b class="prx-ex-move">${esc(label)}</b><span class="prx-ex-title">${esc(title)}</span></span>
+    <span class="prx-ex-why">${esc(explanation)}</span>
     ${game ? `<span class="prx-ex-game">${esc(game)}</span>` : ''}
   </a>`;
 }

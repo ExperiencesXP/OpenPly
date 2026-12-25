@@ -1,16 +1,18 @@
 import type { AppSource, EngineInstallProgress, EngineStatus, StockfishRelease } from '../data/appTypes';
+import { formatDecimal, t as tr } from '../i18n';
+import { localizeError } from '../i18n/errors';
 import { escapeHtml } from './icons';
 
 /** `compact` offers the newest release first (engine setup); `full` lists every release (Settings). */
 export type InstallerLayout = 'compact' | 'full';
 
 function progressText(progress: EngineInstallProgress, version: string): string {
-  if (progress.phase === 'verifying') return 'Verifying SHA-256 checksums…';
-  if (progress.phase === 'probing') return 'Checking the UCI connection…';
-  if (!progress.downloaded) return 'Connecting to GitHub…';
+  if (progress.phase === 'verifying') return escapeHtml(tr('engineInstall.verifyingChecksums'));
+  if (progress.phase === 'probing') return escapeHtml(tr('engineInstall.checkingUci'));
+  if (!progress.downloaded) return escapeHtml(tr('engineInstall.connectingGithub'));
   return progress.total
-    ? `Downloading Stockfish ${escapeHtml(version)} · ${Math.floor(100 * progress.downloaded / progress.total)}%`
-    : `Downloading Stockfish ${escapeHtml(version)} · ${(progress.downloaded / 1048576).toFixed(1)} MiB`;
+    ? escapeHtml(tr('engineInstall.downloadingPct', { version, pct: Math.floor(100 * progress.downloaded / progress.total) }))
+    : escapeHtml(tr('engineInstall.downloadingMib', { version, mib: formatDecimal(progress.downloaded / 1048576, 1) }));
 }
 
 /** One operation shared by Library, Settings and the engine popover, including across navigation. */
@@ -51,11 +53,11 @@ export class EngineInstaller {
         this.pending = { release, progress: event };
         this.changed();
       });
-      if (!status.path) throw new Error('No active engine was reported.');
+      if (!status.path) throw new Error(tr('engineInstall.noActiveEngine'));
       release.installed = status.path;
       return status;
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = localizeError(error);
       return null;
     } finally {
       this.pending = null;
@@ -69,19 +71,19 @@ export class EngineInstaller {
     const v = escapeHtml(release.version);
     const active = !!release.installed && release.installed === this.activePath();
     const notes = [
-      latest ? 'Latest' : '',
-      release.pinned ? '' : 'New release · checked against GitHub’s SHA-256',
-      !active && release.installed ? 'Installed' : '',
+      latest ? tr('engineInstall.latest') : '',
+      release.pinned ? '' : tr('engineInstall.newRelease'),
+      !active && release.installed ? tr('engineInstall.installed') : '',
     ].filter(Boolean).join(' · ');
     const action = active
-      ? '<span class="engine-version-state">In use</span>'
-      : `<button type="button" class="chip-btn" data-install-stockfish data-version="${v}"${busy}>${release.installed ? 'Switch' : 'Install'}</button>`;
+      ? `<span class="engine-version-state">${escapeHtml(tr('engineInstall.inUse'))}</span>`
+      : `<button type="button" class="chip-btn" data-install-stockfish data-version="${v}"${busy}>${escapeHtml(release.installed ? tr('engineInstall.switch') : tr('engineInstall.install'))}</button>`;
     return `<li class="engine-version" title="${escapeHtml(release.builds[0]!.url)}"${active ? ' data-active' : ''}>
-      <span><b>Stockfish ${v}</b>${notes ? `<small>${notes}</small>` : ''}</span>${action}</li>`;
+      <span><b>Stockfish ${v}</b>${notes ? `<small>${escapeHtml(notes)}</small>` : ''}</span>${action}</li>`;
   }
 
   private list(releases: StockfishRelease[], offset: number): string {
-    return `<ul class="engine-versions" aria-label="Stockfish versions">${releases
+    return `<ul class="engine-versions" aria-label="${escapeHtml(tr('engineInstall.versions'))}">${releases
       .map((release, index) => this.row(release, index + offset === 0))
       .join('')}</ul>`;
   }
@@ -92,26 +94,26 @@ export class EngineInstaller {
     const p = this.pending;
     const value = p?.progress.phase === 'downloading' && p.progress.total ? ` max="${p.progress.total}" value="${p.progress.downloaded}"` : '';
     const status = p
-      ? `<div role="status">${progressText(p.progress, p.release.version)}<progress aria-label="Stockfish installation"${value}></progress>
+      ? `<div role="status">${progressText(p.progress, p.release.version)}<progress aria-label="${escapeHtml(tr('engineInstall.installation'))}"${value}></progress>
           <small class="engine-source">${escapeHtml(p.release.builds[0]!.url)}</small></div>`
       : '';
     const error = this.error
-      ? `<div role="alert">Installation failed. ${escapeHtml(this.error)} Try again or choose an engine file.</div>`
+      ? `<div role="alert">${escapeHtml(tr('engineInstall.failed', { error: this.error }))}</div>`
       : '';
     if (layout === 'full') {
       return `<div class="engine-install">
         ${this.list(this.releases, 0)}
-        <small>Official GitHub releases · SHA-256 verified before use</small>
+        <small>${escapeHtml(tr('engineInstall.officialReleases'))}</small>
         ${status}${error}
       </div>`;
     }
     const v = escapeHtml(latest.version);
     const others = this.releases.slice(1);
     return `<div class="engine-install">
-      <button type="button" class="chip-btn" data-primary data-install-stockfish data-version="${v}"${p ? ' disabled' : ''}>${latest.installed ? `Use Stockfish ${v}` : `Install Stockfish ${v} automatically`}</button>
-      <small>Stockfish ${v} · SHA-256 verified before use<br><span class="engine-source">${escapeHtml(latest.builds[0]!.url)}</span></small>
+      <button type="button" class="chip-btn" data-primary data-install-stockfish data-version="${v}"${p ? ' disabled' : ''}>${escapeHtml(latest.installed ? tr('engineInstall.useStockfish', { version: latest.version }) : tr('engineInstall.installAutomatically', { version: latest.version }))}</button>
+      <small>${escapeHtml(tr('engineInstall.verifiedBeforeUse', { version: latest.version }))}<br><span class="engine-source">${escapeHtml(latest.builds[0]!.url)}</span></small>
       ${status}${error}
-      ${others.length ? `<details class="engine-other-versions"><summary>Other versions</summary>${this.list(others, 1)}</details>` : ''}
+      ${others.length ? `<details class="engine-other-versions"><summary>${escapeHtml(tr('engineInstall.otherVersions'))}</summary>${this.list(others, 1)}</details>` : ''}
     </div>`;
   }
 }
