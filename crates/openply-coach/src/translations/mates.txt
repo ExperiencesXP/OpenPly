@@ -1,0 +1,493 @@
+# English template, then Spanish and German. The tokens are explained in lang.rs.
+
+en "This is {name}: {gloss}."
+es "Esto es {name}: {gloss}."
+de "Das ist {name}: {gloss}."
+
+en "It is delivered by castling: the rook lands on {sq} with check."
+es "Se da con el enroque: la torre llega a {sq} con jaque."
+de "Es entsteht durch die Rochade: Der Turm landet mit Schach auf {sq}."
+
+en "It comes from an en passant capture on {sq}."
+es "Surge de una captura al paso en {sq}."
+de "Es entsteht durch ein Schlagen en passant auf {sq}."
+
+en "The pawn promotes to a {p}, not a queen, and the {p} is what mates."
+es "El peón promociona a {p:-}, no a dama, y es {p:el} quien da mate."
+de "Der Bauer wandelt sich in {p:einen} um, nicht in eine Dame, und genau {p:der} setzt matt."
+
+en "The pawn promotes to a {p}."
+es "El peón promociona a {p:-}."
+de "Der Bauer wandelt sich in {p:einen} um."
+
+en "It is a discovered mate: the {p} leaves {sq} and uncovers {c}."
+es "Es un mate a la descubierta: {p} deja {sq} y descubre {c:el}."
+de "Es ist ein Abzugsmatt: {p} verlässt {sq} und gibt die Linie {c:des} frei."
+
+en "{d} could take it or block the check, but {p} pins it to the king."
+es "{d} podría capturar la pieza que da jaque o bloquear el jaque, pero {p} mantiene una clavada contra el rey."
+de "{d} könnte die schachgebende Figur schlagen oder das Schach abblocken, ist aber von {p:dem} an den König gefesselt."
+
+en "{d} could take it, but {p} pins it to the king."
+es "{d} podría capturar la pieza que da jaque, pero {p} mantiene una clavada contra el rey."
+de "{d} könnte die schachgebende Figur schlagen, ist aber von {p:dem} an den König gefesselt."
+
+en "{d} could take {c} or block the check, but {p} pins it to the king."
+es "{d} podría capturar {c:el} o bloquear el jaque, pero {p} mantiene una clavada contra el rey."
+de "{d} könnte {c:den} schlagen oder das Schach abblocken, ist aber von {p:dem} an den König gefesselt."
+
+en "{d} could take {c}, but {p} pins it to the king."
+es "{d} podría capturar {c:el}, pero {p} mantiene una clavada contra el rey."
+de "{d} könnte {c:den} schlagen, ist aber von {p:dem} an den König gefesselt."
+
+en "{d} could block the check, but {p} pins it to the king."
+es "{d} podría bloquear el jaque, pero {p} mantiene una clavada contra el rey."
+de "{d} könnte das Schach abblocken, ist aber von {p:dem} an den König gefesselt."
+
+en "It is a double-check mate from {a} and {b}, so the king has to move."
+es "Es un mate con jaque doble {a:del} y {b:del}, así que el rey tendría que moverse."
+de "Es ist ein Doppelschachmatt von {a:dem} und {b:dem}, also müsste der König ziehen."
+
+en "It cannot take {c}, because {g} protects it."
+es "No puede capturar {c:el}, porque {g} protege esa casilla."
+de "Er kann {c:den} nicht schlagen, weil {g} {c:ihn|sie} deckt."
+
+en "The king on {k} cannot take {c}, because {g} protects it, and nothing else can take it."
+es "El rey de {k} no puede capturar {c:el}, porque {g} protege esa casilla, y nada más puede hacerlo."
+de "Der König auf {k} kann {c:den} nicht schlagen, weil {g} {c:ihn|sie} deckt, und sonst kann es auch nichts."
+
+en "The king on {k} cannot take {c}, because {g} protects it."
+es "El rey de {k} no puede capturar {c:el}, porque {g} protege esa casilla."
+de "Der König auf {k} kann {c:den} nicht schlagen, weil {g} {c:ihn|sie} deckt."
+
+en "Nothing can take {c} or block the check."
+es "Nada puede capturar {c:el} ni bloquear el jaque."
+de "Nichts kann {c:den} schlagen oder das Schach abblocken."
+
+en "Nothing can take {c}."
+es "Nada puede capturar {c:el}."
+de "Nichts kann {c:den} schlagen."
+
+en "Nothing can block the check."
+es "Nada puede bloquear el jaque."
+de "Nichts kann das Schach abblocken."
+
+en "knights on {x}"
+es "caballos en {x} ~ caballos en {x} ~ caballos en {x}"
+de "Springer auf {x} ~ Springer auf {x} ~ Springer auf {x}"
+
+en "bishops on {x}"
+es "alfiles en {x} ~ alfiles en {x} ~ alfiles en {x}"
+de "Läufer auf {x} ~ Läufer auf {x} ~ Läufer auf {x}"
+
+en "rooks on {x}"
+es "torres en {x} ~ torres en {x} ~ torres en {x}"
+de "Türme auf {x} ~ Türme auf {x} ~ Türme auf {x}"
+
+en "queens on {x}"
+es "damas en {x} ~ damas en {x} ~ damas en {x}"
+de "Damen auf {x} ~ Damen auf {x} ~ Damen auf {x}"
+
+en "{x} are covered by {p}"
+es "{p} controla {x}"
+de "{p} deckt {x}"
+
+en "{x} is covered by {p}"
+es "{p} controla {x}"
+de "{p} deckt {x}"
+
+en "Its own {own} leave the king no square."
+es "Sus propias piezas no le dejan ninguna casilla al rey: {own:3}."
+de "Die eigenen Figuren lassen dem König kein Feld: {own:3}."
+
+en "Its own {own} leaves the king no square."
+es "Una pieza propia no le deja ninguna casilla al rey: {own:3}."
+de "Eine eigene Figur lässt dem König kein Feld: {own:3}."
+
+en "The king has no way out: {covered}."
+es "El rey no tiene salida: {covered}."
+de "Der König hat keinen Ausweg: {covered}."
+
+en "The king has no way out: {covered}, and its own {own} are in the way."
+es "El rey no tiene salida: {covered}, y sus propias piezas estorban ({own:3})."
+de "Der König hat keinen Ausweg: {covered}, und eigene Figuren stehen im Weg ({own:3})."
+
+en "The king has no way out: {covered}, and its own {own} is in the way."
+es "El rey no tiene salida: {covered}, y una pieza propia estorba ({own:3})."
+de "Der König hat keinen Ausweg: {covered}, und eine eigene Figur steht im Weg ({own:3})."
+
+en "Fool's Mate"
+es "el mate del loco"
+de "das Narrenmatt"
+
+en "Scholar's Mate"
+es "el mate del pastor"
+de "das Schäfermatt"
+
+en "Légal's mate"
+es "el mate de Légal"
+de "das Seekadettenmatt"
+
+en "the king-and-queen mate"
+es "el mate de rey y dama"
+de "das Matt mit König und Dame"
+
+en "the box mate with king and rook"
+es "el mate de caja con rey y torre"
+de "das Kastenmatt mit König und Turm"
+
+en "the two-bishops mate"
+es "el mate de los dos alfiles"
+de "das Matt mit zwei Läufern"
+
+en "the bishop-and-knight mate"
+es "el mate de alfil y caballo"
+de "das Matt mit Läufer und Springer"
+
+en "Stamma's mate"
+es "el mate de Stamma"
+de "das Matt von Stamma"
+
+en "the king-and-two-knights mate"
+es "el mate de rey y dos caballos"
+de "das Matt mit König und zwei Springern"
+
+en "a rainbow mate"
+es "un mate arcoíris"
+de "ein Regenbogenmatt"
+
+en "a David and Goliath mate"
+es "un mate de David y Goliat"
+de "ein David-und-Goliath-Matt"
+
+en "Philidor's Legacy"
+es "el legado de Philidor"
+de "Philidors Vermächtnis"
+
+en "a double knight mate"
+es "un mate de los dos caballos"
+de "ein Matt mit zwei Springern"
+
+en "a double bishop mate"
+es "un mate de los dos alfiles en línea"
+de "ein Doppelläufermatt"
+
+en "Max Lange's mate"
+es "el mate de Max Lange"
+de "das Matt von Max Lange"
+
+en "a railroad mate"
+es "un mate del ferrocarril"
+de "ein Eisenbahnmatt"
+
+en "a support mate, the kiss of death"
+es "un mate de apoyo, el beso de la muerte"
+de "ein Matt aus nächster Nähe, der Todeskuss"
+
+en "a smothered mate"
+es "un mate de la coz"
+de "ein ersticktes Matt"
+
+en "a corner mate"
+es "un mate en la esquina"
+de "ein Eckenmatt"
+
+en "a suffocation mate"
+es "un mate por asfixia"
+de "ein Erstickungsmatt mit Springer und Läufer"
+
+en "a blind swine mate"
+es "un mate de las torres en séptima"
+de "ein Matt der blinden Schweine"
+
+en "Anderssen's mate"
+es "el mate de Anderssen"
+de "das Matt von Anderssen"
+
+en "an Arabian mate"
+es "un mate árabe"
+de "ein arabisches Matt"
+
+en "a hook mate"
+es "un mate del gancho"
+de "ein Hakenmatt"
+
+en "Vuković's mate"
+es "el mate de Vuković"
+de "das Matt von Vuković"
+
+en "Mayet's mate"
+es "el mate de Mayet"
+de "das Matt von Mayet"
+
+en "an Opera mate"
+es "un mate de la ópera"
+de "ein Opernmatt"
+
+en "a kill box mate"
+es "un mate de la caja mortal"
+de "ein Matt in der Kiste"
+
+en "Anastasia's mate"
+es "el mate de Anastasia"
+de "das Matt der Anastasia"
+
+en "Greco's mate"
+es "el mate de Greco"
+de "das Matt von Greco"
+
+en "Pillsbury's mate"
+es "el mate de Pillsbury"
+de "das Matt von Pillsbury"
+
+en "Réti's mate"
+es "el mate de Réti"
+de "das Matt von Réti"
+
+en "Blackburne's mate"
+es "el mate de Blackburne"
+de "das Matt von Blackburne"
+
+en "Boden's mate"
+es "el mate de Boden"
+de "das Matt von Boden"
+
+en "a Balestra mate"
+es "un mate de Balestra"
+de "ein Balestra-Matt"
+
+en "Morphy's mate"
+es "el mate de Morphy"
+de "das Matt von Morphy"
+
+en "Lolli's mate"
+es "el mate de Lolli"
+de "das Matt von Lolli"
+
+en "Damiano's bishop mate"
+es "el mate de alfil de Damiano"
+de "das Läufermatt von Damiano"
+
+en "Damiano's mate"
+es "el mate de Damiano"
+de "das Matt von Damiano"
+
+en "an epaulette mate"
+es "un mate de las charreteras"
+de "ein Epaulettenmatt"
+
+en "a swallow's tail mate"
+es "un mate de cola de golondrina"
+de "ein Schwalbenschwanzmatt"
+
+en "Cozio's mate"
+es "el mate de Cozio"
+de "das Matt von Cozio"
+
+en "a dovetail mate"
+es "un mate de cola de paloma"
+de "ein Taubenschwanzmatt"
+
+en "a triangle mate"
+es "un mate del triángulo"
+de "ein Dreiecksmatt"
+
+en "a ladder mate"
+es "un mate de la escalera"
+de "ein Treppenmatt"
+
+en "a back-rank mate"
+es "un mate del pasillo"
+de "ein Grundreihenmatt"
+
+en "the fastest mate there is, a queen check down the diagonal the f- and g-pawns opened"
+es "el mate más rápido que existe, un jaque de dama por la diagonal que abrieron los peones f y g"
+de "das schnellste Matt, das es gibt, ein Damenschach auf der Diagonale, die der f- und der g-Bauer geöffnet haben"
+
+en "queen and bishop combine on the weak square next to the king"
+es "la dama y el alfil se combinan sobre la casilla débil junto al rey"
+de "Dame und Läufer wirken auf dem schwachen Feld neben dem König zusammen"
+
+en "the queen was given up, and two knights and a bishop mate the king in the centre"
+es "se entregó la dama, y dos caballos y un alfil dan mate al rey en el centro"
+de "die Dame wurde geopfert, und zwei Springer und ein Läufer setzen den König im Zentrum matt"
+
+en "the queen pushed the king to the edge and the king came up to support the mate"
+es "la dama llevó al rey hasta el borde y su propio rey llegó para apoyar el mate"
+de "die Dame drängte den König an den Rand, und der eigene König kam zur Unterstützung heran"
+
+en "the rook cut the king off and the king took the opposition"
+es "la torre cortó el paso al rey y el otro rey tomó la oposición"
+de "der Turm schnitt den König ab, und der andere König nahm die Opposition"
+
+en "the bishops on neighbouring diagonals and the king drove the lone king into a corner"
+es "los alfiles en diagonales vecinas y el rey llevaron al rey solo hasta una esquina"
+de "die Läufer auf benachbarten Diagonalen und der König trieben den alleinstehenden König in eine Ecke"
+
+en "the hardest basic mate, forcing the king into a corner of the bishop's colour"
+es "el mate básico más difícil, que lleva al rey a una esquina del color del alfil"
+de "das schwerste Elementarmatt, das den König in eine Ecke von der Farbe des Läufers zwingt"
+
+en "the king's own rook pawn blocks its corner, and the knight gives the mate"
+es "el propio peón de torre del rey bloquea su esquina, y el caballo da el mate"
+de "der eigene Randbauer des Königs versperrt seine Ecke, und der Springer setzt matt"
+
+en "two knights and the king close the net; a bare king can always avoid this, but a spare defending pawn can make it forceable (the Troitzky line)"
+es "dos caballos y el rey cierran la red; un rey solo siempre puede evitarlo, pero un peón defensor de más puede hacerlo forzable (la línea de Troitzky)"
+de "zwei Springer und der König schließen das Netz; ein nackter König kann das immer vermeiden, aber ein zusätzlicher Bauer des Verteidigers kann es erzwingbar machen (die Troitzky-Linie)"
+
+en "both bishops and both knights form an arc around the king"
+es "los dos alfiles y los dos caballos forman un arco alrededor del rey"
+de "beide Läufer und beide Springer bilden einen Bogen um den König"
+
+en "a pawn gives the final check"
+es "un peón da el jaque final"
+de "ein Bauer gibt das letzte Schach"
+
+en "the queen was given up next to the king, and the rook that took it now walls the king in for the knight"
+es "se entregó la dama junto al rey, y la torre que la capturó encierra ahora al rey para el caballo"
+de "die Dame wurde neben dem König geopfert, und der Turm, der sie schlug, mauert den König jetzt für den Springer ein"
+
+en "one knight gives check while the other seals the escape squares"
+es "un caballo da jaque mientras el otro sella las casillas de escape"
+de "ein Springer gibt Schach, während der andere die Fluchtfelder versperrt"
+
+en "two bishops on neighbouring parallel diagonals"
+es "dos alfiles en diagonales paralelas vecinas"
+de "zwei Läufer auf benachbarten parallelen Diagonalen"
+
+en "the queen mates, protected by a bishop that also covers one of the king's squares"
+es "la dama da mate, protegida por un alfil que además controla una de las casillas del rey"
+de "die Dame setzt matt, gedeckt von einem Läufer, der zugleich eines der Felder des Königs beherrscht"
+
+en "rook and queen marched together with checks until the king ran out of room"
+es "la torre y la dama avanzaron juntas dando jaques hasta que el rey se quedó sin sitio"
+de "Turm und Dame rückten gemeinsam mit Schachs vor, bis dem König der Platz ausging"
+
+en "the queen checks from right next to the king, protected by another piece"
+es "la dama da jaque pegada al rey, protegida por otra pieza"
+de "die Dame gibt direkt neben dem König Schach, gedeckt von einer anderen Figur"
+
+en "a knight gives check to a king boxed in by its own pieces"
+es "un caballo da jaque a un rey encerrado por sus propias piezas"
+de "ein Springer gibt einem König Schach, den die eigenen Figuren einsperren"
+
+en "a knight mates the cornered king while a heavy piece holds the edge"
+es "un caballo da mate al rey en la esquina mientras una pieza mayor controla el borde"
+de "ein Springer setzt den König in der Ecke matt, während eine Schwerfigur den Rand beherrscht"
+
+en "a knight gives check, a bishop takes the remaining squares, and the king's own pieces do the rest"
+es "un caballo da jaque, un alfil quita las casillas restantes, y las propias piezas del rey hacen lo demás"
+de "ein Springer gibt Schach, ein Läufer nimmt die übrigen Felder, und die eigenen Figuren des Königs erledigen den Rest"
+
+en "two rooks on the seventh rank close in on the king"
+es "dos torres en la séptima fila acorralan al rey"
+de "zwei Türme auf der siebten Reihe kreisen den König ein"
+
+en "a rook mates on the back rank, backed by a pawn that is itself protected"
+es "una torre da mate en la última fila, apoyada por un peón que a su vez está protegido"
+de "ein Turm setzt auf der Grundreihe matt, gestützt von einem Bauern, der selbst gedeckt ist"
+
+en "a rook and a knight trap the king in the corner"
+es "una torre y un caballo atrapan al rey en la esquina"
+de "ein Turm und ein Springer fangen den König in der Ecke"
+
+en "rook, knight and pawn protect one another around the king"
+es "la torre, el caballo y el peón se protegen entre sí alrededor del rey"
+de "Turm, Springer und Bauer decken sich rund um den König gegenseitig"
+
+en "a protected rook mates on the edge while a knight covers the escape squares"
+es "una torre protegida da mate en el borde mientras un caballo controla las casillas de escape"
+de "ein gedeckter Turm setzt am Rand matt, während ein Springer die Fluchtfelder deckt"
+
+en "a rook mates next to the king, backed by a bishop from afar, and the king's own pieces block its sides"
+es "una torre da mate junto al rey, apoyada desde lejos por un alfil, y las propias piezas del rey bloquean sus lados"
+de "ein Turm setzt neben dem König matt, von fern durch einen Läufer gestützt, und die eigenen Figuren versperren dem König die Seiten"
+
+en "a rook mates on the back rank, backed by a bishop"
+es "una torre da mate en la última fila, apoyada por un alfil"
+de "ein Turm setzt auf der Grundreihe matt, gestützt von einem Läufer"
+
+en "a rook mates next to the king, and the queen behind it closes the rest of the box"
+es "una torre da mate junto al rey, y la dama detrás de ella cierra el resto de la caja"
+de "ein Turm setzt neben dem König matt, und die Dame dahinter schließt den Rest der Kiste"
+
+en "a knight cuts the king off and a heavy piece mates along the edge"
+es "un caballo corta el paso al rey y una pieza mayor da mate por el borde"
+de "ein Springer schneidet den König ab, und eine Schwerfigur setzt am Rand matt"
+
+en "a bishop takes the escape square and a heavy piece mates along the edge"
+es "un alfil quita la casilla de escape y una pieza mayor da mate por el borde"
+de "ein Läufer nimmt das Fluchtfeld, und eine Schwerfigur setzt am Rand matt"
+
+en "a rook mates on the file next to the corner while a bishop covers the corner"
+es "una torre da mate en la columna contigua a la esquina mientras un alfil controla la esquina"
+de "ein Turm setzt auf der Linie neben der Ecke matt, während ein Läufer die Ecke deckt"
+
+en "a protected bishop mates a king boxed in by its own pieces"
+es "un alfil protegido da mate a un rey encerrado por sus propias piezas"
+de "ein gedeckter Läufer setzt einen König matt, den die eigenen Figuren einsperren"
+
+en "two bishops and a knight combine against the king"
+es "dos alfiles y un caballo se combinan contra el rey"
+de "zwei Läufer und ein Springer wirken gegen den König zusammen"
+
+en "two bishops on crossing diagonals"
+es "dos alfiles en diagonales cruzadas"
+de "zwei Läufer auf sich kreuzenden Diagonalen"
+
+en "a bishop gives check from a distance while the queen covers the king's squares"
+es "un alfil da jaque desde lejos mientras la dama controla las casillas del rey"
+de "ein Läufer gibt aus der Ferne Schach, während die Dame die Felder des Königs deckt"
+
+en "a bishop mates the cornered king while a rook holds the file next to it"
+es "un alfil da mate al rey en la esquina mientras una torre controla la columna contigua"
+de "ein Läufer setzt den König in der Ecke matt, während ein Turm die Linie daneben beherrscht"
+
+en "the queen lands next to the castled king, backed by a pawn"
+es "la dama aterriza junto al rey enrocado, apoyada por un peón"
+de "die Dame landet neben dem rochierten König, gestützt von einem Bauern"
+
+en "the queen lands next to the castled king, backed by a bishop"
+es "la dama aterriza junto al rey enrocado, apoyada por un alfil"
+de "die Dame landet neben dem rochierten König, gestützt von einem Läufer"
+
+en "the queen mates from the edge of the board, backed by a pawn"
+es "la dama da mate desde el borde del tablero, apoyada por un peón"
+de "die Dame setzt vom Brettrand aus matt, gestützt von einem Bauern"
+
+en "the queen checks from in front, and the king's own pieces on either side wall it in"
+es "la dama da jaque de frente, y las propias piezas del rey a ambos lados lo encierran"
+de "die Dame gibt von vorn Schach, und eigene Figuren auf beiden Seiten mauern den König ein"
+
+en "the queen checks from in front, and the king's own pieces block the squares behind it"
+es "la dama da jaque de frente, y las propias piezas del rey bloquean las casillas de detrás"
+de "die Dame gibt von vorn Schach, und eigene Figuren versperren die Felder hinter dem König"
+
+en "the queen mates from a diagonal, and the king's own queen is one of the pieces in the way"
+es "la dama da mate desde una diagonal, y la propia dama del rey es una de las piezas que estorban"
+de "die Dame setzt auf einer Diagonale matt, und die eigene Dame des Königs ist eine der Figuren im Weg"
+
+en "the queen mates from a diagonal, and the king's own pieces block the squares behind it"
+es "la dama da mate desde una diagonal, y las propias piezas del rey bloquean las casillas de detrás"
+de "die Dame setzt auf einer Diagonale matt, und eigene Figuren versperren die Felder hinter dem König"
+
+en "queen and rook form a triangle with the king, and a piece of its own blocks the retreat"
+es "la dama y la torre forman un triángulo con el rey, y una pieza propia le bloquea la retirada"
+de "Dame und Turm bilden mit dem König ein Dreieck, und eine eigene Figur versperrt ihm den Rückzug"
+
+en "two heavy pieces on neighbouring lines pin the king to the edge"
+es "dos piezas mayores en líneas vecinas acorralan al rey contra el borde"
+de "zwei Schwerfiguren auf benachbarten Linien drängen den König an den Rand"
+
+en "the king is trapped on its back rank behind its own pawns"
+es "el rey está atrapado en su última fila detrás de sus propios peones"
+de "der König ist auf seiner Grundreihe hinter den eigenen Bauern gefangen"
+
+en "{items}"
+es "{items} ~ {items} ~ {items}"
+de "{items} ~ {items} ~ {items}"
+
+en "checkmate."
+es "jaque mate."
+de "Schachmatt."

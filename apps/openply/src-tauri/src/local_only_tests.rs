@@ -3,6 +3,7 @@
 //! the backend settles without the network.
 
 use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
+use openply_coach::CoachLanguage;
 use openply_core::archive::mark_pgn_local_only;
 use openply_core::{BlunderCause, Game, MoveClass, Platform};
 use openply_engine::analyze::game_positions;
@@ -168,16 +169,19 @@ fn an_export_carries_the_mark_even_when_the_stored_pgn_does_not() {
     store(&backend, &unmarked);
     let export = || {
         backend
-            .export_annotated_pgn(&ExportPgnOptions {
-                game_id: unmarked.id.0.clone(),
-                include_grades: false,
-                selected_classes: Vec::new(),
-                include_evals: false,
-                include_clocks: false,
-                include_coach_notes: false,
-                variations: Vec::new(),
-                notes: Vec::new(),
-            })
+            .export_annotated_pgn(
+                &ExportPgnOptions {
+                    game_id: unmarked.id.0.clone(),
+                    include_grades: false,
+                    selected_classes: Vec::new(),
+                    include_evals: false,
+                    include_clocks: false,
+                    include_coach_notes: false,
+                    variations: Vec::new(),
+                    notes: Vec::new(),
+                },
+                CoachLanguage::En,
+            )
             .unwrap()
             .pgn
     };

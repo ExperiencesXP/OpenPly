@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { playUci } from '../data/chessutil';
 import { buildCoachNotes } from '../data/coachGen';
+import { documentLanguage } from '../i18n/locale';
 import type {
   CoachNote,
   Game,
@@ -156,6 +157,11 @@ export function makeBranchFeedback(input: BranchFeedbackInput): BranchFeedback {
     blunder_cause: null,
     move_accuracy: lichessMoveAccuracy(epBefore * 100, epAfter * 100),
   };
-  const note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [position])[0] ?? null;
+  const generated = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [position])[0] ?? null;
+  // These sentences are English. In another language only the grade and the arrows stand, until the
+  // desktop's own note arrives.
+  const note = generated && documentLanguage() !== 'en'
+    ? { ...generated, why: [], better: [], missed: [], time: [], deeper: [], aside: [], buttons: [], replies: [] }
+    : generated;
   return { uci: input.uci, san: input.san, fenBefore: input.fenBefore, status: 'ready', analysis, note, message: null };
 }

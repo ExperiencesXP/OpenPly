@@ -1,0 +1,254 @@
+# The sentences of the Review panels (panel.rs): the opponent's threat and "why not this move?".
+# English template, then Spanish and German. The tokens are explained in lang.rs.
+
+en "{eval}"
+es "{eval}"
+de "{eval}"
+
+en "If you pass the turn, the opponent threatens {first}."
+es "Si pasas el turno, el rival amenaza con {first}."
+de "Wenn du aussetzt, droht der Gegner mit {first}."
+
+en "No immediate opponent threat was found."
+es "No se ha encontrado ninguna amenaza inmediata del rival."
+de "Es wurde keine unmittelbare Drohung des Gegners gefunden."
+
+en "Live engine unavailable for null-move threat search."
+es "No hay ningún motor disponible para buscar la amenaza."
+de "Für die Suche nach der Drohung ist keine Engine verfügbar."
+
+en "Could not construct a null-move threat check here."
+es "Aquí no se puede comprobar la amenaza pasando el turno."
+de "Hier lässt sich die Drohung nicht durch Aussetzen prüfen."
+
+en "Your king is already in check before this move."
+es "Tu rey ya está en jaque antes de esta jugada."
+de "Dein König steht schon vor diesem Zug im Schach."
+
+en "The played move delivers checkmate."
+es "La jugada de la partida da jaque mate."
+de "Der gespielte Zug setzt matt."
+
+en "The game ends immediately after this move."
+es "La partida termina justo después de esta jugada."
+de "Die Partie endet direkt nach diesem Zug."
+
+en "Opponent forces mate in {m} starting with {first}."
+es "El rival fuerza mate en {m} empezando con {first}."
+de "Der Gegner erzwingt Matt in {m}, beginnend mit {first}."
+
+en "Strongest reply after the played move is {first}."
+es "La respuesta más fuerte a la jugada de la partida es {first}."
+de "Die stärkste Antwort auf den gespielten Zug ist {first}."
+
+en "No engine punishment is available after this move."
+es "No hay ninguna línea del motor que castigue esta jugada."
+de "Für diesen Zug liegt keine Variante der Engine vor, die ihn bestraft."
+
+en "No engine defence line is available for this position."
+es "No hay ninguna línea de defensa del motor para esta posición."
+de "Für diese Stellung liegt keine Verteidigungsvariante der Engine vor."
+
+en "You already played the engine's strongest move here."
+es "Aquí ya has hecho la jugada más fuerte del motor."
+de "Du hast hier schon den stärksten Zug der Engine gespielt."
+
+en "{first} defends against the threat and holds the position."
+es "{first} defiende de la amenaza y sostiene la posición."
+de "{first} wehrt die Drohung ab und hält die Stellung."
+
+en "The engine finds no significantly better defence than the played move."
+es "El motor no encuentra una defensa claramente mejor que la jugada de la partida."
+de "Die Engine findet keine deutlich bessere Verteidigung als den gespielten Zug."
+
+en "No reply exists after the played move to defend against."
+es "Tras la jugada de la partida no hay ninguna respuesta de la que defenderse."
+de "Nach dem gespielten Zug gibt es keine Antwort, gegen die man sich verteidigen müsste."
+
+en "The engine sees no saving defence against a forced mate."
+es "El motor no ve ninguna defensa que salve de un mate forzado."
+de "Die Engine sieht keine rettende Verteidigung gegen ein erzwungenes Matt."
+
+en "{first} is the engine's recommended defence."
+es "{first} es la defensa que recomienda el motor."
+de "{first} ist die Verteidigung, die die Engine empfiehlt."
+
+en "{move} delivers checkmate."
+es "{move} da jaque mate."
+de "{move} setzt matt."
+
+en "{move} ends the game in a draw."
+es "{move} termina la partida en tablas."
+de "{move} beendet die Partie mit einem Remis."
+
+en "After {move}, the reply {reply} starts a forced mate in {m}."
+es "Después de {move}, la respuesta {reply} inicia un mate forzado en {m}."
+de "Nach {move} leitet die Antwort {reply} ein erzwungenes Matt in {m} ein."
+
+en "After {move}, the reply {reply} {idea} and the evaluation drops to {eval}."
+es "Después de {move}, la respuesta {reply} {idea} y la evaluación baja a {eval}."
+de "Nach {move} kommt {reply}: Der Zug {idea}, und die Bewertung fällt auf {eval}."
+
+en "After {move}, the reply {reply} is strong and the evaluation drops to {eval}."
+es "Después de {move}, la respuesta {reply} es fuerte y la evaluación baja a {eval}."
+de "Nach {move} ist die Antwort {reply} stark, und die Bewertung fällt auf {eval}."
+
+en "{move} is the engine's top choice here."
+es "{move} es la primera opción del motor aquí."
+de "{move} ist hier die erste Wahl der Engine."
+
+en "{move} leaves the evaluation at {eval}, well short of the best move."
+es "{move} deja la evaluación en {eval}, bastante por debajo de la mejor jugada."
+de "{move} lässt die Bewertung bei {eval}, deutlich hinter dem besten Zug."
+
+en "{move} is a reasonable alternative that keeps the evaluation at {eval}."
+es "{move} es una alternativa razonable que mantiene la evaluación en {eval}."
+de "{move} ist eine vernünftige Alternative, die die Bewertung bei {eval} hält."
+
+en "{best} was the engine's choice, keeping {eval}."
+es "{best} era la elección del motor y mantenía {eval}."
+de "{best} war die Wahl der Engine und hätte {eval} gehalten."
+
+en "{best} was the engine's choice, keeping ."
+es "{best} era la elección del motor."
+de "{best} war die Wahl der Engine."
+
+en "Expected points: {kept} after {move} against {top} after {best} ({lost} lost)."
+es "Puntos esperados: {kept} tras {move} frente a {top} tras {best} ({lost} perdidos)."
+de "Erwartungspunkte: {kept} nach {move} gegenüber {top} nach {best} ({lost} verloren)."
+
+en "This is the move played in the game."
+es "Esta es la jugada que se hizo en la partida."
+de "Das ist der Zug aus der Partie."
+
+en "{move} is {verdict} the game move {played}."
+es "{move} es {verdict} la jugada de la partida, {played}."
+de "{move} ist {verdict} der Partiezug {played}."
+
+en "about as good as"
+es "más o menos tan buena como"
+de "etwa so gut wie"
+
+en "{gap} better than"
+es "un {gap} mejor que"
+de "um {gap} besser als"
+
+en "{gap} worse than"
+es "un {gap} peor que"
+de "um {gap} schlechter als"
+
+en "Right after {move}, the opponent {ideas}."
+es "Justo después de {move}, el rival {ideas}."
+de "Direkt nach {move} hat der Gegner eine Antwort: Er {ideas}."
+
+en "{move} itself {ideas}."
+es "La propia jugada {move} {ideas}."
+de "Der Zug {move} selbst {ideas}."
+
+en "Checked by the local engine at depth {depth}."
+es "Comprobado por el motor local a profundidad {depth}."
+de "Von der lokalen Engine mit Tiefe {depth} geprüft."
+
+en "Taken from the game's stored engine lines."
+es "Tomado de las líneas del motor guardadas con la partida."
+de "Aus den gespeicherten Engine-Varianten der Partie."
+
+en "Show refutation"
+es "Mostrar refutación"
+de "Widerlegung zeigen"
+
+en "Show line"
+es "Mostrar línea"
+de "Variante zeigen"
+
+en "threatens mate"
+es "amenaza mate"
+de "droht matt"
+
+en "hits the weak back rank"
+es "ataca la primera fila débil"
+de "trifft die schwache Grundreihe"
+
+en "pushes a pawn towards promotion"
+es "lleva un peón hacia la promoción"
+de "bringt einen Bauern der Umwandlung näher"
+
+en "forks two pieces"
+es "ataca dos piezas a la vez"
+de "gabelt zwei Figuren"
+
+en "pins a piece to the king"
+es "clava una pieza contra el rey"
+de "fesselt eine Figur an den König"
+
+en "pins a piece"
+es "clava una pieza"
+de "fesselt eine Figur"
+
+en "skewers a piece"
+es "enfila una pieza"
+de "spießt eine Figur auf"
+
+en "opens a discovered attack"
+es "abre un ataque a la descubierta"
+de "öffnet einen Abzugsangriff"
+
+en "attacks a loose piece"
+es "ataca una pieza sin defensa"
+de "greift eine ungedeckte Figur an"
+
+en "traps a piece"
+es "encierra una pieza"
+de "fängt eine Figur ein"
+
+en "overloads a defender"
+es "sobrecarga a un defensor"
+de "überlastet einen Verteidiger"
+
+en "gives a double check"
+es "da un jaque doble"
+de "gibt ein Doppelschach"
+
+en "gives a discovered check"
+es "da un jaque a la descubierta"
+de "gibt ein Abzugsschach"
+
+en "removes a defender"
+es "elimina a un defensor"
+de "beseitigt einen Verteidiger"
+
+en "draws a defender away"
+es "desvía a un defensor"
+de "lenkt einen Verteidiger ab"
+
+en "lures a piece to a bad square"
+es "atrae una pieza a una mala casilla"
+de "lockt eine Figur auf ein schlechtes Feld"
+
+en "cuts off a defender"
+es "corta el paso a un defensor"
+de "unterbricht die Linie eines Verteidigers"
+
+en "puts an in-between check first"
+es "intercala antes un jaque"
+de "schiebt ein Zwischenschach ein"
+
+en "sells a lost piece for something"
+es "vende una pieza perdida a cambio de algo"
+de "verkauft eine verlorene Figur noch für etwas"
+
+en "protects a piece through an enemy piece"
+es "defiende una pieza a través de una pieza enemiga"
+de "deckt eine Figur durch eine gegnerische hindurch"
+
+en "lines up two pieces against a target"
+es "alinea dos piezas contra un objetivo"
+de "stellt zwei Figuren gegen ein Ziel in eine Linie"
+
+en "leaves no safe move"
+es "no deja ninguna jugada segura"
+de "lässt keinen sicheren Zug"
+
+en "creates a tactical problem"
+es "crea un problema táctico"
+de "schafft ein taktisches Problem"

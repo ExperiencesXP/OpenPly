@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use openply_coach::{CoachLanguage, CoachVoice};
 use openply_core::archive::GameQuery;
 use openply_core::{BlunderCause, Game, GameAnalysis, GameEvals, GameId};
 use openply_puzzles::generate::{
@@ -412,12 +413,22 @@ impl Backend {
         Ok(self.puzzles.save_woodpecker(&progress, crate::now_ms())?)
     }
 
-    pub fn blunder_shield(&self, limit: usize) -> Result<Vec<ShieldDrill>, AppError> {
+    pub fn blunder_shield(
+        &self,
+        limit: usize,
+        language: CoachLanguage,
+    ) -> Result<Vec<ShieldDrill>, AppError> {
         let limit = limit.clamp(1, 200);
-        let addressing = self.get_settings().coach_addressing;
+        let settings = self.get_settings();
+        // The drills keep the plain coach at full length, as before; only the language follows.
+        let voice = CoachVoice {
+            addressing: settings.coach_addressing,
+            language,
+            ..CoachVoice::default()
+        };
         let mut drills = Vec::new();
         self.visit_analyses(true, |game, analysis, evals| {
-            drills.extend(shield_drills(game, analysis, evals, addressing));
+            drills.extend(shield_drills(game, analysis, evals, voice));
             drills.len() < limit
         })?;
         drills.truncate(limit);

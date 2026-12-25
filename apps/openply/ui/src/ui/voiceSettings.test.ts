@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../i18n';
 import { DEFAULT_SETTINGS, type CoachNote, type ReviewSettings } from '../data/types';
 import type { Controller } from '../state/actions';
 import type { NeuralSpeaker } from '../tts/speaker';
@@ -191,5 +192,80 @@ describe('Voice routing', () => {
     voice.onIdle(idle);
     await vi.waitFor(() => expect(idle).toHaveBeenCalled());
     expect(voice.menu().neural.error).toBe('the voice model produced silence');
+  });
+});
+
+describe('reading Spanish and German aloud', () => {
+  afterEach(() => {
+    setLanguage('en');
+    vi.unstubAllGlobals();
+  });
+
+  /** The system's speech with these voices, and what it was asked to say. */
+  function system(...voices: { name: string; lang: string }[]) {
+    const said: { text: string; voice: string | undefined }[] = [];
+    class Utterance {
+      voice?: { name: string };
+      onend?: () => void;
+      constructor(readonly text: string) {}
+    }
+    vi.stubGlobal('SpeechSynthesisUtterance', Utterance);
+    vi.stubGlobal('window', {
+      SpeechSynthesisUtterance: Utterance,
+      speechSynthesis: {
+        getVoices: () => voices.map((x) => ({ localService: true, default: false, ...x })),
+        cancel: () => undefined,
+        speak: (u: Utterance) => { said.push({ text: u.text, voice: u.voice?.name }); u.onend?.(); },
+      },
+    });
+    return said;
+  }
+
+  async function voiceWithKokoro() {
+    const neuralSpeaker = { speak: vi.fn(async () => undefined), cancel: vi.fn(), preload: vi.fn(), unload: vi.fn(), info: null, onInfo: null };
+    const store = { kind: 'browser', status: async () => status({ installed: ['kokoro-q8'] }), source: () => ({ kind: 'cache', cacheName: 'test' }) } as unknown as VoiceModelStore;
+    const voice = new Voice({ neural: neuralSpeaker as unknown as NeuralSpeaker, store: Promise.resolve(store) });
+    await voice.refreshModels();
+    return { voice, neuralSpeaker };
+  }
+  const options = { name: 'Aria', rate: 1, pitch: 1, model: 'kokoro-q8' };
+
+  it('uses the system voice of the language, not the downloaded English one', async () => {
+    const said = system({ name: 'Aria', lang: 'en-US' }, { name: 'Katja', lang: 'de-DE' });
+    const { voice, neuralSpeaker } = await voiceWithKokoro();
+    setLanguage('de');
+    expect(voice.canSpeak(options)).toBe(true);
+    voice.speak('Der Springer steht gut.', options);
+    voice.preview(options);
+    expect(said.every((x) => x.voice === 'Katja')).toBe(true);
+    expect(said[0]!.text).toBe('Der Springer steht gut.');
+    expect(said[1]!.text).toContain('Springer schlägt e5');
+    expect(neuralSpeaker.speak).not.toHaveBeenCalled();
+    const html = voiceSection(settings(options), voice.menu());
+    expect(html).toContain('Katja');
+    // The English choice is kept for when the page is English again.
+    expect(html).toContain('<option value="Aria" selected>');
+  });
+
+  it('stays silent without one, says so once and does not block autoplay', async () => {
+    const said = system({ name: 'Aria', lang: 'en-US' });
+    const { voice, neuralSpeaker } = await voiceWithKokoro();
+    const told = vi.fn();
+    voice.onSilent = told;
+    setLanguage('es');
+    expect(voice.canSpeak(options)).toBe(false);
+    const idle = vi.fn();
+    voice.speak('El caballo está bien.', options);
+    voice.onIdle(idle);
+    voice.speak('Otra vez.', options);
+    expect(said).toEqual([]);
+    expect(neuralSpeaker.speak).not.toHaveBeenCalled();
+    expect(told.mock.calls).toEqual([['es']]);
+    expect(idle).toHaveBeenCalled();
+    const html = voiceSection(settings(options), voice.menu());
+    expect(html).toContain('Este sistema no tiene ninguna voz para este idioma');
+    expect(html).not.toContain('id="voiceName"');
+    setLanguage('en');
+    expect(voiceSection(settings(options), voice.menu())).not.toContain('Español');
   });
 });

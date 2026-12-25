@@ -33,7 +33,7 @@ fn escort(c: &PositionChange<'_>) -> Option<Candidate> {
             "the passed pawn on {1} now has the king on {0} at its side.",
         ],
         &[c.to, pawn],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("king escort", 51, spans).mark(c.to, pawn))
 }
@@ -53,7 +53,7 @@ fn centre_walk(c: &PositionChange<'_>) -> Option<Candidate> {
             "the king leaves {0} for {1} and gets closer to the middle of the board.",
         ],
         &[c.from, c.to],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("king activity", 44, spans))
 }

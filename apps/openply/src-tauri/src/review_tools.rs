@@ -6,7 +6,10 @@ use std::collections::HashSet;
 
 use openply_analysis::book::normalize_fen;
 use openply_analysis::winprob::expected_points;
-use openply_coach::{Arrow, ArrowColor, CoachNote, Span, VisualAction, VisualButton};
+use openply_coach::{
+    Arrow, ArrowColor, CoachLanguage, CoachNote, PanelFact, Span, VisualAction, VisualButton,
+    panel_sentence, panel_text,
+};
 use openply_core::archive::Archive;
 use openply_core::{
     Color, Game, GameAnalysis, GameEvals, GameId, GameResult, MoveClass, PositionEval, START_FEN,
@@ -154,6 +157,7 @@ pub(crate) fn find_cached_eval(
         .cloned()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn compute_threat_report(
     backend: &Backend,
     game_id: Option<&str>,
@@ -162,6 +166,7 @@ pub async fn compute_threat_report(
     fen_after: &str,
     played_uci: Option<&str>,
     depth: Option<u16>,
+    language: CoachLanguage,
 ) -> Result<ThreatReport, AppError> {
     let before_pos = parse_chess(fen_before)?;
     let after_pos = parse_chess(fen_after)?;
@@ -188,11 +193,15 @@ pub async fn compute_threat_report(
         ));
     }
 
+    let plain = |template| panel_text(language, template, Vec::new());
+    let naming =
+        |template, first| panel_text(language, template, vec![("first", PanelFact::Text(first))]);
+
     // 1. Opponent's standing threat before the played move (null-move search).
     let (threat, threat_note) = if before_pos.is_check() {
         (
             None,
-            "Your king is already in check before this move.".to_string(),
+            plain("Your king is already in check before this move."),
         )
     } else if let Some(null_fen) = null_move_fen(fen_before) {
         match backend.analyse_position(&null_fen, depth).await {
@@ -206,32 +215,32 @@ pub async fn compute_threat_report(
                         .unwrap_or_else(|| best.uci.clone());
                     (
                         Some(line),
-                        format!("If you pass the turn, the opponent threatens {first}."),
+                        naming(
+                            "If you pass the turn, the opponent threatens {first}.",
+                            first,
+                        ),
                     )
                 }
-                None => (None, "No immediate opponent threat was found.".to_string()),
+                None => (None, plain("No immediate opponent threat was found.")),
             },
             Err(_) => (
                 None,
-                "Live engine unavailable for null-move threat search.".to_string(),
+                plain("Live engine unavailable for null-move threat search."),
             ),
         }
     } else {
         (
             None,
-            "Could not construct a null-move threat check here.".to_string(),
+            plain("Could not construct a null-move threat check here."),
         )
     };
 
     // 2. Punishment after the played move.
     let best_after_line = after_eval.as_ref().and_then(|eval| eval.best()).cloned();
     let (punishment, punishment_note) = if after_pos.is_checkmate() {
-        (None, "The played move delivers checkmate.".to_string())
+        (None, plain("The played move delivers checkmate."))
     } else if after_pos.is_game_over() {
-        (
-            None,
-            "The game ends immediately after this move.".to_string(),
-        )
+        (None, plain("The game ends immediately after this move."))
     } else if let Some(ref line) = best_after_line {
         let built = build_threat_line(fen_after, line, ArrowColor::Blue, 6);
         let first = built
@@ -240,16 +249,21 @@ pub async fn compute_threat_report(
             .cloned()
             .unwrap_or_else(|| line.uci.clone());
         let note = match line.score {
-            Score::Mate(m) if m > 0 => {
-                format!("Opponent forces mate in {m} starting with {first}.")
-            }
-            _ => format!("Strongest reply after the played move is {first}."),
+            Score::Mate(m) if m > 0 => panel_text(
+                language,
+                "Opponent forces mate in {m} starting with {first}.",
+                vec![
+                    ("m", PanelFact::Text(m.to_string())),
+                    ("first", PanelFact::Text(first)),
+                ],
+            ),
+            _ => naming("Strongest reply after the played move is {first}.", first),
         };
         (Some(built), note)
     } else {
         (
             None,
-            "No engine punishment is available after this move.".to_string(),
+            plain("No engine punishment is available after this move."),
         )
     };
 
@@ -259,7 +273,7 @@ pub async fn compute_threat_report(
         None => (
             None,
             false,
-            "No engine defence line is available for this position.".to_string(),
+            plain("No engine defence line is available for this position."),
         ),
         Some(best_before) => {
             let played_clean = played_uci.map(str::trim).filter(|s| !s.is_empty());
@@ -267,7 +281,7 @@ pub async fn compute_threat_report(
                 (
                     None,
                     false,
-                    "You already played the engine's strongest move here.".to_string(),
+                    plain("You already played the engine's strongest move here."),
                 )
             } else if played_clean.is_some() {
                 if let Some(ref after_best) = best_after_line {
@@ -287,28 +301,32 @@ pub async fn compute_threat_report(
                         (
                             Some(line),
                             true,
-                            format!("{first} defends against the threat and holds the position."),
+                            naming(
+                                "{first} defends against the threat and holds the position.",
+                                first,
+                            ),
                         )
                     } else {
                         (
                             None,
                             false,
-                            "The engine finds no significantly better defence than the played move."
-                                .to_string(),
+                            plain(
+                                "The engine finds no significantly better defence than the played move.",
+                            ),
                         )
                     }
                 } else {
                     (
                         None,
                         false,
-                        "No reply exists after the played move to defend against.".to_string(),
+                        plain("No reply exists after the played move to defend against."),
                     )
                 }
             } else if matches!(best_before.score, Score::Mate(m) if m <= 0) {
                 (
                     None,
                     false,
-                    "The engine sees no saving defence against a forced mate.".to_string(),
+                    plain("The engine sees no saving defence against a forced mate."),
                 )
             } else {
                 let line = build_threat_line(fen_before, &best_before, ArrowColor::Green, 6);
@@ -320,7 +338,7 @@ pub async fn compute_threat_report(
                 (
                     Some(line),
                     true,
-                    format!("{first} is the engine's recommended defence."),
+                    naming("{first} is the engine's recommended defence.", first),
                 )
             }
         }
@@ -535,6 +553,7 @@ pub fn build_candidate_explanation(
         after_played,
         depth,
         None,
+        CoachLanguage::En,
     )
 }
 
@@ -548,6 +567,7 @@ fn build_rated_candidate_explanation(
     after_played: Option<&PositionEval>,
     depth: u16,
     rating: Option<u16>,
+    language: CoachLanguage,
 ) -> Result<CandidateExplanation, AppError> {
     let position = parse_chess(fen)?;
     let candidate_mv = uci_to_move(&position, candidate_uci).ok_or_else(|| {
@@ -679,149 +699,165 @@ fn build_rated_candidate_explanation(
         class,
         MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
     );
-    let candidate_span = Span::Move {
+    let say = |template, facts| panel_sentence(language, template, facts);
+    let fact = |facts: &CandidateMoveFacts| PanelFact::Move {
+        san: facts.san.clone(),
+        uci: facts.uci.clone(),
+    };
+    let candidate_move = || PanelFact::Move {
         san: candidate_san.clone(),
         uci: candidate_uci.clone(),
     };
-    let reply_span = |san: &str, uci: &str| Span::Move {
-        san: san.to_string(),
-        uci: uci.to_string(),
-    };
+    let score = |score| PanelFact::Eval(score_label(score));
+    let figure = |ep| PanelFact::Text(percent(ep));
 
-    let mut why: Vec<Span> = Vec::new();
-    if after_position.is_checkmate() {
-        why.extend([candidate_span.clone(), text(" delivers checkmate.")]);
+    let why = if after_position.is_checkmate() {
+        say(
+            "{move} delivers checkmate.",
+            vec![("move", candidate_move())],
+        )
     } else if after_position.is_game_over() {
-        why.extend([candidate_span.clone(), text(" ends the game in a draw.")]);
-    } else if let (true, Some(san), Some(uci)) =
-        (costly, reply_san.as_deref(), reply_uci.as_deref())
-    {
-        why.extend([text("After "), candidate_span.clone(), text(", the reply ")]);
-        why.push(reply_span(san, uci));
+        say(
+            "{move} ends the game in a draw.",
+            vec![("move", candidate_move())],
+        )
+    } else if let (true, Some(san), Some(uci)) = (costly, reply_san, reply_uci) {
+        let mut facts = vec![
+            ("move", candidate_move()),
+            ("reply", PanelFact::Move { san, uci }),
+        ];
         match candidate_score {
             Score::Mate(m) if m < 0 => {
-                why.push(text(format!(
-                    " starts a forced mate in {}.",
-                    m.saturating_neg()
-                )));
+                facts.push(("m", PanelFact::Text(m.saturating_neg().to_string())));
+                say(
+                    "After {move}, the reply {reply} starts a forced mate in {m}.",
+                    facts,
+                )
             }
             _ => {
+                facts.push(("eval", score(candidate_score)));
                 if let Some(id) = refutation_motifs.first() {
-                    why.push(text(format!(
-                        " {} and the evaluation drops to ",
-                        motif_phrase(id)
-                    )));
+                    facts.push(("idea", PanelFact::Words(motif_phrase(id), Vec::new())));
+                    say(
+                        "After {move}, the reply {reply} {idea} and the evaluation drops to {eval}.",
+                        facts,
+                    )
                 } else {
-                    why.push(text(" is strong and the evaluation drops to "));
+                    say(
+                        "After {move}, the reply {reply} is strong and the evaluation drops to {eval}.",
+                        facts,
+                    )
                 }
-                why.push(Span::Eval {
-                    text: score_label(candidate_score),
-                });
-                why.push(text("."));
             }
         }
     } else if is_best {
-        why.extend([
-            candidate_span.clone(),
-            text(" is the engine's top choice here."),
-        ]);
-    } else if costly {
-        why.extend([candidate_span.clone(), text(" leaves the evaluation at ")]);
-        why.push(Span::Eval {
-            text: score_label(candidate_score),
-        });
-        why.push(text(", well short of the best move."));
+        say(
+            "{move} is the engine's top choice here.",
+            vec![("move", candidate_move())],
+        )
     } else {
-        why.extend([
-            candidate_span.clone(),
-            text(" is a reasonable alternative that keeps the evaluation at "),
-        ]);
-        why.push(Span::Eval {
-            text: score_label(candidate_score),
-        });
-        why.push(text("."));
-    }
+        say(
+            if costly {
+                "{move} leaves the evaluation at {eval}, well short of the best move."
+            } else {
+                "{move} is a reasonable alternative that keeps the evaluation at {eval}."
+            },
+            vec![("move", candidate_move()), ("eval", score(candidate_score))],
+        )
+    };
 
-    let mut better: Vec<Span> = Vec::new();
-    if let Some(b) = best.as_ref().filter(|_| !is_best && loss > 0.0) {
-        better.push(Span::Move {
-            san: b.san.clone(),
-            uci: b.uci.clone(),
-        });
-        better.push(text(" was the engine's choice, keeping "));
-        if let Some(score) = b.score {
-            better.push(Span::Eval {
-                text: score_label(score),
-            });
-        }
-        better.push(text("."));
-    }
+    let better = match best.as_ref().filter(|_| !is_best && loss > 0.0) {
+        Some(b) => match b.score {
+            Some(kept) => say(
+                "{best} was the engine's choice, keeping {eval}.",
+                vec![("best", fact(b)), ("eval", score(kept))],
+            ),
+            None => say(
+                "{best} was the engine's choice, keeping .",
+                vec![("best", fact(b))],
+            ),
+        },
+        None => Vec::new(),
+    };
 
     let mut deeper: Vec<Vec<Span>> = Vec::new();
     if let (Some(best_ep), Some(b)) = (best_ep, best.as_ref()) {
-        deeper.push(vec![text(format!(
-            "Expected points: {} after {} against {} after {} ({} lost).",
-            percent(candidate_ep),
-            candidate_san,
-            percent(best_ep),
-            b.san,
-            percent(loss)
-        ))]);
+        deeper.push(say(
+            "Expected points: {kept} after {move} against {top} after {best} ({lost} lost).",
+            vec![
+                ("kept", figure(candidate_ep)),
+                ("move", PanelFact::Text(candidate_san.clone())),
+                ("top", figure(best_ep)),
+                ("best", PanelFact::Text(b.san.clone())),
+                ("lost", figure(loss)),
+            ],
+        ));
     }
     if let Some(p) = played.as_ref() {
         if is_played {
-            deeper.push(vec![text("This is the move played in the game.")]);
+            deeper.push(say("This is the move played in the game.", Vec::new()));
         } else if let Some(delta) = ep_delta_vs_played {
+            let gap = || vec![("gap", figure(delta.abs()))];
             let verdict = if delta.abs() < 0.005 {
-                "about as good as".to_string()
+                PanelFact::Words("about as good as", Vec::new())
             } else if delta > 0.0 {
-                format!("{} better than", percent(delta))
+                PanelFact::Words("{gap} better than", gap())
             } else {
-                format!("{} worse than", percent(-delta))
+                PanelFact::Words("{gap} worse than", gap())
             };
-            deeper.push(vec![
-                candidate_span.clone(),
-                text(format!(" is {verdict} the game move ")),
-                Span::Move {
-                    san: p.san.clone(),
-                    uci: p.uci.clone(),
-                },
-                text("."),
-            ]);
+            deeper.push(say(
+                "{move} is {verdict} the game move {played}.",
+                vec![
+                    ("move", candidate_move()),
+                    ("verdict", verdict),
+                    ("played", fact(p)),
+                ],
+            ));
         }
     }
+    let ideas = |ids: &[String]| PanelFact::List(ids.iter().map(|id| motif_phrase(id)).collect());
     if !opponent_threats.is_empty() {
-        let names: Vec<&str> = opponent_threats.iter().map(|id| motif_phrase(id)).collect();
-        deeper.push(vec![
-            text("Right after "),
-            candidate_span.clone(),
-            text(format!(", the opponent {}.", join_phrases(&names))),
-        ]);
+        deeper.push(say(
+            "Right after {move}, the opponent {ideas}.",
+            vec![
+                ("move", candidate_move()),
+                ("ideas", ideas(&opponent_threats)),
+            ],
+        ));
     }
     if !motifs_created.is_empty() {
-        let names: Vec<&str> = motifs_created.iter().map(|id| motif_phrase(id)).collect();
-        deeper.push(vec![
-            candidate_span.clone(),
-            text(format!(" itself {}.", join_phrases(&names))),
-        ]);
+        deeper.push(say(
+            "{move} itself {ideas}.",
+            vec![
+                ("move", candidate_move()),
+                ("ideas", ideas(&motifs_created)),
+            ],
+        ));
     }
     let source = if searched { "engine" } else { "cache" };
-    deeper.push(vec![text(if searched {
-        format!("Checked by the local engine at depth {depth}.")
+    deeper.push(if searched {
+        say(
+            "Checked by the local engine at depth {depth}.",
+            vec![("depth", PanelFact::Text(depth.to_string()))],
+        )
     } else {
-        "Taken from the game's stored engine lines.".to_string()
-    })]);
+        say("Taken from the game's stored engine lines.", Vec::new())
+    });
 
     let buttons = refutation
         .as_ref()
         .map(|line| {
             vec![VisualButton {
                 action: VisualAction::ShowThreat,
-                label: if costly {
-                    "Show refutation".to_string()
-                } else {
-                    "Show line".to_string()
-                },
+                label: panel_text(
+                    language,
+                    if costly {
+                        "Show refutation"
+                    } else {
+                        "Show line"
+                    },
+                    Vec::new(),
+                ),
                 line: line.ucis.clone(),
                 from_before: true,
                 arrows: arrows.clone(),
@@ -832,7 +868,14 @@ fn build_rated_candidate_explanation(
     let note = CoachNote {
         ply: 0,
         class,
-        headline: vec![candidate_span, text(" would be ")],
+        // Marks a judgement on a move that was not played; the page puts the label behind it.
+        headline: vec![
+            Span::Move {
+                san: candidate_san.clone(),
+                uci: candidate_uci.clone(),
+            },
+            text(" would be "),
+        ],
         why,
         better,
         missed: Vec::new(),
@@ -871,14 +914,6 @@ fn build_rated_candidate_explanation(
     })
 }
 
-fn join_phrases(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 /// Explain why `candidate_uci` is (or is not) a good move in `fen`, with the local engine. The
 /// game's stored evaluations are used first when `game_id`/`ply` name them; the engine fills the
 /// rest. Nothing leaves the machine.
@@ -891,6 +926,7 @@ pub async fn explain_candidate_move(
     depth: Option<u16>,
     game_id: Option<&str>,
     ply: Option<usize>,
+    language: CoachLanguage,
 ) -> Result<CandidateExplanation, AppError> {
     let position = parse_chess(fen)?;
     let candidate = uci_to_move(&position, candidate_uci).ok_or_else(|| {
@@ -963,6 +999,7 @@ pub async fn explain_candidate_move(
         after_played.as_ref(),
         depth,
         rating,
+        language,
     )
 }
 
@@ -2044,6 +2081,7 @@ mod candidate_tests {
                 None,
                 14,
                 Some(case.rating),
+                CoachLanguage::En,
             )
             .unwrap();
             assert_eq!(report.class, case.expected);
@@ -2124,6 +2162,115 @@ mod candidate_tests {
                 .iter()
                 .any(|a| a.color == ArrowColor::Green && a.from == "e2")
         );
+    }
+
+    /// The sentences of the panels in this file, read from its source.
+    fn panel_templates() -> Vec<&'static str> {
+        let source = include_str!("review_tools.rs");
+        let source = source.split("\n#[cfg(test)]").next().unwrap();
+        let mut found = Vec::new();
+        for marker in [
+            "say(",
+            "plain(",
+            "naming(",
+            "panel_text(language,",
+            "panel_text(\n",
+            "PanelFact::Words(",
+            "if costly {",
+            "} else {",
+            "=>",
+        ] {
+            for after in source.split(marker).skip(1) {
+                let after = after.trim_start();
+                let after = after
+                    .strip_prefix("language,")
+                    .unwrap_or(after)
+                    .trim_start();
+                if let Some(text) = after.strip_prefix('"')
+                    && let Some((text, _)) = text.split_once('"')
+                    && text.contains(' ')
+                {
+                    found.push(text);
+                }
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    #[test]
+    fn every_panel_sentence_is_translated_with_its_facts() {
+        let templates = panel_templates();
+        assert!(templates.len() > 50, "{templates:#?}");
+        for template in templates {
+            let say = |language| {
+                let names = template.split('{').skip(1);
+                let names = names.map(|rest| rest.split('}').next().unwrap());
+                let facts = names.map(|name| (name, PanelFact::Text(format!("<{name}>"))));
+                panel_text(language, template, facts.collect())
+            };
+            let english = say(CoachLanguage::En);
+            for language in [CoachLanguage::Es, CoachLanguage::De] {
+                let ours = say(language);
+                assert_ne!(ours, english);
+                assert!(!ours.contains(['{', '}']), "{ours}");
+                for name in template.split('{').skip(1) {
+                    let name = name.split('}').next().unwrap();
+                    assert!(ours.contains(&format!("<{name}>")), "{ours}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_candidate_is_explained_in_the_language_of_the_page_with_the_same_facts() {
+        let before = start_before();
+        let after = eval(G4_FEN, vec![line("d7d5", Score::Cp(300), &["d7d5"])]);
+        let explain = |language| {
+            build_rated_candidate_explanation(
+                START_FEN,
+                Some("d2d4"),
+                "g2g4",
+                Some(&before),
+                Some(&after),
+                None,
+                14,
+                None,
+                language,
+            )
+            .unwrap()
+        };
+        let (en, es, de) = (
+            explain(CoachLanguage::En),
+            explain(CoachLanguage::Es),
+            explain(CoachLanguage::De),
+        );
+        assert_eq!(
+            spans_text(&es.note.why),
+            "Después de g4, la respuesta d5 es fuerte y la evaluación baja a -3.0."
+        );
+        assert_eq!(
+            spans_text(&de.note.why),
+            "Nach g4 ist die Antwort d5 stark, und die Bewertung fällt auf -3.0."
+        );
+        assert_eq!(de.note.buttons[0].label, "Widerlegung zeigen");
+        let links = |note: &CoachNote| {
+            let rows = [&note.why, &note.better].into_iter().chain(&note.deeper);
+            let linked = rows.map(|row| {
+                let spans = row.iter();
+                spans
+                    .filter(|span| !matches!(span, Span::Text { .. }))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            });
+            linked.collect::<Vec<_>>()
+        };
+        for other in [&es, &de] {
+            assert_eq!(links(&other.note), links(&en.note));
+            assert_eq!(other.note.arrows, en.note.arrows);
+            assert_eq!(other.class, en.class);
+        }
     }
 
     #[test]

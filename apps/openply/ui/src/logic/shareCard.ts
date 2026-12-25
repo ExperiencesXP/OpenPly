@@ -54,7 +54,7 @@ export function shareCardModel(
   if (!p || !note || !move) return null;
   const g = bundle.game;
   const label = settings.class_labels[p.class]?.trim() || DEFAULT_CLASS_LABELS[p.class];
-  const text = (spans: Parameters<typeof spansToText>[0]) => resolveClassTokens(spansToText(spans), p.class, settings).trim();
+  const text = (spans: Parameters<typeof spansToText>[0]) => spans.map((s) => (s.kind === 'text' ? resolveClassTokens(s.text, p.class, settings) : spansToText([s]))).join('').trim();
   const headline = text(note.headline) || `${p.san} is ${label.toLowerCase()}`;
   const body = [text(note.why), text(note.better)]
     .filter(Boolean)

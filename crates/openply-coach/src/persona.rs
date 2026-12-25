@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::actor::CoachAddressing;
+use crate::lang::CoachLanguage;
 
 /// The coach's personality (`coach.persona`). [`CoachPersona::id`] is the stored and wire value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -228,6 +229,7 @@ pub struct CoachVoice {
     pub addressing: CoachAddressing,
     pub persona: CoachPersona,
     pub detail: CoachDetail,
+    pub language: CoachLanguage,
 }
 
 impl From<CoachAddressing> for CoachVoice {

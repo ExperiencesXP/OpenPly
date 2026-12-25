@@ -18,9 +18,22 @@ pub enum CoachAddressing {
     Names,
 }
 
+/// What the coach calls a player. Languages differ in the grammar of each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ActorKind {
+    You,
+    Opponent,
+    White,
+    Black,
+    /// A player's own name, written as it is.
+    #[default]
+    Name,
+}
+
 /// Grammatical forms for one side of the board.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Actor {
+    pub kind: ActorKind,
     /// True only when referring to the player in second person ("you").
     pub is_you: bool,
     /// Mid-sentence subject/object form: `"you"`, `"your opponent"`, `"White"`, `"Morphy"`.
@@ -38,6 +51,7 @@ pub(crate) struct Actor {
 impl Actor {
     pub(crate) fn you() -> Self {
         Self {
+            kind: ActorKind::You,
             is_you: true,
             lower: "you".to_string(),
             cap: "You".to_string(),
@@ -49,6 +63,7 @@ impl Actor {
 
     pub(crate) fn opponent() -> Self {
         Self {
+            kind: ActorKind::Opponent,
             is_you: false,
             lower: "your opponent".to_string(),
             cap: "Your opponent".to_string(),
@@ -59,11 +74,14 @@ impl Actor {
     }
 
     pub(crate) fn color(side: Color) -> Self {
-        let name = match side {
-            Color::White => "White",
-            Color::Black => "Black",
+        let (kind, name) = match side {
+            Color::White => (ActorKind::White, "White"),
+            Color::Black => (ActorKind::Black, "Black"),
         };
-        Self::named(name)
+        Self {
+            kind,
+            ..Self::named(name)
+        }
     }
 
     pub(crate) fn named(name: &str) -> Self {
@@ -76,6 +94,7 @@ impl Actor {
             format!("{name}'s")
         };
         Self {
+            kind: ActorKind::Name,
             is_you: false,
             lower: name.to_string(),
             cap: name.to_string(),
@@ -95,18 +114,6 @@ impl Actor {
         } else {
             third_singular
         }
-    }
-
-    pub(crate) fn is(&self) -> &'static str {
-        self.verb("are", "is")
-    }
-
-    pub(crate) fn was(&self) -> &'static str {
-        self.verb("were", "was")
-    }
-
-    pub(crate) fn has(&self) -> &'static str {
-        self.verb("have", "has")
     }
 }
 

@@ -1,6 +1,7 @@
 //! Candidate explanations share one legal board transition. Scores order evidence,
 //! never alter the move grade. A replay always starts on the pre-move diagram.
 use super::*;
+use crate::prose::Node;
 use crate::{Arrow, ArrowColor, brilliant::move_in, motifs::Motif};
 use helpers::{san_of, uci_of};
 use openply_analysis::sacrifice::{self, Idea};
@@ -14,13 +15,13 @@ mod tactics;
 pub(crate) struct Candidate {
     pub concept: &'static str,
     pub rank: u8,
-    pub spans: Vec<Span>,
+    pub spans: Prose,
     pub arrows: Vec<Arrow>,
     pub line: Vec<String>,
 }
 
 impl Candidate {
-    fn new(concept: &'static str, rank: u8, spans: Vec<Span>) -> Self {
+    fn new(concept: &'static str, rank: u8, spans: Prose) -> Self {
         Self {
             concept,
             rank,
@@ -55,14 +56,12 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
     let mut list = Vec::new();
     if ctx.after.is_stalemate() {
         let reason = "this is stalemate. The king is not in check and there are no legal moves, so the game is drawn.";
-        list.push(Candidate::new("stalemate", 110, vec![text(reason)]));
+        list.push(Candidate::new("stalemate", 110, word(reason)));
     } else if ctx.after.is_insufficient_material() {
         list.push(Candidate::new(
             "dead position",
             110,
-            vec![text(
-                "the game is drawn by insufficient material. Neither side can checkmate.",
-            )],
+            word("the game is drawn by insufficient material. Neither side can checkmate."),
         ));
     } else if ctx.class.retry_eligible() {
         list.extend(comparison::punishment(ctx));
@@ -144,7 +143,7 @@ pub(crate) fn alternatives(ctx: &PlyCtx, uci: &str) -> Vec<Candidate> {
         return vec![Candidate::new(
             "stalemate",
             110,
-            vec![text("it secures a draw by stalemate.")],
+            word("it secures a draw by stalemate."),
         )];
     }
     let mut list = collect(
@@ -153,7 +152,7 @@ pub(crate) fn alternatives(ctx: &PlyCtx, uci: &str) -> Vec<Candidate> {
         ctx.best_class == Some(MoveClass::Brilliant),
     );
     if let Some(lesson) = crate::lesson::alternative(ctx, uci) {
-        list.push(Candidate::new("defensive line", 106, vec![text(lesson)]));
+        list.push(Candidate::new("defensive line", 106, lesson));
     }
     list.extend(comparison::contrast(ctx, &c));
     // Of two ideas with the same rank the later one leads.
@@ -197,7 +196,7 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
     list.extend(plans::outpost(c));
     list.extend(plans::pawn_break(c));
     list.extend(plans::prevent(c));
-    let mut add = |name, rank, spans: Option<Vec<Span>>| {
+    let mut add = |name, rank, spans: Option<Prose>| {
         if let Some(spans) = spans {
             list.push(Candidate::new(name, rank, spans))
         }
@@ -246,35 +245,32 @@ fn discovered(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
         return None;
     }
     let both = takes(c.to);
-    let (slider, target) = (piece_name(b.role_at(from)?), piece_name(b.role_at(to)?));
-    let (open, link, close) = copy::wording(
-        c.turn,
+    let mut spans = c.say(
         "discovered_attack",
         &[
-            ("the move uncovers the ", ", which now attacks the ", ""),
-            ("a line opens for the ", ", and it now attacks the ", ""),
-            (
-                "this is a discovered attack: the ",
-                " now bears on the ",
-                "",
-            ),
-            ("with the line open, the ", " attacks the ", " as well"),
+            "the move uncovers the {s}, which now attacks the {t}.",
+            "a line opens for the {s}, and it now attacks the {t}.",
+            "this is a discovered attack: the {s} now bears on the {t}.",
+            if both {
+                "with the line open, the {s} attacks the {t}."
+            } else {
+                "with the line open, the {s} attacks the {t} as well."
+            },
         ],
-    )?;
-    let mut spans = vec![
-        text(format!("{open}{slider} on ")),
-        square(from),
-        text(format!("{link}{target} on ")),
-        square(to),
-    ];
+        vec![
+            ("s", on(b.role_at(from)?, from)),
+            ("t", on(b.role_at(to)?, to)),
+        ],
+    );
     if both {
-        spans.extend([
-            text(format!(". The {} on ", piece_name(b.role_at(c.to)?))),
-            square(c.to),
-            text(" attacks the same target."),
-        ]);
-    } else {
-        spans.push(text(format!("{close}.")));
+        copy::push_sentence(
+            &mut spans,
+            prose::say(
+                "The {c} attacks the same target.",
+                &Slots::default(),
+                vec![("c", on(b.role_at(c.to)?, c.to))],
+            ),
+        );
     }
     let mut result = Candidate::new("discovery", if both { 90 } else { 72 }, spans).mark(from, to);
     if both {
@@ -325,30 +321,32 @@ fn overload(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
             }) else {
                 continue;
             };
-            let (duty, end) = copy::wording(
-                c.turn,
+            let mut spans = c.say(
                 "overloaded_defender",
                 &[
-                    (" is the only defender of both ", ""),
-                    (" has two jobs, as the only defender of ", ""),
-                    (" is overloaded: nothing else guards ", ""),
-                    (" has to guard ", " alone"),
+                    "the {g} is the only defender of both {a} and {b}.",
+                    "the {g} has two jobs, as the only defender of {a} and {b}.",
+                    "the {g} is overloaded: nothing else guards {a} and {b}.",
+                    "the {g} has to guard {a} and {b} alone.",
                 ],
-            )?;
-            let spans = vec![
-                text(format!("the {} on ", piece_name(board.role_at(guard)?))),
-                square(guard),
-                text(duty),
-                square(first),
-                text(" and "),
-                square(second),
-                text(format!(
-                    "{end}. If the threat is ignored, {} followed by {} draws it away and allows {}.",
-                    san_of(&pos, &uci_of(take))?.0,
-                    san_of(&next, &uci_of(answer))?.0,
-                    san_of(&last, &uci_of(finish))?.0
-                )),
-            ];
+                vec![
+                    ("g", on(board.role_at(guard)?, guard)),
+                    ("a", at(first)),
+                    ("b", at(second)),
+                ],
+            );
+            copy::push_sentence(
+                &mut spans,
+                prose::say(
+                    "If the threat is ignored, {x} followed by {y} draws it away and allows {z}.",
+                    &Slots::default(),
+                    vec![
+                        ("x", text(san_of(&pos, &uci_of(take))?.0).into()),
+                        ("y", text(san_of(&next, &uci_of(answer))?.0).into()),
+                        ("z", text(san_of(&last, &uci_of(finish))?.0).into()),
+                    ],
+                ),
+            );
             return Some(
                 Candidate::new("overload", 81, spans)
                     .mark(guard, first)
@@ -371,16 +369,18 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
         .find(|mv| mv.from() == Some(s.offer.from) && mv.to() == s.offer.square)?;
     let reply = uci_of(accept);
     let san = san_of(c.after, &reply)?.0;
-    let mut spans = vec![
-        text(format!("the {} on ", piece_name(s.offer.role))),
-        square(s.offer.square),
-    ];
+    let offered = on(s.offer.role, s.offer.square);
+    let say = |template, parts| prose::say(template, &Slots::default(), parts);
     let mut line = vec![uci_of(c.played), reply];
     // The engine can support an offer without an immediate tactical payoff.
     // Show the legal acceptance and leave any later moves to the verified PV.
     if brilliant && s.idea == Idea::Sound {
-        let still = if s.preexisting { "still " } else { "" };
-        spans.push(text(format!(" can {still}be taken with {san}.")));
+        let template = if s.preexisting {
+            "the {p} can still be taken with {san}."
+        } else {
+            "the {p} can be taken with {san}."
+        };
+        let spans = say(template, vec![("p", offered), ("san", text(san).into())]);
         return Some(
             Candidate::new("sacrifice", 94, spans)
                 .mark(s.offer.from, s.offer.square)
@@ -388,11 +388,7 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
         );
     }
     let after = c.after.clone().play(accept).ok()?;
-    spans.push(text(if s.preexisting {
-        " is left under attack"
-    } else {
-        " is offered"
-    }));
+    let mut drawn = None;
     let (capture, target) = match s.idea {
         Idea::Decoy {
             capture,
@@ -407,10 +403,7 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
                     return None;
                 }
             } else {
-                spans.extend([
-                    text(format!(" to draw the {} away from ", piece_name(taker))),
-                    square(target),
-                ]);
+                drawn = Some((taker, target));
             }
             (capture, Some(target))
         }
@@ -420,51 +413,60 @@ fn offer(c: &PositionChange<'_>, brilliant: bool) -> Option<Candidate> {
         } if brilliant => (capture, Some(target)),
         _ => return None,
     };
+    // The spans of this sentence end where its clauses do.
+    let clause = |prose: Prose| {
+        let mut nodes = Prose::from(Node::Break);
+        nodes.extend(prose);
+        nodes
+    };
+    let draw = drawn.map_or_else(Prose::new, |(taker, from)| {
+        clause(say(
+            " to draw the {d} away from {from}",
+            vec![("d", piece(taker)), ("from", at(from))],
+        ))
+    });
+    let mut spans = say(
+        if s.preexisting {
+            "the {p} is left under attack{draw}"
+        } else {
+            "the {p} is offered{draw}"
+        },
+        vec![("p", offered), ("draw", draw)],
+    );
     let follow = move_in(&after, &capture)?;
     let is_mate = after.clone().play(follow).ok()?.is_checkmate();
     if !is_mate && (target.is_none() || capture_gain(&after, follow) <= 0) {
         return None;
     }
     let forced = c.after.legal_moves().len() == 1;
-    let finish = san_of(&after, &capture)?.0;
-    let opens = shakmaty::attacks::between(follow.from()?, follow.to()).contains(s.offer.from);
-    if opens && forced {
-        spans.extend([
-            text(format!(". The only reply, {san}, clears ")),
-            square(s.offer.from),
-            text(format!(" for the {}. ", piece_name(follow.role()))),
-        ]);
-    } else {
-        spans.push(text(if forced {
-            format!(". After the only reply, {san}, ")
-        } else {
-            format!(". If {san}, ")
-        }));
-        if opens {
-            spans.extend([square(s.offer.from), text(" is vacated and ")])
-        }
-    }
-    if is_mate {
-        spans.push(text(format!("{finish} delivers checkmate.")))
+    let mut parts = vec![("x", text(san_of(&after, &capture)?.0).into())];
+    let end = if is_mate {
+        "{x} delivers checkmate"
     } else if follow.to() == s.offer.square {
-        spans.push(text(format!(
-            "{finish} recaptures{}",
-            if after.clone().play(follow).ok()?.is_check() {
-                " with check."
-            } else {
-                "."
-            }
-        )));
+        if after.clone().play(follow).ok()?.is_check() {
+            "{x} recaptures with check"
+        } else {
+            "{x} recaptures"
+        }
     } else {
-        spans.extend([
-            text(format!(
-                "{finish} takes the {} on ",
-                piece_name(follow.capture()?)
-            )),
-            square(follow.to()),
-            text("."),
-        ])
-    }
+        parts.push(("v", on(follow.capture()?, follow.to())));
+        "{x} takes the {v}"
+    };
+    let opens = shakmaty::attacks::between(follow.from()?, follow.to()).contains(s.offer.from);
+    spans.extend(clause(say(
+        match (forced, opens) {
+            (true, true) => ". The only reply, {san}, clears {f} for the {r}. {end}.",
+            (true, false) => ". After the only reply, {san}, {end}.",
+            (false, true) => ". If {san}, {f} is vacated and {end}.",
+            (false, false) => ". If {san}, {end}.",
+        },
+        vec![
+            ("san", text(san).into()),
+            ("f", at(s.offer.from)),
+            ("r", piece(follow.role())),
+            ("end", clause(say(end, parts))),
+        ],
+    )));
     line.push(capture);
     Some(
         Candidate::new("sacrifice", if is_mate { 105 } else { 94 }, spans)

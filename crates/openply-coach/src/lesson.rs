@@ -6,23 +6,21 @@ use openply_core::MoveClass;
 use shakmaty::{Position, Role};
 
 use crate::brilliant::move_in;
-use crate::copy;
-use crate::helpers::{piece_name, san_of, uci_of};
+use crate::copy::{self, Slots};
+use crate::helpers::{san_of, uci_of};
 use crate::ply::PlyCtx;
+use crate::prose::{self, Part, Prose, piece, text, word};
 
 /// One wording of a lesson as plain text: `{name}` takes the value paired with it.
-fn tell(ctx: &PlyCtx, key: &str, pool: &[&str], values: &[(&str, String)]) -> String {
-    let mut line = copy::wording(ctx.wording_turn(), key, pool)
-        .unwrap_or_default()
-        .to_string();
-    for (name, value) in values {
-        line = line.replace(&format!("{{{name}}}"), value);
-    }
-    line
+fn tell(ctx: &PlyCtx, key: &str, pool: &[&'static str], parts: Vec<Part>) -> Prose {
+    copy::fact(ctx.wording_turn(), key, pool, &Slots::default(), parts)
 }
 
-/// Explain *why* the recommended move works before falling back to its general features.
-pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
+fn san(value: String) -> Prose {
+    text(value).into()
+}
+
+pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<Prose> {
     if ctx.mate_reply.is_none() && ctx.punish.is_none() && ctx.best_pv.get(2) != Some(&ctx.uci) {
         return None;
     }
@@ -56,10 +54,10 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
                 "If {a}, then {b} {how}, so it is not mate.",
                 "The same attack with {a} falls short: {b} {how}.",
             ],
-            &[
-                ("a", san_of(&position, attack)?.0),
-                ("b", san_of(&checked, &uci_of(answer))?.0),
-                ("how", how.to_string()),
+            vec![
+                ("a", san(san_of(&position, attack)?.0)),
+                ("b", san(san_of(&checked, &uci_of(answer))?.0)),
+                ("how", word(how)),
             ],
         ));
     }
@@ -82,10 +80,10 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
                     "First the check, then the capture: after {reply}, {take} takes the {v}.",
                     "The capture can wait for the check: after {reply}, {take} still wins the {v}.",
                 ],
-                &[
-                    ("reply", san_of(&position, reply)?.0),
-                    ("take", san_of(&next, later)?.0),
-                    ("v", format!("{} on {}", piece_name(victim), ctx.to)),
+                vec![
+                    ("reply", san(san_of(&position, reply)?.0)),
+                    ("take", san(san_of(&next, later)?.0)),
+                    ("v", prose::later(victim, ctx.to)),
                 ],
             ));
         }
@@ -118,21 +116,21 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
             "The {v} is protected after it: {b} answers {a} and takes the {r}.",
             "It is ready for {a}, because {b} then takes the {r} back for the {v}.",
         ],
-        &[
-            ("v", format!("{} on {}", piece_name(victim), retry.to())),
-            ("a", san_of(&position, attack)?.0),
-            ("b", san_of(&next, &uci_of(answer))?.0),
-            ("r", piece_name(retry.role()).to_string()),
+        vec![
+            ("v", prose::later(victim, retry.to())),
+            ("a", san(san_of(&position, attack)?.0)),
+            ("b", san(san_of(&next, &uci_of(answer))?.0)),
+            ("r", piece(retry.role())),
         ],
     ))
 }
 
 /// Give a reason to remember a line, without assuming the opponent must follow it.
-pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
+pub(crate) fn continuation(ctx: &PlyCtx) -> Option<Prose> {
     let [first, reply, follow, ..] = ctx.best_pv.as_slice() else {
         return None;
     };
-    let (san, best) = ctx.best.as_ref()?;
+    let (first_san, best) = ctx.best.as_ref()?;
     if first != best || (first != &ctx.uci && follow == &ctx.uci) {
         return None;
     }
@@ -147,23 +145,31 @@ pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
         ctx.best_class
     };
     let purpose = if follow_san.ends_with('#') {
-        "delivers checkmate".to_owned()
+        word("delivers checkmate")
     } else if follow_san.contains(['x', '=']) {
         let pos = ctx.before.clone().play(move_in(&ctx.before, first)?).ok()?;
         let response = move_in(&pos, reply)?;
         let next = pos.play(response).ok()?;
         let finish = move_in(&next, follow)?;
         if let Some(role) = finish.promotion() {
-            format!("promotes the pawn to a {}", piece_name(role))
+            prose::say(
+                "promotes the pawn to a {p}",
+                &Slots::default(),
+                vec![("p", piece(role))],
+            )
         } else {
             let role = finish.capture()?;
             if role == Role::Pawn || capture_gain(&next, finish) <= 0 {
                 return None;
             }
-            format!("takes the {} on {}", piece_name(role), finish.to())
+            prose::say(
+                "takes the {v}",
+                &Slots::default(),
+                vec![("v", prose::later(role, finish.to()))],
+            )
         }
     } else if line_class == Some(MoveClass::Brilliant) && follow_san.ends_with('+') {
-        "gives check".to_owned()
+        word("gives check")
     } else {
         return None;
     };
@@ -177,10 +183,10 @@ pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
             "should {reply} follow {san}, then {follow} {purpose}.",
             "the idea behind {san} shows after {reply}, when {follow} {purpose}.",
         ],
-        &[
-            ("san", san.clone()),
-            ("reply", reply_san.to_string()),
-            ("follow", follow_san.to_string()),
+        vec![
+            ("san", san(first_san.clone())),
+            ("reply", san(reply_san.to_string())),
+            ("follow", san(follow_san.to_string())),
             ("purpose", purpose),
         ],
     ))

@@ -1,5 +1,6 @@
 import type { PlyAnalysis } from '../data/types';
 import { isPositiveClass } from '../data/types';
+import { formatDecimal, t } from '../i18n';
 
 /**
  * Whole-game context for one move's think time, which the coach's per-move time clause cannot
@@ -18,7 +19,7 @@ const RUSH_FACTOR = 4;
 const MIN_THINKING_MOVES = 6;
 
 function seconds(ms: number): string {
-  return ms >= 60_000 ? `${Math.floor(ms / 60_000)}:${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
+  return ms >= 60_000 ? `${Math.floor(ms / 60_000)}:${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}` : t('coach.think.seconds', { n: formatDecimal(ms / 1000, ms < 10_000 ? 1 : 0) });
 }
 
 function median(xs: number[]): number {
@@ -30,7 +31,7 @@ function median(xs: number[]): number {
 export function thinkFact(plies: PlyAnalysis[], ply: number): ThinkFact | null {
   const p = plies[ply - 1];
   if (!p || p.think_ms == null || p.class === 'book' || p.class === 'forced') return null;
-  const side = p.color === 'w' ? 'White' : 'Black';
+  const side = t(p.color === 'w' ? 'insightsLabel.colour.white' : 'insightsLabel.colour.black');
   const thinks = plies
     .filter((q) => q.color === p.color && q.think_ms != null && q.class !== 'book' && q.class !== 'forced')
     .map((q) => ({ ply: q.ply, ms: q.think_ms! }));
@@ -39,14 +40,14 @@ export function thinkFact(plies: PlyAnalysis[], ply: number): ThinkFact | null {
   const sorted = thinks.slice().sort((a, b) => b.ms - a.ms || a.ply - b.ply);
   const rank = sorted.findIndex((t) => t.ply === ply);
   if (p.think_ms >= MIN_LONG_MS && rank === 0) {
-    return { kind: 'longest', text: `${side}’s longest think of the game.` };
+    return { kind: 'longest', text: t('coach.think.longest', { side }) };
   }
   if (p.think_ms >= MIN_LONG_MS && rank > 0 && rank < 3 && thinks.length >= 12) {
-    return { kind: 'top3', text: `One of ${side}’s three longest thinks.` };
+    return { kind: 'top3', text: t('coach.think.topThree', { side }) };
   }
   const usual = median(thinks.map((t) => t.ms));
   if (!isPositiveClass(p.class) && usual >= 2_000 && p.think_ms * RUSH_FACTOR <= usual) {
-    return { kind: 'rushed', text: `Much faster than ${side}’s usual ${seconds(usual)} a move.` };
+    return { kind: 'rushed', text: t('coach.think.rushed', { side, time: seconds(usual) }) };
   }
   return null;
 }

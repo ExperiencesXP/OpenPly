@@ -57,7 +57,7 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
     }
     let (mates, rank) = outcome?;
     let first = move_in(&ctx.after, line.get(1)?)?;
-    let mut spans = vec![];
+    let mut spans = Prose::new();
     // Name the actual fork and its second victim, but only on the line where
     // the same knight goes on to take it after the check.
     if let [_, attack, answer, finish] = line.as_slice()
@@ -83,8 +83,8 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
                     "the danger is {a}, a fork of the king and the {t}.",
                     "a knight fork decides it: {a} attacks the king and the {t} together.",
                 ],
-                &[
-                    ("a", word(san_of(&ctx.after, attack)?.0)),
+                vec![
+                    ("a", text(san_of(&ctx.after, attack)?.0).into()),
                     ("t", on(victim, target)),
                 ],
             );
@@ -115,9 +115,9 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
         ctx,
         key,
         pool,
-        &[
-            ("line", word(sans.join(" "))),
-            ("n", word((-balance).to_string())),
+        vec![
+            ("line", text(sans.join(" ")).into()),
+            ("n", number(-balance)),
         ],
     );
     if spans.is_empty() {
@@ -195,11 +195,11 @@ pub(super) fn loose(ctx: &PlyCtx) -> Option<Candidate> {
         ctx,
         key,
         pool,
-        &[
+        vec![
             ("t", on(role, victim)),
             ("v", at(victim)),
             ("g", on(b.role_at(guard)?, guard)),
-            ("san", word(san)),
+            ("san", text(san).into()),
         ],
     );
     Some(Candidate::new("loose piece", 87, spans))
@@ -222,7 +222,7 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                     "{o} still {o:have|has} {san} there, so it is not stalemate.",
                     "it leaves {o} the move {san}, so there is no stalemate.",
                 ],
-                &[("san", word(san_of(c.after, &uci_of(reply))?.0))],
+                vec![("san", text(san_of(c.after, &uci_of(reply))?.0).into())],
             ),
         ));
     }
@@ -252,7 +252,7 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                 "after it, {san} is not possible, and the {t} survives.",
                 "the {t} is safer there, because {san} is no longer possible.",
             ],
-            &[("san", word(san)), ("t", on(role, mv.to()))],
+            vec![("san", text(san).into()), ("t", on(role, mv.to()))],
         ))
     } else if then.is_check()
         && !then.is_checkmate()
@@ -271,7 +271,7 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                 "after it, {o} {o:do|does} not have the check {san}.",
                 "it takes away the check {san}.",
             ],
-            &[("san", word(san))],
+            vec![("san", text(san).into())],
         ))
     } else if mv.role() == Role::Rook
         && relative_rank(ctx.after.turn(), mv.to()) == 6
@@ -286,7 +286,7 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                 "it closes the way to {to} for the rook.",
                 "after it, the rook does not get in on {to}.",
             ],
-            &[("to", at(mv.to()))],
+            vec![("to", at(mv.to()))],
         ))
     } else if let Some(r) = retry
         && !r.is_capture()
@@ -314,9 +314,9 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                             "it has an answer to {a}: {b} takes the {t}.",
                             "after it, {a} fails to {b}, which takes the {t}.",
                         ],
-                        &[
-                            ("a", word(san_of(c.after, uci)?.0)),
-                            ("b", word(san_of(&next, &take)?.0)),
+                        vec![
+                            ("a", text(san_of(c.after, uci)?.0).into()),
+                            ("b", text(san_of(&next, &take)?.0).into()),
                             ("t", on(r.role(), r.to())),
                         ],
                     ),
@@ -383,10 +383,10 @@ fn saved_target(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate> {
                             "it keeps the {t}: compare {line} with the game, where {x} can follow.",
                             "the {t} is still there after {line}. The move played allows {x}.",
                         ],
-                        &[
-                            ("line", word(short.join(" "))),
+                        vec![
+                            ("line", text(short.join(" ")).into()),
                             ("t", on(role, t)),
-                            ("x", word(san_of(&played, a)?.0)),
+                            ("x", text(san_of(&played, a)?.0).into()),
                         ],
                     ),
                 )
