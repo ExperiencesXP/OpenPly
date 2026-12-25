@@ -11,6 +11,7 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
+import { DiagnosticsPanel } from './diagnosticsSettings';
 import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
 import { openConfirmModal, openWarningModal } from './modal';
 import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
@@ -68,6 +69,7 @@ const sections = (): [string, string][] => [
   ['live', tr('settings.duringGames')],
   ['backup', tr('settings.backup')],
   ['updates', tr('settings.updates')],
+  ['diagnostics', tr('diagnostics.title')],
 ];
 
 /** Everything configurable: review, engine, accounts, the Ply Link host, during-game opt-in and updates. */
@@ -83,6 +85,7 @@ export class SettingsView {
   private readonly coachAiSetup: CoachAiSetup;
   private liveError: string | null = null;
   private backup: BackupSectionState = emptyBackupState();
+  private readonly diagnostics: DiagnosticsPanel;
   private update: UpdateSectionState = {
     status: null,
     branches: [],
@@ -112,6 +115,10 @@ export class SettingsView {
     this.coachAiSetup = new CoachAiSetup(deps.source, () => {
       this.keys.delete('coachai');
       this.render();
+    });
+    this.diagnostics = new DiagnosticsPanel(deps.source, (focus) => {
+      this.render();
+      if (focus) host.querySelector<HTMLElement>(`#set-diagnostics ${focus}`)?.focus({ preventScroll: true });
     });
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
@@ -163,6 +170,7 @@ export class SettingsView {
         html: () => updaterSection(st(), this.update),
         after: () => this.scrollUpdateLog(),
       },
+      { id: 'diagnostics', title: tr('diagnostics.title'), el: inner('diagnostics'), key: () => JSON.stringify(this.diagnostics.state), html: () => this.diagnostics.html() },
     ];
     onLocaleChange(() => {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
@@ -529,6 +537,9 @@ export class SettingsView {
           break;
         case 'cancelRestore':
           void this.cancelRestore();
+          break;
+        case 'diagnostics':
+          void this.diagnostics.run(el.dataset['diag']);
           break;
         case 'restartApp':
           void this.deps.source.restartApp?.();

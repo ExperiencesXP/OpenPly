@@ -12,6 +12,7 @@
 //! * [`cloud`]: the opt-in Lichess cloud-eval seed for the queue.
 //! * [`archive_backup`]: Settings → Backup, and the restore a start applies before opening the
 //!   archive.
+//! * [`diagnostics`]: the log files, and what Settings → Diagnostics shows and copies.
 //! * [`start`]: asks before an upgrade when the archive could not be copied first.
 //!
 //! The app is single-instance: a second launch (including an `openply://` click) focuses the running
@@ -23,6 +24,7 @@ pub mod cloud;
 pub mod coach_ai;
 pub mod commands;
 pub mod deeplink;
+pub mod diagnostics;
 pub mod engine;
 pub mod engine_install;
 pub mod engine_path;
@@ -129,18 +131,14 @@ fn focus_main(app: &AppHandle) {
 fn dispatch_link(app: &AppHandle, raw: &str) {
     match deeplink::parse(raw) {
         Ok(link) => {
-            tracing::info!(url = %deeplink::for_log(&link.url), "deep link");
+            tracing::info!(route = link.route.name(), "deep link");
             let inbox = app.state::<Arc<deeplink::DeepLinkInbox>>();
             if let Some(link) = inbox.accept(link) {
                 emit_link(app, &link);
             }
             focus_main(app);
         }
-        Err(error) => tracing::warn!(
-            url = %deeplink::for_log(raw),
-            error = %deeplink::for_log(&error),
-            "ignored an invalid deep link"
-        ),
+        Err(error) => tracing::warn!(%error, "ignored an invalid deep link"),
     }
 }
 
@@ -262,9 +260,7 @@ fn open_app(
 
 /// Start the shell. Blocks until the last window closes.
 pub fn run() {
-    let filter = tracing_subscriber::EnvFilter::try_from_env("OPENPLY_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,openply_app=debug"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    diagnostics::init_logging();
     report_startup_panics();
 
     let built = tauri::Builder::default()
@@ -430,6 +426,8 @@ pub fn run() {
             ipc::dismiss_upgrade_notice,
             ipc::delete_upgrade_copy,
             ipc::restart_app,
+            diagnostics::diagnostics_text,
+            diagnostics::open_log_folder,
             ipc::compare_engines,
             ipc::install_link_host,
             ipc::uninstall_link_host,
@@ -562,8 +560,9 @@ fn startup_failure_message(error: &str, archive: &std::path::Path) -> String {
         .strip_prefix("error encountered during setup hook: ")
         .unwrap_or(error);
     format!(
-        "{error}\n\nYour games are stored in {}.\n\nIf another program has that file open, close it and start OpenPly again. If this keeps happening, report it at https://github.com/ExperiencesXP/OpenPly/issues and include this message.",
-        archive.display()
+        "{error}\n\nYour games are stored in {}.\n\nIf another program has that file open, close it and start OpenPly again. If this keeps happening, report it at https://github.com/ExperiencesXP/OpenPly/issues, include this message and attach the log files from {}.",
+        archive.display(),
+        archive.with_file_name("logs").display()
     )
 }
 
@@ -583,6 +582,7 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("/data/openply.sqlite"), "{message}");
+        assert!(message.contains(&archive.with_file_name("logs").display().to_string()));
         let message = startup_failure_message(
             "Failed to setup app: error encountered during setup hook: archive: locked",
             archive,

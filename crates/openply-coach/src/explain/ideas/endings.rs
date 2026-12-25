@@ -24,25 +24,37 @@ fn promotion(c: &PositionChange<'_>) -> Option<Candidate> {
         m.from() == Some(c.from) && m.to() == c.to && m.promotion() == Some(Role::Queen)
     })?;
     let q = c.before.clone().play(queen).ok()?;
-    let why = if q.is_stalemate() && !c.after.is_game_over() {
-        "queening would stalemate the opponent. Promoting to a"
+    let (key, pool): (&str, &[&str]) = if q.is_stalemate() && !c.after.is_game_over() {
+        (
+            "underpromotion stalemate",
+            &[
+                "queening would stalemate {o}. Promoting to a {r} on {to} keeps the game going.",
+                "a queen on {to} would be stalemate, so the pawn becomes a {r} and the game goes on.",
+                "the {r} on {to} is the right choice: a queen would stalemate {o}.",
+                "with a queen on {to}, {o} would be in stalemate, a draw. The {r} avoids that.",
+            ],
+        )
     } else if c.after.is_check() && !q.is_check() {
-        "a queen would miss the check. Promoting to a"
+        (
+            "underpromotion check",
+            &[
+                "a queen would miss the check. Promoting to a {r} on {to} gives check.",
+                "the new {r} on {to} gives check, and a queen there would not.",
+                "promoting to a {r} on {to} comes with check, unlike promoting to a queen.",
+                "a {r} instead of a queen, because it gives check from {to}.",
+            ],
+        )
     } else {
         return None;
     };
     Some(Candidate::new(
         "underpromotion",
         96,
-        vec![
-            text(format!("{why} {} on ", piece_name(role))),
-            square(c.to),
-            text(if q.is_stalemate() {
-                " keeps the game going."
-            } else {
-                " gives check."
-            }),
-        ],
+        c.say(
+            key,
+            pool,
+            &[("r", word(piece_name(role))), ("to", at(c.to))],
+        ),
     ))
 }
 
@@ -53,15 +65,30 @@ fn king(c: &PositionChange<'_>) -> Option<Candidate> {
     let opposition =
         c.to.distance(them) == 2 && (c.to.file() == them.file() || c.to.rank() == them.rank());
     if opposition && b.pawns().any() {
-        let mut spans = vec![
-            text("the kings face each other on "),
-            square(c.to),
-            text(" and "),
-            square(them),
-            text(". This takes the opposition."),
-        ];
+        let mut spans = c.say(
+            "opposition",
+            &[
+                "the kings face each other on {to} and {k}. This takes the opposition.",
+                "the king takes the opposition: it stands on {to}, opposite the king on {k}.",
+                "with the kings on {to} and {k}, {m} {m:have|has} the opposition.",
+                "the king steps to {to}, straight across from the king on {k}, and takes the opposition.",
+            ],
+            &[("to", at(c.to)), ("k", at(them))],
+        );
         if c.after.legal_moves().iter().all(|m| m.role() == Role::King) {
-            spans.push(text(" The other king has to move."));
+            copy::push_sentence(
+                &mut spans,
+                c.say(
+                    "king must move",
+                    &[
+                        "The other king has to move.",
+                        "{O} {o:have|has} only king moves now.",
+                        "{O} must now move the king.",
+                        "The king on {k} has to give way.",
+                    ],
+                    &[("k", at(them))],
+                ),
+            );
         }
         return Some(Candidate::new("opposition", 57, spans).mark(c.to, them));
     }
@@ -77,13 +104,16 @@ fn king(c: &PositionChange<'_>) -> Option<Candidate> {
     Some(Candidate::new(
         "key square",
         56,
-        vec![
-            text("the king reaches "),
-            square(c.to),
-            text(", a key square ahead of the pawn on "),
-            square(pawn),
-            text(". It can help clear the way to promotion."),
-        ],
+        c.say(
+            "key square",
+            &[
+                "the king reaches {to}, a key square ahead of the pawn on {p}. It can help clear the way to promotion.",
+                "{to} is a key square for the pawn on {p}, and the king is there now.",
+                "the king gets ahead of the pawn on {p}: {to} is one of its key squares.",
+                "with the king on the key square {to}, the pawn on {p} has help on its way to promotion.",
+            ],
+            &[("to", at(c.to)), ("p", at(pawn))],
+        ),
     ))
 }
 
@@ -114,13 +144,20 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
     }
     let moves = free_run(b, pawn, us, !us)?;
     let goal = Square::from_coords(pawn.file(), us.relative_rank(Rank::Eighth));
-    let mut spans = vec![
-        text("the pawn on "),
-        square(pawn),
-        text(" is outside the opposing king’s reach on its way to "),
-        square(goal),
-        text("."),
-    ];
+    let mut spans = c.say(
+        "free run",
+        &[
+            "the pawn on {p} is outside the opposing king’s reach on its way to {goal}.",
+            "the king on {k} is too far away to stop the pawn on {p} from reaching {goal}.",
+            "nobody catches the pawn on {p}: the king on {k} cannot get to {goal} in time.",
+            "the pawn on {p} outruns the king on {k} on its way to {goal}.",
+        ],
+        &[
+            ("p", at(pawn)),
+            ("k", at(b.king_of(!us)?)),
+            ("goal", at(goal)),
+        ],
+    );
     let mut line = vec![uci_of(c.played)];
     if b.pawns().count() == 2 {
         let rival = (b.pawns() & b.by_color(!us)).single_square()?;
@@ -153,11 +190,22 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
         if at.board().role_at(goal) != Some(Role::Queen) {
             return None;
         }
-        spans.push(text(if at.is_check() {
-            " If both pawns run, this one queens first with check."
-        } else {
-            " If both pawns run, this one queens first."
-        }));
+        copy::push_sentence(
+            &mut spans,
+            c.say(
+                "race won",
+                &[
+                    "If both pawns run, this one queens first{c}.",
+                    "In a straight race, it queens first{c}.",
+                    "The pawn on {rival} is too slow: this one queens first{c}.",
+                    "Against the pawn on {rival}, it queens first{c}.",
+                ],
+                &[
+                    ("rival", self::at(rival)),
+                    ("c", word(if at.is_check() { " with check" } else { "" })),
+                ],
+            ),
+        );
         if other == moves + 1
             && !at.is_check()
             && let Some(promote) = at
@@ -169,7 +217,19 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
             if let Some(take) = next.capture_moves().into_iter().find(|m| {
                 m.from() == Some(goal) && m.to() == promote.to() && capture_gain(&next, *m) > 0
             }) {
-                spans.push(text(" The new queen can take the other queen immediately."));
+                copy::push_sentence(
+                    &mut spans,
+                    c.say(
+                        "queen takes queen",
+                        &[
+                            "The new queen can take the other queen immediately.",
+                            "The first queen can then capture the second one at once.",
+                            "The other pawn can queen too, but the new queen simply takes it.",
+                            "If the other pawn queens as well, the new queen can take it.",
+                        ],
+                        &[],
+                    ),
+                );
                 line.extend([uci_of(promote), uci_of(take)]);
             }
         }
@@ -201,11 +261,16 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> {
         return Some(Candidate::new(
             "race missed",
             73,
-            vec![
-                text("the king can no longer catch the pawn on "),
-                square(pawn),
-                text(" if it runs straight to promotion."),
-            ],
+            c.say(
+                "race missed",
+                &[
+                    "the king can no longer catch the pawn on {p} if it runs straight to promotion.",
+                    "the pawn on {p} is now out of the king’s reach if it runs.",
+                    "after this, the pawn on {p} gets through before the king can stop it.",
+                    "the king had to stay close to the pawn on {p}, which can now run through to promotion.",
+                ],
+                &[("p", at(pawn))],
+            ),
         ));
     }
     if c.moved.role == Role::King
@@ -216,10 +281,30 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> {
             return None;
         }
         let next = c.after.clone().play(mv).ok()?;
-        let opp = PositionChange::new(c.after, &next, mv, c.phase, c.perspective)?;
+        let opp = PositionChange::new(c.after, &next, mv, c.phase, c.perspective, c.turn)?;
         if king(&opp)?.concept == "opposition" && alt.board().king_of(!them)?.distance(mv.to()) != 2
         {
-            return Some(Candidate::new("opposition",55,vec![text(format!("after {}, the opposing king takes the opposition. The kings face each other on ",san_of(c.after,reply)?.0)),square(c.to),text(" and "),square(mv.to()),text(".")]).replay(vec![ctx.uci.clone(),reply.clone()]));
+            return Some(
+                Candidate::new(
+                    "opposition",
+                    55,
+                    c.say(
+                        "opposition lost",
+                        &[
+                            "after {san}, the opposing king takes the opposition. The kings face each other on {a} and {b}.",
+                            "this gives {o} the opposition: after {san} the kings face each other on {a} and {b}.",
+                            "{san} takes the opposition, with the kings on {a} and {b}.",
+                            "{o} can take the opposition with {san}, which leaves the kings on {a} and {b}.",
+                        ],
+                        &[
+                            ("san", word(san_of(c.after, reply)?.0)),
+                            ("a", at(c.to)),
+                            ("b", at(mv.to())),
+                        ],
+                    ),
+                )
+                .replay(vec![ctx.uci.clone(), reply.clone()]),
+            );
         }
     }
     None

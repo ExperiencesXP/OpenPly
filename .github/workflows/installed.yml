@@ -1,0 +1,115 @@
+name: Installed desktop
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * *"
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: &release
+      - ".github/workflows/installed.yml"
+      - ".github/workflows/release.yml"
+      - "tools/release/**"
+      - "tests/desktop/**"
+      - "apps/openply/src-tauri/tauri*.json"
+      - "apps/openply/src-tauri/build.rs"
+      - "apps/openply/src-tauri/Cargo.toml"
+      - "apps/openply/src-tauri/src/updater.rs"
+      - "apps/openply/src-tauri/src/main.rs"
+      - "crates/openply-link/src/host.rs"
+      - "apps/openply/src-tauri/src/archive_backup.rs"
+      - "apps/openply/src-tauri/tests/fixtures/openply-0.2.0.sqlite.gz"
+      - "Cargo.toml"
+  pull_request:
+    paths: *release
+
+permissions:
+  contents: read
+
+env:
+  OPENPLY_NO_KEYCHAIN: "1"
+  CARGO_BUILD_JOBS: "4"
+
+jobs:
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Keep release behaviour (embedded UI, no debug assertions) without spending time on LTO.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf
+      - run: npm --prefix apps/openply/ui ci
+      - name: Package the candidate and final from this checkout
+        env:
+          OPENPLY_DATA_DIR: ${{ runner.temp }}/build-data
+        run: python tests/desktop/build.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.os }}
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 1
+
+  installed:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            format: nsis
+          - os: windows-latest
+            format: msi
+          - os: ubuntu-24.04
+            format: deb
+    runs-on: ${{ matrix.os }}
+    # A good run takes two minutes. See "A run without a log" in tests/desktop/README.md.
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-${{ matrix.os }}
+          path: packages
+      - name: Install, upgrade and remove ${{ matrix.format }}
+        if: runner.os == 'Windows'
+        run: |
+          npm --prefix apps/openply/ui ci --ignore-scripts
+          # To a file: a process that outlives the test would keep a pipe, and this step, open.
+          cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} > installed.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content installed.log
+          Get-Process | Where-Object Name -Match 'openply|webview2|setup|uninst|^Un_' |
+            Format-Table Id, Name, StartTime
+          exit $code
+      - name: Install, upgrade and remove deb
+        if: runner.os == 'Linux'
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y webkit2gtk-driver libwebkit2gtk-4.1-0 libgtk-3-0t64 stockfish xvfb xauth dbus-x11
+          xvfb-run -a dbus-run-session -- python -u tests/desktop/installed.py deb

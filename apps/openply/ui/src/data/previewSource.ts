@@ -7,6 +7,8 @@ import type {
   ArchiveBackupStatus,
   ArchiveCopyFailure,
   BatchReport,
+  BranchGrade,
+  BranchGradeInput,
   DeepLinkEvent,
   EditablePgn,
   EngineInstallProgress,
@@ -57,8 +59,8 @@ import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/t
 import { renderAnnotatedPgn } from '../logic/pgnExport';
 import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
-import { buildCoachNotes, buildSummaryLine } from './coachGen';
-import { positionEvaluationAt } from '../logic/branch';
+import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
+import { makeBranchFeedback, positionEvaluationAt } from '../logic/branch';
 import { libraryTagKey, type LibraryFilters } from '../logic/library';
 import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { accuracyReports } from './derive';
@@ -75,7 +77,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
-import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
+import { openingAtPly, previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
   type AnalysisDepth,
   type Color,
@@ -84,6 +86,7 @@ import {
   type GameResult,
   type MoveClass,
   type PlyAnalysis,
+  type PlyPosition,
   type BlunderCause,
   type PositionEvaluation,
   type PositionReply,
@@ -675,6 +678,86 @@ export class PreviewSource extends FixtureSource implements AppSource {
     let fen = game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     if (ply > 0) fen = game.moves[ply - 1]?.fen_after ?? '';
     return fen ? this.cloudEvalFen(fen) : null;
+  }
+
+  async gradeBranchMove(input: BranchGradeInput): Promise<BranchGrade> {
+    await this.ready;
+    const epd4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
+    const requestedPly = input.ply;
+    const validPly = requestedPly != null && Number.isInteger(requestedPly) && requestedPly >= 1 && requestedPly <= input.game.moves.length
+      ? requestedPly
+      : null;
+    const move = validPly != null ? input.game.moves[validPly - 1] : undefined;
+    const expectedBefore = validPly == null
+      ? undefined
+      : validPly === 1
+        ? (input.game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+        : input.game.moves[validPly - 2]?.fen_after;
+    const onMainline = validPly != null && !!move && !!expectedBefore && move.uci === input.uci && epd4(input.fenBefore) === epd4(expectedBefore);
+    const ply = onMainline ? validPly : 1;
+    const history = onMainline ? previewOpeningHistory(input.game) : [];
+    let bookPlies = 0;
+    for (let i = 1; i < history.length; i++) {
+      if (history[i]) bookPlies = i;
+    }
+    const isBook = onMainline && ply >= 1 && ply <= bookPlies;
+    const opening = isBook ? openingAtPly(history, ply).opening : null;
+    const isLastBook = isBook && ply === bookPlies;
+    const feedback = makeBranchFeedback({ ...input, ply });
+    if (!feedback.analysis) {
+      throw new Error(feedback.message ?? 'Cannot grade branch move without evaluations on both sides.');
+    }
+    const think = onMainline ? (move?.think_ms ?? null) : null;
+    const addressing = (await this.getSettings()).coach_addressing ?? 'you';
+    const analysis: PlyAnalysis = {
+      ...feedback.analysis,
+      ply,
+      think_ms: think,
+      ...(isBook ? { class: 'book' as const, ep_loss: 0 } : {}),
+    };
+    let note = feedback.note;
+    if (isBook) {
+      const sanLine = (fen: string, pv: string[]): string[] => {
+        const sans: string[] = [];
+        try {
+          const chess = new Chess(fen);
+          for (const uci of pv) {
+            const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+            sans.push(m.san);
+          }
+        } catch {
+          // Stop on illegal PV move.
+        }
+        return sans;
+      };
+      const pos: PlyPosition = {
+        ply,
+        fen_before: input.fenBefore,
+        fen_after: input.after.fen,
+        depth: input.after.depth,
+        legal_moves: new Chess(input.fenBefore).moves().length,
+        sacrifice: false,
+        lines: (input.before?.lines ?? []).map((line) => ({
+          uci: line.uci,
+          score: line.score,
+          pv: line.pv,
+          pv_san: sanLine(input.fenBefore, line.pv),
+        })),
+      };
+      note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [pos], addressing)[0] ?? note;
+    } else if (note) {
+      note = { ...note, headline: headlineWithClass(note.headline, analysis.class) };
+    }
+    return enrichBranchGrade(
+      {
+        analysis,
+        note,
+        opening,
+        is_last_book: isLastBook,
+      },
+      { ...input, ply },
+      addressing,
+    );
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */

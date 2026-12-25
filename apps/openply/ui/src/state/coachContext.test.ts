@@ -7,6 +7,7 @@ import type { BuiltInReply } from '../logic/coachChat';
 import { coachMayAnswer, coachTarget, currentTalk, reviewCoachView } from './coachContext';
 import { LiveModel } from './live';
 import { initialState, Store, type AppState } from './store';
+import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 
 const flush = () => new Promise((r) => setTimeout(r, 30));
 const answer = (text: string): CoachChatReply => ({ reply: { segments: [{ kind: 'text', text }], illegal_moves: [] }, model: 'fake' }) as unknown as CoachChatReply;
@@ -159,5 +160,62 @@ describe('what Ask Coach is about in Review', () => {
     expect(reviewCoachView(store.state, false).actions.some((a) => a.kind === 'train')).toBe(false);
     expect(store.state.retry).toBeNull();
     expect(store.state.training).toEqual({});
+  });
+
+  it('offers Show line in builtInActions on a cloud-graded move via effectivePlyPosition', async () => {
+    const { store, ctl } = await setup();
+    const analysed = store.state.bundle!;
+    const target = analysed.analysis.plies.find(
+      (p) => retryEligible(p.class) && p.best_uci && p.best_uci !== p.uci,
+    )!;
+    const ply = target.ply;
+    const beforePos = analysed.positions[ply - 1]!;
+    const altUci = target.best_uci!;
+    const altSan = beforePos.lines[0]?.pv_san[0] ?? altUci;
+    const pv = beforePos.lines[0]?.pv.length ? beforePos.lines[0].pv : [altUci];
+    const unanalysed = unanalysedBundle(analysed.game);
+    expect(hasEngineAnalysis(unanalysed)).toBe(false);
+
+    store.set({
+      bundle: unanalysed,
+      screen: 'review',
+      ply,
+      settings: { ...store.state.settings, cloud_evals: true, coach_ai_provider: 'off' },
+      cloudGrades: {
+        [ply]: {
+          analysis: target,
+          note: {
+            ...analysed.coach[ply - 1]!,
+            replies: [
+              {
+                question: 'look_for',
+                about: { san: altSan, uci: altUci, ply },
+                answer: [{ kind: 'text', text: 'Prefer ' }, { kind: 'move', san: altSan, uci: altUci }],
+              },
+            ],
+          },
+          confirmed: true,
+        },
+      },
+      cloudPreview: {
+        [ply - 1]: {
+          fen: beforePos.fen_before,
+          depth: 24,
+          lines: [{ uci: altUci, score: { kind: 'cp', value: 80 }, pv, depth: 24, nodes: null }],
+        },
+      },
+    });
+
+    const viewBefore = reviewCoachView(store.state, false);
+    expect(viewBefore.builtIn?.replies).toHaveLength(1);
+    ctl.tellCoach(viewBefore.builtIn!.replies[0]!);
+
+    const viewAfter = reviewCoachView(store.state, false);
+    expect(viewAfter.actions).toContainEqual({
+      kind: 'line',
+      fen: beforePos.fen_before,
+      line: pv,
+      san: altSan,
+    });
   });
 });

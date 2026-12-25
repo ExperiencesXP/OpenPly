@@ -1,9 +1,8 @@
 import type { AppSource, ReplySegment } from '../data/appTypes';
 import { documentLanguage } from '../i18n';
 import { coachAiConfigured, coachAiDefaultModel } from '../logic/coachChat';
-import { hasEngineAnalysis } from '../logic/unanalysed';
 import { coachMayAnswer } from './coachContext';
-import { plyAnalysis, plyNote, plyPosition } from './selectors';
+import { cloudGradeAt, effectivePlyAnalysis, effectivePlyNote, effectivePlyPosition, plyAnalysis } from './selectors';
 import type { AppState, Store } from './store';
 
 /** A built-in note in the user's model's words. The shell has checked every move in it. */
@@ -23,15 +22,28 @@ const MAX_NOTES = 300;
  */
 export function richNoteKey(s: AppState): string | null {
   const { settings, bundle } = s;
-  if (!settings.coach_ai_rewrite_notes || !coachAiConfigured(settings) || !bundle || !hasEngineAnalysis(bundle)) return null;
+  if (!settings.coach_ai_rewrite_notes || !coachAiConfigured(settings) || !bundle) return null;
   if (s.screen !== 'review' || !coachMayAnswer(s)) return null;
   if (s.retry || s.variation || s.explore || s.compare || s.threat || s.playout) return null;
-  const status = s.analysis?.status;
-  if (status === 'queued' || status === 'running' || status === 'partial') return null;
-  const p = plyAnalysis(s);
-  const note = plyNote(s);
+  const local = plyAnalysis(s);
+  const p = effectivePlyAnalysis(s);
+  const note = effectivePlyNote(s);
+  const pos = effectivePlyPosition(s);
   if (!p || !note || !(note.why.length || note.better.length)) return null;
-  return JSON.stringify([bundle.game.id, s.ply, p.class, note.why, note.better, settings.coach_persona ?? 'classic', settings.coach_ai_provider, coachAiDefaultModel(settings), documentLanguage()]);
+  if (!local && cloudGradeAt(s, s.ply)?.confirmed !== true) return null;
+  return JSON.stringify([
+    bundle.game.id,
+    s.ply,
+    p.class,
+    note.headline,
+    note.why,
+    note.better,
+    pos?.depth ?? 0,
+    settings.coach_persona ?? 'classic',
+    settings.coach_ai_provider,
+    coachAiDefaultModel(settings),
+    documentLanguage(),
+  ]);
 }
 
 /**
@@ -64,7 +76,7 @@ export class NoteRewriter {
 
   private async rewrite(key: string): Promise<void> {
     const s = this.store.state;
-    const position = plyPosition(s);
+    const position = effectivePlyPosition(s);
     if (!this.source.coachChat || !position || richNoteKey(s) !== key) return;
     this.busy = true;
     try {
@@ -78,6 +90,7 @@ export class NoteRewriter {
         question: '',
         language: documentLanguage(),
       });
+      if (this.wanted !== key || richNoteKey(this.store.state) !== key) return;
       const kept = this.store.state.richNotes;
       const others = Object.keys(kept).length < MAX_NOTES ? kept : {};
       this.store.set({ richNotes: { ...others, [key]: { segments: reply.reply.segments, model: reply.model } } });
