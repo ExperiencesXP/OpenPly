@@ -1,6 +1,7 @@
 """Destructive installer smoke test. Run only on a fresh GitHub-hosted VM."""
 
 from contextlib import closing
+import faulthandler
 import gzip
 import hashlib
 import json
@@ -11,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -144,10 +146,31 @@ def ui(exe, scenario):
         raise
 
 
+def give_up():
+    """End a stuck run while its output can still be read: GitHub drops the log of a job that has
+    to be killed."""
+    print("Still running after 8 minutes. Stacks and processes:", flush=True)
+    faulthandler.dump_traceback(sys.stdout, all_threads=True)
+    try:
+        if os.name == "nt":
+            subprocess.run(["pwsh", "-NoProfile", "-Command",
+                            "Get-CimInstance Win32_Process | Sort-Object CreationDate | "
+                            "Select-Object -Last 40 ProcessId,ParentProcessId,Name,CommandLine | "
+                            "Format-Table -Wrap | Out-String -Width 220"], timeout=60)
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "openply-app.exe"], timeout=30)
+        else:
+            subprocess.run(["ps", "-ef"], timeout=30)
+    finally:
+        os._exit(1)
+
+
 def main(fmt):
     if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true"
             or os.getenv("OPENPLY_NO_KEYCHAIN") != "1" or not __debug__):
         raise SystemExit("Use the Installed desktop workflow on a disposable hosted runner")
+    watchdog = threading.Timer(480, give_up)
+    watchdog.daemon = True
+    watchdog.start()
     root = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])).resolve()
     upgrade = root / "upgrade"
     upgrade.mkdir()

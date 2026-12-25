@@ -96,7 +96,13 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           npm --prefix apps/openply/ui ci --ignore-scripts
-          python -u tests/desktop/installed.py ${{ matrix.format }}
+          # To a file: a process that outlives the test would keep a pipe, and this step, open.
+          cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} > installed.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content installed.log
+          Get-Process | Where-Object Name -Match 'openply|webview2|setup|uninst|^Un_' |
+            Format-Table Id, Name, StartTime
+          exit $code
       - name: Install, upgrade and remove deb
         if: runner.os == 'Linux'
         env:
