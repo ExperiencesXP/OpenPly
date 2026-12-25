@@ -55,16 +55,15 @@ bundled catalogs must pass exact key and placeholder checks.
   English, a missing value, other facts than the English and lost variety. Changing an English
   template means changing its `en` line too. [coach-samples.md](coach-samples.md) has conversations
   to read; the comment on `samples_for_native_speakers` says how to write it again.
-- What the coach tells an AI model stays English (`Settings::coach_voice`).
+- The facts and the coach's note sent to an AI model stay English (`Settings::coach_voice`). The
+  conversation is sent as the reader saw it, with the built-in answers in their language.
 - `coach.copy.*` only serves text stored by older versions: the adapter in `i18n/coach.ts` matches
   complete spans. Do not add to it.
 - Read-aloud uses a system voice of the page's language. The downloadable voices are English, so
   they never read another language. `WORDS` in `logic/speech.ts` says moves and scores.
 - The browser preview has a small stand-in coach of its own, which speaks English only.
-- Unrecognized engine prose, imported comments and generated Insights findings keep their
-  source language. The translated summary shows the result and the original move links with
-  the complete English note available underneath. Voice model availability is independent of
-  the UI language.
+- Imported comments and text from older versions keep their language. A summary in English stands
+  below a translated result and its move links.
 
 ## Verify
 

@@ -1,5 +1,6 @@
 import { Chess, type Square } from 'chess.js';
 import type { Color, PlyAnalysis, PlyPosition } from '../data/types';
+import { t, tn } from '../i18n';
 import { scoreToEp } from './evalmath';
 
 /**
@@ -20,7 +21,7 @@ export interface MoveDifficulty {
   onlyMove: boolean;
   traits: DifficultyTrait[];
   tone: DifficultyTone;
-  /** Short label: "Hard to find", "Precise" or "Room to choose". */
+  /** Short label in the page's language: "Hard to find", "Precise" or "Room to choose". */
   label: string;
   /** One clause, e.g. "the only good move, a quiet retreat". */
   detail: string;
@@ -71,11 +72,11 @@ export function moveTraits(fen: string, uci: string, sacrifice: boolean): Diffic
 
 
 function traitPhrase(traits: DifficultyTrait[]): string {
-  if (traits.includes('sacrifice')) return 'a sacrifice';
-  if (traits.includes('underpromotion')) return 'an underpromotion';
-  if (traits.includes('quiet') && traits.includes('retreat')) return 'a quiet retreat';
-  if (traits.includes('retreat')) return 'a retreat';
-  if (traits.includes('quiet')) return 'a quiet move';
+  if (traits.includes('sacrifice')) return t('coach.difficulty.sacrifice');
+  if (traits.includes('underpromotion')) return t('coach.difficulty.underpromotion');
+  if (traits.includes('quiet') && traits.includes('retreat')) return t('coach.difficulty.quietRetreat');
+  if (traits.includes('retreat')) return t('coach.difficulty.retreat');
+  if (traits.includes('quiet')) return t('coach.difficulty.quiet');
   return '';
 }
 
@@ -99,12 +100,12 @@ export function moveDifficulty(p: PlyAnalysis, pos: PlyPosition | null): MoveDif
   const traits = moveTraits(pos.fen_before, first, sacrifice);
   const hidden = traits.some((t) => t === 'quiet' || t === 'retreat' || t === 'sacrifice' || t === 'underpromotion');
   const tone: DifficultyTone = onlyMove && hidden ? 'hard' : onlyMove || goodMoves === 2 ? 'medium' : 'easy';
-  const label = tone === 'hard' ? 'Hard to find' : tone === 'medium' ? 'Precise' : 'Room to choose';
+  const label = t(`coach.difficulty.${tone}`);
   const count = onlyMove
-    ? 'the only good move'
-    : `${goodMoves}${atLeast ? '+' : ''} good moves`;
+    ? t('coach.difficulty.onlyMove')
+    : tn('coach.difficulty.goodMoves', goodMoves, { more: atLeast ? '+' : '' });
   const phrase = traitPhrase(traits);
-  const detail = onlyMove && phrase ? `${count}, ${phrase}` : phrase && tone !== 'easy' ? `${count}; the best is ${phrase}` : count;
+  const detail = onlyMove && phrase ? `${count}, ${phrase}` : phrase && tone !== 'easy' ? t('coach.difficulty.theBest', { count, phrase }) : count;
   return { goodMoves, linesSeen: lines.length, atLeast, onlyMove, traits, tone, label, detail };
 }
 

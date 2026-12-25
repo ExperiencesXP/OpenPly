@@ -501,7 +501,7 @@ fn samples_for_native_speakers() {
                 .map(|(note, _)| (note.replies.len(), note.ply))
                 .max_by_key(|(replies, ply)| (*replies, std::cmp::Reverse(*ply)))
         });
-        let sample = error.map(|(_, at)| {
+        error.map(|(_, at)| {
             let mut out = String::new();
             let game = case.game.moves[..usize::from(at)].iter().enumerate();
             let moves = game.map(|(index, record)| match index % 2 {
@@ -571,8 +571,7 @@ fn samples_for_native_speakers() {
                 }
             }
             (error.unwrap().0, out)
-        });
-        sample
+        })
     });
     let best = found
         .into_iter()

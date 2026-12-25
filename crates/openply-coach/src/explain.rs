@@ -2631,7 +2631,7 @@ mod tests {
             .into_iter()
             .find(|n| n.ply == ply)
             .expect("note");
-        note.deeper.iter().map(|row| testkit::plain(row)).collect()
+        note.deeper.iter().map(testkit::plain).collect()
     }
 
     #[test]
@@ -3466,7 +3466,7 @@ mod tests {
             notes[35]
                 .deeper
                 .iter()
-                .map(|r| testkit::plain(r))
+                .map(testkit::plain)
                 .collect::<Vec<_>>()
         );
 
