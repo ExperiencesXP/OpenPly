@@ -274,7 +274,7 @@ de "Der Unterschied ist: Mit {san} {phrase:3}, und wie gespielt {ending:3}."
 
 en "{san} keeps a little more, enough that {phrase}."
 es "{san} conserva un poco más, lo suficiente: {phrase}."
-de "{san} erhält etwas mehr, genug dafür: {phrase}."
+de "{san} erhält etwas mehr, das reicht: {phrase}."
 
 en "It is a small step up: after {san} {phrase}."
 es "Es un pequeño paso adelante: tras {san} {phrase}."

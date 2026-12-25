@@ -445,3 +445,145 @@ fn every_language_is_as_varied_as_the_english() {
         );
     }
 }
+
+/// The words of a question in the interface, from its catalogs.
+fn asked(reply: &CoachReply, language: CoachLanguage) -> String {
+    let id = serde_json::to_value(reply.question).unwrap();
+    let id = id.as_str().unwrap();
+    let file = format!(
+        "{}/../../apps/openply/ui/src/i18n/{}.ts",
+        env!("CARGO_MANIFEST_DIR"),
+        format!("{language:?}").to_lowercase()
+    );
+    let catalog = std::fs::read_to_string(file).unwrap();
+    let key = format!("'coachVoice.ask.{id}': \"");
+    let words = catalog.split(&key).nth(1).unwrap();
+    let words = words.split('"').next().unwrap();
+    match &reply.about {
+        Some(about) => words.replace("{san}", &about.san),
+        None => words.to_string(),
+    }
+}
+
+fn talk(out: &mut String, replies: &[CoachReply], language: CoachLanguage, depth: usize) {
+    for reply in replies {
+        let answer = testkit::plain(&reply.answer);
+        let question = asked(reply, language);
+        writeln!(out, "{}- *{question}* {answer}", "  ".repeat(depth)).unwrap();
+        talk(out, &reply.next, language, depth + 1);
+    }
+}
+
+/// Writes conversations in the three languages for a native speaker to read:
+/// `COACH_SAMPLES=docs/coach-samples.md cargo test -p openply-coach samples -- --ignored`.
+#[test]
+#[ignore = "writes a document"]
+fn samples_for_native_speakers() {
+    let Ok(path) = std::env::var("COACH_SAMPLES") else {
+        return;
+    };
+    let names = [
+        (CoachLanguage::En, "English"),
+        (CoachLanguage::Es, "Español"),
+        (CoachLanguage::De, "Deutsch"),
+    ];
+    let found = corpus::each(|_, case| {
+        // Only a real game reads well enough to judge the words by.
+        if !case.id.starts_with("preview:") {
+            return None;
+        }
+        let error = case.game.user_color.and_then(|you| {
+            let voice = CoachVoice::default();
+            coach_notes_with_evals(&case.game, &case.analysis, case.evals.as_ref(), voice)
+                .into_iter()
+                .zip(&case.analysis.plies)
+                .filter(|(note, ply)| ply.color == you && note.ply > 8 && note.better.len() > 1)
+                .map(|(note, _)| (note.replies.len(), note.ply))
+                .max_by_key(|(replies, ply)| (*replies, std::cmp::Reverse(*ply)))
+        });
+        let sample = error.map(|(_, at)| {
+            let mut out = String::new();
+            let game = case.game.moves[..usize::from(at)].iter().enumerate();
+            let moves = game.map(|(index, record)| match index % 2 {
+                0 => format!("{}. {}", index / 2 + 1, record.san),
+                _ => record.san.clone(),
+            });
+            let moves: Vec<String> = moves.collect();
+            writeln!(out, "The game up to the move: {}\n", moves.join(" ")).unwrap();
+            for persona in crate::CoachPersona::ALL {
+                writeln!(out, "## A move and its answers: {}\n", persona.id()).unwrap();
+                for (language, name) in names {
+                    let voice = CoachVoice {
+                        persona,
+                        language,
+                        ..CoachVoice::default()
+                    };
+                    let evals = case.evals.as_ref();
+                    let notes = coach_notes_with_evals(&case.game, &case.analysis, evals, voice);
+                    let note = notes.into_iter().find(|note| note.ply == at).unwrap();
+                    writeln!(out, "### {name}\n").unwrap();
+                    for part in [
+                        &note.why,
+                        &note.missed,
+                        &note.better,
+                        &note.time,
+                        &note.aside,
+                    ] {
+                        if !part.is_empty() {
+                            writeln!(out, "{}\n", testkit::plain(part)).unwrap();
+                        }
+                    }
+                    talk(&mut out, &note.replies, language, 0);
+                    out.push('\n');
+                }
+            }
+            writeln!(out, "## The whole game\n").unwrap();
+            for (language, name) in names {
+                let voice = CoachVoice {
+                    language,
+                    ..CoachVoice::default()
+                };
+                writeln!(out, "### {name}\n").unwrap();
+                let line = game_summary_line_with_voice(&case.game, &case.analysis, voice);
+                writeln!(out, "{}\n", testkit::plain(&line)).unwrap();
+                let game = game_talk_with_voice(&case.game, &case.analysis, voice);
+                talk(&mut out, &game, language, 0);
+                out.push('\n');
+            }
+            if let Some(evals) = &case.evals {
+                writeln!(out, "## The same position on the Analysis board\n").unwrap();
+                for (language, name) in names {
+                    let voice = CoachVoice {
+                        language,
+                        ..CoachVoice::default()
+                    };
+                    writeln!(out, "### {name}\n").unwrap();
+                    let tried = TriedMove {
+                        before: &evals.positions[usize::from(at) - 1],
+                        uci: &case.game.moves[usize::from(at) - 1].uci,
+                    };
+                    for reply in
+                        position_talk(&evals.positions[usize::from(at)], Some(tried), voice)
+                    {
+                        writeln!(out, "- {}", testkit::plain(&reply.answer)).unwrap();
+                    }
+                    out.push('\n');
+                }
+            }
+            (error.unwrap().0, out)
+        });
+        sample
+    });
+    let best = found
+        .into_iter()
+        .flatten()
+        .max_by_key(|(replies, _)| *replies)
+        .unwrap();
+    let head = "# The coach in three languages\n\n\
+        Sample conversations for someone who speaks Spanish or German as a first language. They come\n\
+        from the program itself (`samples_for_native_speakers` in `crates/openply-coach`). **No native\n\
+        speaker has reviewed them yet.** Corrections are welcome: every sentence is in\n\
+        `crates/openply-coach/src/translations`, below its English original. A note continues the\n\
+        headline of its card, so it may start with a small letter.\n\n";
+    std::fs::write(path, format!("{head}{}\n", best.1.trim_end())).unwrap();
+}

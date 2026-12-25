@@ -2,6 +2,7 @@
 //!
 //! # Conventions
 //!
+//! * Every template has a Spanish and a German sentence in `translations/*.txt` (see `lang.rs`).
 //! * Templates are plain English, parameterised over the mover (`{m}`, `{M}`, `{mp}`, `{Mp}`,
 //!   `{m_yours}`, `{m:2sg|3sg}`) and the other side (`{o}`, `{O}`, `{op}`, `{Op}`, `{o:2sg|3sg}`)
 //!   so the same pool reads naturally in "You / your opponent", "White / Black", and username

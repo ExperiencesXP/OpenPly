@@ -2895,10 +2895,12 @@ export class Controller {
       const fenBefore = bundle.positions[ply - 1]?.fen_before;
       const before = this.s.cloudPreview[ply - 1];
       const after = this.s.cloudPreview[ply];
+      if (!known || !move || !fenBefore || !before || !after) continue;
+      const wordless = known.note && { ...known.note, why: [], better: [], missed: [], time: [], aside: [], replies: [], deeper: [], buttons: [] };
       // One that is still being graded arrives in the new language by itself.
-      if (!known?.confirmed || !move || !fenBefore || !before || !after) continue;
-      const note = await grade({ game: bundle.game, ply, uci: move.uci, san: move.san, fenBefore, before, after })
-        .then((result) => result.note, () => known.note && { ...known.note, why: [], better: [], replies: [], deeper: [], buttons: [] });
+      const note = known.confirmed
+        ? await grade({ game: bundle.game, ply, uci: move.uci, san: move.san, fenBefore, before, after }).then((result) => result.note, () => wordless)
+        : wordless;
       if (this.s.gameId !== id || this.s.cloudGrades[ply] !== known) return;
       this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { ...known, note } } });
     }

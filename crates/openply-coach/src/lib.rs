@@ -21,7 +21,9 @@
 //!
 //! # Risks the consumers rely on
 //!
-//! * No network, no clock, no randomness, no locale: the crate is pure.
+//! * No network, no clock, no randomness, no system locale: the crate is pure.
+//! * The coach speaks [`CoachVoice::language`]. The language is applied last, to finished sentences
+//!   (`prose.rs`, `lang.rs`): it never changes what is said, only the words.
 //! * Notes are produced for every ply of the analysis, in order, with `ply` matching
 //!   [`PlyAnalysis::ply`].
 

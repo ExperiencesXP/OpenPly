@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BranchGrade, BranchGradeInput } from '../data/appTypes';
 import { PreviewSource } from '../data/previewSource';
 import { TauriSource } from '../data/tauriSource';
 import { DEFAULT_SETTINGS, type CoachNote, type CoachReply, type PositionEvaluation, type ReviewBundle, type Span } from '../data/types';
@@ -7,6 +8,7 @@ import { documentLanguage, setLanguage, t } from '../i18n';
 import { makeBranchFeedback, type BranchFeedbackInput } from '../logic/branch';
 import { analysisReplies } from '../logic/analysisCoach';
 import { emptyCoachChat, retell, tellBuiltIn, type BuiltInReply } from '../logic/coachChat';
+import { unanalysedBundle } from '../logic/unanalysed';
 import { coachSummaryHtml, spansToPlain } from '../ui/format';
 import { Controller } from './actions';
 import { LiveModel } from './live';
@@ -72,6 +74,48 @@ describe('an open game when the language changes', () => {
     ]);
     expect(store.state.ply).toBe(3);
     expect(searches).not.toHaveBeenCalled();
+  });
+
+  it('says the opening graded from the Lichess cloud again, from the evaluations it has', async () => {
+    const source = new PreviewSource(4);
+    const { game } = await source.getBundle((await source.listGames())[0]!.id);
+    const ungraded = unanalysedBundle(game);
+    const cloud = vi.fn(async (_id: string, ply: number): Promise<PositionEvaluation | null> => {
+      if (ply > 2) return null;
+      const uci = game.moves[ply]!.uci;
+      return { fen: ungraded.positions[ply]!.fen_before, depth: 40, lines: [{ uci, pv: [uci], depth: 40, nodes: null, score: { kind: 'cp', value: ply % 2 ? -30 : 30 } }] };
+    });
+    // The first move is graded at once; the answer about the second is still on its way.
+    let late = () => {};
+    const grade = vi.fn(async (input: BranchGradeInput): Promise<BranchGrade> => {
+      if (input.ply === 2) await new Promise<void>((resolve) => { late = resolve; });
+      const local = makeBranchFeedback({ ...input, ply: input.ply! });
+      const language = documentLanguage();
+      const words = [text(`why ${language}`)];
+      const replies = [{ question: 'why', answer: [text(`answer ${language}`)], next: [] }] as unknown as CoachReply[];
+      return { analysis: local.analysis!, note: { ...local.note!, why: words, replies } };
+    });
+    const search = vi.fn(async () => { throw new Error('searched'); });
+    Object.assign(source, { reviewCloudEval: cloud, gradeBranchMove: grade, analysePosition: search });
+    const store = new Store(initialState(1280, 800));
+    const ctl = new Controller(store, source, new LiveModel(source));
+    store.set({ gameId: game.id, bundle: ungraded, ply: 1, screen: 'review', settings: { ...store.state.settings, cloud_evals: true } });
+    await vi.waitFor(() => expect(grade).toHaveBeenCalledTimes(2));
+    const note = (ply: number) => store.state.cloudGrades[ply]!.note!;
+    expect(plain(note(1).why)).toBe('why en');
+    ctl.tellCoach(note(1).replies![0]! as BuiltInReply);
+    const asked = cloud.mock.calls.length;
+
+    setLanguage('es');
+    await ctl.languageChanged();
+    expect(plain(note(1).why)).toBe('why es');
+    expect(store.state.coachChat.messages.map((m) => m.text)).toEqual([t('coachVoice.ask.why'), 'answer es']);
+    // Nothing English stands in for the one still to come.
+    expect(note(2).why).toEqual([]);
+    late();
+    await vi.waitFor(() => expect(plain(note(2).why)).toBe('why es'));
+    expect(cloud.mock.calls.length).toBeLessThanOrEqual(asked + 1);
+    expect(search).not.toHaveBeenCalled();
   });
 
   it('closes the threat and "why not" panels, which only a search could fill again', async () => {
@@ -141,6 +185,13 @@ describe('the coach the desktop writes', () => {
       await run();
       expect(invoke, command).toHaveBeenLastCalledWith(command, expect.objectContaining({ language: 'es' }));
     }
+  });
+
+  it('asks again when the language changes before the answer is here', async () => {
+    const source = new TauriSource();
+    vi.mocked(invoke).mockImplementationOnce(async () => { setLanguage('de'); return [text('English')]; }).mockResolvedValueOnce([text('Deutsch')]);
+    expect(plain(await source.getSummaryLine('g'))).toBe('Deutsch');
+    expect(invoke).toHaveBeenLastCalledWith('get_summary_line', { id: 'g', language: 'de' });
   });
 
   it('keeps its own sentence about a book move, where the page would write English', async () => {
