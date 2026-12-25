@@ -14,7 +14,7 @@ import {
   evalLabelText,
   evalRank,
 } from '../logic/decisionJournal';
-import { plyAnalysis, turnOf } from '../state/selectors';
+import { effectivePlyAnalysis, effectivePlyPosition, plyAnalysis, turnOf } from '../state/selectors';
 import { motifLabel } from '../logic/whyNot';
 import type { AppState } from '../state/store';
 import { classLabel, spansToHtml } from './format';
@@ -278,9 +278,24 @@ export function renderSpoilerRevealPanel(s: AppState): string {
 /** Feature 8: Detailed grade explanation + deeper-pass grade-change badge. */
 export function renderGradeExplainCard(s: AppState): string {
   if (!s.bundle || !s.gradeExplainOpen) return '';
-  const p = plyAnalysis(s);
+  const p = effectivePlyAnalysis(s);
   if (!p) return '';
-  const exp = explainGrade(s.bundle, p.ply, s.gradeChanges[p.ply] ?? null, s.analysis, s.settings);
+  const hasLocal = !!plyAnalysis(s, p.ply);
+  const beforePos = effectivePlyPosition(s, p.ply);
+  const exp = explainGrade(
+    s.bundle,
+    p.ply,
+    s.gradeChanges[p.ply] ?? null,
+    s.analysis,
+    s.settings,
+    hasLocal
+      ? undefined
+      : {
+          analysis: p,
+          before: beforePos && !beforePos.source ? { ...beforePos, source: 'lichess' } : beforePos,
+          after: effectivePlyPosition(s, p.ply + 1),
+        },
+  );
   if (!exp) return '';
 
   const change = exp.gradeChange;

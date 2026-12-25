@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FixtureSource } from '../data/fixtureSource';
 import { explainGrade } from './gradeExplain';
+import { hasEngineAnalysis, unanalysedBundle } from './unanalysed';
+import { initialState } from '../state/store';
+import { renderGradeExplainCard } from '../ui/reviewPanels';
 
 describe('explainGrade', () => {
   it('describes a conditional offer without inventing a material floor for older reviews', async () => {
@@ -106,5 +109,65 @@ describe('explainGrade', () => {
     bundle.positions[ply - 1]!.depth = 30;
     bundle.positions[ply]!.depth = 27;
     expect(explainGrade(bundle, ply, null, running, settings)!.provisional).toBe(false);
+  });
+
+  it('explains cloud-graded moves without local engine analysis and never mutates bundle.analysis.plies', async () => {
+    const analysed = await new FixtureSource().getBundle('game-1');
+    const target = analysed.analysis.plies.find((p) => p.class === 'blunder' || p.class === 'mistake')!;
+    const beforePos = analysed.positions[target.ply - 1]!;
+    const afterPos = analysed.positions[target.ply]!;
+    const unanalysed = unanalysedBundle(analysed.game);
+    expect(hasEngineAnalysis(unanalysed)).toBe(false);
+    expect(unanalysed.analysis.plies).toHaveLength(0);
+
+    const explained = explainGrade(
+      unanalysed,
+      target.ply,
+      null,
+      null,
+      { engine_depths: { fast: 12, deep: 18, maximum: 24 } },
+      {
+        analysis: target,
+        before: { ...beforePos, source: 'lichess', depth: 26 },
+        after: { ...afterPos, source: 'lichess', depth: 26 },
+      },
+    );
+
+    expect(explained).not.toBeNull();
+    expect(explained!.sourceLabel).toBe('Lichess cloud');
+    expect(explained!.sourceDetail).toContain('Lichess cloud');
+    expect(explained!.positionDepth).toBe(26);
+    expect(explained!.epLossPct).toBeCloseTo(target.ep_loss * 100, 3);
+    expect(unanalysed.analysis.plies).toHaveLength(0);
+
+    const state = {
+      ...initialState(1280, 800),
+      bundle: unanalysed,
+      gameId: unanalysed.game.id,
+      screen: 'review' as const,
+      ply: target.ply,
+      gradeExplainOpen: true,
+      settings: { ...initialState(1280, 800).settings, cloud_evals: true },
+      cloudGrades: {
+        [target.ply]: { analysis: target, note: analysed.coach[target.ply - 1] ?? null, confirmed: true },
+      },
+      cloudPreview: {
+        [target.ply - 1]: {
+          fen: beforePos.fen_before,
+          depth: 26,
+          lines: beforePos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 26, nodes: null })),
+        },
+        [target.ply]: {
+          fen: afterPos.fen_before,
+          depth: 26,
+          lines: afterPos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 26, nodes: null })),
+        },
+      },
+    };
+    const html = renderGradeExplainCard(state);
+    expect(html).toContain('ge-card');
+    expect(html).toContain('Lichess cloud');
+    expect(html).toContain('Evaluation loss');
+    expect(unanalysed.analysis.plies).toHaveLength(0);
   });
 });

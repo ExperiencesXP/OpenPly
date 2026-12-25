@@ -19,7 +19,7 @@ import { conversionChallengeFromBundle } from '../logic/conversionChallenge';
 import { formatRoute, type Route } from '../logic/router';
 import { Controller } from '../state/actions';
 import type { LiveModel } from '../state/live';
-import { accuracyFor, activeFen, cloudGradeAt, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, plyAnalysis, plyPosition, totalPlies, visiblePreview } from '../state/selectors';
+import { accuracyFor, activeFen, effectivePlyAnalysis, effectivePlyNote, effectivePlyPosition, fenAtPly, isJournalBlind, isSpoilerHidden, orientation, totalPlies, visiblePreview } from '../state/selectors';
 import { Store, initialState, type AppState } from '../state/store';
 import { BoardView } from './board';
 import { ClockStrip, EvalGraph } from './charts';
@@ -785,12 +785,12 @@ export class ReviewApp {
         break;
       }
       case 'studyLines': {
-        const p = plyAnalysis(s);
-        const pos = plyPosition(s);
+        const p = effectivePlyAnalysis(s);
+        const pos = effectivePlyPosition(s);
         if (!p || !pos || isJournalBlind(s) || isSpoilerHidden(s)) break;
         ctl.stopAutoplay();
         const attempt = s.retry?.solvedWith ?? s.retry?.lastWrong;
-        const lines = reviewLines(p, pos, plyPosition(s, p.ply + 1) ?? undefined, attempt);
+        const lines = reviewLines(p, pos, effectivePlyPosition(s, p.ply + 1) ?? undefined, attempt);
         if (lines.length) openLineStudy({ fen: pos.fen_before, orientation: orientation(s), lines });
         else ctl.toast(tr('boardView.reviewApp.noLegalContinuationAvailable'));
         break;
@@ -1023,7 +1023,7 @@ export class ReviewApp {
       case 'jumpPinned': ctl.jumpToPinnedBoard(); break;
       case 'openExportPgn': ctl.openExportPgn(true); break;
       case 'visual': {
-        const note = s.bundle?.coach[s.ply - 1] ?? cloudGradeAt(s, s.ply)?.note;
+        const note = effectivePlyNote(s);
         const b = note?.buttons[Number(d['index'])];
         if (b) ctl.visual(b);
         break;
