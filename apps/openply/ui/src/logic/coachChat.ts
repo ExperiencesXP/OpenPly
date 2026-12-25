@@ -272,6 +272,30 @@ export function markStale(state: CoachChatState, why: (reply: BuiltInReply, abou
   return changed ? { ...state, messages } : state;
 }
 
+/** The moves, squares and scores of an answer. They are the same in every language. */
+const facts = (answer: Span[]) => answer.flatMap((s) => (s.kind === 'text' ? [] : [s.kind === 'move' ? `${s.san} ${s.uci}` : s.text])).sort().join('|');
+
+/**
+ * The conversation with the built-in coach's part in the page's language, after it has changed.
+ * `now` gives the same questions again for what a turn was about. What the reader and the model
+ * wrote stays as it is, and so does an answer the coach no longer gives.
+ */
+export function retell(state: CoachChatState, now: (about: CoachAbout) => BuiltInReply[], say: (answer: Span[], cls: MoveClass) => string): CoachChatState {
+  const all = (replies: BuiltInReply[]): BuiltInReply[] => replies.flatMap((r) => [r, ...all(r.next ?? [])]);
+  const known = new Map<string, BuiltInReply[]>();
+  const messages = state.messages.map((m) => {
+    if (!m.builtIn || !m.about || m.stale) return m;
+    const { reply: old, cls } = m.builtIn;
+    if (!known.has(m.about.key)) known.set(m.about.key, all(now(m.about)));
+    const same = known.get(m.about.key)!.filter((r) => r.question === old.question && r.basis === old.basis && r.about?.ply === old.about?.ply && r.about?.uci === old.about?.uci);
+    const reply = same.find((r) => facts(r.answer) === facts(old.answer)) ?? same[0];
+    if (!reply) return m;
+    const text = m.role === 'user' ? builtInQuestion(reply) ?? m.text : say(reply.answer, cls);
+    return { ...m, text, builtIn: { reply, cls } };
+  });
+  return { ...state, messages };
+}
+
 /** Fold one progress event into the pending question; anything after the answer is ignored. */
 export function applyCoachProgress(state: CoachChatState, event: CoachProgressEvent): CoachChatState {
   if (!state.busy) return state;

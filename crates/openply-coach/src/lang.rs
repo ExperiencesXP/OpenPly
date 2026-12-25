@@ -72,6 +72,7 @@ const FILES: &[&str] = &[
     include_str!("translations/ideas.txt"),
     include_str!("translations/lines.txt"),
     include_str!("translations/mates.txt"),
+    include_str!("translations/panel.txt"),
     include_str!("translations/persona.txt"),
     include_str!("translations/story.txt"),
     include_str!("translations/words.txt"),
@@ -119,6 +120,12 @@ fn translation(english: &str, language: CoachLanguage) -> Option<&'static str> {
         CoachLanguage::De => entry.de,
     };
     (!words.is_empty()).then_some(words)
+}
+
+/// Whether `english` has words in every other language.
+pub(crate) fn is_translated(english: &str) -> bool {
+    let entry = catalogue().get(english).copied().unwrap_or_default();
+    !entry.es.is_empty() && !entry.de.is_empty()
 }
 
 /// The words of `prose` in Spanish or German.

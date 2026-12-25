@@ -82,6 +82,7 @@ import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
 import { enrichBranchGrade, withBookExplanations } from './coachGen';
+import { documentLanguage } from '../i18n';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -233,13 +234,14 @@ export class TauriSource implements AppSource {
   }
 
   getSummaryLine(id: string): Promise<Span[]> {
-    return call<Span[]>('get_summary_line', { id });
+    return call<Span[]>('get_summary_line', { id, language: documentLanguage() });
   }
 
   async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
-    const args: Record<string, unknown> = { id };
+    const language = documentLanguage();
+    const args: Record<string, unknown> = { id, language };
     if (options?.ownerOverride != null) args['owner_override'] = options.ownerOverride;
-    return withBookExplanations(await call<ReviewBundle>('get_bundle', args), this.coachAddressing);
+    return { ...withBookExplanations(await call<ReviewBundle>('get_bundle', args), this.coachAddressing), language };
   }
 
   reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
@@ -276,7 +278,7 @@ export class TauriSource implements AppSource {
   }
 
   positionTalk(evaluation: PositionEvaluation, before: PositionEvaluation | null, uci: string | null): Promise<PositionReply[]> {
-    return call<PositionReply[]>('position_talk', { eval: evaluation, before, uci });
+    return call<PositionReply[]>('position_talk', { eval: evaluation, before, uci, language: documentLanguage() });
   }
 
   analysePositionExact(fen: string, depth: number): Promise<PositionEvaluation> {
@@ -429,6 +431,7 @@ export class TauriSource implements AppSource {
       before: input.before,
       after: input.after,
       ply: input.ply ?? null,
+      language: documentLanguage(),
     });
     return enrichBranchGrade(grade, input, this.coachAddressing);
   }
@@ -450,7 +453,7 @@ export class TauriSource implements AppSource {
   }
 
   blunderShield(limit: number): Promise<ShieldDrill[]> {
-    return call('blunder_shield', { limit });
+    return call('blunder_shield', { limit, language: documentLanguage() });
   }
 
   recordTrainingResult(result: TrainingResult): Promise<boolean> {
@@ -726,6 +729,7 @@ export class TauriSource implements AppSource {
       uci: input.uci,
       user_color: input.userColor,
       before_eval: input.beforeEval ?? null,
+      language: documentLanguage(),
     });
   }
 
@@ -748,6 +752,7 @@ export class TauriSource implements AppSource {
       fen_after: input.fenAfter,
       played_uci: input.playedUci ?? null,
       depth: input.depth ?? null,
+      language: documentLanguage(),
     });
   }
 
@@ -759,6 +764,7 @@ export class TauriSource implements AppSource {
       depth: input.depth ?? null,
       game_id: input.gameId ?? null,
       ply: input.ply ?? null,
+      language: documentLanguage(),
     });
   }
 
@@ -821,7 +827,7 @@ export class TauriSource implements AppSource {
   }
 
   async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
-    return call<AnnotatedPgnExport>('export_annotated_pgn', { options });
+    return call<AnnotatedPgnExport>('export_annotated_pgn', { options, language: documentLanguage() });
   }
 
   async updaterStatus(): Promise<UpdaterStatus> {

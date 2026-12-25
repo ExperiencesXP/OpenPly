@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../i18n';
 import { DEFAULT_SETTINGS, type Span } from '../data/types';
 import { spansToHtml } from '../ui/format';
 import {
@@ -136,5 +137,49 @@ describe('voice ranking', () => {
     expect(pickVoice(voices, 'Gone')!.name).toBe('Samantha (Enhanced)');
     expect(pickVoice(voices, null)!.name).toBe('Samantha (Enhanced)');
     expect(pickVoice([], null)).toBeNull();
+  });
+});
+
+describe('Spanish and German', () => {
+  afterEach(() => setLanguage('en'));
+
+  it.each([
+    ['Nxe5+', 'caballo captura en e5, jaque', 'Springer schlägt e5, Schach'],
+    ['exd5', 'e captura en d5', 'e schlägt d5'],
+    ['Nbd7', 'caballo de b a d7', 'Springer von b nach d7'],
+    ['R1xe1', 'torre de 1 captura en e1', 'Turm von 1 schlägt e1'],
+    ['O-O', 'enroque corto', 'kurze Rochade'],
+    ['O-O-O+', 'enroque largo, jaque', 'lange Rochade, Schach'],
+    ['e8=Q#', 'e8, promoción a dama, jaque mate', 'e8, Umwandlung in Dame, Schachmatt'],
+  ])('%s', (san, es, de) => {
+    expect(sanToSpeech(san, 'es')).toBe(es);
+    expect(sanToSpeech(san, 'de')).toBe(de);
+  });
+
+  it.each([
+    ['+1.20', 'más 1 coma 2', 'plus 1 Komma 2'],
+    ['-0.5', 'menos 0 coma 5', 'minus 0 Komma 5'],
+    ['0.0', 'igualdad', 'ausgeglichen'],
+    ['M3', 'mate en 3', 'Matt in 3'],
+    ['-M2', 'mate en 2 para el otro bando', 'Matt in 2 für die andere Seite'],
+  ])('%s', (text, es, de) => {
+    expect(evalToSpeech(text, 'es')).toBe(es);
+    expect(evalToSpeech(text, 'de')).toBe(de);
+  });
+
+  it('reads a headline and its sentence without any English', () => {
+    setLanguage('de');
+    const headline: Span[] = [{ kind: 'move', san: 'Nxe5', uci: 'f3e5' }, { kind: 'text', text: ' is {class}' }];
+    expect(spansToSpeech(headline, 'blunder', DEFAULT_SETTINGS)).toBe('Springer schlägt e5: Grober Fehler');
+    expect(spansToSpeech([{ kind: 'text', text: 'nach Nf3 folgt Qh5+.' }], 'blunder', DEFAULT_SETTINGS)).toBe('nach Springer f3 folgt Dame h5, Schach.');
+  });
+
+  it('offers and picks only voices of the language', () => {
+    const all = [v('Aria', 'en-US'), v('Helena', 'es-ES'), v('Sabina', 'es-MX'), v('Katja', 'de-DE')];
+    expect(rankVoices(all, 'es-MX', 'es').map((x) => x.name)).toEqual(['Sabina', 'Helena']);
+    expect(rankVoices(all, 'en-US', 'de').map((x) => x.name)).toEqual(['Katja']);
+    expect(pickVoice(all, 'Aria', 'en-US', 'de')?.name).toBe('Katja');
+    expect(pickVoice(all, 'Katja', 'en-US', 'en')?.name).toBe('Aria');
+    expect(pickVoice([v('Aria')], 'Aria', 'en-US', 'es')).toBeNull();
   });
 });

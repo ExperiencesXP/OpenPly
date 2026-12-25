@@ -1709,6 +1709,7 @@ export const en = {
   'boardView.reviewPanels.where': "Where",
   'boardView.reviewPanels.whyNotPly': "{value} Why not…? · Ply {value2}",
   'boardView.reviewPanels.whyNotThisMove': "Why not this move",
+  'boardView.reviewPanels.wouldBe': "{move} would be: {label}.",
   'boardView.reviewPanels.worseThan': "{value} worse than",
   'boardView.reviewPanels.you': "You:",
   'boardView.reviewPanels.youAssessedAndPickedWhileThe': "You assessed {value} and picked {value2}, while the engine recommended {value3}.",
@@ -3771,6 +3772,9 @@ export const en = {
   'reviewControls.previousLineMove': "Previous line move",
   'reviewControls.reveal': "Reveal game",
   'voiceSettings.voiceMissing': "“{saved}” is not installed on this computer, so the automatic voice is used.",
+  'voiceSettings.readsWith': "The downloadable voices speak English only. The coach is read with {name}, a voice of this system ({language}).",
+  'voiceSettings.noVoiceForLanguage': "This system has no voice for this language ({language}), and the downloadable voices speak English only. The coach is not read aloud until you add one in the system's settings.",
+  'voiceSettings.silent': "Not read aloud: this system has no voice for this language ({language}).",
 
   // Bookmarks & variation trees
   'bookmarks.addMove': "Add move",

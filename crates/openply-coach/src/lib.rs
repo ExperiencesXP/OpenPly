@@ -39,6 +39,7 @@ mod lesson;
 mod lines;
 mod mate;
 mod mate_patterns;
+mod panel;
 mod persona;
 mod ply;
 mod position;
@@ -50,6 +51,7 @@ mod talk;
 
 pub use actor::CoachAddressing;
 pub use lang::CoachLanguage;
+pub use panel::{PanelFact, panel_sentence, panel_text};
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
 pub use position::{PositionMove, PositionQuestion, PositionReply, TriedMove, position_talk};
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};

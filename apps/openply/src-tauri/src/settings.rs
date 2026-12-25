@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use openply_coach::{CoachAddressing, CoachDetail, CoachPersona, CoachVoice};
+use openply_coach::{CoachAddressing, CoachDetail, CoachLanguage, CoachPersona, CoachVoice};
 use openply_core::archive::Archive;
 use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::{Pass, default_passes};
@@ -971,12 +971,19 @@ fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 impl Settings {
-    /// The coach the notes and the summary speak with.
+    /// The coach the notes and the summary speak with, in English. The facts for an AI model use
+    /// this one; text for the reader uses [`Settings::coach_voice_in`].
     pub fn coach_voice(&self) -> CoachVoice {
+        self.coach_voice_in(CoachLanguage::En)
+    }
+
+    /// The same coach in the language of the page, which the page sends along with each request.
+    pub fn coach_voice_in(&self, language: CoachLanguage) -> CoachVoice {
         CoachVoice {
             addressing: self.coach_addressing,
             persona: self.coach_persona,
             detail: self.coach_detail,
+            language,
         }
     }
 

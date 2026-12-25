@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use openply_coach::{CoachNote, PositionReply, Span};
+use openply_coach::{CoachLanguage, CoachNote, PositionReply, Span};
 use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
     TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
@@ -156,6 +156,7 @@ pub async fn position_is_local_only(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
 pub async fn review_threat(
     state: Shared<'_>,
     game_id: Option<String>,
@@ -164,6 +165,7 @@ pub async fn review_threat(
     fen_after: String,
     played_uci: Option<String>,
     depth: Option<u16>,
+    language: Option<CoachLanguage>,
 ) -> Result<ThreatReport, AppError> {
     state
         .review_threat(
@@ -173,6 +175,7 @@ pub async fn review_threat(
             &fen_after,
             played_uci.as_deref(),
             depth,
+            language.unwrap_or_default(),
         )
         .await
 }
@@ -188,6 +191,7 @@ pub async fn explain_candidate_move(
     depth: Option<u16>,
     game_id: Option<String>,
     ply: Option<usize>,
+    language: Option<CoachLanguage>,
 ) -> Result<CandidateExplanation, AppError> {
     state
         .explain_candidate_move(
@@ -197,6 +201,7 @@ pub async fn explain_candidate_move(
             depth,
             game_id.as_deref(),
             ply,
+            language.unwrap_or_default(),
         )
         .await
 }
@@ -259,9 +264,10 @@ pub async fn review_find_position(
 pub async fn export_annotated_pgn(
     state: Shared<'_>,
     options: ExportPgnOptions,
+    language: Option<CoachLanguage>,
 ) -> Result<AnnotatedPgnExport, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.export_annotated_pgn(&options)
+        backend.export_annotated_pgn(&options, language.unwrap_or_default())
     })
     .await
 }
@@ -444,13 +450,27 @@ pub async fn delete_analysis_study(state: Shared<'_>, id: String) -> Result<(), 
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_coach_notes(state: Shared<'_>, id: String) -> Result<Vec<CoachNote>, AppError> {
-    blocking(state.inner(), move |backend| backend.get_coach_notes(&id)).await
+pub async fn get_coach_notes(
+    state: Shared<'_>,
+    id: String,
+    language: Option<CoachLanguage>,
+) -> Result<Vec<CoachNote>, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.get_coach_notes(&id, language.unwrap_or_default())
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn get_summary_line(state: Shared<'_>, id: String) -> Result<Vec<Span>, AppError> {
-    blocking(state.inner(), move |backend| backend.get_summary_line(&id)).await
+pub async fn get_summary_line(
+    state: Shared<'_>,
+    id: String,
+    language: Option<CoachLanguage>,
+) -> Result<Vec<Span>, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.get_summary_line(&id, language.unwrap_or_default())
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -464,9 +484,11 @@ pub async fn grade_branch_move(
     before: PositionEval,
     after: PositionEval,
     ply: Option<usize>,
+    language: Option<CoachLanguage>,
 ) -> Result<BranchGrade, AppError> {
+    let language = language.unwrap_or_default();
     blocking(state.inner(), move |backend| {
-        backend.grade_branch_move(&game_id, fen_before, uci, san, before, after, ply)
+        backend.grade_branch_move(&game_id, fen_before, uci, san, before, after, ply, language)
     })
     .await
 }
@@ -477,10 +499,12 @@ pub async fn get_bundle(
     practice: PracticeShared<'_>,
     id: String,
     owner_override: Option<OwnerSide>,
+    language: Option<CoachLanguage>,
 ) -> Result<ReviewBundle, AppError> {
     let practice = Arc::clone(practice.inner());
     blocking(state.inner(), move |backend| {
-        let mut bundle = backend.get_bundle_with_owner(&id, owner_override)?;
+        let mut bundle =
+            backend.get_bundle_in(&id, owner_override, language.unwrap_or_default())?;
         bundle.repertoire_deviation = practice.review_deviation(&bundle.game);
         Ok(bundle)
     })
@@ -734,8 +758,14 @@ pub async fn position_talk(
     eval: PositionEval,
     before: Option<PositionEval>,
     uci: Option<String>,
+    language: Option<CoachLanguage>,
 ) -> Result<Vec<PositionReply>, AppError> {
-    Ok(state.position_talk(&eval, before.as_ref(), uci.as_deref()))
+    Ok(state.position_talk(
+        &eval,
+        before.as_ref(),
+        uci.as_deref(),
+        language.unwrap_or_default(),
+    ))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1231,9 +1261,17 @@ pub async fn practice_coach_move(
     uci: String,
     user_color: Color,
     before_eval: Option<PositionEval>,
+    language: Option<CoachLanguage>,
 ) -> Result<PracticeCoachFeedback, AppError> {
     practice
-        .evaluate_coach_move(&state, &fen_before, &uci, user_color, before_eval)
+        .evaluate_coach_move(
+            &state,
+            &fen_before,
+            &uci,
+            user_color,
+            before_eval,
+            language.unwrap_or_default(),
+        )
         .await
 }
 
@@ -1289,8 +1327,15 @@ pub async fn save_woodpecker(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn blunder_shield(state: Shared<'_>, limit: usize) -> Result<Vec<ShieldDrill>, AppError> {
-    blocking(state.inner(), move |backend| backend.blunder_shield(limit)).await
+pub async fn blunder_shield(
+    state: Shared<'_>,
+    limit: usize,
+    language: Option<CoachLanguage>,
+) -> Result<Vec<ShieldDrill>, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.blunder_shield(limit, language.unwrap_or_default())
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

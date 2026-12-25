@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
-use openply_coach::{CoachNote, coach_notes_with_voice};
+use openply_coach::{CoachLanguage, CoachNote, coach_notes_with_voice};
 use openply_core::archive::{Archive, GameQuery, GameSort, mark_pgn_local_only};
 use openply_core::{
     Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId, GameOrigin,
@@ -409,6 +409,7 @@ impl PracticeBackend {
         uci: &str,
         user_color: Color,
         before_eval: Option<PositionEval>,
+        language: CoachLanguage,
     ) -> Result<PracticeCoachFeedback, AppError> {
         let (san, fen_after) = apply_uci(fen_before, uci)?;
         let before = match before_eval {
@@ -427,6 +428,7 @@ impl PracticeBackend {
             before,
             after,
             &settings,
+            language,
             crate::now_ms(),
         )
     }
@@ -616,6 +618,7 @@ pub fn grade_coach_move(
     before: PositionEval,
     after: PositionEval,
     settings: &Settings,
+    language: CoachLanguage,
     now_ms: i64,
 ) -> Result<PracticeCoachFeedback, AppError> {
     let user = Player {
@@ -714,7 +717,7 @@ pub fn grade_coach_move(
         analysis.plies.first().cloned().ok_or_else(|| {
             AppError::Grading("practice coach grading returned no ply".to_string())
         })?;
-    let note = coach_notes_with_voice(&game, &analysis, settings.coach_voice())
+    let note = coach_notes_with_voice(&game, &analysis, settings.coach_voice_in(language))
         .into_iter()
         .next();
     let best_uci = ply
@@ -1103,6 +1106,7 @@ mod tests {
             before,
             after,
             &settings,
+            openply_coach::CoachLanguage::En,
             1_700_000_000_000,
         )
         .unwrap();

@@ -85,10 +85,10 @@ import {
   type BuiltInReply,
   type CoachAbout,
 } from '../logic/coachChat';
-import { t as tr, tn } from '../i18n';
+import { languages, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { spansToPlain } from '../ui/format';
-import { coachMayAnswer, coachTarget, currentTalk, plyFrom, reviewCoachView } from './coachContext';
+import { coachMayAnswer, coachTarget, currentTalk, plyFrom, retoldTalk, reviewCoachView } from './coachContext';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import {
   KIND_LABEL,
@@ -192,6 +192,7 @@ export class Controller {
       this.syncActivePanels();
       this.noteGuideStop();
     });
+    this.voice.onSilent = (language) => this.toast(tr('voiceSettings.silent', { language: languages[language] }));
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
@@ -1279,7 +1280,7 @@ export class Controller {
   private scheduleAutoplay(): void {
     this.clearAutoplayTimer();
     if (!this.s.autoplay) return;
-    const narrated = this.s.settings.voice && this.voice.supported;
+    const narrated = this.s.settings.voice && this.voice.canSpeak(this.s.settings.voice_options);
     const step = () => {
       if (!this.s.autoplay) return;
       if (this.navigationPly() >= totalPlies(this.s)) {
@@ -2861,6 +2862,50 @@ export class Controller {
       this.lastSettingsError = errorText(e);
       this.toast(tr('reviewAction.couldNotSaveSetting', { error: errorText(e) }));
       return false;
+    }
+  }
+
+  /**
+   * The page has another language: the coach says everything on the screen again, from the stored
+   * analysis. Nothing is searched. The threat and "why not" panels close, as only a search could
+   * fill them again.
+   */
+  async languageChanged(): Promise<void> {
+    this.voice.cancel();
+    this.closeThreat();
+    this.closeWhyNot();
+    const { bundle, gameId } = this.s;
+    if (!bundle || !gameId) return;
+    if (hasEngineAnalysis(bundle)) await this.refresh();
+    else {
+      this.store.set({ cloudGrades: {} });
+      this.cloudSweep = -1;
+      this.maybeGradeCloudOpening();
+    }
+    if (this.s.gameId !== gameId) return;
+    this.store.set({ coachChat: retoldTalk(this.s) });
+    await this.regradeExplored();
+  }
+
+  /** Read the notes on the explored moves again. Their positions have been searched already. */
+  private async regradeExplored(): Promise<void> {
+    const start = this.s.explore;
+    const game = this.s.bundle?.game;
+    const grade = this.source.gradeBranchMove?.bind(this.source);
+    if (!start || !game || !grade) return;
+    for (const [i, step] of start.history.entries()) {
+      const { feedback, evaluation } = step;
+      if (!i || !evaluation || feedback?.status !== 'ready') continue;
+      const { uci, san, fenBefore } = feedback;
+      const note = await grade({ game, ply: start.from + i, uci, san, fenBefore, before: start.history[i - 1]!.evaluation, after: evaluation })
+        .then((result) => result.note, () => feedback.note && { ...feedback.note, why: [], better: [] });
+      const ex = this.s.explore;
+      // The reader may have gone on or back in the meantime.
+      if (!ex || ex.history[i] !== step) return;
+      const told = { ...step, feedback: { ...feedback, note } };
+      this.store.set({
+        explore: { ...ex, ...(ex.feedback === feedback ? { feedback: told.feedback } : {}), history: ex.history.map((h) => (h === step ? told : h)) },
+      });
     }
   }
 

@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { documentLanguage, t as tr } from '../i18n';
 import { Chess } from 'chess.js';
 import type {
   AppSource,
@@ -59,6 +59,11 @@ export interface PracticeSessionOptions {
   conversionChallenge?: ConversionChallenge | null;
   /** Injectable monotonic clock in ms for deterministic clock tests. */
   clockNow?: () => number;
+}
+
+/** The coach's headline, which is written for English. Other languages have a sentence of their own. */
+function headlineOf(note: { headline: Span[] } | null): string {
+  return documentLanguage() === 'en' ? spansPlainText(note?.headline) : '';
 }
 
 function spansPlainText(spans: readonly Span[] | undefined): string {
@@ -324,7 +329,7 @@ export class PracticeSession {
             this.awaitingOpponent = false;
             return judgement;
           }
-          const headline = spansPlainText(coachFeedback.note?.headline);
+          const headline = headlineOf(coachFeedback.note);
           this.lastCoachStatus = headline || tr('training.practice.looksSolid', { value: played.move.san, value2: tr(`class.${coachFeedback.class}`) });
           this.feedback = this.lastCoachStatus;
         }
@@ -392,7 +397,7 @@ export class PracticeSession {
   ): PlayCoachNudge {
     const note = feedback.note;
     const label = feedback.class === 'blunder' ? tr('training.practice.aBlunder') : feedback.class === 'miss' ? tr('training.practice.aMissedChance') : tr('training.practice.aMistake');
-    const headlineText = spansPlainText(note?.headline) || tr('training.practice.is', { value: san, value2: label });
+    const headlineText = headlineOf(note) || tr('training.practice.is', { value: san, value2: label });
     const whyText = spansPlainText(note?.why) || tr('training.practice.thatMoveConcedesASubstantialAdvantage');
     const missedText = spansPlainText(note?.missed);
     const betterText = spansPlainText(note?.better);

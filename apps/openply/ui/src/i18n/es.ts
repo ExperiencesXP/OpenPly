@@ -1709,6 +1709,7 @@ export const es = {
   'boardView.reviewPanels.where': "Dónde",
   'boardView.reviewPanels.whyNotPly': "{value} ¿Por qué no…? · Media jugada {value2}",
   'boardView.reviewPanels.whyNotThisMove': "Por qué no esta jugada",
+  'boardView.reviewPanels.wouldBe': "{move} sería: {label}.",
   'boardView.reviewPanels.worseThan': "{value} peor que",
   'boardView.reviewPanels.you': "Tú",
   'boardView.reviewPanels.youAssessedAndPickedWhileThe': "Evaluaste la posición como {value} y elegiste {value2}. El motor recomendó {value3}.",
@@ -3771,6 +3772,9 @@ export const es = {
   'reviewControls.previousLineMove': "Jugada anterior de la variante",
   'reviewControls.reveal': "Revelar la partida",
   'voiceSettings.voiceMissing': "«{saved}» no está instalada. Se usa la voz automática.",
+  'voiceSettings.readsWith': "Las voces descargables solo hablan inglés. El entrenador se lee con {name}, una voz de este sistema ({language}).",
+  'voiceSettings.noVoiceForLanguage': "Este sistema no tiene ninguna voz para este idioma ({language}), y las voces descargables solo hablan inglés. El entrenador no se leerá en voz alta hasta que añadas una en los ajustes del sistema.",
+  'voiceSettings.silent': "No se lee en voz alta: este sistema no tiene ninguna voz para este idioma ({language}).",
 
   // Bookmarks & variation trees
   'bookmarks.addMove': "Añadir jugada",

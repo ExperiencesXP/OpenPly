@@ -1709,6 +1709,7 @@ export const de = {
   'boardView.reviewPanels.where': "Wo",
   'boardView.reviewPanels.whyNotPly': "{value} Warum nicht…? · Halbzug {value2}",
   'boardView.reviewPanels.whyNotThisMove': "Warum dieser Zug nicht",
+  'boardView.reviewPanels.wouldBe': "{move} wäre: {label}.",
   'boardView.reviewPanels.worseThan': "{value} schlechter als",
   'boardView.reviewPanels.you': "Du",
   'boardView.reviewPanels.youAssessedAndPickedWhileThe': "Deine Einschätzung war {value} und du hast {value2} gewählt. Die Engine empfahl {value3}.",
@@ -3771,6 +3772,9 @@ export const de = {
   'reviewControls.previousLineMove': "Voriger Zug der Variante",
   'reviewControls.reveal': "Partie aufdecken",
   'voiceSettings.voiceMissing': "„{saved}“ ist nicht installiert. Die automatische Stimme wird verwendet.",
+  'voiceSettings.readsWith': "Die herunterladbaren Stimmen sprechen nur Englisch. Den Trainer liest {name}, eine Stimme dieses Systems ({language}).",
+  'voiceSettings.noVoiceForLanguage': "Dieses System hat keine Stimme für diese Sprache ({language}), und die herunterladbaren Stimmen sprechen nur Englisch. Der Trainer wird erst vorgelesen, wenn du in den Systemeinstellungen eine hinzufügst.",
+  'voiceSettings.silent': "Wird nicht vorgelesen: Dieses System hat keine Stimme für diese Sprache ({language}).",
 
   // Bookmarks & variation trees
   'bookmarks.addMove': "Zug hinzufügen",

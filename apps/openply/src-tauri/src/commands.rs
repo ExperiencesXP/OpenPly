@@ -14,8 +14,8 @@ use std::time::Duration;
 use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{
-    CoachNote, PositionReply, Span, TriedMove, coach_notes_with_evals, coach_notes_with_voice,
-    game_summary_line_with_voice, position_talk,
+    CoachLanguage, CoachNote, PositionReply, Span, TriedMove, coach_notes_with_evals,
+    coach_notes_with_voice, game_summary_line_with_voice, position_talk,
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
@@ -950,6 +950,7 @@ impl Backend {
         Ok(result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn review_threat(
         &self,
         game_id: Option<&str>,
@@ -958,9 +959,10 @@ impl Backend {
         fen_after: &str,
         played_uci: Option<&str>,
         depth: Option<u16>,
+        language: CoachLanguage,
     ) -> Result<crate::review_tools::ThreatReport, AppError> {
         crate::review_tools::compute_threat_report(
-            self, game_id, ply, fen_before, fen_after, played_uci, depth,
+            self, game_id, ply, fen_before, fen_after, played_uci, depth, language,
         )
         .await
     }
@@ -975,6 +977,7 @@ impl Backend {
         depth: Option<u16>,
         game_id: Option<&str>,
         ply: Option<usize>,
+        language: CoachLanguage,
     ) -> Result<crate::review_tools::CandidateExplanation, AppError> {
         crate::review_tools::explain_candidate_move(
             self,
@@ -984,6 +987,7 @@ impl Backend {
             depth,
             game_id,
             ply,
+            language,
         )
         .await
     }
@@ -1030,10 +1034,11 @@ impl Backend {
     pub fn export_annotated_pgn(
         &self,
         options: &crate::review_tools::ExportPgnOptions,
+        language: CoachLanguage,
     ) -> Result<crate::review_tools::AnnotatedPgnExport, AppError> {
         let game = self.game(&options.game_id)?;
         let analysis = self.analysis(&options.game_id).ok();
-        let voice = self.settings.get().coach_voice();
+        let voice = self.settings.get().coach_voice_in(language);
         let coach = analysis
             .as_ref()
             .map(|analysis| coach_notes_with_voice(&game, analysis, voice));
@@ -1060,17 +1065,25 @@ impl Backend {
         self.explorer.lookup(database, fen, token.as_deref()).await
     }
 
-    pub fn get_coach_notes(&self, id: &str) -> Result<Vec<CoachNote>, AppError> {
+    pub fn get_coach_notes(
+        &self,
+        id: &str,
+        language: CoachLanguage,
+    ) -> Result<Vec<CoachNote>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice();
+        let voice = self.settings.get().coach_voice_in(language);
         Ok(coach_notes_with_voice(&game, &analysis, voice))
     }
 
-    pub fn get_summary_line(&self, id: &str) -> Result<Vec<Span>, AppError> {
+    pub fn get_summary_line(
+        &self,
+        id: &str,
+        language: CoachLanguage,
+    ) -> Result<Vec<Span>, AppError> {
         let game = self.game(id)?;
         let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice();
+        let voice = self.settings.get().coach_voice_in(language);
         Ok(game_summary_line_with_voice(&game, &analysis, voice))
     }
 
@@ -1088,6 +1101,7 @@ impl Backend {
         before: PositionEval,
         after: PositionEval,
         ply: Option<usize>,
+        language: CoachLanguage,
     ) -> Result<BranchGrade, AppError> {
         let real_game = self.game(game_id)?;
         let fens = openply_engine::analyze::game_positions(&real_game).ok();
@@ -1189,10 +1203,14 @@ impl Backend {
             .first()
             .cloned()
             .ok_or_else(|| AppError::Archive("branch grading returned no ply".to_string()))?;
-        let note =
-            coach_notes_with_evals(&eval_game, &analysis, Some(&evals), settings.coach_voice())
-                .into_iter()
-                .next();
+        let note = coach_notes_with_evals(
+            &eval_game,
+            &analysis,
+            Some(&evals),
+            settings.coach_voice_in(language),
+        )
+        .into_iter()
+        .next();
         let is_last_book = is_last_book && ply_analysis.class == openply_core::MoveClass::Book;
         Ok(BranchGrade {
             analysis: ply_analysis,
@@ -1215,6 +1233,16 @@ impl Backend {
         id: &str,
         owner_override: Option<OwnerSide>,
     ) -> Result<ReviewBundle, AppError> {
+        self.get_bundle_in(id, owner_override, CoachLanguage::En)
+    }
+
+    /// The same bundle with the coach speaking `language`.
+    pub fn get_bundle_in(
+        &self,
+        id: &str,
+        owner_override: Option<OwnerSide>,
+        language: CoachLanguage,
+    ) -> Result<ReviewBundle, AppError> {
         let mut game = self.game(id)?;
         if let Some(side) = owner_override {
             game.user_color = match side {
@@ -1228,7 +1256,7 @@ impl Backend {
             let archive = lock(&self.archive);
             archive.get_evals(&game.id, None)?
         };
-        let voice = self.settings.get().coach_voice();
+        let voice = self.settings.get().coach_voice_in(language);
         Ok(build_bundle_with_voice(
             &game,
             &analysis,
@@ -1457,11 +1485,12 @@ impl Backend {
         eval: &PositionEval,
         before: Option<&PositionEval>,
         uci: Option<&str>,
+        language: CoachLanguage,
     ) -> Vec<PositionReply> {
         let tried = before
             .zip(uci)
             .map(|(before, uci)| TriedMove { before, uci });
-        position_talk(eval, tried, self.settings.get().coach_voice())
+        position_talk(eval, tried, self.settings.get().coach_voice_in(language))
     }
 
     pub fn stop_infinite(&self, id: u32) {
@@ -3022,6 +3051,7 @@ pub(crate) mod tests {
                 before,
                 after,
                 None,
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(result.analysis.class, openply_core::MoveClass::Best);
@@ -3071,6 +3101,7 @@ pub(crate) mod tests {
                 mk_eval(&fens[0], &["e2e4", "d2d4"]),
                 mk_eval(&fens[1], &["e7e5", "c7c5"]),
                 Some(1),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(g1.analysis.ply, 1);
@@ -3089,6 +3120,7 @@ pub(crate) mod tests {
                 mk_eval(&fens[1], &["e7e5", "c7c5"]),
                 mk_eval(&fens[2], &["g1f3", "f1c4"]),
                 Some(2),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(g2.analysis.ply, 2);
@@ -3111,6 +3143,7 @@ pub(crate) mod tests {
                 mk_eval(&fens[2], &["g1f3", "f1c4", "d2d4"]),
                 mk_eval(&fens[3], &["d7d5", "g8f6"]),
                 Some(3),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(g3.analysis.ply, 3);
@@ -3149,6 +3182,7 @@ pub(crate) mod tests {
                 mk_eval(&master_fens[0], &["e7e5", "e7e6"]),
                 mk_eval(&master_fens[1], &["d4e5", "g1f3"]),
                 Some(1),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(gm.analysis.class, MoveClass::Book);
@@ -3189,6 +3223,7 @@ pub(crate) mod tests {
                 mk_eval(&fens[2], "f1b5"),
                 mk_eval(&fens[3], "a7a6"),
                 Some(1),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(transposed.analysis.ply, 1);
@@ -3209,6 +3244,7 @@ pub(crate) mod tests {
                     "g1f3",
                 ),
                 Some(2),
+                CoachLanguage::En,
             )
             .unwrap();
         assert_eq!(alt_move.analysis.ply, 1);
@@ -3513,19 +3549,27 @@ pub(crate) mod tests {
         ply.best_pv = vec!["e2e4".into()];
         lock(&backend.archive).put_analysis(&analysis).unwrap();
 
-        let drills = backend.blunder_shield(1).unwrap();
+        let drills = backend.blunder_shield(1, CoachLanguage::En).unwrap();
         assert_eq!(drills.len(), 1);
         assert_eq!(drills[0].game_id, id);
         assert_eq!(drills[0].ply, 3);
         assert_eq!(drills[0].trap, "g2g4");
         assert_eq!(drills[0].safe, "e2e4");
         assert_eq!(drills[0].refutation, ["d8h4"]);
-        assert_eq!(drills[0].note, backend.get_coach_notes(id).unwrap()[2]);
+        assert_eq!(
+            drills[0].note,
+            backend.get_coach_notes(id, CoachLanguage::En).unwrap()[2]
+        );
 
         backend
             .set_game_owner_override(id, Some(OwnerSide::Black))
             .unwrap();
-        assert!(backend.blunder_shield(100).unwrap().is_empty());
+        assert!(
+            backend
+                .blunder_shield(100, CoachLanguage::En)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3610,8 +3654,14 @@ pub(crate) mod tests {
         let bundle = backend.get_bundle(id).unwrap();
         assert_eq!(backend.get_game(id).unwrap(), bundle.game);
         assert_eq!(backend.get_analysis(id).unwrap(), bundle.analysis);
-        assert_eq!(backend.get_coach_notes(id).unwrap(), bundle.coach);
-        assert_eq!(backend.get_summary_line(id).unwrap(), bundle.summary_line);
+        assert_eq!(
+            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
+            bundle.coach
+        );
+        assert_eq!(
+            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
+            bundle.summary_line
+        );
     }
 
     #[test]
@@ -3685,8 +3735,48 @@ pub(crate) mod tests {
         let mentor = backend.get_bundle(id).unwrap();
         assert_ne!(mentor.coach, colors_bundle.coach);
         assert_ne!(mentor.summary_line, colors_bundle.summary_line);
-        assert_eq!(backend.get_coach_notes(id).unwrap(), mentor.coach);
-        assert_eq!(backend.get_summary_line(id).unwrap(), mentor.summary_line);
+        assert_eq!(
+            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
+            mentor.coach
+        );
+        assert_eq!(
+            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
+            mentor.summary_line
+        );
+    }
+
+    #[test]
+    fn the_page_chooses_the_language_and_the_facts_for_a_model_stay_english() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        let english = backend.get_bundle(id).unwrap();
+        let everything = |bundle: &ReviewBundle| {
+            serde_json::to_string(&(&bundle.coach, &bundle.summary_line, &bundle.talk)).unwrap()
+        };
+        for language in [CoachLanguage::Es, CoachLanguage::De] {
+            let bundle = backend.get_bundle_in(id, None, language).unwrap();
+            assert_ne!(everything(&bundle), everything(&english));
+            assert_eq!(bundle.coach.len(), english.coach.len());
+            for (ours, theirs) in bundle.coach.iter().zip(&english.coach) {
+                assert_eq!(ours.arrows, theirs.arrows);
+                assert_eq!(ours.class, theirs.class);
+            }
+            assert_eq!(bundle.analysis, english.analysis);
+            assert_eq!(backend.get_coach_notes(id, language).unwrap(), bundle.coach);
+            assert_eq!(
+                backend.get_summary_line(id, language).unwrap(),
+                bundle.summary_line
+            );
+        }
+        // The page asks each time and nothing is kept, so what Ask Coach reads does not change.
+        assert_eq!(
+            everything(&backend.get_bundle(id).unwrap()),
+            everything(&english)
+        );
+        assert_eq!(
+            backend.get_settings().coach_voice().language,
+            CoachLanguage::En
+        );
     }
 
     #[test]
@@ -4184,7 +4274,7 @@ pub(crate) mod tests {
         let before = backend.analyse_position(START_FEN, 12).await.unwrap();
         let uci = before.lines[0].uci.clone();
 
-        let talk = backend.position_talk(&before, None, None);
+        let talk = backend.position_talk(&before, None, None, CoachLanguage::En);
         assert!(!talk.is_empty());
         let named = talk.iter().filter_map(|r| r.about.as_ref()).next();
         assert_eq!(named.unwrap().uci, uci);
@@ -4195,7 +4285,7 @@ pub(crate) mod tests {
         );
         // A second search that is not of the position after the move changes nothing.
         assert_eq!(
-            backend.position_talk(&before, Some(&before), Some(&uci)),
+            backend.position_talk(&before, Some(&before), Some(&uci), CoachLanguage::En),
             talk
         );
         assert_eq!(
@@ -4255,7 +4345,15 @@ pub(crate) mod tests {
         let backend = backend.with_position_analyser(scripted.clone());
 
         let report = backend
-            .explain_candidate_move(START_FEN, Some("d2d4"), "g2g4", Some(12), None, None)
+            .explain_candidate_move(
+                START_FEN,
+                Some("d2d4"),
+                "g2g4",
+                Some(12),
+                None,
+                None,
+                CoachLanguage::En,
+            )
             .await
             .unwrap();
 
@@ -4273,7 +4371,7 @@ pub(crate) mod tests {
         );
 
         let illegal = backend
-            .explain_candidate_move(START_FEN, None, "e1e8", None, None, None)
+            .explain_candidate_move(START_FEN, None, "e1e8", None, None, None, CoachLanguage::En)
             .await;
         assert!(matches!(illegal, Err(AppError::Invalid(_))));
     }

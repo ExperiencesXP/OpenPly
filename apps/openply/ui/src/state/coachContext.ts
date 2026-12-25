@@ -1,11 +1,11 @@
 import type { CoachChatRequest } from '../data/appTypes';
 import { retryEligible, type CoachNote, type ReviewBundle } from '../data/types';
 import { t } from '../i18n';
-import { coachTogether, fromSeat, latestAnswer, lineActions, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
+import { coachTogether, fromSeat, latestAnswer, lineActions, retell, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatMessage, type CoachChatState, type CoachChatView } from '../logic/coachChat';
 import { gameMoveLabel } from '../logic/guide';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
-import { classLabel } from '../ui/format';
+import { classLabel, spansToPlain } from '../ui/format';
 import { activeFen, canRetry, displayPlies, effectivePlyAnalysis, effectivePlyNote, effectivePlyPosition, isSpoilerHidden, START_FEN, trainingKey } from './selectors';
 import type { AppState } from './store';
 
@@ -109,6 +109,18 @@ export function currentTalk(s: AppState): CoachChatState {
   const chat = s.coachChat;
   const messages = chat.messages.filter((m) => !m.builtIn || !m.about?.ply || shownNote(s, m.about.ply)?.class === m.builtIn.cls);
   return messages.length === chat.messages.length ? chat : { ...chat, messages };
+}
+
+/** The conversation about the open game in the page's language (see `retell`). */
+export function retoldTalk(s: AppState): CoachChatState {
+  const { bundle } = s;
+  if (!bundle) return s.coachChat;
+  const seat = hasEngineAnalysis(bundle) ? bundle : { game: bundle.game, analysis: { plies: displayPlies(s) } };
+  return retell(
+    s.coachChat,
+    (about) => fromSeat(about.key === 'game' ? gameTalk(bundle) : (about.ply ? shownNote(s, about.ply)?.replies : null) ?? [], seat, about.ply ?? undefined),
+    (answer, cls) => spansToPlain(answer, cls, s.settings),
+  );
 }
 
 /** Where a stored answer leads: the other moves it is about, or the line behind the one it names. */

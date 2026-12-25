@@ -420,7 +420,7 @@ pub fn shield_drills(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-    addressing: openply_coach::CoachAddressing,
+    voice: openply_coach::CoachVoice,
 ) -> Vec<ShieldDrill> {
     let mut notes = None;
     analysis
@@ -471,9 +471,7 @@ pub fn shield_drills(
                 }
             }
             let note = notes
-                .get_or_insert_with(|| {
-                    openply_coach::coach_notes_with_addressing(game, analysis, addressing)
-                })
+                .get_or_insert_with(|| openply_coach::coach_notes_with_voice(game, analysis, voice))
                 .get(index)?
                 .clone();
             Some(ShieldDrill {

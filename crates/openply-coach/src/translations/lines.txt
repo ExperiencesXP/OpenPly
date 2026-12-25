@@ -10,7 +10,7 @@ de "Das Urteil der Engine: {phrase}."
 
 en "As things stand, {phrase}."
 es "Tal como están las cosas, {phrase}."
-de "Wie es steht, {phrase:3}."
+de "Stand jetzt: {phrase:3}."
 
 en "{M} {m:are|is} in check, so that comes first."
 es "{m} {m:estás|está} en jaque, así que eso va primero."
@@ -1578,7 +1578,7 @@ de "Von {san} im {n2}. Zug bis {san2} im {n}. Zug {m:hast|hat} {m} {count} stark
 
 en "Weighing everything up, {phrase}."
 es "Sopesándolo todo, {phrase}."
-de "Alles abgewogen gilt: {phrase}."
+de "Alles in allem: {phrase}."
 
 en "On balance, {phrase}."
 es "En conjunto, {phrase}."
@@ -1650,7 +1650,7 @@ de "Erst {san}, und nach {pv} finden die Figuren ihre Plätze."
 
 en "The position calls for {san}. From there it develops with {pv}."
 es "La posición pide {san}. Desde ahí se desarrolla con {pv}."
-de "Die Stellung verlangt {san}. Von dort entwickelt es sich mit {pv}."
+de "Die Stellung verlangt {san}. Von dort geht es mit {pv} weiter."
 
 en "The game takes another course: with {san} {phrase}, whereas as played {ending}."
 es "La partida toma otro rumbo: con {san} {phrase}, mientras que con lo jugado {ending}."
