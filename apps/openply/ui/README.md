@@ -137,6 +137,11 @@ After building, run `node tools/guide-smoke.mjs` with Playwright Chromium instal
 `CHROMIUM_PATH` set to a Chromium binary) to exercise the keyboard flow, focus and reachable
 controls from the smallest desktop window to a tall one.
 
+Run `node tools/responsiveness-smoke.mjs` after building to measure move navigation, engine
+progress updates and Library scrolling with 20,000 synthetic games selected. To compare two
+builds, pass the path to the earlier build's `dist` directory as an argument. The script reports
+median and p95 times for JavaScript and layout, excluding paint and the wait for the next frame.
+
 ### Ask Coach (optional)
 
 Off until a model is configured in **Settings → Coach AI**; until then no drawer shows and no

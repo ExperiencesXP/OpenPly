@@ -33,13 +33,26 @@ export function playUci(fen: string, uci: string): { chess: Chess; move: Move } 
   }
 }
 
+// chess.js computes SAN and before/after FENs for every verbose move. Keep just the
+// squares for recent positions so stepping back or refreshing a board is cheap.
+const MAX_POSITIONS = 256;
+const legalSquares = new Map<string, [Square, Square][]>();
+
 /** Legal destination squares per origin square, in chessground's `Dests` shape. */
 export function legalDests(chess: Chess): Map<Square, Square[]> {
+  const fen = chess.fen({ forceEnpassantSquare: true });
+  let squares = legalSquares.get(fen);
+  if (!squares) {
+    squares = chess.moves({ verbose: true }).map(m => [m.from, m.to]);
+    if (legalSquares.size >= MAX_POSITIONS) legalSquares.delete(legalSquares.keys().next().value!);
+    legalSquares.set(fen, squares);
+  }
+  // Chessground can edit its destination map, including the king's castling targets.
   const dests = new Map<Square, Square[]>();
-  for (const m of chess.moves({ verbose: true })) {
-    const list = dests.get(m.from);
-    if (list) list.push(m.to);
-    else dests.set(m.from, [m.to]);
+  for (const [from, to] of squares) {
+    const list = dests.get(from);
+    if (list) list.push(to);
+    else dests.set(from, [to]);
   }
   return dests;
 }

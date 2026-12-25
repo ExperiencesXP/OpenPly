@@ -477,7 +477,7 @@ export interface CoachThread {
 const replyKey = (s: AppState): string => `${s.gameId}|${s.ply}`;
 
 /**
- * Coach card host: swaps the markup when it changes and cross-fades when the note changes. A
+ * Coach card host: swaps the markup when it changes and resets scroll for a new note. A
  * conversation in it is never taken out of the page while it stays, so typing and focus survive.
  */
 export class CoachCard {
@@ -563,10 +563,5 @@ export class CoachCard {
     const nb = this.el.querySelector('.coach-body');
     if (nb) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');
-    if (noteChanged) {
-      this.el.classList.remove('fx-in');
-      void this.el.offsetWidth;
-      this.el.classList.add('fx-in');
-    }
   }
 }

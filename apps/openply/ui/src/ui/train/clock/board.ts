@@ -2,6 +2,7 @@ import { t as tr } from '../../../i18n';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { Chess } from 'chess.js';
+import { legalDests } from '../../../data/chessutil';
 import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
 import { fitBoard, type BoardFit } from '../../boardFit';
@@ -20,17 +21,6 @@ export interface ClockBoardState {
   interactive: boolean;
   lastMove: string | null;
   arrows?: ClockBoardArrow[];
-}
-
-function legalDestsForFen(fen: string): Map<string, string[]> {
-  const dests = new Map<string, string[]>();
-  const chess = new Chess(fen);
-  for (const move of chess.moves({ verbose: true })) {
-    const list = dests.get(move.from) ?? [];
-    list.push(move.to);
-    dests.set(move.from, list);
-  }
-  return dests;
 }
 
 /**
@@ -113,21 +103,20 @@ export class ClockBoard {
     this.fen = state.fen;
     const orientation = state.orientation === 'w' ? 'white' : 'black';
     const turn = state.fen.split(' ')[1] === 'b' ? 'black' : 'white';
-    const dests = state.interactive ? legalDestsForFen(state.fen) : new Map<string, string[]>();
-    const inCheck = (() => {
-      try {
-        return new Chess(state.fen).inCheck();
-      } catch {
-        return false;
-      }
-    })();
+    let chess: Chess | undefined;
+    try {
+      chess = new Chess(state.fen);
+    } catch (error) {
+      if (state.interactive) throw error;
+    }
+    const dests = state.interactive && chess ? legalDests(chess) : new Map();
 
     this.cg.set({
       fen: state.fen,
       orientation,
       turnColor: turn,
       lastMove: state.lastMove ? ([state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] as never) : undefined,
-      check: inCheck ? turn : false,
+      check: chess?.inCheck() ? turn : false,
       draggable: { enabled: state.interactive, showGhost: true },
       selectable: { enabled: state.interactive },
       movable: {
