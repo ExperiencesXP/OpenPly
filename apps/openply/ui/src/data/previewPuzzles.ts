@@ -7,6 +7,28 @@ import type {
 } from './puzzleTypes';
 import { retryEligible, type PlyAnalysis, type ReviewBundle, type Score } from './types';
 
+/** Puzzle theme of each motif id, as `themes` in `openply-puzzles` maps it. A motif without one adds none. */
+const MOTIF_THEME: Record<string, string> = {
+  fork: 'fork',
+  pin_absolute: 'pin',
+  pin_relative: 'pin',
+  skewer: 'skewer',
+  hanging_piece: 'hangingPiece',
+  discovered_attack: 'discoveredAttack',
+  trapped_piece: 'trappedPiece',
+  back_rank_threat: 'backRankMate',
+  overloaded_defender: 'deflection',
+  deflection: 'deflection',
+  double_check: 'doubleCheck',
+  discovered_check: 'discoveredCheck',
+  removed_defender: 'capturingDefender',
+  decoy: 'attraction',
+  interference: 'interference',
+  intermezzo: 'intermezzo',
+  x_ray: 'xRayAttack',
+  zugzwang: 'zugzwang',
+};
+
 function parseStarter(): Puzzle[] {
   return starterCsv.trim().split(/\r?\n/).slice(1).map((line) => {
     const f = line.split(',');
@@ -171,7 +193,7 @@ export function puzzleFromPly(bundle: ReviewBundle, ply: PlyAnalysis): Puzzle | 
   }
   if (line.length % 2 === 0) line.pop();
   if (line.length === 0) return null;
-  const themes = ply.motifs.map((motif) => motif === 'hanging_piece' ? 'hangingPiece' : motif === 'back_rank_threat' ? 'backRankMate' : motif === 'discovered_attack' ? 'discoveredAttack' : motif === 'trapped_piece' ? 'trappedPiece' : motif === 'pin_absolute' || motif === 'pin_relative' ? 'pin' : motif);
+  const themes = ply.motifs.flatMap((motif) => MOTIF_THEME[motif] ?? []);
   if (board.isCheckmate() && line.length % 2 === 1 && board.turn() !== ply.color) themes.push('mate', `mateIn${Math.ceil(line.length / 2)}`);
   if ((ply.sacrificed_material ?? 0) >= 2) themes.push('sacrifice');
   const opponent = ply.color === 'w' ? bundle.game.black.name : bundle.game.white.name;

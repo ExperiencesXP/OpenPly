@@ -204,7 +204,7 @@ pub(crate) fn context(
     let mut played_motifs = motifs::detect(&fen_before, std::slice::from_ref(&ply.uci), 1);
     let is_mate = after.is_checkmate();
     if !ply.class.is_positive() || after.is_game_over() {
-        played_motifs.retain(|m| !is_pin_or_fork(m.id));
+        played_motifs.retain(|m| !is_created(m.id));
     }
     // A reply in the PV belongs to the opponent, not to the recommended move.
     let best_uci = ply.best_uci.as_ref().or_else(|| ply.best_pv.first());
@@ -1167,8 +1167,8 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     // not repeated on every ply.
     let destination = ctx.to.to_string();
     if let Some(motif) = ctx.played_motifs.iter().find(|m| {
-        is_pin_or_fork(m.id) || (is_tactical(m.id) && m.squares.first() == Some(&destination))
-    }) && let Some(row) = describe_motif(&ctx.after, motif)
+        is_created(m.id) || (is_tactical(m.id) && m.squares.first() == Some(&destination))
+    }) && let Some(row) = describe_motif(&ctx.after, motif, ctx.wording_turn())
     {
         rows.push(row);
     }
@@ -1176,8 +1176,9 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
     rows
 }
 
-fn is_pin_or_fork(id: &str) -> bool {
-    matches!(id, "fork" | "pin_absolute" | "pin_relative")
+/// Motifs the detector only reports when the move itself created them.
+fn is_created(id: &str) -> bool {
+    matches!(id, "fork" | "pin_absolute" | "pin_relative") || motifs::patterns::is_pattern(id)
 }
 
 fn is_tactical(id: &str) -> bool {
@@ -1239,229 +1240,9 @@ pub(crate) fn threat_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     ])
 }
 
-pub(crate) fn describe_motif(after: &Chess, motif: &Motif) -> Option<Vec<Span>> {
-    let square = |index: usize| motif.squares.get(index).cloned();
-    let role_at = |text: &str| {
-        square_of(text, 0)
-            .and_then(|sq| after.board().role_at(sq))
-            .map(piece_name)
-    };
-    let square_span = |text: String| Span::Square {
-        text: text.clone(),
-        square: text,
-    };
-    let mut spans = Vec::new();
-    match motif.id {
-        "fork" => {
-            let attacker = square(0)?;
-            let first = square(1)?;
-            let second = square(2)?;
-            let attacker_role = role_at(&attacker).unwrap_or("piece");
-            let first_role = role_at(&first).unwrap_or("piece");
-            let second_role = role_at(&second).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!("the {attacker_role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(attacker.clone()));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!(" forks the {first_role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(first));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!(" and the {second_role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(second));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: ".".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "pin_absolute" | "pin_relative" => {
-            let attacker = square(0)?;
-            let pinned = square(1)?;
-            let behind = square(2)?;
-            let pin = if motif.id == "pin_absolute" {
-                " in an absolute pin to the "
-            } else {
-                " in a relative pin to the "
-            };
-            Some(vec![
-                Span::Text {
-                    text: format!("the {} on ", role_at(&attacker)?),
-                },
-                square_span(attacker),
-                Span::Text {
-                    text: format!(" holds the {} on ", role_at(&pinned)?),
-                },
-                square_span(pinned),
-                Span::Text {
-                    text: format!("{pin}{} on ", role_at(&behind)?),
-                },
-                square_span(behind),
-                Span::Text { text: ".".into() },
-            ])
-        }
-        "skewer" => {
-            let attacker = square(0)?;
-            let front = square(1)?;
-            let behind = square(2)?;
-            let attacker_role = role_at(&attacker).unwrap_or("piece");
-            let role = role_at(&front).unwrap_or("piece");
-            let behind_role = role_at(&behind).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!("the {attacker_role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(attacker));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!(" attacks the {role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(front));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!(", and the {behind_role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(behind));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: " is on the same line behind it.".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "discovered_attack" => {
-            let attacker = square(0)?;
-            let target = square(1)?;
-            let role = role_at(&target).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: "the move uncovers the attack from ".to_string(),
-                },
-            );
-            copy::push(&mut spans, square_span(attacker));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!(", which now hits the {role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(target));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: ".".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "hanging_piece" => {
-            let victim = square(1)?;
-            let role = role_at(&victim).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!("the {role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(victim));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: " is loose and can be taken.".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "trapped_piece" => {
-            let trapped = motif.squares.last()?.clone();
-            let role = role_at(&trapped).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!("the {role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(trapped));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: " has no safe square to go to.".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "overloaded_defender" => {
-            let defender = square(0)?;
-            let role = role_at(&defender).unwrap_or("piece");
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: format!("the {role} on "),
-                },
-            );
-            copy::push(&mut spans, square_span(defender));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: " is defending more than it can hold.".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "mate_threat" => {
-            let square = square(1)?;
-            let mut spans = vec![Span::Text {
-                text: "mate is threatened on ".to_string(),
-            }];
-            copy::push(&mut spans, square_span(square));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: ".".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        "back_rank_threat" => Some(vec![Span::Text {
-            text: "mate on the back rank is threatened.".to_string(),
-        }]),
-        "promotion_threat" => {
-            let square = square(1)?;
-            let mut spans = vec![Span::Text {
-                text: "the pawn is one step from promoting on ".to_string(),
-            }];
-            copy::push(&mut spans, square_span(square));
-            copy::push(
-                &mut spans,
-                Span::Text {
-                    text: ".".to_string(),
-                },
-            );
-            Some(spans)
-        }
-        _ => None,
-    }
+/// One sentence about `motif`, worded for this `turn` ([`PlyCtx::wording_turn`]).
+pub(crate) fn describe_motif(after: &Chess, motif: &Motif, turn: u64) -> Option<Vec<Span>> {
+    motifs::describe::sentence(after, motif, turn)
 }
 
 // ---------------------------------------------------------------------------------------------

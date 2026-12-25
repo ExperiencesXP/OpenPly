@@ -1,6 +1,7 @@
 //! Tactical motif detection on a position + line: fork, pin, skewer, discovered attack,
 //! hanging piece, back-rank weakness, mate threat, trapped piece, overloaded defender,
-//! promotion threat. Returns stable string ids used in `PlyAnalysis::motifs`.
+//! promotion threat, and the patterns that need a look at the reply (`motifs/patterns.rs`). Returns
+//! stable string ids used in `PlyAnalysis::motifs`.
 //!
 //! # Stable ids
 //!
@@ -27,6 +28,9 @@ use shakmaty::{
     CastlingMode, Chess, Color, EnPassantMode, FromSetup, Piece, Position, Role, Square,
 };
 
+pub(crate) mod describe;
+pub(crate) mod patterns;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Motif {
     pub id: &'static str,
@@ -35,15 +39,26 @@ pub struct Motif {
 }
 
 /// Every id [`detect`] can emit, most forcing first (this is also the sort order).
-pub const MOTIF_IDS: [&str; 11] = [
+pub const MOTIF_IDS: [&str; 22] = [
     "mate_threat",
     "back_rank_threat",
     "promotion_threat",
+    "double_check",
+    "discovered_check",
+    "decoy",
+    "deflection",
+    "removed_defender",
+    "interference",
+    "zugzwang",
     "fork",
     "pin_absolute",
     "pin_relative",
     "skewer",
     "discovered_attack",
+    "intermezzo",
+    "battery",
+    "x_ray",
+    "desperado",
     "hanging_piece",
     "trapped_piece",
     "overloaded_defender",
@@ -105,7 +120,7 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
     pins_and_skewers(after, mover, out);
     // Sliding along the same pin or playing elsewhere doesn't create it again, and a slider that
     // the opponent can immediately capture profitably (for example, on an exchange like 4.Bxc6 or
-    // Qxg6) is not holding a piece in a pin.
+    // Qxg6) is not holding a piece in a pin or a skewer.
     let sound_pinner = |attacker: &str| -> bool {
         let Ok(attacker_sq) = Square::from_ascii(attacker.as_bytes()) else {
             return false;
@@ -115,7 +130,7 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
         })
     };
     out.retain(|m| {
-        !matches!(m.id, "pin_absolute" | "pin_relative")
+        !matches!(m.id, "pin_absolute" | "pin_relative" | "skewer")
             || (m.squares.first().is_some_and(|sq| sound_pinner(sq))
                 && !previous
                     .iter()
@@ -129,6 +144,7 @@ fn created_by_move(before: &Chess, after: &Chess, mv: shakmaty::Move, out: &mut 
     trapped_pieces(after, mover, out);
     overloaded_defenders(after, mover, out);
     threats(after, mover, out);
+    patterns::created(before, after, mv, out);
 }
 
 /// Mate in one and promotion threats for `attacker`, who is *not* the side to move.
@@ -663,7 +679,7 @@ fn sq(square: Square) -> String {
     square.to_string()
 }
 
-/// Appends `incoming` to `acc`, skipping duplicates, keeping at most eight motifs in the order of
+/// Appends `incoming` to `acc`, skipping duplicates, keeping at most twelve motifs in the order of
 /// [`MOTIF_IDS`] so the most forcing one is always first.
 fn add(acc: &mut Vec<Motif>, incoming: Vec<Motif>) {
     for motif in incoming {
@@ -681,7 +697,7 @@ fn add(acc: &mut Vec<Motif>, incoming: Vec<Motif>) {
             .position(|id| *id == m.id)
             .unwrap_or(MOTIF_IDS.len())
     });
-    acc.truncate(8);
+    acc.truncate(12);
 }
 
 #[cfg(test)]
