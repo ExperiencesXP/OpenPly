@@ -1,6 +1,7 @@
 // Drive the packaged webview with its native automation transport. No server, mocks or IPC calls.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -22,15 +23,7 @@ async function until(label, probe, timeout = 30_000) {
 async function windows() {
   const require = createRequire(new URL('../../apps/openply/ui/package.json', import.meta.url));
   const { chromium } = require('playwright');
-  const app = spawn(exe, [], {
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      TAURI_WEBVIEW_AUTOMATION: 'true',
-      WEBVIEW2_USER_DATA_FOLDER: join(data, 'webview'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222 --disable-gpu',
-    },
-  });
+  const app = spawn(exe, [], { stdio: 'inherit' });
   app.unref();
   const url = 'http://127.0.0.1:9222';
   await until('WebView2', async () => {
@@ -129,6 +122,7 @@ async function test({ evaluate }) {
     if (scenario === 'upgrade') {
       const backup = await control('#unText b', 'text');
       assert.match(backup, /openply-before-upgrade-.*\.sqlite$/);
+      assert(existsSync(backup), 'The notice must point to an existing backup');
       await click('[data-notice="ok"]');
       await until('upgrade notice to close', () => evaluate(() => !document.querySelector('#unTitle')));
     }
@@ -156,6 +150,10 @@ async function test({ evaluate }) {
   const white = '#summary [data-action="markSelf"][data-color="w"]';
   if (scenario === 'fresh') await click(white);
   await control(white + '[aria-pressed="true"]');
+  if (scenario === 'restart') {
+    await click('#summary [data-action="startReview"]');
+    await control('#appRoot[data-screen="review"] .ml-cell[data-ply="3"]');
+  }
   await nav('insights');
   await control('#insBody .ins-sec');
   await nav('settings');

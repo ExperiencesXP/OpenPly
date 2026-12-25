@@ -107,17 +107,32 @@ def games(path, schema):
 def analysis(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         rows = db.execute("""
-            SELECT g.white_name, g.black_name, e.profile_id, e.depth, a.depth, a.status, e.json, a.json
+            SELECT g.white_name, g.black_name, e.profile_id, a.status, e.json, a.json
               FROM games g JOIN evals e ON g.id = e.game_id
               JOIN analyses a USING (game_id, profile_id)
         """).fetchall()
-        print("Saved analysis", [row[:6] for row in rows])
-        assert len(rows) == 1 and rows[0][:2] == ("Quinn", "Robin")
-        assert rows[0][2].startswith("stockfish") and rows[0][5] == "complete"
-        return rows
+        game, = rows
+        assert game[:4] == ("Quinn", "Robin", "stockfish", "complete"), game[:4]
+        # The aggregate depth is the minimum over all positions, including checkmate.
+        positions = json.loads(game[4])["positions"]
+        assert len(positions) == 5 and positions[0]["lines"][0]["depth"] > 0
+        return game
 
 
 def ui(exe, scenario):
+    if os.name == "nt":
+        # Hosted Windows jobs are elevated. WebView2 ignores environment overrides
+        # there (tauri-apps/wry#1782). Scope the machine policy to this exe on this VM.
+        import winreg
+
+        policy = r"SOFTWARE\Policies\Microsoft\Edge\WebView2"
+        options = {
+            "AdditionalBrowserArguments": "--remote-debugging-port=9222 --disable-gpu",
+            "UserDataFolder": str(Path(os.environ["OPENPLY_DATA_DIR"], "webview")),
+        }
+        for key, value in options.items():
+            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, policy + "\\" + key) as handle:
+                winreg.SetValueEx(handle, exe.name, 0, winreg.REG_SZ, value)
     subprocess.run(["node", "tests/desktop/ui.mjs", exe, scenario], check=True, timeout=360)
 
 
