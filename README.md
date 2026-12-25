@@ -47,9 +47,11 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 
 ## Features
 
+> **Note on versions:** This README describes `main` (the upcoming `0.3.0` release). Features added on `main` since the released `0.2.0` installers include grading 17, coach personalities and multi-step built-in coach conversations across Review/Analysis/Insights/Train, the multi-view Insights redesign, the first-party Ply Link browser extension, screenshot-position local-only tracking, automatic pre-upgrade archive backups, and saved training drill results (archive schema 18).
+
 ### Game Review
 - **Progressive multi-pass engine analysis** (default depths 12 / 18 / 24, configurable in settings) that opens the review after the fast pass and refines grades, accuracy, and graphs in place.
-- **Expected-point move grading** with both **Lichess** and **chess.com-style** accuracy formulas, plus published [move classification benchmark results](docs/grading-parity.md) ([JSON data](docs/grading-parity.json) · [reproduce](spec/grading/README.md#public-move-class-benchmark)). On 14,904 Chess.com Game Review labels from 191 held-out games, OpenPly matches 68.4% of labels and finds 191 of 239 Brilliants, with a confusion matrix for every class.
+- **Expected-point move grading** with both **Lichess** and **chess.com-style** accuracy formulas, plus published [move classification benchmark results](docs/grading-parity.md) ([JSON data](docs/grading-parity.json) · [reproduce](spec/grading/README.md#public-move-class-benchmark)). On 14,904 Chess.com Game Review labels from 191 held-out games, OpenPly matches 68.8% of labels (10,247 of 14,904) and finds 195 of 239 Brilliants, with a confusion matrix for every class.
 - **Deterministic coaching (`openply-coach`)** grounded in engine lines and board facts, **8 practical chess principles** (`openply-principles`), opening classification and repertoire deviation tracking, decision journal, replay without spoilers, **Review across games**, saved bookmarks/notes/named branches, and annotated PGN export.
 - **Optional Ask Coach (off by default):** connect a local Ollama server or an OpenAI-compatible endpoint in **Settings → Coach AI** to ask questions about a position, full game, archive report, or finished training exercise. For positions, the model can explain opening theory, plans and tactics using the bundled opening book, board observations and available engine lines. Treat explanations as coaching suggestions. OpenPly checks moves with `shakmaty` and marks engine lines for replay. Archive answers stay limited to the selected report. A screenshot study can only be asked about with a model running on your computer.
 
@@ -73,7 +75,7 @@ Seven integrated training sections under **Train**:
 - **Multi-Engine Compare** to evaluate the same position side by side with two UCI engines.
 - **Depth Stability** to track how evaluation, best move, and grade evolve across configured passes.
 - **Board editor with screenshot / paste-image recognition** using the bundled `board.onnx` model via ONNX Runtime Web (with local piece-template fallback; image pixels never leave memory).
-- **Ask Coach** drawer when Coach AI is configured.
+- **Built-in offline coach** for the current position (once analysed by the local engine), plus **Ask Coach** free-form questions when Coach AI is configured.
 
 ### Offline Neural Voice
 - Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM).
