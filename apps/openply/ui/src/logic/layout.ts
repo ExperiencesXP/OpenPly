@@ -104,8 +104,9 @@ export function computeLayout(width: number, height: number, pinned = false): La
   const strip = compact ? 0 : 28;
   const graph = compact ? 32 : 40;
   // header 44 + two 26 px player bars + graph/strip block (+4 gap) + move strip 40 + controls 54
-  // + stage padding 6 + seven 6 px gaps. Must match layout.css (stack).
-  const fixed = 44 + 52 + (graph + (strip ? strip + 4 : 0)) + 40 + 54 + 6 + 42;
+  // + stage padding 6 + seven 6 px gaps (+ 44 px review tools bar on compact viewports so the
+  // move strip clears the sticky controls without obscuring its touch targets). Must match layout.css (stack).
+  const fixed = 44 + 52 + (graph + (strip ? strip + 4 : 0)) + 40 + 54 + 6 + 42 + (compact ? 44 : 0);
   const widthBound = width - PAD * 2 - evalBar - 6;
   const coachMin = compact ? 120 : 150;
   const board = floor8(Math.min(widthBound, height - fixed - (compact ? coachMin : 190)));

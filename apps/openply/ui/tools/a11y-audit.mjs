@@ -218,10 +218,27 @@ async function auditCurrent(page, results, label, { theme, checkKeyboard = true,
   problems.push(...(await motion(page)));
   if (checkOverflow) {
     const overflow = await page.evaluate(() => {
+      const issues = [];
       const diff = document.documentElement.scrollWidth - window.innerWidth;
-      return diff > 2 ? `horizontal overflow (${document.documentElement.scrollWidth}px > ${window.innerWidth}px)` : null;
+      if (diff > 2) issues.push(`horizontal overflow (${document.documentElement.scrollWidth}px > ${window.innerWidth}px)`);
+      // Check that single-word bottom navigation labels do not break inside a word.
+      if (document.querySelector('#shell[data-nav="bar"]')) {
+        for (const span of document.querySelectorAll('#nav .nav-item span')) {
+          const text = (span.textContent || '').trim();
+          if (!text || /\s/.test(text)) continue;
+          const rect = span.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          const lines = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+          if (lines.length > 1) {
+            issues.push(`bottom nav label breaks mid-word ("${text}" wrapped onto ${lines.length} lines)`);
+          }
+        }
+      }
+      return issues;
     });
-    if (overflow) problems.push(overflow);
+    problems.push(...overflow);
   }
   recordResult(results, label, violations, problems);
 }

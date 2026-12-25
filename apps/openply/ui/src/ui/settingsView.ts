@@ -1140,7 +1140,6 @@ export class SettingsView {
       this.render();
       return;
     }
-    const toggle = this.host.querySelector<HTMLElement>('[data-action="toggleLive"], [data-action="readWarning"]');
     if (!enable) {
       await openWarningModal({ title: tr('settings.duringGameAnalysis'), text: warning, confirmLabel: tr('settings.close'), readOnly: true, onConfirm: async () => undefined });
       return;

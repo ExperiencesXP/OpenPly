@@ -16,7 +16,7 @@
 
 .shell {
   --nav-w: 76px;
-  --nav-h: 60px;
+  --nav-h: max(60px, calc(var(--fs-2xs) * 1.45 + 42px));
   height: 100dvh;
   display: grid;
   grid-template-columns: var(--nav-w) minmax(0, 1fr);
@@ -164,9 +164,10 @@
   flex-direction: row;
   justify-content: stretch;
   gap: 0;
-  padding: 0 var(--sp-2) env(safe-area-inset-bottom);
+  padding: 0 var(--sp-1) env(safe-area-inset-bottom);
   border-right: 0;
   border-top: 1px solid var(--border);
+  min-width: 0;
 }
 .shell[data-nav='bar'] .views {
   grid-row: 1;
@@ -180,19 +181,25 @@
   flex-direction: row;
   padding: 0;
   align-items: stretch;
-}
-/* Widths follow the labels, so a long one borrows room from the short ones. */
-.shell[data-nav='bar'] .nav-list li {
-  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
   min-width: 0;
+}
+.shell[data-nav='bar'] .nav-list::-webkit-scrollbar {
+  display: none;
+}
+/* Keep single-word labels unbroken; scroll the bar when many long labels or 200% text exceed the width. */
+.shell[data-nav='bar'] .nav-list li {
+  flex: 1 0 auto;
   display: flex;
 }
 .shell[data-nav='bar'] .nav-item {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
   justify-content: center;
   margin: 6px 0;
-  padding: 4px 0;
+  padding: 4px 4px;
+  overflow-wrap: normal;
+  white-space: nowrap;
 }
 .shell[data-nav='bar'] .nav-item[aria-current='page']::before {
   left: 24%;
