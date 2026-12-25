@@ -14,6 +14,7 @@ import {
   renameBranch,
   updateNodeNote,
 } from '../logic/variationTree';
+import { onLocaleChange, t as tr } from '../i18n';
 import { escapeHtml, icons } from './icons';
 
 export interface PendingBookmarkBranch {
@@ -66,6 +67,9 @@ export class ReviewBookmarks {
     private readonly revisit: (item: ReviewBookmark) => void,
     private readonly onLoadBranch?: (item: ReviewBookmark, branch: NamedBranch, nodeId?: string) => void,
   ) {
+    onLocaleChange(() => {
+      if (this.dialog.open) this.render();
+    });
     dialog.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!button) return;
@@ -92,7 +96,7 @@ export class ReviewBookmarks {
         dialog.close();
         this.revisit(item);
       } else if (button.hasAttribute('data-remove')) {
-        this.persist(this.items.filter((entry) => entry !== item), 'Position removed');
+        this.persist(this.items.filter((entry) => entry !== item), tr('bookmarks.positionRemoved'));
       } else if (button.hasAttribute('data-load-branch') && branchId) {
         const branch = (item.branches ?? []).find((b) => b.id === branchId);
         if (branch && this.onLoadBranch) {
@@ -110,7 +114,7 @@ export class ReviewBookmarks {
             ? { ...entry, branches: (entry.branches ?? []).filter((b) => b.id !== branchId) }
             : entry,
         );
-        this.persist(updated, 'Branch removed');
+        this.persist(updated, tr('bookmarks.branchRemoved'));
       } else if (button.hasAttribute('data-edit-node-note') && branchId && nodeId) {
         this.editingNote = { itemIndex: index, branchId, nodeId };
         this.addingReply = null;
@@ -131,7 +135,7 @@ export class ReviewBookmarks {
               .filter((b) => b.moves.length > 0),
           };
         });
-        this.persist(updated, 'Variation move removed');
+        this.persist(updated, tr('bookmarks.variationMoveRemoved'));
       }
     });
 
@@ -151,7 +155,7 @@ export class ReviewBookmarks {
           : { ...target, note: '', branches: [savedBranch] };
         const rest = this.items.filter((item) => item !== existing);
         this.pendingBranch = null;
-        this.persist([nextItem, ...rest], `Saved branch "${savedBranch.name}"`);
+        this.persist([nextItem, ...rest], tr('bookmarks.savedBranch', { name: savedBranch.name }));
         return;
       }
 
@@ -169,7 +173,7 @@ export class ReviewBookmarks {
             : entry,
         );
         this.editingNote = null;
-        this.persist(updated, 'Move note saved');
+        this.persist(updated, tr('bookmarks.moveNoteSaved'));
         return;
       }
 
@@ -183,12 +187,12 @@ export class ReviewBookmarks {
         const parentFen = parentNodeId ? findNode(branch.moves, parentNodeId)?.fen : branch.rootFen;
         const uci = parentFen ? parseMoveToUci(parentFen, moveText) : null;
         if (!uci) {
-          this.setStatus('Enter a legal move in SAN (e.g. Nf3) or UCI (e.g. g1f3).');
+          this.setStatus(tr('bookmarks.enterLegalMove'));
           return;
         }
         const nextBranch = addMoveToBranch(branch, parentNodeId, uci, note);
         if (!nextBranch) {
-          this.setStatus('Could not add that move to the branch.');
+          this.setStatus(tr('bookmarks.couldNotAddMove'));
           return;
         }
         const updated = this.items.map((item, idx) =>
@@ -197,7 +201,7 @@ export class ReviewBookmarks {
             : item,
         );
         this.addingReply = null;
-        this.persist(updated, 'Added move to branch');
+        this.persist(updated, tr('bookmarks.addedMove'));
         return;
       }
 
@@ -213,7 +217,7 @@ export class ReviewBookmarks {
             : entry,
         );
         this.renamingBranch = null;
-        this.persist(updated, 'Branch renamed');
+        this.persist(updated, tr('bookmarks.branchRenamed'));
         return;
       }
 
@@ -225,7 +229,7 @@ export class ReviewBookmarks {
       const next: ReviewBookmark = existing
         ? { ...target, note, branches: existing.branches }
         : { ...target, note };
-      this.persist([next, ...rest], 'Position saved');
+      this.persist([next, ...rest], tr('bookmarks.positionSaved'));
     });
   }
 
@@ -244,7 +248,7 @@ export class ReviewBookmarks {
         this.items = readReviewBookmarks();
         this.render();
       } catch {
-        this.dialog.innerHTML = '<header><h2 id="bookmarkTitle">Saved positions & branches</h2><button class="chip-btn" data-close>Close</button></header><p role="alert">Could not read saved positions.</p>';
+        this.dialog.innerHTML = `<header><h2 id="bookmarkTitle">${escapeHtml(tr('bookmarks.titleShort'))}</h2><button class="chip-btn" data-close>${escapeHtml(tr('bookmarks.close'))}</button></header><p role="alert">${escapeHtml(tr('bookmarks.couldNotRead'))}</p>`;
       }
       if (!this.dialog.open) this.dialog.showModal();
     });
@@ -260,22 +264,22 @@ export class ReviewBookmarks {
     const existing = this.items.find((item) => item.gameId === target?.gameId && item.ply === target.ply);
     const pendingHtml = target && this.pendingBranch ? `
       <form class="bm-pending" data-form="pending-branch">
-        <label for="pendingBranchName">Save active line as named branch (${escapeHtml(target.position)})</label>
+        <label for="pendingBranchName">${escapeHtml(tr('bookmarks.saveActiveLine', { position: target.position }))}</label>
         <div class="bm-inline-row">
-          <input id="pendingBranchName" name="branchName" maxlength="80" value="${escapeHtml(this.pendingBranch.nameSuggested)}" placeholder="Branch name">
-          <button class="chip-btn" type="submit">Save branch</button>
+          <input id="pendingBranchName" name="branchName" maxlength="80" value="${escapeHtml(this.pendingBranch.nameSuggested)}" placeholder="${escapeHtml(tr('bookmarks.branchName'))}">
+          <button class="chip-btn" type="submit">${escapeHtml(tr('bookmarks.saveBranch'))}</button>
         </div>
       </form>` : '';
 
-    this.dialog.innerHTML = `<header><h2 id="bookmarkTitle">Saved positions &amp; variation trees</h2><button class="chip-btn" data-close>Close</button></header>
+    this.dialog.innerHTML = `<header><h2 id="bookmarkTitle">${escapeHtml(tr('bookmarks.title'))}</h2><button class="chip-btn" data-close>${escapeHtml(tr('bookmarks.close'))}</button></header>
       ${pendingHtml}
       ${target ? `<form data-form="bookmark">
-        <label for="bookmarkNote">${escapeHtml(target.position)} · Position note</label>
-        <textarea id="bookmarkNote" name="note" maxlength="500" placeholder="What would you like to revisit?">${escapeHtml(existing?.note ?? '')}</textarea>
-        <button class="chip-btn" type="submit">${existing ? 'Update note' : 'Save position'}</button>
+        <label for="bookmarkNote">${escapeHtml(tr('bookmarks.positionNote', { position: target.position }))}</label>
+        <textarea id="bookmarkNote" name="note" maxlength="500" placeholder="${escapeHtml(tr('bookmarks.notePlaceholder'))}">${escapeHtml(existing?.note ?? '')}</textarea>
+        <button class="chip-btn" type="submit">${escapeHtml(existing ? tr('bookmarks.updateNote') : tr('bookmarks.savePosition'))}</button>
       </form>` : ''}
       <p class="bookmark-status" role="status">${escapeHtml(message)}</p>
-      ${this.items.length ? `<ul class="bm-list">${this.items.map((item, index) => this.renderItem(item, index)).join('')}</ul>` : '<p>No saved positions yet.</p>'}`;
+      ${this.items.length ? `<ul class="bm-list">${this.items.map((item, index) => this.renderItem(item, index)).join('')}</ul>` : `<p>${escapeHtml(tr('bookmarks.noSavedPositions'))}</p>`}`;
   }
 
   private renderItem(item: ReviewBookmark, index: number): string {
@@ -286,7 +290,7 @@ export class ReviewBookmarks {
     return `<li class="bm-item">
       <div class="bm-item-head">
         <button class="chip-btn" data-revisit data-index="${index}">${escapeHtml(item.game)} · ${escapeHtml(item.position)}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</button>
-        <button class="chip-btn" data-remove data-index="${index}" aria-label="Remove saved position">${icons.close(14)}</button>
+        <button class="chip-btn" data-remove data-index="${index}" aria-label="${escapeHtml(tr('bookmarks.removePosition'))}">${icons.close(14)}</button>
       </div>
       ${branchesHtml}
     </li>`;
@@ -296,17 +300,17 @@ export class ReviewBookmarks {
     const isRenaming = this.renamingBranch?.itemIndex === itemIndex && this.renamingBranch.branchId === branch.id;
     const renameForm = isRenaming
       ? `<form class="bm-inline-form" data-form="rename-branch">
-          <input name="branchName" maxlength="80" value="${escapeHtml(branch.name)}" aria-label="Branch name">
-          <button class="chip-btn" type="submit">Save</button>
-          <button class="chip-btn" type="button" data-cancel-inline>Cancel</button>
+          <input name="branchName" maxlength="80" value="${escapeHtml(branch.name)}" aria-label="${escapeHtml(tr('bookmarks.branchName'))}">
+          <button class="chip-btn" type="submit">${escapeHtml(tr('bookmarks.save'))}</button>
+          <button class="chip-btn" type="button" data-cancel-inline>${escapeHtml(tr('bookmarks.cancel'))}</button>
         </form>`
       : `<div class="bm-branch-head">
           <span class="bm-branch-name">${icons.gitBranch(13)} ${escapeHtml(branch.name)}</span>
           <div class="bm-branch-acts">
-            <button class="chip-btn" data-load-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">Load</button>
-            <button class="chip-btn" data-add-reply data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">+ Move</button>
-            <button class="chip-btn" data-rename-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">Rename</button>
-            <button class="chip-btn" data-remove-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}" aria-label="Remove branch">${icons.close(12)}</button>
+            <button class="chip-btn" data-load-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">${escapeHtml(tr('bookmarks.load'))}</button>
+            <button class="chip-btn" data-add-reply data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">${escapeHtml(tr('bookmarks.addMoveShort'))}</button>
+            <button class="chip-btn" data-rename-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}">${escapeHtml(tr('bookmarks.rename'))}</button>
+            <button class="chip-btn" data-remove-branch data-index="${itemIndex}" data-branch="${escapeHtml(branch.id)}" aria-label="${escapeHtml(tr('bookmarks.removeBranch'))}">${icons.close(12)}</button>
           </div>
         </div>`;
 
@@ -334,9 +338,9 @@ export class ReviewBookmarks {
 
       const noteForm = editingThis
         ? `<form class="bm-inline-form" data-form="node-note">
-            <input name="nodeNote" maxlength="500" value="${escapeHtml(node.note)}" placeholder="Move note" aria-label="Move note">
-            <button class="chip-btn" type="submit">Save note</button>
-            <button class="chip-btn" type="button" data-cancel-inline>Cancel</button>
+            <input name="nodeNote" maxlength="500" value="${escapeHtml(node.note)}" placeholder="${escapeHtml(tr('bookmarks.moveNote'))}" aria-label="${escapeHtml(tr('bookmarks.moveNote'))}">
+            <button class="chip-btn" type="submit">${escapeHtml(tr('bookmarks.saveNote'))}</button>
+            <button class="chip-btn" type="button" data-cancel-inline>${escapeHtml(tr('bookmarks.cancel'))}</button>
           </form>`
         : (node.note ? `<span class="bm-node-note">${escapeHtml(node.note)}</span>` : '');
 
@@ -350,9 +354,9 @@ export class ReviewBookmarks {
           <button class="chip-btn bm-move-btn" data-load-branch data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}">${escapeHtml(node.san)}</button>
           ${noteForm}
           <div class="bm-node-acts">
-            <button class="chip-btn" data-edit-node-note data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}">${node.note ? 'Edit note' : 'Add note'}</button>
-            <button class="chip-btn" data-add-reply data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}">+ Branch</button>
-            <button class="chip-btn" data-remove-node data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}" aria-label="Delete move">${icons.close(12)}</button>
+            <button class="chip-btn" data-edit-node-note data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}">${escapeHtml(node.note ? tr('bookmarks.editNote') : tr('bookmarks.addNote'))}</button>
+            <button class="chip-btn" data-add-reply data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}">${escapeHtml(tr('bookmarks.newBranchShort'))}</button>
+            <button class="chip-btn" data-remove-node data-index="${itemIndex}" data-branch="${escapeHtml(branchId)}" data-node="${escapeHtml(node.id)}" aria-label="${escapeHtml(tr('bookmarks.deleteMove'))}">${icons.close(12)}</button>
           </div>
         </div>
         ${replyForm}
@@ -363,10 +367,10 @@ export class ReviewBookmarks {
 
   private renderAddReplyForm(): string {
     return `<form class="bm-inline-form" data-form="add-reply">
-      <input name="replyMove" maxlength="12" placeholder="SAN/UCI (e.g. Nf3)" aria-label="Move">
-      <input name="replyNote" maxlength="500" placeholder="Optional note" aria-label="Optional move note">
-      <button class="chip-btn" type="submit">Add move</button>
-      <button class="chip-btn" type="button" data-cancel-inline>Cancel</button>
+      <input name="replyMove" maxlength="12" placeholder="${escapeHtml(tr('bookmarks.movePlaceholder'))}" aria-label="${escapeHtml(tr('bookmarks.move'))}">
+      <input name="replyNote" maxlength="500" placeholder="${escapeHtml(tr('bookmarks.optionalNote'))}" aria-label="${escapeHtml(tr('bookmarks.optionalMoveNote'))}">
+      <button class="chip-btn" type="submit">${escapeHtml(tr('bookmarks.addMove'))}</button>
+      <button class="chip-btn" type="button" data-cancel-inline>${escapeHtml(tr('bookmarks.cancel'))}</button>
     </form>`;
   }
 
@@ -374,7 +378,7 @@ export class ReviewBookmarks {
     try {
       writeReviewBookmarks(items);
     } catch {
-      this.setStatus('Could not update saved positions.');
+      this.setStatus(tr('bookmarks.couldNotUpdate'));
       return;
     }
     this.items = items;

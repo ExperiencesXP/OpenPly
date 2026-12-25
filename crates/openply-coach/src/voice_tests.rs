@@ -186,7 +186,18 @@ fn no_voice_criticises_a_good_move() {
                 testkit::walk(&note.replies, &mut |reply, _| {
                     said.push_str(&plain(&reply.answer));
                 });
-                for phrase in ["less active", "is isolated", "is doubled", "went wrong"] {
+                for phrase in [
+                    "less active",
+                    "less room",
+                    "was more active",
+                    "down from",
+                    "is isolated",
+                    "stands alone",
+                    "is doubled",
+                    "so they are doubled",
+                    "went wrong",
+                    "the reason it fails",
+                ] {
                     assert!(!said.contains(phrase), "{voice:?} ply {}: {said}", note.ply);
                 }
             }
@@ -233,8 +244,13 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
             let Some(pool) = persona::pool(persona, key) else {
                 continue;
             };
-            let least = if *key == "lens" { 3 } else { 4 };
-            assert!(pool.len() >= least, "{persona:?} {key}");
+            assert!(pool.len() >= 8, "{persona:?} {key}: {}", pool.len());
+            let distinct: std::collections::HashSet<_> = pool.iter().collect();
+            assert_eq!(
+                distinct.len(),
+                pool.len(),
+                "a phrasing twice: {persona:?} {key}"
+            );
             // A template that needs a slot others in the pool do not must not be the only choice.
             templates.extend(pool.iter().map(|t| (persona, key.to_string(), *t)));
         }
@@ -379,9 +395,26 @@ fn every_voice_names_the_same_better_move_and_keeps_the_grade() {
             .map(|n| (n.class, n.better.first().cloned(), n.buttons, n.arrows))
             .collect()
     };
-    let expected = facts(CoachVoice::default());
+    // The idea a personality leads with brings its own orange arrows and its button, which starts
+    // with the move played. What the move allowed and what was better look the same for everyone.
+    let shared = |v: CoachVoice| -> Vec<_> {
+        facts(v)
+            .into_iter()
+            .zip(&analysis.plies)
+            .map(|((class, better, mut buttons, mut arrows), ply)| {
+                buttons.retain(|b| {
+                    b.action != crate::VisualAction::ShowIdea || b.line.first() != Some(&ply.uci)
+                });
+                arrows.retain(|a| a.color != crate::ArrowColor::Orange);
+                (class, better, buttons, arrows)
+            })
+            .collect()
+    };
+    let expected = shared(CoachVoice::default());
     for v in voices() {
-        assert_eq!(facts(v), expected, "{v:?}");
+        assert_eq!(shared(v), expected, "{v:?}");
+        let normal = voice(v.persona, CoachDetail::Normal);
+        assert_eq!(facts(v), facts(normal), "{v:?}");
     }
 }
 

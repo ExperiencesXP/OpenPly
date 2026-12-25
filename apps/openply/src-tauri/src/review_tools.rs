@@ -443,6 +443,17 @@ pub fn motif_phrase(id: &str) -> &'static str {
         "hanging_piece" => "attacks a loose piece",
         "trapped_piece" => "traps a piece",
         "overloaded_defender" => "overloads a defender",
+        "double_check" => "gives a double check",
+        "discovered_check" => "gives a discovered check",
+        "removed_defender" => "removes a defender",
+        "deflection" => "draws a defender away",
+        "decoy" => "lures a piece to a bad square",
+        "interference" => "cuts off a defender",
+        "intermezzo" => "puts an in-between check first",
+        "desperado" => "sells a lost piece for something",
+        "x_ray" => "protects a piece through an enemy piece",
+        "battery" => "lines up two pieces against a target",
+        "zugzwang" => "leaves no safe move",
         _ => "creates a tactical problem",
     }
 }

@@ -4,6 +4,7 @@ import { COACH_PERSONAS, DEFAULT_SETTINGS, type CoachNote, type ReviewBundle } f
 import { setLanguage, t } from '../i18n';
 import { computeLayout } from '../logic/layout';
 import { keyToAction } from '../logic/keyboard';
+import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import type { Controller } from '../state/actions';
 import { initialState, type AppState } from '../state/store';
 import { renderCoach } from './coach';
@@ -102,5 +103,91 @@ describe('coach settings', () => {
     const target = { tagName: 'INPUT', type: 'radio' };
     expect(keyToAction({ key: 'ArrowDown', target })).toBeNull();
     expect(keyToAction({ key: 'ArrowDown', target: { tagName: 'BUTTON' } })).toBe('nextKey');
+  });
+});
+
+describe('cloud-graded coach card before local engine analysis', () => {
+  async function cloudSetup(): Promise<{ state: AppState; ply: number }> {
+    const analysed = await new FixtureSource().getBundle('game-1');
+    const target = analysed.analysis.plies.find(
+      (p) => p.class === 'blunder' && p.best_uci && p.best_uci !== p.uci,
+    )!;
+    const ply = target.ply;
+    const beforePos = analysed.positions[ply - 1]!;
+    const afterPos = analysed.positions[ply]!;
+    const baseNote = analysed.coach[ply - 1]!;
+    const bundle = unanalysedBundle(analysed.game);
+    expect(hasEngineAnalysis(bundle)).toBe(false);
+
+    const beforeLines = beforePos.lines.length >= 2
+      ? beforePos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 24, nodes: null }))
+      : [
+          { uci: target.best_uci!, score: { kind: 'cp' as const, value: 80 }, pv: [target.best_uci!, afterPos.lines[0]?.uci ?? 'e7e5'], depth: 24, nodes: null },
+          { uci: target.uci, score: { kind: 'cp' as const, value: -250 }, pv: [target.uci], depth: 24, nodes: null },
+        ];
+    const afterLines = afterPos.lines.length > 0 && afterPos.lines[0]!.pv.length > 0
+      ? afterPos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 24, nodes: null }))
+      : [{ uci: 'e7e5', score: { kind: 'cp' as const, value: 250 }, pv: ['e7e5'], depth: 24, nodes: null }];
+
+    const state: AppState = {
+      ...initialState(1440, 900),
+      bundle,
+      gameId: bundle.game.id,
+      screen: 'review',
+      ply,
+      deeperOpen: true,
+      gradeExplainOpen: true,
+      settings: { ...DEFAULT_SETTINGS, cloud_evals: true },
+      cloudGrades: {
+        [ply]: {
+          analysis: target,
+          note: {
+            ...baseNote,
+            why: baseNote.why.length ? baseNote.why : [{ kind: 'text', text: 'Drops a piece.' }],
+            deeper: baseNote.deeper.length ? baseNote.deeper : [[{ kind: 'text', text: 'Material drops.' }]],
+            replies: voice.replies,
+          },
+          confirmed: true,
+        },
+      },
+      cloudPreview: {
+        [ply - 1]: { fen: beforePos.fen_before, depth: 24, lines: beforeLines },
+        [ply]: { fen: afterPos.fen_before, depth: 24, lines: afterLines },
+      },
+    };
+    return { state, ply };
+  }
+
+  it('renders expanded coach controls, difficulty, show, explain, and retry on a cloud-graded move', async () => {
+    const { state } = await cloudSetup();
+    const { html } = renderCoach(state, true, true, true, 'why');
+
+    expect(html).toContain('class="badge-btn"');
+    expect(html).toContain('class="why"');
+    expect(html).toContain('data-action="deeper"');
+    expect(html).toContain('<ul class="deeper">');
+    expect(html).toContain('data-coach-reply="why"');
+    expect(html).toContain('class="coach-answer"');
+    expect(html).toContain('Why this grade?');
+    expect(html).toContain('class="ge-card"');
+    expect(html).toContain('class="coach-study"');
+    expect(html).toContain('data-action="studyLines"');
+    expect(html).toContain('data-action="toggleShow"');
+    expect(html).toContain('class="coach-meta"');
+    expect(html).toContain('data-action="retry"');
+    expect(html).not.toContain('data-action="addToTraining"');
+  });
+
+  it('enters the Retry card when s.retry is active on a cloud-graded move', async () => {
+    const { state, ply } = await cloudSetup();
+    const { html } = renderCoach({
+      ...state,
+      retry: { ply, status: 'try', attempts: 0, hintShown: false, lastWrong: null, solvedWith: null },
+    });
+
+    expect(html).toContain('Find a better move');
+    expect(html).toContain('data-action="retryHint"');
+    expect(html).toContain('data-action="endRetry"');
+    expect(html).not.toContain('Why this grade?');
   });
 });

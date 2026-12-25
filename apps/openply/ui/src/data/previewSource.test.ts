@@ -3,7 +3,9 @@ import type { AnalysisProgress, QueueSnapshot } from './appTypes';
 import { PreviewSource, PREVIEW_SEALED_LIVE_WARNING, splitPgn } from './previewSource';
 import { isNotAnalysed } from '../logic/refine';
 import { DEFAULT_FILTERS } from '../logic/library';
+import { previewOpeningHistory } from '../logic/opening';
 import { DEFAULT_SETTINGS } from './types';
+import { spansToPlain } from '../ui/format';
 
 describe('PreviewSource archive', () => {
   it('lists pages, filters and sorts like the backend query', async () => {
@@ -539,5 +541,100 @@ describe('PreviewSource import and accounts', () => {
     expect(events.length).toBeGreaterThan(2);
     expect(events[0]).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: 0, inserted: 0 });
     expect(events.at(-1)).toEqual({ platform: 'lichess', username: 'DrNykterstein', fetched: outcome.fetched, inserted: outcome.inserted });
+  });
+});
+
+describe('PreviewSource.gradeBranchMove parity', () => {
+  it('classifies opening plies as Book with opening/is_last_book, complete headline, and bookWhy, and grades non-book moves', async () => {
+    const src = new PreviewSource(20, 0);
+    const rows = await src.listLibrary({ analysed_only: true, limit: 20 });
+    let bundle = await src.getBundle(rows[0]!.id);
+    let bookEnd = 0;
+    for (const row of rows) {
+      const candidate = await src.getBundle(row.id);
+      const history = previewOpeningHistory(candidate.game);
+      let last = 0;
+      for (let i = 1; i < history.length; i++) if (history[i]) last = i;
+      if (last >= 2 && candidate.game.moves.length > last + 2) {
+        bundle = candidate;
+        bookEnd = last;
+        break;
+      }
+    }
+    const game = bundle.game;
+    expect(bookEnd).toBeGreaterThanOrEqual(2);
+
+    const evalFor = (plyIndex: number) => {
+      const pos = bundle.positions[plyIndex]!;
+      return {
+        fen: pos.fen_before,
+        depth: pos.depth,
+        lines: pos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: pos.depth, nodes: null })),
+      };
+    };
+
+    const first = game.moves[0]!;
+    const firstGrade = await src.gradeBranchMove({
+      game,
+      ply: 1,
+      uci: first.uci,
+      san: first.san,
+      fenBefore: bundle.positions[0]!.fen_before,
+      before: evalFor(0),
+      after: evalFor(1),
+    });
+    expect(firstGrade.analysis.class).toBe('book');
+    expect(firstGrade.opening?.name).toBeTruthy();
+    expect(firstGrade.is_last_book).toBe(false);
+    expect(spansToPlain(firstGrade.note!.headline, 'book', DEFAULT_SETTINGS)).toBe(`${first.san} is book`);
+    expect(spansToPlain(firstGrade.note!.why, 'book', DEFAULT_SETTINGS).length).toBeGreaterThan(20);
+
+    const lastBookMove = game.moves[bookEnd - 1]!;
+    const lastBookGrade = await src.gradeBranchMove({
+      game,
+      ply: bookEnd,
+      uci: lastBookMove.uci,
+      san: lastBookMove.san,
+      fenBefore: bundle.positions[bookEnd - 1]!.fen_before,
+      before: evalFor(bookEnd - 1),
+      after: evalFor(bookEnd),
+    });
+    expect(lastBookGrade.analysis.class).toBe('book');
+    expect(lastBookGrade.opening?.name).toBeTruthy();
+    expect(lastBookGrade.is_last_book).toBe(true);
+    expect(spansToPlain(lastBookGrade.note!.why, 'book', DEFAULT_SETTINGS)).toContain('last book move');
+
+    // Beyond book moves: non-book classification & feedback with complete headline.
+    const outPly = Math.min(bookEnd + 2, game.moves.length - 1);
+    const outMove = game.moves[outPly - 1]!;
+    const nonBook = await src.gradeBranchMove({
+      game,
+      ply: outPly,
+      uci: outMove.uci,
+      san: outMove.san,
+      fenBefore: bundle.positions[outPly - 1]!.fen_before,
+      before: evalFor(outPly - 1),
+      after: evalFor(outPly),
+    });
+    expect(nonBook.analysis.class).not.toBe('book');
+    expect(nonBook.opening).toBeNull();
+    expect(nonBook.is_last_book).toBe(false);
+    const nonBookHeadline = spansToPlain(nonBook.note!.headline, nonBook.analysis.class, DEFAULT_SETTINGS);
+    expect(nonBookHeadline).not.toMatch(/\bis\s*$/);
+    expect(nonBook.note!.why.length).toBeGreaterThan(0);
+
+    // Out-of-range ply (0) falls back safely to ply === 1 without claiming mainline opening metadata.
+    const outOfRange = await src.gradeBranchMove({
+      game,
+      ply: 0,
+      uci: first.uci,
+      san: first.san,
+      fenBefore: bundle.positions[0]!.fen_before,
+      before: evalFor(0),
+      after: evalFor(1),
+    });
+    expect(outOfRange.analysis.ply).toBe(1);
+    expect(outOfRange.opening).toBeNull();
+    expect(outOfRange.is_last_book).toBe(false);
   });
 });

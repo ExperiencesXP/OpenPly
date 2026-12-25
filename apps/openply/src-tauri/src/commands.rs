@@ -14,7 +14,7 @@ use std::time::Duration;
 use openply_analysis::cause::refresh_blunder_causes;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{
-    CoachNote, PositionReply, Span, TriedMove, coach_notes_with_voice,
+    CoachNote, PositionReply, Span, TriedMove, coach_notes_with_evals, coach_notes_with_voice,
     game_summary_line_with_voice, position_talk,
 };
 use openply_core::archive::{
@@ -465,6 +465,7 @@ impl SettingsCache {
             vault.hydrate(&archive, &mut settings);
             settings
         };
+        crate::diagnostics::protect_secrets(&settings);
         SettingsCache {
             archive,
             vault,
@@ -482,6 +483,7 @@ impl SettingsCache {
     /// Persist and cache. Returns the effective settings read back from the archive, with the
     /// secrets the keychain holds.
     pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+        crate::diagnostics::protect_secrets(&settings);
         let for_archive = self.vault.persist(&self.get(), &settings)?;
         let stored = {
             let archive = lock(&self.archive);
@@ -505,10 +507,13 @@ impl SettingsSource for SettingsCache {
 
 /// Result of grading one branch move through the mainline grading pipeline.
 #[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct BranchGrade {
     pub analysis: openply_core::PlyAnalysis,
     pub note: Option<CoachNote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<Opening>,
+    #[serde(default)]
+    pub is_last_book: bool,
 }
 
 /// Everything the commands need.
@@ -560,6 +565,7 @@ impl Backend {
             tracing::info!(games = reclassified, "archive openings recomputed");
         }
         tracing::info!(archive = %path.display(), "archive opened");
+        openply_link::redact::protect(archive.list_accounts()?.iter().map(|a| &a.username));
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
         // What the previous run left in the queue; re-queued once the queue exists.
@@ -1064,6 +1070,7 @@ impl Backend {
     /// brilliants, coach text). Branch play is not a special case: a brilliant in the review must
     /// also be brilliant when the user tries it. The one-move game is only a grading input; it is
     /// never written to the archive.
+    #[allow(clippy::too_many_arguments)]
     pub fn grade_branch_move(
         &self,
         game_id: &str,
@@ -1072,21 +1079,73 @@ impl Backend {
         san: String,
         before: PositionEval,
         after: PositionEval,
+        ply: Option<usize>,
     ) -> Result<BranchGrade, AppError> {
-        let mut game = self.game(game_id)?;
-        game.initial_fen = fen_before;
-        game.moves = vec![MoveRecord {
-            ply: 1,
+        let real_game = self.game(game_id)?;
+        let fens = openply_engine::analyze::game_positions(&real_game).ok();
+        let matched_ply = ply.filter(|&p| {
+            p >= 1
+                && p <= real_game.moves.len()
+                && real_game.moves[p - 1].uci == uci
+                && fens
+                    .as_ref()
+                    .and_then(|list| list.get(p - 1))
+                    .is_some_and(|expected| epd4(expected) == epd4(&fen_before))
+        });
+
+        let (clock_ms, think_ms, opening, is_last_book) = if let Some(p) = matched_ply {
+            let record = &real_game.moves[p - 1];
+            let clocks: Vec<Option<u64>> = real_game.moves.iter().map(|m| m.clock_ms).collect();
+            let derived_think = openply_core::timecontrol::think_times(
+                &clocks,
+                real_game.side_to_move_at_start(),
+                &real_game.time_control,
+            );
+            let think_ms = record
+                .think_ms
+                .or_else(|| derived_think.get(p - 1).copied().flatten());
+            let clock_ms = record.clock_ms;
+            let book = openply_analysis::book::OpeningBook::bundled();
+            let in_book = fens.as_ref().is_some_and(|list| {
+                list.get(p - 1).is_some_and(|b| book.grades_as_book(b))
+                    && list.get(p).is_some_and(|a| book.grades_as_book(a))
+            });
+            let is_last_book = in_book
+                && fens.as_ref().is_some_and(|list| {
+                    p == real_game.moves.len()
+                        || list
+                            .get(p + 1)
+                            .is_none_or(|next| !book.grades_as_book(next))
+                });
+            let opening = crate::bundle::opening_history(&real_game)
+                .into_iter()
+                .take(p + 1)
+                .rev()
+                .flatten()
+                .next();
+            (clock_ms, think_ms, opening, is_last_book)
+        } else {
+            (None, None, None, false)
+        };
+
+        let ply_number = matched_ply
+            .map(|p| u16::try_from(p).unwrap_or(u16::MAX))
+            .unwrap_or(1);
+
+        let mut eval_game = real_game;
+        eval_game.initial_fen = fen_before;
+        eval_game.moves = vec![MoveRecord {
+            ply: ply_number,
             san,
             uci,
             fen_after: after.fen.clone(),
-            clock_ms: None,
-            think_ms: None,
+            clock_ms,
+            think_ms,
         }];
-        game.result = GameResult::Unknown;
-        game.termination = None;
+        eval_game.result = GameResult::Unknown;
+        eval_game.termination = None;
         let evals = GameEvals {
-            game_id: game.id.clone(),
+            game_id: eval_game.id.clone(),
             profile: openply_core::EngineProfile {
                 id: "branch".to_string(),
                 version: "local".to_string(),
@@ -1106,25 +1165,32 @@ impl Backend {
             turning_points: settings.turning_point_layer,
             boundary_margin_ep: settings.boundary_margin_ep(),
         };
-        let analysis = grade_game(
-            &game,
+        let mut analysis = grade_game(
+            &eval_game,
             &evals,
-            &grade_context(&game),
+            &grade_context(&eval_game),
             &options,
             crate::now_ms(),
         )
         .map_err(|error| AppError::Archive(format!("could not grade the branch move: {error}")))?;
-        let ply = analysis
+        if let Some(first_ply) = analysis.plies.first_mut() {
+            first_ply.ply = ply_number;
+        }
+        let ply_analysis = analysis
             .plies
             .first()
             .cloned()
             .ok_or_else(|| AppError::Archive("branch grading returned no ply".to_string()))?;
-        let note = coach_notes_with_voice(&game, &analysis, settings.coach_voice())
-            .into_iter()
-            .next();
+        let note =
+            coach_notes_with_evals(&eval_game, &analysis, Some(&evals), settings.coach_voice())
+                .into_iter()
+                .next();
+        let is_last_book = is_last_book && ply_analysis.class == openply_core::MoveClass::Book;
         Ok(BranchGrade {
-            analysis: ply,
+            analysis: ply_analysis,
             note,
+            opening,
+            is_last_book,
         })
     }
 
@@ -1609,6 +1675,7 @@ impl Backend {
                 "sync is available for chess.com and Lichess accounts".to_string(),
             ));
         }
+        openply_link::redact::protect([username]);
         let existing = self.account(platform, username)?;
         let mut account = existing
             .clone()
@@ -1749,6 +1816,7 @@ impl Backend {
                 "accounts are chess.com or Lichess accounts".to_string(),
             ));
         }
+        openply_link::redact::protect([username]);
         if let Some(existing) = self.account(platform, username)? {
             return Ok(existing);
         }
@@ -2507,6 +2575,10 @@ pub(crate) fn refuse_local_only(
     Ok(())
 }
 
+fn epd4(fen: &str) -> String {
+    fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ")
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -2941,6 +3013,7 @@ pub(crate) mod tests {
                 "Bxf7+".to_string(),
                 before,
                 after,
+                None,
             )
             .unwrap();
         assert_eq!(result.analysis.class, openply_core::MoveClass::Best);
@@ -2948,6 +3021,192 @@ pub(crate) mod tests {
             result.note.is_some(),
             "the coach must explain the branch move"
         );
+        assert!(result.opening.is_none());
+        assert!(!result.is_last_book);
+    }
+
+    #[test]
+    fn branch_grade_with_matched_ply_preserves_opening_last_book_clocks_multipv_and_ply() {
+        let (_dir, backend) = backend();
+        let pgn = "[Event \"Opening Test\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[TimeControl \"180+0\"]\n\n\
+                   1. e4 {[%clk 0:03:00]} e5 {[%clk 0:02:59]} 2. h4 {[%clk 0:02:50]} *\n";
+        let game = openply_import::pgn::parse_pgn(pgn, None, 10)
+            .remove(0)
+            .expect("PGN parses");
+        lock(&backend.archive).upsert_game(&game).unwrap();
+        let fens = openply_engine::analyze::game_positions(&game).unwrap();
+
+        let mk_eval = |fen: &str, ucis: &[&str]| PositionEval {
+            fen: fen.to_string(),
+            depth: 20,
+            source: Some(openply_core::Backend::Cloud),
+            lines: ucis
+                .iter()
+                .enumerate()
+                .map(|(i, u)| Line {
+                    uci: (*u).to_string(),
+                    score: Score::Cp(25 - i as i32 * 10),
+                    pv: vec![(*u).to_string()],
+                    depth: 20,
+                    nodes: None,
+                })
+                .collect(),
+        };
+
+        // Ply 1 (1. e4): book move, not the last book move because 1...e5 is also book.
+        let g1 = backend
+            .grade_branch_move(
+                game.id.as_str(),
+                fens[0].clone(),
+                "e2e4".to_string(),
+                "e4".to_string(),
+                mk_eval(&fens[0], &["e2e4", "d2d4"]),
+                mk_eval(&fens[1], &["e7e5", "c7c5"]),
+                Some(1),
+            )
+            .unwrap();
+        assert_eq!(g1.analysis.ply, 1);
+        assert_eq!(g1.analysis.class, MoveClass::Book);
+        assert!(!g1.is_last_book);
+        assert!(g1.opening.is_some());
+        assert_eq!(g1.note.as_ref().unwrap().ply, 1);
+
+        // Ply 2 (1...e5): last book move because 2. h4 leaves grades_as_book.
+        let g2 = backend
+            .grade_branch_move(
+                game.id.as_str(),
+                fens[1].clone(),
+                "e7e5".to_string(),
+                "e5".to_string(),
+                mk_eval(&fens[1], &["e7e5", "c7c5"]),
+                mk_eval(&fens[2], &["g1f3", "f1c4"]),
+                Some(2),
+            )
+            .unwrap();
+        assert_eq!(g2.analysis.ply, 2);
+        assert_eq!(g2.analysis.class, MoveClass::Book);
+        assert!(g2.is_last_book);
+        assert!(g2.opening.is_some());
+        assert_eq!(g2.note.as_ref().unwrap().ply, 2);
+        let g2_json = serde_json::to_value(&g2).unwrap();
+        assert_eq!(g2_json["is_last_book"], true);
+        assert!(g2_json.get("isLastBook").is_none());
+        assert!(g2_json["opening"].is_object());
+
+        // Ply 3 (2. h4): non-book move; derived think_ms (180_000 - 170_000 = 10_000) & MultiPV replies.
+        let g3 = backend
+            .grade_branch_move(
+                game.id.as_str(),
+                fens[2].clone(),
+                "h2h4".to_string(),
+                "h4".to_string(),
+                mk_eval(&fens[2], &["g1f3", "f1c4", "d2d4"]),
+                mk_eval(&fens[3], &["d7d5", "g8f6"]),
+                Some(3),
+            )
+            .unwrap();
+        assert_eq!(g3.analysis.ply, 3);
+        assert_ne!(g3.analysis.class, MoveClass::Book);
+        assert!(!g3.is_last_book);
+        assert_eq!(g3.analysis.think_ms, Some(10_000));
+        let note3 = g3.note.as_ref().unwrap();
+        assert_eq!(note3.ply, 3);
+        assert!(
+            !note3.replies.is_empty(),
+            "MultiPV replies should be populated via coach_notes_with_evals"
+        );
+
+        // Unnamed master-book position: is_last_book uses grades_as_book, not opening_history[p].is_some().
+        let master_fen = "1r1qkb1r/p2bpppp/2n2n2/3p4/3P4/2N1P3/PP3PPP/R1BQKBNR b KQk - 0 7";
+        let master_pgn = format!(
+            "[Event \"Master Book\"]\n[SetUp \"1\"]\n[FEN \"{master_fen}\"]\n\n7... e5 8. h4 *\n"
+        );
+        let master_game = openply_import::pgn::parse_pgn(&master_pgn, None, 10)
+            .remove(0)
+            .expect("master PGN parses");
+        lock(&backend.archive).upsert_game(&master_game).unwrap();
+        let master_fens = openply_engine::analyze::game_positions(&master_game).unwrap();
+        let book = openply_analysis::book::OpeningBook::bundled();
+        assert!(book.grades_as_book(&master_fens[0]));
+        assert!(book.grades_as_book(&master_fens[1]));
+        assert!(!book.grades_as_book(&master_fens[2]));
+        assert!(book.at(&master_fens[1]).is_none());
+
+        let gm = backend
+            .grade_branch_move(
+                master_game.id.as_str(),
+                master_fens[0].clone(),
+                "e7e5".to_string(),
+                "e5".to_string(),
+                mk_eval(&master_fens[0], &["e7e5", "e7e6"]),
+                mk_eval(&master_fens[1], &["d4e5", "g1f3"]),
+                Some(1),
+            )
+            .unwrap();
+        assert_eq!(gm.analysis.class, MoveClass::Book);
+        assert!(gm.is_last_book);
+        assert!(gm.opening.is_none());
+    }
+
+    #[test]
+    fn branch_grade_with_mismatched_ply_falls_back_to_single_move() {
+        let (_dir, backend) = backend();
+        let pgn = "[Event \"Fallback Test\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n";
+        let game = openply_import::pgn::parse_pgn(pgn, None, 10)
+            .remove(0)
+            .expect("PGN parses");
+        lock(&backend.archive).upsert_game(&game).unwrap();
+        let fens = openply_engine::analyze::game_positions(&game).unwrap();
+
+        let mk_eval = |fen: &str, uci: &str| PositionEval {
+            fen: fen.to_string(),
+            depth: 18,
+            source: None,
+            lines: vec![Line {
+                uci: uci.to_string(),
+                score: Score::Cp(20),
+                pv: vec![uci.to_string()],
+                depth: 18,
+                nodes: None,
+            }],
+        };
+
+        // Explore transposition: ply=1 is passed, but fen_before is actually ply 3's position!
+        let transposed = backend
+            .grade_branch_move(
+                game.id.as_str(),
+                fens[2].clone(),
+                "f1b5".to_string(),
+                "Bb5".to_string(),
+                mk_eval(&fens[2], "f1b5"),
+                mk_eval(&fens[3], "a7a6"),
+                Some(1),
+            )
+            .unwrap();
+        assert_eq!(transposed.analysis.ply, 1);
+        assert_eq!(transposed.note.as_ref().unwrap().ply, 1);
+        assert!(transposed.opening.is_none());
+        assert!(!transposed.is_last_book);
+
+        // Same fen_before at ply=2, but different UCI move than mainline (1...c5 instead of 1...e5).
+        let alt_move = backend
+            .grade_branch_move(
+                game.id.as_str(),
+                fens[1].clone(),
+                "c7c5".to_string(),
+                "c5".to_string(),
+                mk_eval(&fens[1], "c7c5"),
+                mk_eval(
+                    "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                    "g1f3",
+                ),
+                Some(2),
+            )
+            .unwrap();
+        assert_eq!(alt_move.analysis.ply, 1);
+        assert_eq!(alt_move.note.as_ref().unwrap().ply, 1);
+        assert!(alt_move.opening.is_none());
+        assert!(!alt_move.is_last_book);
     }
 
     #[test]

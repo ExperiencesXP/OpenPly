@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { navTargets } from '../logic/nav';
 import { buildGuide, type GuideView } from '../logic/guide';
 import { trickyMove, type TrickyMove } from '../logic/risky';
@@ -100,6 +101,71 @@ export function plyPosition(s: AppState, ply = s.ply): PlyPosition | null {
   return ply >= 1 ? (s.bundle?.positions[ply - 1] ?? null) : null;
 }
 
+function sanLine(fen: string, pv: string[]): string[] {
+  let chess: Chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return [];
+  }
+  const sans: string[] = [];
+  for (const uci of pv) {
+    const played = playUci(chess.fen(), uci);
+    if (!played) break;
+    sans.push(played.move.san);
+    chess = played.chess;
+  }
+  return sans;
+}
+
+export function cloudPlyPosition(s: AppState, ply = s.ply): PlyPosition | null {
+  if (!s.bundle || ply < 1 || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return null;
+  const ev = s.cloudPreview[ply - 1];
+  if (!ev || ev.lines.length === 0) return null;
+  const base = plyPosition(s, ply);
+  const move = s.bundle.game.moves[ply - 1];
+  const fen_before = base?.fen_before ?? ev.fen;
+  const fen_after = base?.fen_after ?? move?.fen_after ?? '';
+  let legal_moves = base?.legal_moves ?? 0;
+  if (!base) {
+    try {
+      legal_moves = new Chess(fen_before).moves().length;
+    } catch {
+      legal_moves = 0;
+    }
+  }
+  return {
+    ply: base?.ply ?? ply,
+    fen_before,
+    fen_after,
+    lines: ev.lines.map((line) => ({
+      uci: line.uci,
+      score: line.score,
+      pv: line.pv,
+      pv_san: sanLine(fen_before, line.pv),
+    })),
+    depth: ev.depth,
+    source: 'lichess',
+    legal_moves,
+    sacrifice: base?.sacrifice ?? false,
+  };
+}
+
+export function effectivePlyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
+  return plyAnalysis(s, ply) ?? cloudGradeAt(s, ply)?.analysis ?? null;
+}
+
+export function effectivePlyPosition(s: AppState, ply = s.ply): PlyPosition | null {
+  if (!s.bundle || ply < 1) return null;
+  const local = plyPosition(s, ply);
+  if (hasEngineAnalysis(s.bundle)) return local;
+  return cloudPlyPosition(s, ply) ?? local;
+}
+
+export function effectivePlyNote(s: AppState, ply = s.ply): CoachNote | null {
+  return plyNote(s, ply) ?? cloudGradeAt(s, ply)?.note ?? null;
+}
+
 /** Suggestions come from the position after the opponent's move. */
 export function repertoireReplies(s: AppState) {
   const position = plyPosition(s);
@@ -179,9 +245,9 @@ function whiteScore(evaluation: PositionEvaluation | null | undefined): Score | 
 
 export function previewAt(s: AppState, ply: number) {
   const local = s.positionPreviews[ply];
-  if (local?.lines.length) return { evaluation: local, label: 'Local engine' };
+  if (local?.lines.length) return { evaluation: local, label: tr('selector.localEngine') };
   const cloud = s.settings.cloud_evals ? s.cloudPreview[ply] : null;
-  return cloud?.lines.length ? { evaluation: cloud, label: 'Lichess cloud' } : null;
+  return cloud?.lines.length ? { evaluation: cloud, label: tr('selector.lichessCloud') } : null;
 }
 
 export function previewScoreAt(s: AppState, ply: number): { score: Score; source: string } | null {
@@ -193,7 +259,7 @@ export function previewScoreAt(s: AppState, ply: number): { score: Score; source
 export function guessEvaluation(s: AppState) {
   if (s.bundle && hasEngineAnalysis(s.bundle)) {
     const evaluation = positionEvaluationAt(s.bundle, fenAtPly(s, s.ply));
-    if (evaluation?.lines.length) return { evaluation, label: 'Review analysis' };
+    if (evaluation?.lines.length) return { evaluation, label: tr('selector.reviewAnalysis') };
   }
   return previewAt(s, s.ply);
 }
@@ -302,9 +368,10 @@ export function moveRows(s: AppState): MoveListRow[] {
 }
 
 export function canRetry(s: AppState): boolean {
-  const p = plyAnalysis(s);
-  const n = plyNote(s);
-  return !!p && !!n && n.retry_available && retryEligible(p.class);
+  const p = effectivePlyAnalysis(s);
+  const n = effectivePlyNote(s);
+  const pos = effectivePlyPosition(s);
+  return !!p && !!n && !!pos && n.retry_available && retryEligible(p.class);
 }
 
 /** Legal destinations for the position of an interactive board. */

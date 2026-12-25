@@ -14,7 +14,7 @@ import {
   evalLabelText,
   evalRank,
 } from '../logic/decisionJournal';
-import { plyAnalysis, turnOf } from '../state/selectors';
+import { effectivePlyAnalysis, effectivePlyPosition, plyAnalysis, turnOf } from '../state/selectors';
 import { motifLabel } from '../logic/whyNot';
 import type { AppState } from '../state/store';
 import { classLabel, spansToHtml } from './format';
@@ -124,7 +124,7 @@ export function renderWhyNotPanel(s: AppState): string {
       <p class="rv-muted">${tr('boardView.reviewPanels.playMove', { played, san: '<code>Nf3</code>', uci: '<code>g1f3</code>' })}</p>
       <form class="wn-ask" data-whynot-form>
         <label class="sr-only" for="whyNotInput">${tr('boardView.reviewPanels.moveToAskAbout')}</label>
-        <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="e.g. Nf3" maxlength="12">
+        <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(tr('reviewPanels.placeholderMove'))}" maxlength="12">
         <button class="chip-btn" type="submit" data-action="whyNotSubmit">${tr('boardView.reviewPanels.askWhyNot')}</button>
       </form>
       ${w.error ? `<p class="is-wrong" role="alert">${escapeHtml(w.error)}</p>` : ''}`;
@@ -278,9 +278,24 @@ export function renderSpoilerRevealPanel(s: AppState): string {
 /** Feature 8: Detailed grade explanation + deeper-pass grade-change badge. */
 export function renderGradeExplainCard(s: AppState): string {
   if (!s.bundle || !s.gradeExplainOpen) return '';
-  const p = plyAnalysis(s);
+  const p = effectivePlyAnalysis(s);
   if (!p) return '';
-  const exp = explainGrade(s.bundle, p.ply, s.gradeChanges[p.ply] ?? null, s.analysis, s.settings);
+  const hasLocal = !!plyAnalysis(s, p.ply);
+  const beforePos = effectivePlyPosition(s, p.ply);
+  const exp = explainGrade(
+    s.bundle,
+    p.ply,
+    s.gradeChanges[p.ply] ?? null,
+    s.analysis,
+    s.settings,
+    hasLocal
+      ? undefined
+      : {
+          analysis: p,
+          before: beforePos && !beforePos.source ? { ...beforePos, source: 'lichess' } : beforePos,
+          after: effectivePlyPosition(s, p.ply + 1),
+        },
+  );
   if (!exp) return '';
 
   const change = exp.gradeChange;
@@ -514,7 +529,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
         </div>
         <div class="dj-field">
           <label class="dj-k" for="journalMoveInput">${tr('boardView.reviewPanels.2CandidateMovePlayOnBoard')}</label>
-          <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="e.g. Nf3 or e2e4" autocomplete="off" spellcheck="false" />
+          <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="${escapeHtml(tr('reviewPanels.placeholderMoveOrUci'))}" autocomplete="off" spellcheck="false" />
         </div>
         <div class="dj-field">
           <span class="dj-k">${tr('boardView.reviewPanels.3Confidence')}</span>

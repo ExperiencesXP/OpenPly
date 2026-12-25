@@ -16,6 +16,7 @@ thiserror = { workspace = true }
 rusqlite = { workspace = true }
 shakmaty = { workspace = true }
 zstd = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

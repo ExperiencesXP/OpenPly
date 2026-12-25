@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { TauriSource, SAVED_TOKEN, settingsForShell, settingsFromShell } from './tauriSource';
-import { DEFAULT_SETTINGS, type ReviewSettings } from './types';
+import { DEFAULT_SETTINGS, type Game, type PlyAnalysis, type PositionEvaluation, type ReviewBundle, type ReviewSettings } from './types';
+import { spansToPlain } from '../ui/format';
 
 describe('saved tokens between the shell and the page', () => {
   it('turns presence flags into a placeholder the settings screens read as "set"', () => {
@@ -136,4 +137,269 @@ it('sends drill results under the names the shell reads', async () => {
   expect(invoke).toHaveBeenLastCalledWith('import_training_baseline', { section: 'clock', baseline });
   await source.trainingTotals('blunder_shield');
   expect(invoke).toHaveBeenLastCalledWith('training_totals', { section: 'blunder_shield' });
+});
+
+describe('gradeBranchMove', () => {
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+  const SCANDI_BEFORE = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2';
+  const SCANDI_AFTER = 'rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2';
+
+  const makeGame = (moves: Game['moves']): Game => ({
+    id: 'g-book',
+    platform: 'lichess',
+    external_id: null,
+    url: null,
+    white: { name: 'Alice', rating: 1800, title: null },
+    black: { name: 'Bob', rating: 1800, title: null },
+    user_color: 'w',
+    result: '*',
+    termination: null,
+    rated: null,
+    started_at: null,
+    time_control: {
+      initial_ms: 300_000,
+      increment_ms: 0,
+      delay_ms: 0,
+      delay_kind: 'none',
+      periods: [],
+      daily_seconds_per_move: null,
+      speed: 'blitz',
+      speed_origin: 'platform',
+      raw: '300+0',
+    },
+    opening: null,
+    initial_fen: START_FEN,
+    moves,
+  });
+
+  const makeEval = (fen: string, bestUci = 'e2e4'): PositionEvaluation => ({
+    fen,
+    depth: 20,
+    lines: [{ uci: bestUci, score: { kind: 'cp', value: 25 }, pv: [bestUci], depth: 20, nodes: null }],
+  });
+
+  const makePlyAnalysis = (ply: number, san: string, uci: string, cls: PlyAnalysis['class']): PlyAnalysis => ({
+    ply,
+    color: 'w',
+    san,
+    uci,
+    phase: 'opening',
+    score_before: { kind: 'cp', value: 20 },
+    score_after: { kind: 'cp', value: 20 },
+    ep_before: 0.52,
+    ep_after: 0.52,
+    ep_loss: 0,
+    class: cls,
+    overridden_band: null,
+    turning_point: false,
+    best_uci: uci,
+    best_pv: [uci],
+    ep_if_best: 0.52,
+    think_ms: null,
+    pressure: null,
+    motifs: [],
+    blunder_cause: null,
+    sacrificed_material: 0,
+    best_class: null,
+    move_accuracy: 100,
+  });
+
+  it('forwards ply, completes bare Rust Book headlines, and builds position-aware book explanations', async () => {
+    const source = new TauriSource();
+    const game = makeGame([
+      { ply: 1, san: 'e4', uci: 'e2e4', fen_after: AFTER_E4, clock_ms: null, think_ms: null },
+    ]);
+    const before = makeEval(START_FEN, 'e2e4');
+    const after = makeEval(AFTER_E4, 'e7e5');
+    vi.mocked(invoke).mockResolvedValueOnce({
+      analysis: makePlyAnalysis(1, 'e4', 'e2e4', 'book'),
+      note: {
+        ply: 1,
+        class: 'book',
+        headline: [{ kind: 'move', san: 'e4', uci: 'e2e4' }, { kind: 'text', text: ' is ' }],
+        why: [{ kind: 'text', text: 'Still in main opening theory.' }],
+        better: [],
+        time: [],
+        deeper: [],
+        arrows: [],
+        buttons: [],
+        retry_available: false,
+      },
+      opening: { eco: 'B00', name: "King's Pawn Game", book_plies: 1 },
+      is_last_book: true,
+    });
+
+    const graded = await source.gradeBranchMove({
+      game,
+      ply: 1,
+      uci: 'e2e4',
+      san: 'e4',
+      fenBefore: START_FEN,
+      before,
+      after,
+    });
+
+    expect(invoke).toHaveBeenLastCalledWith('grade_branch_move', {
+      game_id: 'g-book',
+      fen_before: START_FEN,
+      uci: 'e2e4',
+      san: 'e4',
+      before,
+      after,
+      ply: 1,
+    });
+    const headline = spansToPlain(graded.note!.headline, 'book', DEFAULT_SETTINGS);
+    expect(headline).toBe('e4 is book');
+    expect(headline).not.toBe('e4 is ');
+    const why = spansToPlain(graded.note!.why, 'book', DEFAULT_SETTINGS);
+    expect(why).toContain('occupies the centre on e4');
+    expect(why).toContain("last book move in King's Pawn Game (B00)");
+    expect(why).not.toBe('Still in main opening theory.');
+  });
+
+  it('matches getBundle coach addressing and completes non-book bare headlines', async () => {
+    const source = new TauriSource();
+    vi.mocked(invoke).mockResolvedValueOnce({ ...DEFAULT_SETTINGS, coach_addressing: 'names' });
+    await source.getSettings();
+
+    const game = makeGame([
+      { ply: 1, san: 'e4', uci: 'e2e4', fen_after: AFTER_E4, clock_ms: null, think_ms: null },
+      { ply: 2, san: 'd5', uci: 'd7d5', fen_after: SCANDI_BEFORE, clock_ms: null, think_ms: null },
+      { ply: 3, san: 'exd5', uci: 'e4d5', fen_after: SCANDI_AFTER, clock_ms: null, think_ms: null },
+    ]);
+    const rawNote = {
+      ply: 3,
+      class: 'book' as const,
+      headline: [{ kind: 'move' as const, san: 'exd5', uci: 'e4d5' }, { kind: 'text' as const, text: ' is ' }],
+      why: [{ kind: 'text' as const, text: 'Book move.' }],
+      better: [],
+      time: [],
+      deeper: [],
+      arrows: [],
+      buttons: [],
+      retry_available: false,
+    };
+
+    vi.mocked(invoke).mockResolvedValueOnce({
+      analysis: makePlyAnalysis(3, 'exd5', 'e4d5', 'book'),
+      note: rawNote,
+      opening: { eco: 'B01', name: 'Scandinavian Defense', book_plies: 3 },
+      is_last_book: false,
+    });
+    const branchGraded = await source.gradeBranchMove({
+      game,
+      ply: 3,
+      uci: 'e4d5',
+      san: 'exd5',
+      fenBefore: SCANDI_BEFORE,
+      before: makeEval(SCANDI_BEFORE, 'e4d5'),
+      after: makeEval(SCANDI_AFTER, 'd8d5'),
+    });
+
+    const bundleStub: ReviewBundle = {
+      game,
+      analysis: {
+        game_id: game.id,
+        grading: { white_rating: 1800, black_rating: 1800, rules_version: 'openply-grading-17' },
+        status: 'complete',
+        depth: 18,
+        plies: [makePlyAnalysis(1, 'e4', 'e2e4', 'book'), makePlyAnalysis(2, 'd5', 'd7d5', 'book'), makePlyAnalysis(3, 'exd5', 'e4d5', 'book')],
+        accuracy: {
+          method: 'lichess',
+          white: { overall: 100, opening: 100, middlegame: null, endgame: null },
+          black: { overall: 100, opening: 100, middlegame: null, endgame: null },
+        },
+        alt_accuracy: {
+          method: 'chess_com_style',
+          white: { overall: 100, opening: 100, middlegame: null, endgame: null },
+          black: { overall: 100, opening: 100, middlegame: null, endgame: null },
+        },
+        ratings: { white: null, black: null, method: 'test' },
+        phase_starts: [null, null],
+        created_at: 0,
+      },
+      coach: [
+        { ...rawNote, ply: 1, headline: [{ kind: 'move', san: 'e4', uci: 'e2e4' }, { kind: 'text', text: ' is ' }] },
+        { ...rawNote, ply: 2, headline: [{ kind: 'move', san: 'd5', uci: 'd7d5' }, { kind: 'text', text: ' is ' }] },
+        rawNote,
+      ],
+      summaryLine: [],
+      positions: [
+        { ply: 1, fen_before: START_FEN, fen_after: AFTER_E4, lines: [], depth: 18, legal_moves: 20, sacrifice: false },
+        { ply: 2, fen_before: AFTER_E4, fen_after: SCANDI_BEFORE, lines: [], depth: 18, legal_moves: 20, sacrifice: false },
+        { ply: 3, fen_before: SCANDI_BEFORE, fen_after: SCANDI_AFTER, lines: [], depth: 18, legal_moves: 31, sacrifice: false },
+      ],
+      principles: { rules_version: 'test', white: [], black: [] },
+    };
+    vi.mocked(invoke).mockResolvedValueOnce(bundleStub);
+    const bundle = await source.getBundle(game.id);
+
+    expect(spansToPlain(branchGraded.note!.why, 'book', DEFAULT_SETTINGS))
+      .toBe(spansToPlain(bundle.coach[2]!.why, 'book', DEFAULT_SETTINGS));
+    expect(spansToPlain(branchGraded.note!.why, 'book', DEFAULT_SETTINGS)).toContain('for Alice');
+
+    vi.mocked(invoke).mockResolvedValueOnce({
+      analysis: makePlyAnalysis(4, 'Qh5', 'd1h5', 'mistake'),
+      note: {
+        ply: 4,
+        class: 'mistake',
+        headline: [{ kind: 'move', san: 'Qh5', uci: 'd1h5' }, { kind: 'text', text: ' is ' }],
+        why: [{ kind: 'text', text: 'Loses time.' }],
+        better: [],
+        time: [],
+        deeper: [],
+        arrows: [],
+        buttons: [],
+        retry_available: true,
+      },
+    });
+    const nonBook = await source.gradeBranchMove({
+      game,
+      uci: 'd1h5',
+      san: 'Qh5',
+      fenBefore: SCANDI_AFTER,
+      before: makeEval(SCANDI_AFTER, 'b1c3'),
+      after: makeEval(SCANDI_AFTER, 'g7g6'),
+    });
+    expect(spansToPlain(nonBook.note!.headline, 'mistake', DEFAULT_SETTINGS)).toBe('Qh5 is a mistake');
+  });
+
+  it('handles opening: null with is_last_book: true cleanly without crashing', async () => {
+    const source = new TauriSource();
+    const game = makeGame([
+      { ply: 1, san: 'e4', uci: 'e2e4', fen_after: AFTER_E4, clock_ms: null, think_ms: null },
+    ]);
+    vi.mocked(invoke).mockResolvedValueOnce({
+      analysis: makePlyAnalysis(1, 'e4', 'e2e4', 'book'),
+      note: {
+        ply: 1,
+        class: 'book',
+        headline: [{ kind: 'move', san: 'e4', uci: 'e2e4' }, { kind: 'text', text: ' is ' }],
+        why: [{ kind: 'text', text: 'Book.' }],
+        better: [],
+        time: [],
+        deeper: [],
+        arrows: [],
+        buttons: [],
+        retry_available: false,
+      },
+      opening: null,
+      is_last_book: true,
+    });
+
+    const graded = await source.gradeBranchMove({
+      game,
+      ply: 1,
+      uci: 'e2e4',
+      san: 'e4',
+      fenBefore: START_FEN,
+      before: makeEval(START_FEN),
+      after: makeEval(AFTER_E4, 'e7e5'),
+    });
+    const why = spansToPlain(graded.note!.why, 'book', DEFAULT_SETTINGS);
+    expect(spansToPlain(graded.note!.headline, 'book', DEFAULT_SETTINGS)).toBe('e4 is book');
+    expect(why).toContain('occupies the centre on e4');
+    expect(why).not.toContain('last book move');
+  });
 });

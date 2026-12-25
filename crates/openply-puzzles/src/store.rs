@@ -301,7 +301,7 @@ impl PuzzleStore {
             match serde_json::from_str(&row?) {
                 Ok(puzzle) => puzzles.push(puzzle),
                 Err(error) => {
-                    eprintln!("openply-puzzles: skipping an unreadable puzzle row: {error}")
+                    tracing::warn!(%error, "skipping an unreadable puzzle row");
                 }
             }
         }
@@ -582,7 +582,7 @@ fn ensure_speed_rank(conn: &Connection) -> Result<()> {
         let puzzle: Puzzle = match serde_json::from_str(&json) {
             Ok(puzzle) => puzzle,
             Err(error) => {
-                eprintln!("openply-puzzles: skipping unreadable puzzle {id}: {error}");
+                tracing::warn!(%id, %error, "skipping an unreadable puzzle");
                 continue;
             }
         };

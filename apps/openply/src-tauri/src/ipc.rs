@@ -454,6 +454,7 @@ pub async fn get_summary_line(state: Shared<'_>, id: String) -> Result<Vec<Span>
 }
 
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
 pub async fn grade_branch_move(
     state: Shared<'_>,
     game_id: String,
@@ -462,9 +463,10 @@ pub async fn grade_branch_move(
     san: String,
     before: PositionEval,
     after: PositionEval,
+    ply: Option<usize>,
 ) -> Result<BranchGrade, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.grade_branch_move(&game_id, fen_before, uci, san, before, after)
+        backend.grade_branch_move(&game_id, fen_before, uci, san, before, after, ply)
     })
     .await
 }

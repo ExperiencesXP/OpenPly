@@ -43,15 +43,16 @@ import { Voice } from '../ui/voice';
 import {
   activeFen,
   canRetry,
-  cloudGradeAt,
   displayedScore,
+  effectivePlyAnalysis,
+  effectivePlyNote,
+  effectivePlyPosition,
   isSpoilerHidden,
   previewAt,
   visiblePreview,
   fenAtPly,
   guideTargets,
   plyAnalysis,
-  plyNote,
   plyPosition,
   repertoireReplies,
   totalPlies,
@@ -84,7 +85,8 @@ import {
   type BuiltInReply,
   type CoachAbout,
 } from '../logic/coachChat';
-import { t as tr } from '../i18n';
+import { t as tr, tn } from '../i18n';
+import { localizeError } from '../i18n/errors';
 import { spansToPlain } from '../ui/format';
 import { coachMayAnswer, coachTarget, currentTalk, plyFrom, reviewCoachView } from './coachContext';
 import type { TrainingStatus } from '../data/puzzleTypes';
@@ -129,14 +131,14 @@ function trainingMessage(status: TrainingStatus, solverMoves: number): string {
   switch (status) {
     case 'added':
       return solverMoves > 1
-        ? `Added to training: a ${solverMoves}-move puzzle in Train`
-        : 'Added to training: find the better move in Train';
+        ? tr('reviewAction.trainingAddedMulti', { count: solverMoves })
+        : tr('reviewAction.trainingAddedOne');
     case 'already_there':
-      return 'Already in your training puzzles';
+      return tr('reviewAction.trainingAlreadyThere');
     case 'not_an_error':
-      return 'Only inaccuracies, mistakes, misses and blunders can be trained';
+      return tr('reviewAction.trainingNotAnError');
     case 'no_solution':
-      return 'No engine line is stored for this position yet';
+      return tr('reviewAction.trainingNoSolution');
   }
 }
 
@@ -289,7 +291,7 @@ export class Controller {
           return;
         }
       }
-      if (isCurrent()) this.toast('Every position has an evaluation');
+      if (isCurrent()) this.toast(tr('reviewAction.everyPositionEvaluated'));
     } finally {
       if (run === this.coverageRun) this.store.set({ checkingCoverage: false });
     }
@@ -302,7 +304,7 @@ export class Controller {
     this.stopAutoplay();
     const variation = this.buildVariation('preview', preview.evaluation.fen, pv, preview.label, [], []);
     if (variation) this.setVariation(variation, false);
-    else this.toast('This continuation is unavailable');
+    else this.toast(tr('reviewAction.continuationUnavailable'));
   }
 
   stepPreviewLine(delta: number): void {
@@ -350,7 +352,7 @@ export class Controller {
         this.store.set({ guess: { ...guess, after: evaluation } });
       }
     } catch (e) {
-      if (this.stopCloudPreview && token === this.loadToken && this.s.ply === ply) this.toast(`Could not analyse the position: ${errorText(e)}`);
+      if (this.stopCloudPreview && token === this.loadToken && this.s.ply === ply) this.toast(tr('reviewAction.couldNotAnalysePosition', { error: errorText(e) }));
     } finally {
       if (this.stopCloudPreview && token === this.loadToken) this.store.set({ searchingPosition: false });
     }
@@ -389,7 +391,7 @@ export class Controller {
       this.store.set({ settings: await this.source.getSettings() });
       if (this.s.settings.voice) void this.voice.refreshModels().then(() => this.voice.warm(this.s.settings.voice_options));
     } catch (e) {
-      this.toast(`Could not read the settings: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotReadSettings', { error: errorText(e) }));
     }
   }
 
@@ -547,7 +549,7 @@ export class Controller {
     const target = resumePlyForReview(bundle.analysis, this.s.reviewProgress);
     this.startReview(null, target);
     if (summary.totalKeyMoments > 0 && summary.nextUnexaminedPly != null) {
-      this.toast(`Resumed at ply ${target} · ${summary.examinedKeyMoments}/${summary.totalKeyMoments} key moments examined`);
+      this.toast(tr('reviewAction.resumedAtPly', { ply: target, examined: summary.examinedKeyMoments, total: summary.totalKeyMoments }));
     }
   }
 
@@ -558,7 +560,7 @@ export class Controller {
     const next = markReviewComplete(reviewProgress, gameId, bundle.analysis);
     this.store.set({ reviewProgress: next });
     writeReviewProgress(next);
-    this.toast('Marked game as reviewed');
+    this.toast(tr('reviewAction.markedReviewed'));
   }
 
   /** Reset persisted review progress for the current game back to unreviewed. */
@@ -567,7 +569,7 @@ export class Controller {
     if (!gameId) return;
     this.store.set({ reviewProgress: null });
     clearReviewProgress(gameId);
-    this.toast('Review progress reset');
+    this.toast(tr('reviewAction.progressReset'));
   }
 
   private noteExaminedPosition(ply: number): void {
@@ -637,7 +639,7 @@ export class Controller {
       if (stops.length === 0) {
         const what = KIND_LABEL[spec.kind].toLowerCase();
         this.store.set({
-          sessionSetup: { ...this.s.sessionSetup, loading: false, error: `No ${what} of yours in ${usable.length} analysed game${usable.length === 1 ? '' : 's'}.` },
+          sessionSetup: { ...this.s.sessionSetup, loading: false, error: tn('reviewAction.noSessionStops', usable.length, { what }) },
         });
         return null;
       }
@@ -682,16 +684,16 @@ export class Controller {
         uci = evaluation.lines[0]?.uci;
       }
       const reply = uci && playUci(pos.fen_after, uci);
-      if (!uci || !reply) throw new Error('No legal reply available');
+      if (!uci || !reply) throw new Error(tr('reviewAction.noLegalReply'));
       await this.source.practiceAddRepertoireReply({
         repertoire_id: d.repertoire_id, fen_before: pos.fen_before, deviation_ply: d.deviation_ply,
         played_uci: d.played_uci, reply_uci: uci,
       });
       if (token !== this.loadToken) return;
-      this.toast(`Added ${reply.move.san} to ${d.repertoire_name}`);
+      this.toast(tr('reviewAction.addedRepertoireReply', { san: reply.move.san, name: d.repertoire_name }));
       await this.refresh();
     } catch (e) {
-      if (token === this.loadToken) this.toast(`Could not add reply: ${errorText(e)}`);
+      if (token === this.loadToken) this.toast(tr('reviewAction.couldNotAddReply', { error: errorText(e) }));
     } finally {
       this.store.set({ savingRepertoireReply: false });
     }
@@ -714,7 +716,7 @@ export class Controller {
       const { [key]: _drop, ...rest } = this.s.training;
       void _drop;
       this.store.set({ training: rest });
-      this.toast(`Could not add to training: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotAddTraining', { error: errorText(e) }));
     }
   }
 
@@ -814,7 +816,7 @@ export class Controller {
       try {
         const result = await grade.call(this.source, input);
         if (!isCurrent()) return;
-        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: think };
+        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
         this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
       } catch {
         // Keep the provisional grade; the first local pass replaces it anyway.
@@ -855,7 +857,7 @@ export class Controller {
       const engine = await this.source.engineStatus();
       if (token !== this.loadToken) return;
       if (!engine.path && engine.candidates.length === 0) {
-        patch({ phase: 'noengine', message: 'OpenPly could not find a chess engine on this computer.' });
+        patch({ phase: 'noengine', message: tr('reviewAction.noEngineFound') });
         return;
       }
       await this.source.requestAnalysis(id);
@@ -903,7 +905,7 @@ export class Controller {
       await this.source.requestAnalysis(id);
       await this.prioritiseOpen(id);
     } catch (e) {
-      if (token === this.loadToken) this.toast(`Could not continue the analysis: ${errorText(e)}`);
+      if (token === this.loadToken) this.toast(tr('reviewAction.couldNotContinueAnalysis', { error: errorText(e) }));
     }
   }
 
@@ -913,9 +915,9 @@ export class Controller {
     if (!id) return;
     try {
       await this.source.requestAnalysis(id);
-      this.toast('Analysis queued');
+      this.toast(tr('reviewAction.analysisQueued'));
     } catch (e) {
-      this.toast(`Could not start the analysis: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotStartAnalysis', { error: errorText(e) }));
     }
   }
 
@@ -925,9 +927,9 @@ export class Controller {
     if (!id) return;
     try {
       const outcome = await this.source.requestAnalysis(id, 'maximum');
-      this.toast(outcome === 'queued' ? `Deepening to depth ${this.maximumDepth()}` : 'Already in the queue');
+      this.toast(outcome === 'queued' ? tr('reviewAction.deepeningToDepth', { depth: this.maximumDepth() }) : tr('reviewAction.alreadyInQueue'));
     } catch (e) {
-      this.toast(`Could not deepen the analysis: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotDeepen', { error: errorText(e) }));
     }
   }
 
@@ -942,14 +944,14 @@ export class Controller {
     try {
       const effect = heldByPause(this.s.analysisQueue, id) ? this.s.settings.queue_prioritise_paused ?? 'run' : null;
       const changed = await this.source.prioritiseAnalysis(id, true);
-      this.toast(!changed ? 'This game is already running'
+      this.toast(!changed ? tr('reviewAction.alreadyRunning')
         : effect === 'run' ? tr('boardView.analysisPending.toastRunNow')
           : effect === 'resume' ? tr('boardView.analysisPending.toastResumed')
             : effect === 'wait' ? tr('boardView.analysisPending.toastFrontPaused')
-              : 'Prioritised to run next');
+              : tr('reviewAction.prioritisedNext'));
       await this.refreshAnalysisQueue();
     } catch (e) {
-      this.toast(`Could not prioritise the analysis: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotPrioritise', { error: errorText(e) }));
     }
   }
 
@@ -959,7 +961,7 @@ export class Controller {
     try {
       await this.source.cancelAnalysis(id);
     } catch (e) {
-      this.toast(`Could not cancel: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotCancel', { error: errorText(e) }));
     }
   }
 
@@ -978,7 +980,7 @@ export class Controller {
           ...cur,
           phase,
           progress: p,
-          message: p.status === 'failed' ? (cur.message ?? 'The engine stopped before the first pass finished. Check the engine in Settings.') : null,
+          message: p.status === 'failed' ? (cur.message ?? tr('reviewAction.engineStoppedFirstPass')) : null,
         },
         analysis: live,
       });
@@ -1037,7 +1039,7 @@ export class Controller {
         }
         this.store.set({ bundle: next, gradeChanges, changed: { plies: changed, stamp: Date.now() } });
       } catch (e) {
-        if (token === this.loadToken) this.toast(`Could not refresh the review: ${errorText(e)}`);
+        if (token === this.loadToken) this.toast(tr('reviewAction.couldNotRefresh', { error: errorText(e) }));
       }
     } while (this.refreshAgain);
     this.refreshing = false;
@@ -1055,7 +1057,7 @@ export class Controller {
     const current = bundle.game.user_color;
     const clearing = current === color;
     const targetSide: OwnerSide = clearing ? 'neither' : color === 'w' ? 'white' : 'black';
-    const sideLabel = color === 'w' ? 'White' : 'Black';
+    const sideLabel = color === 'w' ? tr('summary.white') : tr('summary.black');
     const scope = this.s.settings.game_owner_scope ?? 'archive';
 
     if (scope === 'archive' && typeof this.source.setGameOwnerOverride === 'function') {
@@ -1069,9 +1071,9 @@ export class Controller {
         await this.refresh();
         if (this.s.bundle && this.s.gameId === id) void this.loadPersonal(id, this.s.bundle);
         this.onOwnershipChanged?.();
-        this.toast(clearing ? 'Cleared your side for this game' : `Marked ${sideLabel} as you`);
+        this.toast(clearing ? tr('reviewAction.clearedYourSide') : tr('reviewAction.markedSideAsYou', { side: sideLabel }));
       } catch (e) {
-        this.toast(`Could not update player side: ${errorText(e)}`);
+        this.toast(tr('reviewAction.couldNotUpdateSide', { error: errorText(e) }));
       }
       return;
     }
@@ -1082,7 +1084,7 @@ export class Controller {
     });
     await this.refresh();
     this.toast(
-      clearing ? 'Cleared your side (this review only)' : `Marked ${sideLabel} as you (this review only)`,
+      clearing ? tr('reviewAction.clearedYourSideSession') : tr('reviewAction.markedSideAsYouSession', { side: sideLabel }),
     );
   }
 
@@ -1243,13 +1245,13 @@ export class Controller {
   nextKey(): void {
     const tgt = nextTarget(reviewTargets(this.s), this.navigationPly());
     if (tgt != null) this.goto(tgt);
-    else this.toast(this.s.filter ? 'That was the last one' : 'No more key moves');
+    else this.toast(this.s.filter ? tr('reviewAction.lastFilteredMove') : tr('reviewAction.noMoreKeyMoves'));
   }
 
   prevKey(): void {
     const tgt = prevTarget(reviewTargets(this.s), this.navigationPly());
     if (tgt != null) this.goto(tgt);
-    else this.toast('No earlier key move');
+    else this.toast(tr('reviewAction.noEarlierKeyMove'));
   }
 
   clearFilter(): void {
@@ -1383,29 +1385,29 @@ export class Controller {
   }
 
   show(): void {
-    const pos = plyPosition(this.s);
-    const next = plyPosition(this.s, this.s.ply + 1);
+    const pos = effectivePlyPosition(this.s);
+    const next = effectivePlyPosition(this.s, this.s.ply + 1);
     const line = next?.lines[0];
     if (!pos || !next || !line) {
-      this.toast('No continuation to show');
+      this.toast(tr('reviewAction.noContinuation'));
       return;
     }
     const ucis = line.pv.slice(0, 6);
-    const note: Span[] = [t('Likely continuation: ')];
+    const note: Span[] = [t(tr('reviewAction.likelyContinuation'))];
     line.pv_san.slice(0, 6).forEach((san, i) => {
       note.push({ kind: 'move', san, uci: line.pv[i] ?? '' }, t(' '));
     });
-    const v = this.buildVariation('show', pos.fen_after, ucis, 'Continuation', note, []);
+    const v = this.buildVariation('show', pos.fen_after, ucis, tr('reviewAction.continuation'), note, []);
     this.setVariation(v);
     if (v) this.noteExaminedVariation(this.s.ply, 'show');
   }
 
   best(): void {
-    const p = plyAnalysis(this.s) ?? cloudGradeAt(this.s, this.s.ply)?.analysis ?? null;
-    const pos = plyPosition(this.s);
+    const p = effectivePlyAnalysis(this.s);
+    const pos = effectivePlyPosition(this.s);
     if (!p || !pos || !p.best_uci) return;
     if (p.best_uci === p.uci) {
-      this.toast('You played the best move');
+      this.toast(tr('reviewAction.playedBestMove'));
       return;
     }
     const line = pos.lines[0];
@@ -1413,11 +1415,11 @@ export class Controller {
     const sans = (line?.pv_san ?? []).slice(0, 3);
     const white = line ? toWhitePov(line.score, p.color) : null;
     const note: Span[] = [
-      t('Best was '),
+      t(tr('reviewAction.bestNote')),
       { kind: 'move', san: sans[0] ?? p.best_uci, uci: p.best_uci },
-      ...(white ? [t('. Your score would have been '), { kind: 'eval' as const, text: formatScore(white) }, t('.')] : [t('.')]),
+      ...(white ? [t(tr('reviewAction.bestScoreWouldBe')), { kind: 'eval' as const, text: formatScore(white) }, t('.')] : [t('.')]),
     ];
-    const v = this.buildVariation('best', pos.fen_before, ucis, 'Best move', note, [
+    const v = this.buildVariation('best', pos.fen_before, ucis, tr('reviewAction.bestMove'), note, [
       { from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' },
     ]);
     this.setVariation(v);
@@ -1425,7 +1427,7 @@ export class Controller {
   }
 
   visual(button: VisualButton): void {
-    const pos = plyPosition(this.s);
+    const pos = effectivePlyPosition(this.s);
     if (!pos) return;
     if (this.s.variation?.label === button.label) {
       this.setVariation(null);
@@ -1442,7 +1444,7 @@ export class Controller {
   /** Enter a summary drill without briefly rendering or speaking the solution. */
   practiceMove(ply: number): void {
     const target = { ...this.s, ply };
-    if (!canRetry(target) || !plyPosition(target)) return;
+    if (!canRetry(target) || !effectivePlyPosition(target)) return;
     this.stopAutoplay();
     this.cancelPendingNavigation();
     this.store.set({
@@ -1462,7 +1464,7 @@ export class Controller {
 
   startRetry(): void {
     if (!canRetry(this.s)) {
-      this.toast('Retry is available for inaccuracies, mistakes, misses and blunders');
+      this.toast(tr('reviewAction.retryEligibleOnly'));
       return;
     }
     this.cancelPendingNavigation();
@@ -1479,8 +1481,8 @@ export class Controller {
   /** The user played `uci` (full UCI incl. promotion piece) in the retry drill. */
   retryMove(uci: string): void {
     const r = this.s.retry;
-    const p = r ? plyAnalysis(this.s, r.ply) : null;
-    const pos = r ? plyPosition(this.s, r.ply) : null;
+    const p = r ? effectivePlyAnalysis(this.s, r.ply) : null;
+    const pos = r ? effectivePlyPosition(this.s, r.ply) : null;
     if (!r || !p || !pos) return;
     const verdict = evaluateRetry(uci, p.best_uci, pos.lines);
     if (verdict === 'wrong') {
@@ -1519,9 +1521,9 @@ export class Controller {
     this.clearVariationTimer();
     this.stopAutoplay();
     const fen = this.s.retry && this.s.retry.status !== 'solved'
-      ? (plyPosition(this.s, this.s.retry.ply)?.fen_before ?? fenAtPly(this.s, this.s.ply))
+      ? (effectivePlyPosition(this.s, this.s.retry.ply)?.fen_before ?? fenAtPly(this.s, this.s.ply))
       : fenAtPly(this.s, this.s.ply);
-    const p = plyAnalysis(this.s);
+    const p = effectivePlyAnalysis(this.s);
     const last: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     const evaluation = this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null;
     this.store.set({
@@ -1599,7 +1601,7 @@ export class Controller {
           status: 'analysing',
           analysis: null,
           note: null,
-          message: `Analysing branch at depth ${BRANCH_DEPTH}…`,
+          message: tr('reviewAction.analysingBranch', { depth: BRANCH_DEPTH }),
         });
     const history = [...ex.history, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
     this.store.set({
@@ -1657,7 +1659,7 @@ export class Controller {
     this.branchInFlight = true;
     try {
       const analyse = this.source.analysePosition;
-      if (!analyse) throw new Error('This backend does not provide bounded position analysis (analyse_position).');
+      if (!analyse) throw new Error(tr('reviewAction.noBackendPositionAnalysis'));
       const evaluation = await analyse.call(this.source, job.fen, BRANCH_DEPTH);
       this.branchCache.set(job.fen, evaluation);
       if (job.generation === this.branchGeneration) this.completeBranchAnalysis(job.fen, evaluation);
@@ -1749,7 +1751,7 @@ export class Controller {
     const feedback: BranchFeedback = {
       ...last.feedback,
       status: 'unavailable',
-      message: `Branch analysis is unavailable: ${message}`,
+      message: tr('reviewAction.branchUnavailable', { error: message }),
     };
     this.store.set({
       explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
@@ -1789,10 +1791,24 @@ export class Controller {
       return;
     }
     this.stopAll();
-    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[this.s.ply] ?? null;
-    const compare = buildCompareState(bundle, this.s.ply, preview);
+    const targetPly = this.s.ply >= 1 ? Math.min(this.s.ply, bundle.positions.length) : 1;
+    const effPos = effectivePlyPosition(this.s, targetPly);
+    const effAn = effectivePlyAnalysis(this.s, targetPly);
+    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[targetPly - 1] ?? this.s.cloudPreview[this.s.ply] ?? null;
+    const compareBundle = hasEngineAnalysis(bundle) || (!effPos && !effAn)
+      ? bundle
+      : {
+          ...bundle,
+          analysis: effAn
+            ? { ...bundle.analysis, plies: Object.assign([], bundle.analysis.plies, { [targetPly - 1]: effAn }) }
+            : bundle.analysis,
+          positions: effPos
+            ? Object.assign([], bundle.positions, { [targetPly - 1]: effPos })
+            : bundle.positions,
+        };
+    const compare = buildCompareState(compareBundle, this.s.ply, preview);
     if (!compare) {
-      this.toast('No candidate moves available for this position');
+      this.toast(tr('reviewAction.noCandidates'));
       return;
     }
     this.store.set({ ...this.clearTransient(), screen: 'review', compare });
@@ -1838,10 +1854,10 @@ export class Controller {
       return;
     }
     const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-    const pos = bundle.positions[targetPly - 1];
-    const an = bundle.analysis.plies[targetPly - 1];
+    const pos = effectivePlyPosition(this.s, targetPly);
+    const an = effectivePlyAnalysis(this.s, targetPly);
     if (!pos) {
-      this.toast('No move available to inspect threats');
+      this.toast(tr('reviewAction.noMoveForThreats'));
       return;
     }
     this.stopAll();
@@ -1874,7 +1890,7 @@ export class Controller {
         : fallbackThreatReport(bundle, targetPly);
       if (token !== this.threatToken || this.store.state.threat?.ply !== targetPly) return;
       if (!report) {
-        this.store.set({ threat: { ...initial, loading: false, error: 'Threat analysis is unavailable for this ply.' } });
+        this.store.set({ threat: { ...initial, loading: false, error: tr('reviewAction.threatUnavailable') } });
         return;
       }
       const tab = defaultThreatTab(report);
@@ -1923,7 +1939,7 @@ export class Controller {
     }
     const state = startWhyNot(bundle, this.s.ply);
     if (!state) {
-      this.toast('No move to ask about here');
+      this.toast(tr('reviewAction.noMoveToAskAbout'));
       return;
     }
     this.stopAll();
@@ -1967,7 +1983,7 @@ export class Controller {
       this.store.set({
         whyNot: report
           ? applyExplanation(this.s.whyNot, report)
-          : failWhyNot(this.s.whyNot, 'This move is not among the stored engine lines, and no local engine is available to check it.'),
+          : failWhyNot(this.s.whyNot, tr('reviewAction.whyNotNoEngine')),
       });
     } catch (e) {
       if (stale() || !this.s.whyNot) return;
@@ -2030,7 +2046,7 @@ export class Controller {
     const chat = this.s.coachChat;
     if (!text || chat.busy) return;
     if (!this.source.coachChat || !coachAiConfigured(this.s.settings)) {
-      this.store.set({ coachChat: { ...chat, error: 'Coach AI is off. Configure it in Settings → Coach AI.' } });
+      this.store.set({ coachChat: { ...chat, error: tr('reviewAction.coachAiOff') } });
       return;
     }
     if (!coachMayAnswer(this.s)) return;
@@ -2101,7 +2117,7 @@ export class Controller {
     const startFen = activeFen(this.s);
     const chess = new Chess(startFen);
     if (chess.isGameOver()) {
-      this.toast('This position is already game over');
+      this.toast(tr('reviewAction.gameAlreadyOver'));
       return;
     }
     this.stopAll();
@@ -2145,7 +2161,7 @@ export class Controller {
         busy: session.awaitingOpponent,
         finished: false,
         result: session.result,
-        feedback: session.awaitingOpponent ? 'Waiting for Stockfish…' : 'Play your move against Stockfish.',
+        feedback: session.awaitingOpponent ? tr('reviewAction.waitingStockfish') : tr('reviewAction.playAgainstStockfish'),
         comparison: null,
         inspect: null,
       },
@@ -2179,7 +2195,7 @@ export class Controller {
     } catch (e) {
       if (token !== this.playoutToken || !this.s.playout) return;
       this.store.set({
-        playout: { ...this.s.playout, busy: false, feedback: `Engine reply unavailable: ${errorText(e)}` },
+        playout: { ...this.s.playout, busy: false, feedback: tr('reviewAction.engineReplyUnavailable', { error: errorText(e) }) },
       });
     }
   }
@@ -2203,7 +2219,7 @@ export class Controller {
           hintArrow: null,
           busy: session.awaitingOpponent,
           result: session.result,
-          feedback: session.awaitingOpponent ? 'Stockfish is thinking…' : session.feedback,
+          feedback: session.awaitingOpponent ? tr('reviewAction.stockfishThinking') : session.feedback,
         },
       });
       if (session.isGameOver) {
@@ -2257,7 +2273,7 @@ export class Controller {
         },
       });
     } catch (e) {
-      this.toast(`Hint unavailable: ${errorText(e)}`);
+      this.toast(tr('reviewAction.hintUnavailable', { error: errorText(e) }));
     }
   }
 
@@ -2267,11 +2283,11 @@ export class Controller {
     const bundle = this.s.bundle;
     if (!session || !po || !bundle) return;
     if (session.moves.length === 0) {
-      this.toast('Play at least one move before comparing');
+      this.toast(tr('reviewAction.playAtLeastOneMove'));
       return;
     }
     const token = this.playoutToken;
-    this.store.set({ playout: { ...po, busy: true, feedback: 'Comparing with original game…' } });
+    this.store.set({ playout: { ...po, busy: true, feedback: tr('reviewAction.comparingOriginal') } });
     let miniReview = null;
     try {
       miniReview = await session.finish();
@@ -2296,8 +2312,8 @@ export class Controller {
         comparison,
         inspect: comparison.rows.length > 0 ? { side: 'practice', offset: comparison.rows.length - 1 } : null,
         feedback: miniReview
-          ? 'Play-out complete. Compare your continuation with the original game.'
-          : 'Comparison ready against the original game.',
+          ? tr('reviewAction.playoutComplete')
+          : tr('reviewAction.comparisonReady'),
       },
     });
   }
@@ -2313,13 +2329,13 @@ export class Controller {
     const bundle = this.s.bundle;
     if (!po || !bundle || po.moves.length === 0) return false;
     const branch = createBranchFromUcis(
-      name.trim() || `Play-out from ply ${po.fromPly}`,
+      name.trim() || tr('reviewAction.playoutDefaultName', { ply: po.fromPly }),
       po.startFen,
       po.moves.map((m) => m.uci),
     );
     if (!branch) return false;
     this.attachBranchToBookmark(po.fromPly, branch);
-    this.toast(`Saved "${branch.name}" to saved positions`);
+    this.toast(tr('reviewAction.savedBranchToast', { name: branch.name }));
     return true;
   }
 
@@ -2382,7 +2398,7 @@ export class Controller {
     if (!bundle) return [];
     const items = readReviewBookmarks();
     const gameLabel = `${bundle.game.white.name} – ${bundle.game.black.name}`;
-    const posLabel = ply === 0 ? 'Start position' : `Ply ${ply} · ${bundle.game.moves[ply - 1]?.san ?? ''}`;
+    const posLabel = ply === 0 ? tr('reviewAction.startPosition') : tr('reviewAction.plyLabel', { ply, san: bundle.game.moves[ply - 1]?.san ?? '' });
     const existing = items.find((item) => item.gameId === bundle.game.id && item.ply === ply);
     const nextItem: ReviewBookmark = existing
       ? { ...existing, branches: [...(existing.branches ?? []), branch] }
@@ -2404,7 +2420,7 @@ export class Controller {
   private replayUcisInExplore(fromPly: number, rootFen: string, ucis: readonly string[]): void {
     const rootEval = this.branchCache.get(rootFen)
       ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, rootFen) : null);
-    const p = plyAnalysis(this.s, fromPly);
+    const p = effectivePlyAnalysis(this.s, fromPly);
     const rootLast: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     this.store.set({
       explore: {
@@ -2566,7 +2582,7 @@ export class Controller {
     const parsed = parseCandidateMove(j.draft.fen, trimmed);
     if (!parsed) {
       this.store.set({
-        decisionJournal: { ...j, error: `"${trimmed}" is not a legal move in this position.` },
+        decisionJournal: { ...j, error: tr('reviewAction.illegalCandidateMove', { move: trimmed }) },
       });
       return false;
     }
@@ -2588,7 +2604,7 @@ export class Controller {
       this.store.set({
         decisionJournal: {
           ...j,
-          error: 'Pick your candidate move on the board or type one (e.g. Nf3) before revealing the engine.',
+          error: tr('reviewAction.journalPickCandidate'),
         },
       });
       return;
@@ -2608,10 +2624,10 @@ export class Controller {
     });
     this.toast(
       revealed.matchedBest
-        ? `Matched engine best (${revealed.candidateSan})`
+        ? tr('reviewAction.journalMatchedBest', { san: revealed.candidateSan })
         : revealed.missedDefense
-          ? `Missed defensive resource (${revealed.engineBestSan ?? 'check engine'})`
-          : `Saved to decision journal`,
+          ? tr('reviewAction.journalMissedDefense', { san: revealed.engineBestSan ?? tr('reviewAction.journalMissedDefenseFallback') })
+          : tr('reviewAction.journalSaved'),
     );
   }
 
@@ -2643,7 +2659,7 @@ export class Controller {
     const lookup = this.source.reviewTablebase;
     if (!lookup) {
       this.store.set({
-        tablebase: { open: true, loading: false, fen, report: null, error: 'Tablebase lookup is unavailable.' },
+        tablebase: { open: true, loading: false, fen, report: null, error: tr('reviewAction.tablebaseUnavailable') },
       });
       return;
     }
@@ -2664,7 +2680,7 @@ export class Controller {
       await this.source.practiceSetTablebase(enabled);
       await this.loadTablebaseForActiveFen();
     } catch (e) {
-      this.toast(`Could not update tablebase setting: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotUpdateTablebase', { error: errorText(e) }));
     }
   }
 
@@ -2680,7 +2696,7 @@ export class Controller {
     const lookup = this.source.reviewFindPosition;
     if (!lookup) {
       this.store.set({
-        positionMatches: { open: true, loading: false, fen, result: null, error: 'Position lookup is unavailable.' },
+        positionMatches: { open: true, loading: false, fen, result: null, error: tr('reviewAction.positionLookupUnavailable') },
       });
       return;
     }
@@ -2724,18 +2740,18 @@ export class Controller {
     if (!this.s.bundle) return;
     const fen = activeFen(this.s);
     const isBranch = Boolean(this.s.explore || this.s.compare || this.s.threat || this.s.whyNot || this.s.playout || this.s.variation);
-    let label = this.s.ply === 0 ? 'Start position' : `Ply ${this.s.ply} · ${this.s.bundle.game.moves[this.s.ply - 1]?.san ?? ''}`;
+    let label = this.s.ply === 0 ? tr('reviewAction.startPosition') : tr('reviewAction.plyLabel', { ply: this.s.ply, san: this.s.bundle.game.moves[this.s.ply - 1]?.san ?? '' });
     let lastMove: [string, string] | null = null;
     if (this.s.explore) {
-      label = `Branch from ply ${this.s.explore.from}`;
+      label = tr('reviewAction.branchFromPly', { ply: this.s.explore.from });
       lastMove = this.s.explore.lastMove;
     } else if (this.s.compare) {
       const cand = this.s.compare.candidates.find((c) => c.id === this.s.compare?.activeId);
-      label = cand ? `${cand.label} (ply ${this.s.compare.ply})` : label;
+      label = cand ? tr('reviewAction.candidateLabelPly', { label: cand.label, ply: this.s.compare.ply }) : label;
       const uci = cand && cand.idx > 0 ? cand.ucis[cand.idx - 1] : undefined;
       lastMove = uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : null;
     } else {
-      const p = plyAnalysis(this.s);
+      const p = effectivePlyAnalysis(this.s);
       lastMove = p?.uci && p.uci.length >= 4 ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     }
     this.store.set({
@@ -2843,7 +2859,7 @@ export class Controller {
       }
       this.store.set({ settings: reverted as unknown as ReviewSettings });
       this.lastSettingsError = errorText(e);
-      this.toast(`Could not save the setting: ${errorText(e)}`);
+      this.toast(tr('reviewAction.couldNotSaveSetting', { error: errorText(e) }));
       return false;
     }
   }
@@ -2886,7 +2902,7 @@ export class Controller {
 
   speakCard(): void {
     if (!this.s.settings.voice || this.s.screen !== 'review' || isReplayHidden(this.s)) return;
-    const note = plyNote(this.s);
+    const note = effectivePlyNote(this.s);
     if (!note) return;
     this.voice.speakNote(note, this.s.settings);
   }
@@ -2966,8 +2982,7 @@ export class Controller {
 }
 
 function errorText(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  return typeof e === 'string' ? e : JSON.stringify(e);
+  return localizeError(e);
 }
 
 export { retryEligible };

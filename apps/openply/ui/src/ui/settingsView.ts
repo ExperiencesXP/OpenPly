@@ -11,6 +11,7 @@ import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
 import { escapeHtml, icons } from './icons';
+import { DiagnosticsPanel } from './diagnosticsSettings';
 import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
 import { openConfirmModal, openWarningModal } from './modal';
 import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
@@ -68,6 +69,7 @@ const sections = (): [string, string][] => [
   ['live', tr('settings.duringGames')],
   ['backup', tr('settings.backup')],
   ['updates', tr('settings.updates')],
+  ['diagnostics', tr('diagnostics.title')],
 ];
 
 /** Everything configurable: review, engine, accounts, the Ply Link host, during-game opt-in and updates. */
@@ -83,6 +85,7 @@ export class SettingsView {
   private readonly coachAiSetup: CoachAiSetup;
   private liveError: string | null = null;
   private backup: BackupSectionState = emptyBackupState();
+  private readonly diagnostics: DiagnosticsPanel;
   private update: UpdateSectionState = {
     status: null,
     branches: [],
@@ -112,6 +115,10 @@ export class SettingsView {
     this.coachAiSetup = new CoachAiSetup(deps.source, () => {
       this.keys.delete('coachai');
       this.render();
+    });
+    this.diagnostics = new DiagnosticsPanel(deps.source, (focus) => {
+      this.render();
+      if (focus) host.querySelector<HTMLElement>(`#set-diagnostics ${focus}`)?.focus({ preventScroll: true });
     });
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
@@ -163,6 +170,7 @@ export class SettingsView {
         html: () => updaterSection(st(), this.update),
         after: () => this.scrollUpdateLog(),
       },
+      { id: 'diagnostics', title: tr('diagnostics.title'), el: inner('diagnostics'), key: () => JSON.stringify(this.diagnostics.state), html: () => this.diagnostics.html() },
     ];
     onLocaleChange(() => {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
@@ -358,24 +366,24 @@ export class SettingsView {
       ${e && !this.engineError && health === 'missing' ? `<div class="set-row is-stack"><div class="set-text">
         <span class="set-label">${tr('settings.setUpStockfish')}</span>
         <div data-engine-install="full">${this.deps.installHtml('full')}</div>
-        <span class="set-hint">Manual setup · ${escapeHtml(stockfishSetup(navigator.platform))}</span>
+        <span class="set-hint">${escapeHtml(tr('engineInstall.manualSetup', { hint: stockfishSetup(navigator.platform) }))}</span>
         <span class="set-hint">${tr('settings.pasteTheFullPathBelow')}</span>
       </div></div>` : ''}
       ${e && !this.engineError && health !== 'missing' && versions ? `<div class="set-row is-stack"><div class="set-text">
-        <span class="set-label">Stockfish versions</span>
-        <span class="set-hint">Install any official release in one click, or switch between installed ones.</span>
+        <span class="set-label">${escapeHtml(tr('engineInstall.versions'))}</span>
+        <span class="set-hint">${escapeHtml(tr('engineInstall.versionsHelp'))}</span>
         <div data-engine-install="full">${versions}</div>
       </div></div>` : ''}
       ${candidates}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
-        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label>${this.deps.source.pickEngineFile ? '<button class="chip-btn" type="button" data-action="pickEngine">Browse…</button>' : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
+        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label>${this.deps.source.pickEngineFile ? `<button class="chip-btn" type="button" data-action="pickEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.comparisonEngine')}</span><span class="set-hint">${tr('settings.comparisonEngineHelp')}</span></div>
         <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\Chess\lc0\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label><button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('engine.threads')}</span><span class="set-hint">${tr('settings.moreThreadsAnalyseFasterBut', { defaultThreads, maxThreads })}</span></div>
         <form class="thr" data-form="threads">
           <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="${tr('settings.engineThreads')}" aria-valuetext="${threads} ${threads === 1 ? tr('settings.thread') : tr('settings.threads')}" ${maxThreads === 1 ? 'disabled' : ''} />
           <div class="thr-scale" aria-hidden="true"><span>1</span><span>${maxThreads}</span></div>
-          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? tr('settings.thread') : tr('settings.threads')}${s.engine_threads == null ? ' \u00b7 default' : ''}</span></span>
+          <div class="thr-side"><span class="thr-read"><b data-thr-value>${threads}</b><span>${threads === 1 ? tr('settings.thread') : tr('settings.threads')}${s.engine_threads == null ? ` \u00b7 ${escapeHtml(tr('engineInstall.defaultTag'))}` : ''}</span></span>
             <button class="chip-btn" type="button" data-action="resetThreads" ${s.engine_threads == null ? 'disabled' : ''}>${tr('settings.backTo', { defaultThreads })}</button></div>
         </form></div>
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.searchDepthPerPass')}</span><span class="set-hint">${tr('settings.depthHelp')}</span></div>
@@ -529,6 +537,9 @@ export class SettingsView {
           break;
         case 'cancelRestore':
           void this.cancelRestore();
+          break;
+        case 'diagnostics':
+          void this.diagnostics.run(el.dataset['diag']);
           break;
         case 'restartApp':
           void this.deps.source.restartApp?.();

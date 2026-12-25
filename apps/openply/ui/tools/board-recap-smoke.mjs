@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  browser = await launch();
   const page = await browser.newPage({
     viewport: { width: 1180, height: 780 },
     permissions: ['clipboard-read', 'clipboard-write'],
@@ -147,8 +147,15 @@ try {
   await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
   const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
   // The position is set before the screen has switched from Practice.
-  await page.locator('#anBoard cg-board').waitFor();
-  const box = await page.locator('#anBoard cg-board').boundingBox();
+  // The switch can replace the board, so measure one that stayed in place for two frames.
+  const box = await (await page.waitForFunction(() => {
+    const board = document.querySelector('#anBoard cg-board');
+    const { x, y, width, height } = board?.getBoundingClientRect() ?? {};
+    const last = window.lastBoard;
+    window.lastBoard = { board, x, y, width };
+    return width > 0 && last?.board === board && last.x === x && last.y === y && last.width === width
+      && { x, y, width, height };
+  })).jsonValue();
   const square = (file, rank) =>
     page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);
   await square(3, 2); // Rd2xd5
@@ -227,6 +234,9 @@ try {
   assert.equal(await flag.count(), 0);
   assert.deepEqual(errors, []);
   console.log('Board import, correction controls, local analysis and recap export passed.');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();

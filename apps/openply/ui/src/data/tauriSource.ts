@@ -12,6 +12,8 @@ import type {
   BackupInfo,
   BackupSaved,
   BatchReport,
+  BranchGrade,
+  BranchGradeInput,
   DeepLinkEvent,
   EditablePgn,
   EngineStatus,
@@ -35,7 +37,6 @@ import type {
   WatchedPgnStatus,
   WatchedPgnUpdate,
   Unsubscribe,
-  BranchGradeInput,
   ArchiveExplorer,
   ExplorerDatabase,
   RemoteExplorer,
@@ -80,7 +81,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
-import { withBookExplanations } from './coachGen';
+import { enrichBranchGrade, withBookExplanations } from './coachGen';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -91,7 +92,7 @@ import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PlyAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
+import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -421,15 +422,17 @@ export class TauriSource implements AppSource {
     return call<RemoteExplorer>('opening_explorer', { database, fen, game_id: gameId });
   }
 
-  gradeBranchMove(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }> {
-    return call<{ analysis: PlyAnalysis; note: CoachNote | null }>('grade_branch_move', {
+  async gradeBranchMove(input: BranchGradeInput): Promise<BranchGrade> {
+    const grade = await call<BranchGrade>('grade_branch_move', {
       game_id: input.game.id,
       fen_before: input.fenBefore,
       uci: input.uci,
       san: input.san,
       before: input.before,
       after: input.after,
+      ply: input.ply ?? null,
     });
+    return enrichBranchGrade(grade, input, this.coachAddressing);
   }
 
   puzzleCounts(): Promise<PuzzleCounts> {
@@ -608,6 +611,14 @@ export class TauriSource implements AppSource {
 
   restartApp(): Promise<void> {
     return call<void>('restart_app');
+  }
+
+  diagnosticsText(): Promise<string> {
+    return call<string>('diagnostics_text');
+  }
+
+  openLogFolder(): Promise<void> {
+    return call<void>('open_log_folder');
   }
 
   engineStatus(): Promise<EngineStatus> {

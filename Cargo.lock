@@ -3043,8 +3043,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "windows-native-keyring-store",
+ "windows-version",
  "zbus-secret-service-keyring-store",
  "zip",
  "zstd",
@@ -3148,6 +3148,7 @@ dependencies = [
  "openply-engine",
  "openply-import",
  "openply-insights",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3224,6 +3225,7 @@ dependencies = [
  "shakmaty",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
  "zstd",
 ]
 
