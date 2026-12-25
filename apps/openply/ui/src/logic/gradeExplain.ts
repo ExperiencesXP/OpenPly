@@ -190,18 +190,25 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
   }
 }
 
+export interface ExplainPlyInput {
+  analysis: PlyAnalysis;
+  before: PlyPosition | null;
+  after: PlyPosition | null;
+}
+
 export function explainGrade(
   bundle: ReviewBundle,
   ply: number,
   gradeChange: GradeChange | null,
   analysisLive: AnalysisLive | null,
   settings: Pick<ReviewSettings, 'engine_depths'> & Partial<Pick<ReviewSettings, 'analysis_depth'>>,
+  override?: ExplainPlyInput,
 ): GradeExplanation | null {
   if (ply < 1) return null;
-  const p = bundle.analysis.plies[ply - 1];
+  const p = override?.analysis ?? bundle.analysis.plies[ply - 1];
   if (!p) return null;
-  const pos = bundle.positions[ply - 1] ?? null;
-  const after = bundle.positions[ply] ?? null;
+  const pos = override !== undefined ? override.before : (bundle.positions[ply - 1] ?? null);
+  const after = override !== undefined ? override.after : (bundle.positions[ply] ?? null);
 
   const scoreBeforeWhite = toWhitePov(p.score_before, p.color);
   const scoreAfterWhite = toWhitePov(p.score_after, p.color);
@@ -240,14 +247,14 @@ export function explainGrade(
     analysisDepth: bundle.analysis.depth,
     sourceLabel: src.label,
     sourceDetail: src.detail,
-    cloudNote: isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? tr('boardView.gradeExplain.evaluationDeeperThanTheRestOf', { value: src.label }) : null,
+    cloudNote: bundle.analysis.depth > 0 && isCloud(pos?.source) && positionDepth > bundle.analysis.depth ? tr('boardView.gradeExplain.evaluationDeeperThanTheRestOf', { value: src.label }) : null,
     boundary: p.boundary
       ? {
           lossPct: p.boundary.loss * 100,
           cutoffPct: p.boundary.cutoff * 100,
           below: p.boundary.below,
           above: p.boundary.above,
-          checkedDepth: checked > bundle.analysis.depth ? checked : null,
+          checkedDepth: bundle.analysis.depth > 0 && checked > bundle.analysis.depth ? checked : null,
         }
       : null,
     provisional,

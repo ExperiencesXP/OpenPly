@@ -1,8 +1,10 @@
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { DecisionEntry } from '../logic/decisionJournal';
-import type { EngineComparison } from './appTypes';
+import type { BranchGrade, BranchGradeInput, EngineComparison } from './appTypes';
 import type { ReviewProgress } from '../logic/reviewProgress';
 import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span } from './types';
+
+export type { BranchGrade, BranchGradeInput };
 
 /**
  * Everything the review UI needs from its backend. The FixtureSource below it implements this

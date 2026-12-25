@@ -701,6 +701,240 @@ fn recorded_as_local_only(backend: &Backend, request: &CoachChatRequest) -> Resu
     })
 }
 
+struct CachedGameSources {
+    game: openply_core::Game,
+    stored_evals: Option<openply_core::GameEvals>,
+    retained_evals: Vec<openply_core::PositionEval>,
+    server_evals: Vec<openply_core::PositionEval>,
+    local_only: bool,
+}
+
+impl CachedGameSources {
+    fn find_eval(
+        &self,
+        backend: &Backend,
+        settings: &Settings,
+        ply_hint: Option<usize>,
+        target_fen: &str,
+    ) -> Option<openply_core::PositionEval> {
+        if let Some(found) =
+            crate::review_tools::find_cached_eval(self.stored_evals.as_ref(), ply_hint, target_fen)
+        {
+            return Some(found);
+        }
+        let target = epd4(target_fen);
+        if let Some(found) = self
+            .retained_evals
+            .iter()
+            .rev()
+            .find(|pos| epd4(&pos.fen) == target && !pos.lines.is_empty())
+        {
+            return Some(found.clone());
+        }
+        if let Some(found) = self
+            .server_evals
+            .iter()
+            .find(|pos| epd4(&pos.fen) == target && !pos.lines.is_empty())
+        {
+            return Some(found.clone());
+        }
+        if self.local_only {
+            return None;
+        }
+        let now = crate::now_ms();
+        let width = openply_cloud::SeedPolicy::default().multipv;
+        if settings.cloud_evals_enabled() {
+            let cache = crate::cloud::ArchiveCache::new(backend.archive());
+            if let Some(entry) =
+                openply_cloud::EvalCache::get(&cache, target_fen).filter(|entry| entry.answers(now))
+                && let Some(eval) = entry.seed(target_fen, width, 0)
+                && !eval.lines.is_empty()
+            {
+                return Some(eval);
+            }
+        }
+        if settings.cdb_evals_enabled() {
+            let cache = crate::cloud::ArchiveCache::cdb(backend.archive());
+            if let Some(entry) =
+                openply_cloud::EvalCache::get(&cache, target_fen).filter(|entry| entry.answers(now))
+                && let Some(eval) = entry.seed(target_fen, width, 0)
+                && !eval.lines.is_empty()
+            {
+                return Some(eval);
+            }
+        }
+        None
+    }
+}
+
+fn is_terminal_fen(fen: &str) -> bool {
+    let Ok(parsed) = shakmaty::fen::Fen::from_ascii(fen.trim().as_bytes()) else {
+        return false;
+    };
+    let Ok(position) =
+        shakmaty::FromSetup::from_setup(parsed.into_setup(), shakmaty::CastlingMode::Standard)
+    else {
+        return false;
+    };
+    let position: shakmaty::Chess = position;
+    shakmaty::Position::is_game_over(&position)
+}
+
+fn load_game_and_cached_sources(
+    backend: &Backend,
+    game_id: &str,
+    settings: &Settings,
+) -> Option<CachedGameSources> {
+    let (game, stored_evals, retained_evals, local_only) = {
+        let archive = backend.archive();
+        let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
+        let game = archive
+            .get_game(&openply_core::GameId(game_id.to_string()))
+            .ok()
+            .flatten()?;
+        let stored = archive.get_evals(&game.id, None).ok().flatten();
+        let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
+        let local_only = !matches!(archive.is_local_only(&game), Ok(false));
+        (game, stored, retained, local_only)
+    };
+    let server_evals = if settings.cloud_import_evals_enabled() {
+        openply_import::server_evals::server_evals(
+            &game,
+            openply_import::server_evals::SERVER_ANALYSIS_DEPTH,
+        )
+    } else {
+        Vec::new()
+    };
+    Some(CachedGameSources {
+        game,
+        stored_evals,
+        retained_evals,
+        server_evals,
+        local_only,
+    })
+}
+
+fn attach_unanalysed_game_facts(
+    backend: &Backend,
+    sources: &CachedGameSources,
+    settings: &Settings,
+    fen: &str,
+    ply: Option<usize>,
+    before_fallback: Option<&openply_core::PositionEval>,
+    mut facts: PositionFacts,
+) -> PositionFacts {
+    let game = &sources.game;
+    facts.game_label = Some(game_label(game));
+    let Some(p) = ply.filter(|&p| p >= 1 && p <= game.moves.len()) else {
+        return facts;
+    };
+    let Ok(fens) = openply_engine::analyze::game_positions(game) else {
+        return facts;
+    };
+    let (Some(fen_before), Some(fen_after)) = (fens.get(p - 1), fens.get(p)) else {
+        return facts;
+    };
+    if epd4(fen_before) != epd4(fen) {
+        return facts;
+    }
+    let before_eval = sources
+        .find_eval(backend, settings, Some(p - 1), fen_before)
+        .or_else(|| {
+            before_fallback
+                .filter(|eval| epd4(&eval.fen) == epd4(fen) && !eval.lines.is_empty())
+                .cloned()
+        });
+    let after_eval = sources
+        .find_eval(backend, settings, Some(p), fen_after)
+        .or_else(|| {
+            is_terminal_fen(fen_after).then(|| openply_core::PositionEval {
+                fen: fen_after.clone(),
+                depth: 0,
+                lines: Vec::new(),
+                source: None,
+            })
+        });
+    let (Some(before_eval), Some(after_eval)) = (before_eval, after_eval) else {
+        return facts;
+    };
+
+    let record = &game.moves[p - 1];
+    let clocks: Vec<Option<u64>> = game.moves.iter().map(|m| m.clock_ms).collect();
+    let derived_think = openply_core::timecontrol::think_times(
+        &clocks,
+        game.side_to_move_at_start(),
+        &game.time_control,
+    );
+    let think_ms = record
+        .think_ms
+        .or_else(|| derived_think.get(p - 1).copied().flatten());
+    let ply_number = u16::try_from(p).unwrap_or(u16::MAX);
+
+    let mut eval_game = game.clone();
+    eval_game.initial_fen = fen_before.clone();
+    eval_game.moves = vec![openply_core::MoveRecord {
+        ply: ply_number,
+        san: record.san.clone(),
+        uci: record.uci.clone(),
+        fen_after: after_eval.fen.clone(),
+        clock_ms: record.clock_ms,
+        think_ms,
+    }];
+    eval_game.result = openply_core::GameResult::Unknown;
+    eval_game.termination = None;
+
+    let evals = openply_core::GameEvals {
+        game_id: eval_game.id.clone(),
+        profile: openply_core::EngineProfile {
+            id: "coach-ai-fallback".to_string(),
+            version: "local".to_string(),
+            weights_hash: String::new(),
+            backend: openply_core::Backend::Desktop,
+            threads: 2,
+            hash_mb: 512,
+            skill_limit: None,
+            ep_curve_version: "1".to_string(),
+            protocol_version: 2,
+        },
+        positions: vec![before_eval, after_eval],
+    };
+    let options = openply_analysis::GradeOptions {
+        accuracy_method: settings.accuracy_method,
+        turning_points: settings.turning_point_layer,
+        boundary_margin_ep: settings.boundary_margin_ep(),
+    };
+    let Ok(mut analysis) = openply_analysis::grade_game(
+        &eval_game,
+        &evals,
+        &crate::commands::grade_context(&eval_game),
+        &options,
+        crate::now_ms(),
+    ) else {
+        return facts;
+    };
+    let Some(first_ply) = analysis.plies.first_mut() else {
+        return facts;
+    };
+    first_ply.ply = ply_number;
+    let notes = openply_coach::coach_notes_with_evals(
+        &eval_game,
+        &analysis,
+        Some(&evals),
+        settings.coach_voice(),
+    );
+    facts = facts.with_ply(&analysis.plies[0]);
+    if let Some(note) = notes.first() {
+        let headline = crate::review_tools::spans_text(&note.headline);
+        facts.coach_note = Some(format!(
+            "{}{}. {}",
+            headline,
+            note.class.id(),
+            crate::review_tools::coach_note_text(note)
+        ));
+    }
+    facts
+}
+
 async fn position_facts(
     backend: &Backend,
     request: &CoachChatRequest,
@@ -712,14 +946,32 @@ async fn position_facts(
         .filter(|f| !f.is_empty())
         .ok_or_else(|| AppError::Invalid("a position chat needs a FEN".to_string()))?;
     let game_id = request.game_id.as_deref();
-    let evals = crate::review_tools::cached_game_evals(backend, game_id);
+    let settings = backend.get_settings();
     let hint = request.ply.and_then(|p| p.checked_sub(1));
-    let eval = match crate::review_tools::find_cached_eval(evals.as_ref(), hint, fen) {
+    let cached_sources =
+        game_id.and_then(|id| load_game_and_cached_sources(backend, id, &settings));
+    let cached_eval = if let Some(sources) = &cached_sources {
+        let target_fen = request
+            .ply
+            .and_then(|p| p.checked_sub(1))
+            .and_then(|idx| {
+                openply_engine::analyze::game_positions(&sources.game)
+                    .ok()
+                    .and_then(|fens| fens.get(idx).cloned())
+            })
+            .filter(|f| epd4(f) == epd4(fen));
+        let lookup_fen = target_fen.as_deref().unwrap_or(fen);
+        sources.find_eval(backend, &settings, hint, lookup_fen)
+    } else {
+        let evals = crate::review_tools::cached_game_evals(backend, game_id);
+        crate::review_tools::find_cached_eval(evals.as_ref(), hint, fen)
+    };
+    let eval = match cached_eval {
         Some(found) => Some(found),
         None => backend.analyse_position(fen, CONTEXT_DEPTH).await.ok(),
     };
-    let lines = eval.map(|e| e.lines).unwrap_or_default();
-    let mut facts = PositionFacts::from_engine(fen, &lines)
+    let lines = eval.as_ref().map(|e| e.lines.as_slice()).unwrap_or(&[]);
+    let mut facts = PositionFacts::from_engine(fen, lines)
         .map_err(|error| AppError::Invalid(error.to_string()))?;
     if let Some(exercise) = request.exercise.as_ref() {
         facts = facts.with_exercise(&exercise.solution, exercise.solved);
@@ -728,8 +980,23 @@ async fn position_facts(
     let Some(id) = game_id else {
         return Ok(facts);
     };
-    let Ok(bundle) = backend.get_bundle(id) else {
-        return Ok(facts);
+    let bundle = match backend.get_bundle(id) {
+        Ok(bundle) => bundle,
+        Err(AppError::NotAnalysed(_)) => {
+            if let Some(sources) = cached_sources.as_ref() {
+                return Ok(attach_unanalysed_game_facts(
+                    backend,
+                    sources,
+                    &settings,
+                    fen,
+                    request.ply,
+                    eval.as_ref(),
+                    facts,
+                ));
+            }
+            return Ok(facts);
+        }
+        Err(_) => return Ok(facts),
     };
     let label = game_label(&bundle.game);
     facts.game_label = Some(label.clone());
@@ -2345,5 +2612,153 @@ mod tests {
             std::io::ErrorKind::WouldBlock,
             "nothing connected"
         );
+    }
+
+    #[tokio::test]
+    async fn pre_pass0_position_facts_grades_and_attaches_coach_note_from_cached_evals() {
+        use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
+        use openply_core::archive::mark_pgn_local_only;
+        use openply_engine::analyze::game_positions;
+
+        let dir = tempfile::tempdir().unwrap();
+        let backend = crate::commands::tests::test_backend(dir.path());
+        let game = crate::testing::game();
+        backend
+            .archive()
+            .lock()
+            .unwrap()
+            .upsert_game(&game)
+            .unwrap();
+        let fens = game_positions(&game).unwrap();
+
+        let put_cloud = |fen: &str, uci: &str, cp: i32| {
+            let entry = CachedEntry::hit(
+                CloudEval {
+                    fen: fen.to_string(),
+                    knodes: 10,
+                    depth: 24,
+                    pvs: vec![CloudPv {
+                        moves: uci.to_string(),
+                        cp: Some(cp),
+                        mate: None,
+                    }],
+                    source: None,
+                },
+                crate::now_ms(),
+            );
+            crate::cloud::ArchiveCache::new(backend.archive()).put(fen, &entry);
+        };
+        // Cache ply 2 (fens[2], before 2. g4) and ply 3 (fens[3], before 2...Qh4#).
+        put_cloud(&fens[2], "e2e4", 0);
+        put_cloud(&fens[3], "d8h4", 9000);
+        // Also cache ply 0 (fens[0], before 1. f3) WITHOUT caching fens[1] (non-terminal).
+        put_cloud(&fens[0], "e2e4", 30);
+
+        let (url, server) = mock_endpoint(
+            200,
+            r#"{"message":{"content":"[[g4]] weakens the kingside; [[e4]] kept balance."}}"#
+                .to_string(),
+        )
+        .await;
+        let settings = Settings {
+            cloud_evals: Some(true),
+            coach_ai_rewrite_notes: Some(true),
+            ..ollama_settings(&url)
+        };
+        backend.set_settings(settings.clone(), None).unwrap();
+
+        // Pre-Pass-0: get_bundle returns NotAnalysed, yet RewriteNote gets grounded ply + coach_note!
+        assert!(matches!(
+            backend.get_bundle(game.id.as_str()),
+            Err(AppError::NotAnalysed(_))
+        ));
+        let rewrite_reply = chat(
+            &backend,
+            CoachChatRequest {
+                scope: CoachChatScope::Position,
+                task: CoachTask::RewriteNote,
+                game_id: Some(game.id.0.clone()),
+                ply: Some(3),
+                fen: Some(fens[2].clone()),
+                ..CoachChatRequest::default()
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let _ = server.await.unwrap();
+        let GroundingContext::Position(facts) = &rewrite_reply.context else {
+            panic!("position context expected");
+        };
+        assert!(facts.game_label.is_some());
+        assert!(!facts.engine_lines.is_empty());
+        let grounded_ply = facts.ply.as_ref().expect("ply must be grounded pre-Pass-0");
+        assert_eq!(grounded_ply.ply, 3);
+        assert_eq!(grounded_ply.san, "g4");
+        assert!(facts.coach_note.is_some());
+
+        // When only ply - 1 is cached and ply after-position is non-terminal, do not invent ply/note.
+        let (url2, server2) = mock_endpoint(
+            200,
+            r#"{"message":{"content":"[[e4]] controls the center."}}"#.into(),
+        )
+        .await;
+        backend
+            .set_settings(
+                Settings {
+                    coach_ai_ollama_url: Some(url2),
+                    ..settings
+                },
+                None,
+            )
+            .unwrap();
+        let ask_reply = chat(
+            &backend,
+            CoachChatRequest {
+                scope: CoachChatScope::Position,
+                game_id: Some(game.id.0.clone()),
+                ply: Some(1),
+                fen: Some(fens[0].clone()),
+                question: "How is f3?".into(),
+                ..CoachChatRequest::default()
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let _ = server2.await.unwrap();
+        let GroundingContext::Position(facts1) = &ask_reply.context else {
+            panic!("position context expected");
+        };
+        assert!(!facts1.engine_lines.is_empty());
+        assert!(facts1.ply.is_none());
+        assert!(facts1.coach_note.is_none());
+
+        // Screenshot/local_only game with cached evals must still be refused BEFORE fallback lookup.
+        let mut shot = crate::testing::game();
+        shot.id = openply_core::GameId("shot:1".into());
+        shot.pgn = mark_pgn_local_only(&shot.pgn);
+        backend
+            .archive()
+            .lock()
+            .unwrap()
+            .upsert_game(&shot)
+            .unwrap();
+        let err = chat(
+            &backend,
+            CoachChatRequest {
+                scope: CoachChatScope::Position,
+                game_id: Some(shot.id.0.clone()),
+                ply: Some(3),
+                fen: Some(fens[2].clone()),
+                question: "Why?".into(),
+                model: Some("gemma4:cloud".into()),
+                ..CoachChatRequest::default()
+            },
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("stays on this computer"), "{err}");
     }
 }

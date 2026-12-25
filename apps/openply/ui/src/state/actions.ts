@@ -43,15 +43,16 @@ import { Voice } from '../ui/voice';
 import {
   activeFen,
   canRetry,
-  cloudGradeAt,
   displayedScore,
+  effectivePlyAnalysis,
+  effectivePlyNote,
+  effectivePlyPosition,
   isSpoilerHidden,
   previewAt,
   visiblePreview,
   fenAtPly,
   guideTargets,
   plyAnalysis,
-  plyNote,
   plyPosition,
   repertoireReplies,
   totalPlies,
@@ -815,7 +816,7 @@ export class Controller {
       try {
         const result = await grade.call(this.source, input);
         if (!isCurrent()) return;
-        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: think };
+        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
         this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
       } catch {
         // Keep the provisional grade; the first local pass replaces it anyway.
@@ -1384,8 +1385,8 @@ export class Controller {
   }
 
   show(): void {
-    const pos = plyPosition(this.s);
-    const next = plyPosition(this.s, this.s.ply + 1);
+    const pos = effectivePlyPosition(this.s);
+    const next = effectivePlyPosition(this.s, this.s.ply + 1);
     const line = next?.lines[0];
     if (!pos || !next || !line) {
       this.toast(tr('reviewAction.noContinuation'));
@@ -1402,8 +1403,8 @@ export class Controller {
   }
 
   best(): void {
-    const p = plyAnalysis(this.s) ?? cloudGradeAt(this.s, this.s.ply)?.analysis ?? null;
-    const pos = plyPosition(this.s);
+    const p = effectivePlyAnalysis(this.s);
+    const pos = effectivePlyPosition(this.s);
     if (!p || !pos || !p.best_uci) return;
     if (p.best_uci === p.uci) {
       this.toast(tr('reviewAction.playedBestMove'));
@@ -1426,7 +1427,7 @@ export class Controller {
   }
 
   visual(button: VisualButton): void {
-    const pos = plyPosition(this.s);
+    const pos = effectivePlyPosition(this.s);
     if (!pos) return;
     if (this.s.variation?.label === button.label) {
       this.setVariation(null);
@@ -1443,7 +1444,7 @@ export class Controller {
   /** Enter a summary drill without briefly rendering or speaking the solution. */
   practiceMove(ply: number): void {
     const target = { ...this.s, ply };
-    if (!canRetry(target) || !plyPosition(target)) return;
+    if (!canRetry(target) || !effectivePlyPosition(target)) return;
     this.stopAutoplay();
     this.cancelPendingNavigation();
     this.store.set({
@@ -1480,8 +1481,8 @@ export class Controller {
   /** The user played `uci` (full UCI incl. promotion piece) in the retry drill. */
   retryMove(uci: string): void {
     const r = this.s.retry;
-    const p = r ? plyAnalysis(this.s, r.ply) : null;
-    const pos = r ? plyPosition(this.s, r.ply) : null;
+    const p = r ? effectivePlyAnalysis(this.s, r.ply) : null;
+    const pos = r ? effectivePlyPosition(this.s, r.ply) : null;
     if (!r || !p || !pos) return;
     const verdict = evaluateRetry(uci, p.best_uci, pos.lines);
     if (verdict === 'wrong') {
@@ -1520,9 +1521,9 @@ export class Controller {
     this.clearVariationTimer();
     this.stopAutoplay();
     const fen = this.s.retry && this.s.retry.status !== 'solved'
-      ? (plyPosition(this.s, this.s.retry.ply)?.fen_before ?? fenAtPly(this.s, this.s.ply))
+      ? (effectivePlyPosition(this.s, this.s.retry.ply)?.fen_before ?? fenAtPly(this.s, this.s.ply))
       : fenAtPly(this.s, this.s.ply);
-    const p = plyAnalysis(this.s);
+    const p = effectivePlyAnalysis(this.s);
     const last: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     const evaluation = this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null;
     this.store.set({
@@ -1790,8 +1791,22 @@ export class Controller {
       return;
     }
     this.stopAll();
-    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[this.s.ply] ?? null;
-    const compare = buildCompareState(bundle, this.s.ply, preview);
+    const targetPly = this.s.ply >= 1 ? Math.min(this.s.ply, bundle.positions.length) : 1;
+    const effPos = effectivePlyPosition(this.s, targetPly);
+    const effAn = effectivePlyAnalysis(this.s, targetPly);
+    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[targetPly - 1] ?? this.s.cloudPreview[this.s.ply] ?? null;
+    const compareBundle = hasEngineAnalysis(bundle) || (!effPos && !effAn)
+      ? bundle
+      : {
+          ...bundle,
+          analysis: effAn
+            ? { ...bundle.analysis, plies: Object.assign([], bundle.analysis.plies, { [targetPly - 1]: effAn }) }
+            : bundle.analysis,
+          positions: effPos
+            ? Object.assign([], bundle.positions, { [targetPly - 1]: effPos })
+            : bundle.positions,
+        };
+    const compare = buildCompareState(compareBundle, this.s.ply, preview);
     if (!compare) {
       this.toast(tr('reviewAction.noCandidates'));
       return;
@@ -1839,8 +1854,8 @@ export class Controller {
       return;
     }
     const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-    const pos = bundle.positions[targetPly - 1];
-    const an = bundle.analysis.plies[targetPly - 1];
+    const pos = effectivePlyPosition(this.s, targetPly);
+    const an = effectivePlyAnalysis(this.s, targetPly);
     if (!pos) {
       this.toast(tr('reviewAction.noMoveForThreats'));
       return;
@@ -2405,7 +2420,7 @@ export class Controller {
   private replayUcisInExplore(fromPly: number, rootFen: string, ucis: readonly string[]): void {
     const rootEval = this.branchCache.get(rootFen)
       ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, rootFen) : null);
-    const p = plyAnalysis(this.s, fromPly);
+    const p = effectivePlyAnalysis(this.s, fromPly);
     const rootLast: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     this.store.set({
       explore: {
@@ -2736,7 +2751,7 @@ export class Controller {
       const uci = cand && cand.idx > 0 ? cand.ucis[cand.idx - 1] : undefined;
       lastMove = uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : null;
     } else {
-      const p = plyAnalysis(this.s);
+      const p = effectivePlyAnalysis(this.s);
       lastMove = p?.uci && p.uci.length >= 4 ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
     }
     this.store.set({
@@ -2887,7 +2902,7 @@ export class Controller {
 
   speakCard(): void {
     if (!this.s.settings.voice || this.s.screen !== 'review' || isReplayHidden(this.s)) return;
-    const note = plyNote(this.s);
+    const note = effectivePlyNote(this.s);
     if (!note) return;
     this.voice.speakNote(note, this.s.settings);
   }

@@ -4,9 +4,12 @@ import { PreviewSource } from '../data/previewSource';
 import { readReviewBookmarks } from '../data/reviewBookmarks';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
+import { reviewCoachView } from './coachContext';
 import { LiveModel } from './live';
 import { activeFen, displayedScore, isSpoilerHidden } from './selectors';
 import { initialState, Store } from './store';
+import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
+import { renderCoach } from '../ui/coach';
 import { renderAnnotatedPgn } from '../logic/pgnExport';
 import { classifyTablebaseResponse } from '../logic/tablebase';
 import { createBranchFromUcis, updateNodeNote } from '../logic/variationTree';
@@ -21,6 +24,8 @@ function stubStorage(): void {
   vi.stubGlobal('window', {
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
   });
 }
 
@@ -313,5 +318,99 @@ describe('Review 10 features end-to-end through Controller', () => {
     });
     expect(verified.verified).toBe(true);
     expect(verified.pgn).toContain('Key moment');
+  });
+
+  it('11. Cloud-graded unanalysed moves support expanded coach, Show, Retry, boardModel, and Ask Coach context', async () => {
+    const { source, store, ctl } = await setupController();
+    const analysed = store.state.bundle!;
+    const target = analysed.analysis.plies.find(
+      (p) => (p.class === 'blunder' || p.class === 'mistake') && p.best_uci && p.best_uci !== p.uci,
+    )!;
+    const ply = target.ply;
+    const beforePos = analysed.positions[ply - 1]!;
+    const afterPos = analysed.positions[ply]!;
+    const note = analysed.coach[ply - 1]!;
+
+    const beforeLines = beforePos.lines.length >= 2
+      ? beforePos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 24, nodes: null }))
+      : [
+          { uci: target.best_uci!, score: { kind: 'cp' as const, value: 80 }, pv: [target.best_uci!, afterPos.lines[0]?.uci ?? 'e7e5'], depth: 24, nodes: null },
+          { uci: target.uci, score: { kind: 'cp' as const, value: -200 }, pv: [target.uci], depth: 24, nodes: null },
+        ];
+    const afterLines = afterPos.lines.length > 0 && afterPos.lines[0]!.pv.length > 0
+      ? afterPos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 24, nodes: null }))
+      : [{ uci: 'e7e5', score: { kind: 'cp' as const, value: 200 }, pv: ['e7e5'], depth: 24, nodes: null }];
+
+    const unanalysed = unanalysedBundle(analysed.game);
+    expect(hasEngineAnalysis(unanalysed)).toBe(false);
+
+    store.set({
+      bundle: unanalysed,
+      screen: 'review',
+      ply,
+      deeperOpen: true,
+      gradeExplainOpen: true,
+      settings: { ...store.state.settings, cloud_evals: true, coach_ai_provider: 'ollama' },
+      cloudGrades: {
+        [ply]: {
+          analysis: target,
+          note: {
+            ...note,
+            why: note.why.length ? note.why : [{ kind: 'text', text: 'Allows tactics.' }],
+            deeper: note.deeper.length ? note.deeper : [[{ kind: 'text', text: 'Engine prefers another move.' }]],
+            replies: [
+              { question: 'why', answer: [{ kind: 'text', text: 'Leaves a piece undefended.' }] },
+            ],
+          },
+          confirmed: true,
+        },
+      },
+      cloudPreview: {
+        [ply - 1]: { fen: beforePos.fen_before, depth: 24, lines: beforeLines },
+        [ply]: { fen: afterPos.fen_before, depth: 24, lines: afterLines },
+      },
+    });
+
+    // boardModel renders move-class badge and best-move green arrow.
+    const bm = boardModel(store.state);
+    expect(bm.badge).toEqual({ square: target.uci.slice(2, 4), cls: target.class });
+    expect(bm.shapes.some((sh) => sh.brush === 'green' && sh.orig === target.best_uci!.slice(0, 2) && sh.dest === target.best_uci!.slice(2, 4))).toBe(true);
+
+    // coachContext provides ply-specific starters and built-in replies.
+    const coachView = reviewCoachView(store.state, true);
+    expect(coachView.starters.some((q) => q.includes(target.san))).toBe(true);
+    expect(coachView.builtIn?.replies).toHaveLength(1);
+
+    // renderCoach displays expanded controls + Retry + Show + difficulty + Why this grade?
+    const card = renderCoach(store.state, true, true, true, 'why').html;
+    expect(card).toContain('class="badge-btn"');
+    expect(card).toContain('class="why"');
+    expect(card).toContain('class="coach-study"');
+    expect(card).toContain('class="coach-meta"');
+    expect(card).toContain('class="ge-card"');
+    expect(card).toContain('data-action="toggleShow"');
+    expect(card).toContain('data-action="retry"');
+
+    // Controller.toggleShow() plays the cloud continuation.
+    ctl.toggleShow();
+    expect(store.state.variation?.kind).toBe('show');
+    expect(store.state.variation?.ucis.length).toBeGreaterThan(0);
+    ctl.toggleShow();
+    expect(store.state.variation).toBeNull();
+
+    // Controller.startRetry() enters Retry card and boardModel retry target, then solves it.
+    ctl.startRetry();
+    expect(store.state.retry).toMatchObject({ ply, status: 'try' });
+    const retryCard = renderCoach(store.state).html;
+    expect(retryCard).toContain('Find a better move');
+    const retryBoard = boardModel(store.state);
+    expect(retryBoard.mode).toBe('retry');
+    expect(retryBoard.movableColor).toBe(target.color);
+    expect(retryBoard.dests.get(target.best_uci!.slice(0, 2))).toContain(target.best_uci!.slice(2, 4));
+    ctl.retryMove(target.best_uci!);
+    expect(store.state.retry?.status).toBe('solved');
+    ctl.endRetry();
+    expect(store.state.retry).toBeNull();
+    expect(source).toBeDefined();
   });
 });

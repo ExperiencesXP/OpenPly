@@ -6,7 +6,7 @@ import { gameMoveLabel } from '../logic/guide';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { classLabel } from '../ui/format';
-import { activeFen, canRetry, cloudGradeAt, isSpoilerHidden, plyAnalysis, plyNote, START_FEN, trainingKey } from './selectors';
+import { activeFen, canRetry, displayPlies, effectivePlyAnalysis, effectivePlyNote, effectivePlyPosition, isSpoilerHidden, START_FEN, trainingKey } from './selectors';
 import type { AppState } from './store';
 
 /** What an Ask Coach question in Review is about, and how the answer will name it. */
@@ -58,7 +58,7 @@ function starters(s: AppState, target: CoachTarget): string[] {
   if (target.request.scope === 'game') {
     return [t('coachChat.ask.gameDecided'), t('coachChat.ask.gameLesson'), t('coachChat.ask.gameOpening')];
   }
-  const p = target.about.ply ? plyAnalysis(s, target.about.ply) : null;
+  const p = target.about.ply ? effectivePlyAnalysis(s, target.about.ply) : null;
   if (!p) return [t('coachChat.ask.plan'), t('coachChat.ask.threats'), t('coachChat.ask.candidates')];
   const move = p.san;
   const owner = s.bundle?.game.user_color;
@@ -76,13 +76,13 @@ function errorPlies(s: AppState, message: CoachChatMessage): number[] {
   const named = message.about?.key === 'game'
     ? (message.segments ?? []).flatMap((seg) => (seg.kind === 'move' && seg.check === 'engine' && seg.fen ? [plyFrom(s, seg.fen)] : []))
     : [message.about?.ply ?? null];
-  const plies = named.filter((ply): ply is number => ply != null && retryEligible(plyAnalysis(s, ply)?.class ?? 'book'));
+  const plies = named.filter((ply): ply is number => ply != null && retryEligible(effectivePlyAnalysis(s, ply)?.class ?? 'book'));
   return [...new Set(plies)].slice(0, MAX_GAME_MOVES);
 }
 
 /** The note the coach's card shows for `ply`. */
 function shownNote(s: AppState, ply: number): CoachNote | null {
-  return cloudGradeAt(s, ply)?.note ?? plyNote(s, ply);
+  return effectivePlyNote(s, ply);
 }
 
 /** The coach's answers about the whole game. Games built before it had any have none. */
@@ -93,9 +93,12 @@ export function gameTalk(bundle: ReviewBundle): BuiltInReply[] {
 /** What the built-in coach can answer about the move or game on the screen. */
 function builtIn(s: AppState, target: CoachTarget): CoachChatView['builtIn'] {
   if (!s.bundle || !coachMayAnswer(s)) return undefined;
-  if (target.request.scope === 'game') return { replies: fromSeat(gameTalk(s.bundle), s.bundle), cls: 'best' };
+  const seatBundle = hasEngineAnalysis(s.bundle)
+    ? s.bundle
+    : { game: s.bundle.game, analysis: { plies: displayPlies(s) } };
+  if (target.request.scope === 'game') return { replies: fromSeat(gameTalk(s.bundle), seatBundle), cls: 'best' };
   const note = target.about.ply ? shownNote(s, target.about.ply) : null;
-  return { replies: fromSeat(note?.replies ?? [], s.bundle, target.about.ply ?? undefined), cls: note?.class ?? 'best' };
+  return { replies: fromSeat(note?.replies ?? [], seatBundle, target.about.ply ?? undefined), cls: note?.class ?? 'best' };
 }
 
 /**
@@ -115,9 +118,10 @@ function builtInActions(s: AppState, message: CoachChatMessage): CoachAction[] {
   const here = s.screen === 'summary' ? 0 : s.ply;
   const out: CoachAction[] = [];
   const named = reply.about;
-  const line = named && bundle.positions[named.ply - 1]?.lines.find((l) => l.uci === named.uci);
-  if (named && line && bundle.game.moves[named.ply - 1]?.uci !== named.uci) {
-    out.push({ kind: 'line', fen: bundle.positions[named.ply - 1]!.fen_before, line: line.pv.length ? line.pv : [line.uci], san: named.san });
+  const pos = named ? effectivePlyPosition(s, named.ply) : null;
+  const line = named && pos?.lines.find((l) => l.uci === named.uci);
+  if (named && pos && line && bundle.game.moves[named.ply - 1]?.uci !== named.uci) {
+    out.push({ kind: 'line', fen: pos.fen_before, line: line.pv.length ? line.pv : [line.uci], san: named.san });
   }
   const plies = named ? [named.ply] : [];
   // A talk about the game names its moves: each one that can only mean one moment leads there.
@@ -141,9 +145,11 @@ function actions(s: AppState, message: CoachChatMessage, canTrain: boolean): Coa
   const inCard = s.screen === 'review' && coachTogether(s.settings);
   for (const ply of errorPlies(s, message)) {
     if (inCard && ply === s.ply) continue;
-    const label = gameMoveLabel(s.bundle!, plyAnalysis(s, ply)!);
+    const analysis = effectivePlyAnalysis(s, ply);
+    if (!analysis) continue;
+    const label = gameMoveLabel(s.bundle!, analysis);
     if (canRetry({ ...s, ply })) out.push({ kind: 'retry', ply, label });
-    if (canTrain && !s.training[trainingKey(s.gameId, ply)]) out.push({ kind: 'train', ply, label });
+    if (canTrain && hasEngineAnalysis(s.bundle!) && !s.training[trainingKey(s.gameId, ply)]) out.push({ kind: 'train', ply, label });
   }
   return out;
 }
