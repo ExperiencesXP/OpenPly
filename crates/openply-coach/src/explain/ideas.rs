@@ -76,6 +76,9 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
         {
             list.extend(comparison::loose(ctx));
         }
+        if list.is_empty() {
+            list.extend(board::error(&c, ctx));
+        }
     } else if !ctx.after.is_game_over() {
         list = collect(&c, &ctx.played_motifs, ctx.class == MoveClass::Brilliant);
         if ctx.class == MoveClass::Brilliant {

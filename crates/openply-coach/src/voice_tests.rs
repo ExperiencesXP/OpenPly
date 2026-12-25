@@ -379,9 +379,26 @@ fn every_voice_names_the_same_better_move_and_keeps_the_grade() {
             .map(|n| (n.class, n.better.first().cloned(), n.buttons, n.arrows))
             .collect()
     };
-    let expected = facts(CoachVoice::default());
+    // The idea a personality leads with brings its own orange arrows and its button, which starts
+    // with the move played. What the move allowed and what was better look the same for everyone.
+    let shared = |v: CoachVoice| -> Vec<_> {
+        facts(v)
+            .into_iter()
+            .zip(&analysis.plies)
+            .map(|((class, better, mut buttons, mut arrows), ply)| {
+                buttons.retain(|b| {
+                    b.action != crate::VisualAction::ShowIdea || b.line.first() != Some(&ply.uci)
+                });
+                arrows.retain(|a| a.color != crate::ArrowColor::Orange);
+                (class, better, buttons, arrows)
+            })
+            .collect()
+    };
+    let expected = shared(CoachVoice::default());
     for v in voices() {
-        assert_eq!(facts(v), expected, "{v:?}");
+        assert_eq!(shared(v), expected, "{v:?}");
+        let normal = voice(v.persona, CoachDetail::Normal);
+        assert_eq!(facts(v), facts(normal), "{v:?}");
     }
 }
 
