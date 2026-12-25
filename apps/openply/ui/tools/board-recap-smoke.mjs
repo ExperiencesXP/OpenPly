@@ -147,8 +147,15 @@ try {
   await page.waitForFunction(() => document.querySelector('#anExplorer')?.innerHTML === '');
   const before = await page.evaluate(() => [window.lookedUp.length, window.explored.length]);
   // The position is set before the screen has switched from Practice.
-  await page.locator('#anBoard cg-board').waitFor();
-  const box = await page.locator('#anBoard cg-board').boundingBox();
+  // The switch can replace the board, so measure one that stayed in place for two frames.
+  const box = await (await page.waitForFunction(() => {
+    const board = document.querySelector('#anBoard cg-board');
+    const { x, y, width, height } = board?.getBoundingClientRect() ?? {};
+    const last = window.lastBoard;
+    window.lastBoard = { board, x, y, width };
+    return width > 0 && last?.board === board && last.x === x && last.y === y && last.width === width
+      && { x, y, width, height };
+  })).jsonValue();
   const square = (file, rank) =>
     page.mouse.click(box.x + (file + 0.5) * box.width / 8, box.y + (8.5 - rank) * box.height / 8);
   await square(3, 2); // Rd2xd5
