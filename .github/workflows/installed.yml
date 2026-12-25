@@ -1,5 +1,33 @@
-installed:
-    needs: packages
+name: Installed desktop
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * *"
+  push:
+    branches: [main, test/lane-q-installed-app]
+    tags: ["v*"]
+    paths: &release
+      - ".github/workflows/installed.yml"
+      - ".github/workflows/release.yml"
+      - "tools/release/**"
+      - "tests/desktop/**"
+      - "apps/openply/src-tauri/tauri*.json"
+      - "apps/openply/src-tauri/build.rs"
+      - "Cargo.toml"
+  pull_request:
+    paths: *release
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  OPENPLY_NO_KEYCHAIN: "1"
+  CARGO_BUILD_JOBS: "4"
+
+jobs:
+  installed:
     strategy:
       fail-fast: false
       matrix:
