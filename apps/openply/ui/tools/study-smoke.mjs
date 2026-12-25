@@ -8,6 +8,7 @@ let browser;
 try {
   browser = await launch();
   const page = await browser.newPage();
+  assert.fail('Lane P intentional smoke gate probe');
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(8000);
