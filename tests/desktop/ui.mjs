@@ -30,6 +30,7 @@ async function windows() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222 --disable-gpu',
     },
   });
+  app.unref();
   const url = 'http://127.0.0.1:9222';
   await until('WebView2', () => fetch(url + '/json/version').then(r => r.ok, () => false));
   const browser = await chromium.connectOverCDP(url);
@@ -50,6 +51,7 @@ async function linux() {
     stdio: 'inherit',
     env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_DATA_HOME: join(data, 'xdg') },
   });
+  driver.unref();
   const url = 'http://127.0.0.1:4444';
   async function request(path, body) {
     const response = await fetch(url + path, {
@@ -114,6 +116,7 @@ async function test({ evaluate }) {
       const backup = await control('#unText b', 'text');
       assert.match(backup, /openply-before-upgrade-.*\.sqlite$/);
       await click('[data-notice="ok"]');
+      await until('upgrade notice to close', () => evaluate(() => !document.querySelector('#unTitle')));
     }
     await control('.lib-row a.lr-main');
     assert.equal(await evaluate(() => !!document.querySelector('#unTitle')), false);
