@@ -58,7 +58,7 @@ impl Outcome {
 pub const MIN_PROFILE_GAMES: u32 = 5;
 
 /// One of the archive owner's moves, reduced to what the detectors need.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlyFacts {
     pub ply: u16,
     pub san: String,
@@ -104,7 +104,7 @@ pub enum MotifOutcome {
 }
 
 /// One tactical motif occurrence derived for a game (from `PlyAnalysis::motifs` or board replay).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotifEvent {
     pub motif: String,
     pub outcome: MotifOutcome,
@@ -113,7 +113,7 @@ pub struct MotifEvent {
     pub ep_loss: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalysisFacts {
     /// Accuracy of the owner's side (method chosen by the loader).
     pub accuracy: Option<f64>,
@@ -130,7 +130,7 @@ pub struct AnalysisFacts {
     pub motif_events: Vec<MotifEvent>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct PositionSample {
     pub fen: String,
     pub ply: u16,
@@ -140,7 +140,7 @@ pub(crate) struct PositionSample {
 }
 
 /// Everything the engine knows about one game of the archive owner.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameFacts {
     pub id: String,
     pub started_at: Option<i64>,
@@ -163,7 +163,7 @@ pub struct GameFacts {
 }
 
 /// One principle for the owner in one game.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrincipleFacts {
     pub id: PrincipleId,
     /// Moves checked against the rule (followed it or broke it).
@@ -171,7 +171,7 @@ pub struct PrincipleFacts {
     pub violations: Vec<ViolationFacts>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViolationFacts {
     pub ply: u16,
     pub san: String,
