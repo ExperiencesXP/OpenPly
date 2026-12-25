@@ -19,6 +19,9 @@ pub trait ArchiveReader {
     fn game(&self, id: &GameId) -> Result<Option<Game>>;
     fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>>;
     fn count(&self) -> Result<u64>;
+    fn analysed_game(&self, summary: &GameSummary) -> Result<(Option<Game>, Option<GameAnalysis>)> {
+        Ok((self.game(&summary.id)?, self.analysis(&summary.id)?))
+    }
     /// [`ArchiveReader::list`] with each game's content revision, which lets
     /// [`crate::insights_cached`] reuse facts for games that did not change. A reader without
     /// revisions answers `None` and every game is read afresh.
@@ -49,6 +52,9 @@ impl ArchiveReader for Archive {
     }
     fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>> {
         self.get_analysis(id, None)
+    }
+    fn analysed_game(&self, summary: &GameSummary) -> Result<(Option<Game>, Option<GameAnalysis>)> {
+        self.listed_game_analysis(summary)
     }
     fn count(&self) -> Result<u64> {
         self.count_games(&GameQuery::default())
@@ -308,7 +314,7 @@ pub(crate) fn materialise(
 }
 
 /// Read one game (and its analysis, when it has one) and derive its facts for the owner.
-fn game_facts(
+pub(crate) fn game_facts(
     reader: &dyn ArchiveReader,
     s: &GameSummary,
     color: Color,
@@ -324,20 +330,17 @@ fn game_facts(
     // Termination lives in the full game record; only a loss can be a loss on time. The
     // principles need the played moves, so an analysed game is read in full as well.
     let may_have_flagged = outcome == Some(Outcome::Loss) && !tc.is_correspondence();
-    let full_game = if has_analysis || may_have_flagged {
-        reader.game(&s.id)?
+    let (full_game, mut stored) = if has_analysis {
+        reader.analysed_game(s)?
+    } else if may_have_flagged {
+        (reader.game(&s.id)?, None)
     } else {
-        None
+        (None, None)
     };
     let lost_on_time = may_have_flagged
         && full_game
             .as_ref()
             .is_some_and(|g| is_time_forfeit(g.termination.as_deref()));
-    let mut stored = if has_analysis {
-        reader.analysis(&s.id)?
-    } else {
-        None
-    };
     // An analysis stored before the finer causes existed still says "other"; its lines say why.
     if let (Some(game), Some(analysis)) = (&full_game, &mut stored) {
         refresh_blunder_causes(game, analysis);

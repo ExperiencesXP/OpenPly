@@ -1,84 +1,63 @@
-//! `get_insights`: the bridge between the shell's archive and the `openply-insights` engine.
-//!
-//! The engine reads through [`ArchiveReader`]; here every read takes the archive lock for the
-//! duration of that one read, so a long report over thousands of games never blocks the queue
-//! worker or the review screen for more than a single game at a time.
-//!
-//! Reports are incremental: the backend keeps one [`InsightsCache`] for its archive, so a filter
-//! change re-reads only games whose stored revision changed since their facts were derived, and a
-//! filter over unchanged games reuses its last report.
+//! Insights uses separate read-only connections. No report work holds the queue's archive lock.
 
-use std::sync::{Mutex, MutexGuard};
+use crate::{commands::Backend, error::AppError};
+use openply_core::GameId;
+use openply_insights::{InsightsFilter, InsightsReport};
 
-use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary};
-use openply_core::{AccuracyMethod, Game, GameAnalysis, GameId, Result as CoreResult};
-use openply_insights::{ArchiveReader, InsightsCache, InsightsFilter, InsightsReport};
-
-use crate::error::AppError;
-
-fn lock(archive: &Mutex<Archive>) -> MutexGuard<'_, Archive> {
-    archive.lock().unwrap_or_else(|error| error.into_inner())
-}
-
-/// Locks the shared archive once per read.
-pub struct SharedArchive<'a>(pub &'a Mutex<Archive>);
-
-impl ArchiveReader for SharedArchive<'_> {
-    fn list(&self, query: &GameQuery) -> CoreResult<Vec<GameSummary>> {
-        lock(self.0).list_games(query)
-    }
-    fn game(&self, id: &GameId) -> CoreResult<Option<Game>> {
-        lock(self.0).get_game(id)
-    }
-    fn analysis(&self, id: &GameId) -> CoreResult<Option<GameAnalysis>> {
-        lock(self.0).get_analysis(id, None)
-    }
-    fn count(&self) -> CoreResult<u64> {
-        lock(self.0).count_games(&GameQuery::default())
-    }
-    fn list_with_revisions(
+impl Backend {
+    pub(crate) fn insights_with_progress(
         &self,
-        query: &GameQuery,
-    ) -> CoreResult<Vec<(GameSummary, Option<GameRevision>)>> {
-        lock(self.0).list_with_revisions(query)
+        filter: Option<InsightsFilter>,
+        progress: impl FnMut(usize, usize) + Send,
+    ) -> Result<InsightsReport, AppError> {
+        Ok(self.insights_cache.report(
+            &filter.unwrap_or_default(),
+            self.get_settings().accuracy_method,
+            crate::now_ms(),
+            progress,
+        )?)
     }
-}
 
-/// The report for `filter`, read with the accuracy method the user picked in settings, reusing
-/// what `cache` already derived from unchanged games.
-pub fn get_insights(
-    archive: &Mutex<Archive>,
-    cache: &InsightsCache,
-    filter: &InsightsFilter,
-    method: AccuracyMethod,
-    now_ms: i64,
-) -> Result<InsightsReport, AppError> {
-    Ok(openply_insights::insights_cached(
-        &SharedArchive(archive),
-        filter,
-        method,
-        now_ms,
-        cache,
-    )?)
+    pub(crate) fn delete_with_insights(&self, ids: &[GameId]) -> Result<usize, AppError> {
+        let archive = self.archive();
+        let (deleted, primary) = {
+            let archive = archive.lock().unwrap_or_else(|e| e.into_inner());
+            // Resolve alternate ids while the archive still knows them.
+            let mut primary = Vec::with_capacity(ids.len());
+            for id in ids {
+                if let Some(id) = archive.resolve_id(id.as_str())? {
+                    primary.push(id);
+                }
+            }
+            (archive.delete_games(&primary)?, primary)
+        };
+        if deleted > 0 {
+            self.insights_cache.forget(&primary);
+        }
+        Ok(deleted)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing;
-    use openply_core::{Color, Platform};
+    use openply_core::{AccuracyMethod, Color, Platform, archive::Archive};
+    use openply_insights::FileInsights;
 
     #[test]
     fn an_empty_archive_reports_zero_games() {
-        let archive = Mutex::new(Archive::open_in_memory().unwrap());
-        let report = get_insights(
-            &archive,
-            &InsightsCache::new(),
-            &InsightsFilter::default(),
-            AccuracyMethod::Lichess,
-            1,
-        )
-        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("openply.sqlite");
+        let _archive = Archive::open(&path).unwrap();
+        let report = FileInsights::new(&path)
+            .report(
+                &InsightsFilter::default(),
+                AccuracyMethod::Lichess,
+                1,
+                |_, _| {},
+            )
+            .unwrap();
         assert_eq!(report.games_considered, 0);
         assert_eq!(report.archive_total, 0);
         assert!(report.claims.is_empty());
@@ -87,17 +66,16 @@ mod tests {
 
     #[test]
     fn the_fixture_game_is_counted_as_analysed_and_filters_apply() {
-        let (_dir, archive, game, _analysis) = testing::archive_with_analysis();
-        let archive = Mutex::new(archive);
-        let cache = InsightsCache::new();
-        let all = get_insights(
-            &archive,
-            &cache,
-            &InsightsFilter::default(),
-            AccuracyMethod::Lichess,
-            1,
-        )
-        .unwrap();
+        let (dir, _archive, game, _analysis) = testing::archive_with_analysis();
+        let cache = FileInsights::new(&dir.path().join("openply.sqlite"));
+        let all = cache
+            .report(
+                &InsightsFilter::default(),
+                AccuracyMethod::Lichess,
+                1,
+                |_, _| {},
+            )
+            .unwrap();
         assert_eq!(all.games_considered, 1);
         assert_eq!(all.games_analysed, 1);
         assert_eq!(all.unanalysed_ids.len(), 0);
@@ -105,31 +83,31 @@ mod tests {
         assert_eq!(game.user_color, Some(Color::White));
         assert_eq!(all.summary.losses, 1);
 
-        let black = get_insights(
-            &archive,
-            &cache,
-            &InsightsFilter {
-                color: Some(Color::Black),
-                ..InsightsFilter::default()
-            },
-            AccuracyMethod::Lichess,
-            1,
-        )
-        .unwrap();
+        let black = cache
+            .report(
+                &InsightsFilter {
+                    color: Some(Color::Black),
+                    ..InsightsFilter::default()
+                },
+                AccuracyMethod::Lichess,
+                1,
+                |_, _| {},
+            )
+            .unwrap();
         assert_eq!(black.games_considered, 0);
         assert_eq!(black.archive_total, 1);
 
-        let lichess = get_insights(
-            &archive,
-            &cache,
-            &InsightsFilter {
-                platform: Some(Platform::Lichess),
-                ..InsightsFilter::default()
-            },
-            AccuracyMethod::Lichess,
-            1,
-        )
-        .unwrap();
+        let lichess = cache
+            .report(
+                &InsightsFilter {
+                    platform: Some(Platform::Lichess),
+                    ..InsightsFilter::default()
+                },
+                AccuracyMethod::Lichess,
+                1,
+                |_, _| {},
+            )
+            .unwrap();
         assert_eq!(lichess.games_considered, 0);
     }
 
