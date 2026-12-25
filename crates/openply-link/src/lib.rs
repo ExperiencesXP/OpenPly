@@ -19,6 +19,7 @@
 //! * [`manifest`] — host registration for Firefox and the Chromium family (Chrome, Edge, Brave,
 //!   Chromium): `openply_link`, plus the `openskak_desktop` alias.
 //! * [`host`] — running as the host, from `openply-link` or from the desktop app.
+//! * [`logging`] and [`redact`] — the log files of the app and the host, and what they leave out.
 //! * [`check`] — the connection check behind Settings.
 //! * [`deep_link`] — `openply://` validation and launching.
 //! * [`queue_marker`] — the app's analysis-queue snapshot, read for `game.status`.
@@ -32,9 +33,11 @@ pub mod fake;
 pub mod finished;
 pub mod framing;
 pub mod host;
+pub mod logging;
 pub mod manifest;
 pub mod protocol;
 pub mod queue_marker;
+pub mod redact;
 pub mod server;
 
 pub use protocol::PROTOCOL_VERSION;

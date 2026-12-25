@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoachChatReply, CoachChatRequest } from '../data/appTypes';
 import { PreviewSource } from '../data/previewSource';
 import type { ReviewSettings } from '../data/types';
+import { setLanguage } from '../i18n';
+import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { renderCoach } from '../ui/coach';
 import { Controller } from './actions';
 import { LiveModel } from './live';
@@ -43,13 +45,16 @@ describe('rewritten notes', () => {
     for (const settings of [{}, { coach_ai_rewrite_notes: true }, { coach_ai_provider: 'ollama' as const }]) {
       const { coachChat, at, ply, card } = await setup(settings);
       vi.useFakeTimers();
-      at(ply);
-      const before = card();
-      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 3);
-      expect(coachChat).not.toHaveBeenCalled();
-      expect(card()).toBe(before);
-      expect(before).not.toContain('toggleRichNote');
-      vi.useRealTimers();
+      try {
+        at(ply);
+        const before = card();
+        await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 3);
+        expect(coachChat).not.toHaveBeenCalled();
+        expect(card()).toBe(before);
+        expect(before).not.toContain('toggleRichNote');
+      } finally {
+        vi.useRealTimers();
+      }
     }
   });
 
@@ -116,5 +121,124 @@ describe('rewritten notes', () => {
     await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
     expect(coachChat.mock.calls.filter(([request]) => request.ply === ply)).toHaveLength(1);
     expect(card()).toBe(builtIn);
+  });
+
+  it('triggers on confirmed cloudGrades and partial status, skips unconfirmed cloudGrades, and invalidates on key fields', async () => {
+    const { store, coachChat, rewriter, ply, at, card } = await setup({ ...ON, cloud_evals: true });
+    const fullBundle = store.state.bundle!;
+    const note = fullBundle.coach[ply - 1]!;
+    const analysis = fullBundle.analysis.plies[ply - 1]!;
+    const pos = fullBundle.positions[ply - 1]!;
+
+    // status === 'partial' triggers rewrite.
+    vi.useFakeTimers();
+    store.set({ bundle: { ...fullBundle, analysis: { ...fullBundle.analysis, status: 'partial' } } });
+    at(ply);
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS + 50);
+    expect(coachChat).toHaveBeenCalledTimes(1);
+
+    // Cloud-only (hasEngineAnalysis === false): unconfirmed is skipped, confirmed triggers.
+    coachChat.mockClear();
+    const unanalysed = unanalysedBundle(fullBundle.game);
+    expect(hasEngineAnalysis(unanalysed)).toBe(false);
+    store.set({
+      bundle: unanalysed,
+      richNotes: {},
+      cloudGrades: { [ply]: { analysis, note, confirmed: false } },
+      cloudPreview: {
+        [ply - 1]: {
+          fen: pos.fen_before,
+          depth: 22,
+          lines: pos.lines.map((l) => ({ uci: l.uci, score: l.score, pv: l.pv, depth: 22, nodes: null })),
+        },
+      },
+    });
+    expect(richNoteKey(store.state)).toBeNull();
+    at(ply);
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
+    expect(coachChat).not.toHaveBeenCalled();
+
+    store.set({ cloudGrades: { [ply]: { analysis, note, confirmed: true } } });
+    const baseKey = richNoteKey(store.state);
+    expect(baseKey).not.toBeNull();
+    at(ply);
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS + 50);
+    expect(coachChat).toHaveBeenCalledTimes(1);
+    expect(card()).toContain('Richer words.');
+
+    // Invalidation across persona, provider, model, language, evalDepth, headline, why, better.
+    const keys = new Set<string>([baseKey!]);
+    const checkChange = (patch: Partial<typeof store.state>) => {
+      const k = richNoteKey({ ...store.state, ...patch });
+      expect(k).not.toBeNull();
+      expect(k).not.toBe(baseKey);
+      keys.add(k!);
+    };
+    checkChange({ settings: { ...store.state.settings, coach_persona: 'mentor' } });
+    checkChange({
+      settings: {
+        ...store.state.settings,
+        coach_ai_provider: 'openai',
+        coach_ai_base_url: 'https://api.example.com/v1',
+        coach_ai_model: 'gpt-5-mini',
+      },
+    });
+    checkChange({ settings: { ...store.state.settings, coach_ai_ollama_model: 'other-model' } });
+    checkChange({
+      cloudPreview: {
+        [ply - 1]: { ...store.state.cloudPreview[ply - 1]!, depth: 30 },
+      },
+    });
+    checkChange({
+      cloudGrades: {
+        [ply]: { analysis, confirmed: true, note: { ...note, headline: [{ kind: 'text', text: 'Updated headline' }] } },
+      },
+    });
+    checkChange({
+      cloudGrades: {
+        [ply]: { analysis, confirmed: true, note: { ...note, why: [{ kind: 'text', text: 'Updated why.' }] } },
+      },
+    });
+    checkChange({
+      cloudGrades: {
+        [ply]: { analysis, confirmed: true, note: { ...note, better: [{ kind: 'text', text: 'Updated better.' }] } },
+      },
+    });
+    setLanguage('de');
+    try {
+      const langKey = richNoteKey(store.state);
+      expect(langKey).not.toBeNull();
+      expect(langKey).not.toBe(baseKey);
+      keys.add(langKey!);
+    } finally {
+      setLanguage('en');
+    }
+    expect(keys.size).toBe(9);
+    expect(rewriter).toBeDefined();
+  });
+
+  it('discards late completions when richNoteKey changes while coachChat is in flight', async () => {
+    const { store, coachChat, at, ply } = await setup(ON);
+    vi.useFakeTimers();
+    let resolveLate!: (reply: CoachChatReply) => void;
+    coachChat.mockImplementationOnce(
+      () => new Promise<CoachChatReply>((resolve) => { resolveLate = resolve; }),
+    );
+    const otherPly = store.state.bundle!.coach.findLastIndex((n, i) => i + 1 !== ply && n && n.why.length > 0) + 1;
+    expect(otherPly).toBeGreaterThan(0);
+
+    at(ply);
+    const keyBefore = richNoteKey(store.state)!;
+    await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS + 10);
+    expect(coachChat).toHaveBeenCalledTimes(1);
+
+    // User navigates to another move before the async coachChat resolves.
+    at(otherPly);
+    expect(richNoteKey(store.state)).not.toBe(keyBefore);
+
+    resolveLate(answer('Stale rewrite for earlier move.'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.state.richNotes[keyBefore]).toBeUndefined();
   });
 });

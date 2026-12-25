@@ -12,6 +12,7 @@ import type {
   GameResult,
   MoveClass,
   MoveRecord,
+  Opening,
   Player,
   PlyAnalysis,
   PositionEvaluation,
@@ -32,12 +33,19 @@ import type { ReviewSource } from './source';
 
 export interface BranchGradeInput {
   game: Game;
-  ply: number;
+  ply?: number;
   uci: string;
   san: string;
   fenBefore: string;
   before: PositionEvaluation | null;
   after: PositionEvaluation;
+}
+
+export interface BranchGrade {
+  analysis: PlyAnalysis;
+  note: CoachNote | null;
+  opening?: Opening | null;
+  is_last_book?: boolean;
 }
 
 /**
@@ -554,7 +562,7 @@ export interface AppSource extends ReviewSource {
 
   /** `target` = how deep to go; without it the depth chosen in the settings, never more. */
   /** Grade one branch move with the mainline grading pipeline, when the backend supports it. */
-  gradeBranchMove?(input: BranchGradeInput): Promise<{ analysis: PlyAnalysis; note: CoachNote | null }>;
+  gradeBranchMove?(input: BranchGradeInput): Promise<BranchGrade>;
 
   requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome>;
   /**
@@ -594,6 +602,10 @@ export interface AppSource extends ReviewSource {
   deleteUpgradeCopy?(name: string): Promise<void>;
   /** Desktop only: restart OpenPly (the promise never settles). */
   restartApp?(): Promise<void>;
+  /** Desktop only: the text for a bug report, already without names, games and keys. */
+  diagnosticsText?(): Promise<string>;
+  /** Desktop only: show the log files in the file manager. */
+  openLogFolder?(): Promise<void>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   /** Registers the host for one browser (Firefox when omitted). `extensionId` is a second Chromium extension to allow. */
