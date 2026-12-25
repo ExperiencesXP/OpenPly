@@ -107,12 +107,13 @@ def games(path, schema):
 def analysis(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         rows = db.execute("""
-            SELECT g.white_name, g.black_name, e.depth, e.json, a.json
+            SELECT g.white_name, g.black_name, e.profile_id, e.depth, a.depth, a.status, e.json, a.json
               FROM games g JOIN evals e ON g.id = e.game_id
               JOIN analyses a USING (game_id, profile_id)
-             WHERE e.profile_id = 'stockfish'
         """).fetchall()
-        assert len(rows) == 1 and rows[0][:2] == ("Quinn", "Robin") and rows[0][2] > 0
+        print("Saved analysis", [row[:6] for row in rows])
+        assert len(rows) == 1 and rows[0][:2] == ("Quinn", "Robin")
+        assert rows[0][2].startswith("stockfish") and rows[0][5] == "complete"
         return rows
 
 

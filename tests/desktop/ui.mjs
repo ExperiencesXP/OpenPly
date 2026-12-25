@@ -26,13 +26,26 @@ async function windows() {
     stdio: 'inherit',
     env: {
       ...process.env,
+      TAURI_WEBVIEW_AUTOMATION: 'true',
       WEBVIEW2_USER_DATA_FOLDER: join(data, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222 --disable-gpu',
     },
   });
   app.unref();
   const url = 'http://127.0.0.1:9222';
-  await until('WebView2', () => fetch(url + '/json/version').then(r => r.ok, () => false));
+  await until('WebView2', async () => {
+    if (app.exitCode !== null) throw new Error(`OpenPly exited with ${app.exitCode}`);
+    return fetch(url + '/json/version').then(r => r.ok, () => false);
+  }, 45_000).catch(error => {
+    execFileSync('pwsh', ['-NoProfile', '-Command', `
+      Get-Process -Id ${app.pid} | Format-List MainWindowTitle,Responding
+      Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" |
+        Where-Object { $_.CommandLine -notmatch '--type=' } | Select-Object -ExpandProperty CommandLine
+      Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue
+      exit 0
+    `], { stdio: 'inherit' });
+    throw error;
+  });
   const browser = await chromium.connectOverCDP(url);
   const page = await until('app window', () => browser.contexts()[0]?.pages()[0]);
   return {
