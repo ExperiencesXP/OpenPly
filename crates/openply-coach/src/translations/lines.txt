@@ -10,7 +10,7 @@ de "Das Urteil der Engine: {phrase}."
 
 en "As things stand, {phrase}."
 es "Tal como están las cosas, {phrase}."
-de "Stand jetzt: {phrase:3}."
+de "Stand jetzt: {phrase}."
 
 en "{M} {m:are|is} in check, so that comes first."
 es "{m} {m:estás|está} en jaque, así que eso va primero."

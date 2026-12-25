@@ -2167,7 +2167,7 @@ mod candidate_tests {
     /// The sentences of the panels in this file, read from its source.
     fn panel_templates() -> Vec<&'static str> {
         let source = include_str!("review_tools.rs");
-        let source = source.split("\nmod tests {").next().unwrap();
+        let source = source.split("\n#[cfg(test)]").next().unwrap();
         let mut found = Vec::new();
         for marker in [
             "say(",

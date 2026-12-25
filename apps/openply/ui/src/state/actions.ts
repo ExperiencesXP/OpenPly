@@ -2877,14 +2877,31 @@ export class Controller {
     const { bundle, gameId } = this.s;
     if (!bundle || !gameId) return;
     if (hasEngineAnalysis(bundle)) await this.refresh();
-    else {
-      this.store.set({ cloudGrades: {} });
-      this.cloudSweep = -1;
-      this.maybeGradeCloudOpening();
-    }
+    else await this.regradeCloudOpening(gameId);
     if (this.s.gameId !== gameId) return;
     this.store.set({ coachChat: retoldTalk(this.s) });
     await this.regradeExplored();
+  }
+
+  /** The notes on the opening the cloud covers, again, from the evaluations already here. */
+  private async regradeCloudOpening(id: string): Promise<void> {
+    const grade = this.source.gradeBranchMove?.bind(this.source);
+    const bundle = this.s.bundle;
+    if (!grade || !bundle) return;
+    for (const key of Object.keys(this.s.cloudGrades)) {
+      const ply = Number(key);
+      const known = this.s.cloudGrades[ply];
+      const move = bundle.game.moves[ply - 1];
+      const fenBefore = bundle.positions[ply - 1]?.fen_before;
+      const before = this.s.cloudPreview[ply - 1];
+      const after = this.s.cloudPreview[ply];
+      // One that is still being graded arrives in the new language by itself.
+      if (!known?.confirmed || !move || !fenBefore || !before || !after) continue;
+      const note = await grade({ game: bundle.game, ply, uci: move.uci, san: move.san, fenBefore, before, after })
+        .then((result) => result.note, () => known.note && { ...known.note, why: [], better: [], replies: [], deeper: [], buttons: [] });
+      if (this.s.gameId !== id || this.s.cloudGrades[ply] !== known) return;
+      this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { ...known, note } } });
+    }
   }
 
   /** Read the notes on the explored moves again. Their positions have been searched already. */

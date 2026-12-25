@@ -283,3 +283,165 @@ fn every_language_says_the_same_things() {
             .join("\n")
     );
 }
+
+/// The tokens of a translation, also those inside the options of another, without what they ask.
+fn names(translation: &str) -> BTreeSet<&str> {
+    let after = translation.split('{').skip(1);
+    after
+        .map(|rest| &rest[..rest.find([':', '}']).unwrap_or(rest.len())])
+        .collect()
+}
+
+/// The players of a sentence. A translation may name them in another way than the English does.
+fn is_player(token: &str) -> bool {
+    matches!(
+        token,
+        "m" | "o" | "mp" | "op" | "M" | "O" | "Mp" | "Op" | "m_yours"
+    )
+}
+
+#[test]
+fn every_translation_has_the_values_of_its_english_sentence() {
+    let mut wrong = Vec::new();
+    for (english, entry) in lang::catalogue() {
+        let values: BTreeSet<&str> = names(english)
+            .into_iter()
+            .filter(|token| !is_player(token))
+            .collect();
+        for (language, words) in [("es", entry.es), ("de", entry.de)] {
+            if words.trim().is_empty() {
+                wrong.push(format!("{language} is missing: {english}"));
+            }
+            for form in words.split(" ~ ") {
+                let ours: BTreeSet<&str> = names(form)
+                    .into_iter()
+                    .filter(|token| !is_player(token))
+                    .collect();
+                if ours != values {
+                    wrong.push(format!("{language} {ours:?} for {english}\n   {form}"));
+                }
+                if form.matches('{').count() != form.matches('}').count() {
+                    wrong.push(format!("{language} braces do not match: {form}"));
+                }
+            }
+            for (open, close) in [('¡', '!'), ('¿', '?')] {
+                if language == "es" && words.matches(open).count() != words.matches(close).count() {
+                    wrong.push(format!("es opens and closes {close} differently: {words}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Sentences in the source that no reader sees, or that the interface words itself.
+const UNSPOKEN: &[&str] = &[
+    "a value is missing for: {template}",
+    "no value for {token}",
+    "not translated: {template}",
+    // The descriptions of the personalities come from the interface (`coachVoice.*`).
+    "Measured and factual. ",
+    "Patient and encouraging. ",
+    "Lively and direct. ",
+    "Calm and positional. ",
+    "Practical and dry. ",
+];
+
+/// The string literals of `source`, with their line breaks joined as the compiler does.
+fn literals(source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in source
+        .replace("\\\n", "\u{0}")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+    {
+        let mut inside: Option<String> = None;
+        let mut chars = line.chars().peekable();
+        while let Some(ch) = chars.next() {
+            match (&mut inside, ch) {
+                (None, '"') => inside = Some(String::new()),
+                (Some(_), '"') => found.extend(inside.take()),
+                (Some(text), '\\') => text.extend(chars.next()),
+                (Some(_), '\u{0}') => while chars.next_if(|ch| ch.is_whitespace()).is_some() {},
+                (Some(text), ch) => text.push(ch),
+                (None, _) => {}
+            }
+        }
+    }
+    found
+}
+
+fn sources(folder: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // The facts for a language model stay English, and tests are not prose.
+        if name.starts_with("grounding") || name.contains("test") || name == "corpus.rs" {
+            continue;
+        }
+        if path.is_dir() {
+            sources(&path, out);
+        } else if name.ends_with(".rs") && name != "lang.rs" && name != "prose.rs" {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_sentence_in_the_source_is_translated() {
+    let mut files = Vec::new();
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+    sources(std::path::Path::new(root), &mut files);
+    let mut missing = Vec::new();
+    let mut translated = 0;
+    for path in files {
+        let source = std::fs::read_to_string(&path).unwrap().replace('\r', "");
+        let source = source.replace("#[cfg(test)]\npub(crate) mod ", "#[cfg(test)]\nmod ");
+        let spoken = source
+            .split("#[cfg(test)]\nmod ")
+            .next()
+            .unwrap_or_default();
+        for text in literals(spoken) {
+            let sentence = text.contains(' ')
+                && (text.contains('{') || text.trim_end().ends_with(['.', '!', '?']));
+            if !sentence || UNSPOKEN.iter().any(|known| text.starts_with(known)) {
+                continue;
+            }
+            if lang::is_translated(&text) {
+                translated += 1;
+            } else {
+                missing.push(format!("{}: {text}", path.display()));
+            }
+        }
+    }
+    assert!(translated > 3000, "only {translated} found");
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+#[test]
+fn every_language_is_as_varied_as_the_english() {
+    let found = corpus::each(|index, case| {
+        let mut said: [BTreeSet<String>; 3] = Default::default();
+        for voice in corpus::voices(index) {
+            for (language, said) in CoachLanguage::ALL.into_iter().zip(&mut said) {
+                let voice = CoachVoice { language, ..voice };
+                said.extend(everything(case, voice).iter().map(Said::text));
+            }
+        }
+        said
+    });
+    let mut all: [BTreeSet<String>; 3] = Default::default();
+    for said in found {
+        for (all, said) in all.iter_mut().zip(said) {
+            all.extend(said);
+        }
+    }
+    let [english, spanish, german] = all.map(|said| said.len());
+    // Two English wordings may fall together in another language, but only now and then.
+    for (name, count) in [("Spanish", spanish), ("German", german)] {
+        assert!(
+            count * 100 >= english * 98,
+            "{name} has {count} paragraphs for {english} English ones"
+        );
+    }
+}
