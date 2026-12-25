@@ -1,7 +1,7 @@
 // Run after npm run build. Optionally pass a second build directory to measure it first.
 // Timings include synchronous layout. Only behaviour determines whether the check passes.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 function report(name, samples) {
@@ -101,9 +101,10 @@ async function library(page, url) {
   assert.equal(await page.locator('.lr-main').evaluateAll(nodes => nodes.filter(n => n.tabIndex === 0).length), 1);
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-console.log(`Chromium ${browser.version()}`);
+let browser;
 try {
+  browser = await launch();
+  console.log(`Chromium ${browser.version()}`);
   for (const outDir of [...process.argv.slice(2), 'dist']) {
     console.log(outDir);
     const server = await preview({ build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
@@ -120,6 +121,9 @@ try {
       await server.close();
     }
   }
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
-  await browser.close();
+  await browser?.close();
 }

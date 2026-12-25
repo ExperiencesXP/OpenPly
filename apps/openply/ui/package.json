@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "smoke": "node tools/study-smoke.mjs && node tools/board-recap-smoke.mjs && node tools/board-alignment-smoke.mjs && node tools/coach-smoke.mjs && node tools/guide-smoke.mjs && node tools/puzzles-smoke.mjs && node tools/responsiveness-smoke.mjs",
     "a11y": "node tools/a11y-audit.mjs"
   },
   "dependencies": {

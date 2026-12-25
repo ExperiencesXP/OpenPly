@@ -8,7 +8,7 @@
 // animation or while a window settles its size or display scale), the case that used to leave
 // pieces a few pixels off towards the far corner.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { createServer } from 'vite';
 
 const TOLERANCE = 0.05; // CSS px
@@ -19,7 +19,7 @@ const base = `${server.resolvedUrls.local[0]}?games=3`;
 let browser;
 const failures = [];
 try {
-  browser = await chromium.launch();
+  browser = await launch();
 
   const stubWoodpecker = () => {
     const puzzle = { id: 'wp1', fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4', moves: ['f3g5', 'd7d5', 'e4d5', 'c6a5'], convention: 'opponent-first', rating: 1500, rating_deviation: 80, popularity: 90, plays: 100, themes: ['fork'], game_url: null, opening_tags: [], source: 'lichess', origin: null, accepted_moves: [], daily_date: null };
@@ -102,6 +102,7 @@ try {
           if (r.centre > 0.6) failures.push(`${label}: board is ${r.centre.toFixed(2)}px off centre in its frame`);
           if (r.overlay > 0.05) failures.push(`${label}: overlay is ${r.overlay.toFixed(2)}px off the board`);
         }
+        assert.deepEqual(failures, [], `\n${failures.join('\n')}`);
         console.log(`${name.padEnd(13)} @${scale}x ${scaled ? 'scaled ' : 'normal '} ${results.map((r) => `grid ${r.worst.toFixed(3)}px, centre ${r.centre.toFixed(2)}px, ${r.pieces} pieces`).join(' | ')}`);
       };
 
@@ -130,8 +131,10 @@ try {
       await context.close();
     }
   }
-  assert.deepEqual(failures, [], `\n${failures.join('\n')}`);
   console.log('Board alignment smoke passed');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();
