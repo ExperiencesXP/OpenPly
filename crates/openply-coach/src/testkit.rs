@@ -370,6 +370,15 @@ pub(crate) fn plain(spans: &[Span]) -> String {
         .collect::<String>()
 }
 
+/// Whether `text` states every one of `facts`. A fact is a square, a piece or a word such as
+/// "passed"; `|` separates the ways a wording can put it, so a test pins what a note says and not
+/// how it says it.
+pub(crate) fn says(text: &str, facts: &[&str]) -> bool {
+    facts
+        .iter()
+        .all(|fact| fact.split('|').any(|way| text.contains(way)))
+}
+
 /// Every answer of a conversation with its depth, parents first.
 pub(crate) fn walk<'a>(replies: &'a [CoachReply], visit: &mut impl FnMut(&'a CoachReply, usize)) {
     fn step<'a>(

@@ -64,7 +64,8 @@ fn shapes_pawns(c: &PositionChange<'_>) -> bool {
     let gain = capture_gain(c.before, c.played);
     match forced_pawn_recapture(c) {
         Some(forced) => {
-            !forced_recapture_clauses(&forced, !forced.must_recapture, c.perspective).is_empty()
+            !forced_recapture_clauses(&forced, !forced.must_recapture, c.perspective, c.turn)
+                .is_empty()
         }
         None => !direct_capture_clauses(c, gain).is_empty(),
     }

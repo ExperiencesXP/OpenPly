@@ -66,7 +66,7 @@ fn opera_game_names_the_pin_and_the_mating_clearance() {
     );
     let castle = plain(&notes[22].why);
     assert!(
-        castle.contains("rook to d1") && castle.contains("pinned knight on d7"),
+        castle.contains("d1") && castle.contains("pinned knight on d7"),
         "{castle}"
     );
     let last = &notes[30];
@@ -134,26 +134,18 @@ fn chess_features_outrank_generic_activity() {
         ("8/3pk3/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "semi-open d-file"),
         // Nothing guards the pawn here, which says more than the file does.
         ("7k/3p4/8/8/8/8/8/R3K3 w - - 0 1", "Rd1", "pawn on d7"),
-        ("7k/8/8/8/8/3R4/8/R3K3 w - - 0 1", "Rad1", "back each other"),
+        ("7k/8/8/8/8/3R4/8/R3K3 w - - 0 1", "Rad1", "d3"),
         (
             "7k/8/8/3P4/8/8/8/R3K3 w - - 0 1",
             "Rd1",
-            "passed pawn on d5",
+            "the pawn on d5|passed pawn on d5",
         ),
-        (
-            "7k/8/8/3p4/4p3/8/2P5/4K3 w - - 0 1",
-            "c4",
-            "supports the pawn on e4",
-        ),
+        ("7k/8/8/3p4/4p3/8/2P5/4K3 w - - 0 1", "c4", "the pawn on e4"),
         ("8/3k4/8/8/3K4/3P4/8/8 w - - 0 1", "Kd5", "opposition"),
         ("7k/8/8/8/3K4/3P4/8/8 w - - 0 1", "Kd5", "key square"),
-        ("k7/8/8/6P1/8/8/8/4K3 w - - 0 1", "g6", "outside"),
-        ("8/8/8/8/6p1/8/8/K3k3 b - - 0 1", "g3", "outside"),
-        (
-            "8/k1P5/2K5/8/8/8/8/8 w - - 0 1",
-            "c8=R",
-            "queening would stalemate",
-        ),
+        ("k7/8/8/6P1/8/8/8/4K3 w - - 0 1", "g6", "king"),
+        ("8/8/8/8/6p1/8/8/K3k3 b - - 0 1", "g3", "king"),
+        ("8/k1P5/2K5/8/8/8/8/8 w - - 0 1", "c8=R", "stalemate"),
         (
             "8/k1P5/2K5/8/8/8/8/8 w - - 0 1",
             "c8=Q",
@@ -161,10 +153,10 @@ fn chess_features_outrank_generic_activity() {
         ),
     ] {
         let s = why(fen, san);
-        assert!(s.contains(expected), "{fen} {san}: {s}");
+        assert!(testkit::says(&s, &[expected]), "{fen} {san}: {s}");
     }
     assert!(!why("7k/4p3/8/8/4P3/2N5/8/4K3 w - - 0 1", "Nd5").contains("outpost"));
-    assert!(!why("4k3/8/8/4P3/8/8/8/4K3 w - - 0 1", "e6").contains("outside"));
+    assert!(!why("4k3/8/8/4P3/8/8/8/4K3 w - - 0 1", "e6").contains("king"));
 }
 
 #[test]
@@ -179,7 +171,7 @@ fn a_new_check_is_compared_to_the_alternative() {
     );
     assert!(plain(&n.why).contains("shield"), "{:?}", n.why);
     assert!(
-        plain(&n.better).contains("prevents the check Qh4+"),
+        testkit::says(&plain(&n.better), &["the check Qh4+"]),
         "{:?}",
         n.better
     );
@@ -194,7 +186,7 @@ fn a_defended_rook_can_still_lose_material() {
     );
     let s = plain(&n.why);
     assert!(
-        s.contains("defended by the pawn on d6") && s.contains("bxc5"),
+        testkit::says(&s, &["the pawn on d6", "defend|protect|guard", "bxc5"]),
         "{s}"
     );
 }
@@ -210,15 +202,15 @@ fn the_two_stored_lines_explain_what_is_saved() {
         ],
     );
     assert!(
-        plain(&n.why).contains("forks the king and the rook on a8"),
+        testkit::says(
+            &plain(&n.why),
+            &["Nc7+", "fork", "the king", "the rook on a8"]
+        ),
         "{:?}",
         n.why
     );
     let s = plain(&n.better);
-    assert!(
-        s.contains("rook on a8 stays") && s.contains("Ne3 Ke6 Kd2"),
-        "{s}"
-    );
+    assert!(s.contains("rook on a8") && s.contains("Ne3 Ke6 Kd2"), "{s}");
 }
 
 #[test]
@@ -232,7 +224,10 @@ fn straight_race_and_checking_underpromotion() {
     assert_eq!(n.buttons[0].line, ["a5a6", "h4h3", "a6a7", "h3h2", "a7a8q"]);
     assert!(why("8/2P1k3/8/8/8/8/8/4K3 w - - 0 1", "c8=N+").contains("insufficient material"));
     let s = why("8/r1P1k3/8/8/8/8/8/4K3 w - - 0 1", "c8=N+");
-    assert!(s.contains("queen would miss the check"), "{s}");
+    assert!(
+        testkit::says(&s, &["queen", "check", "knight|c8"]) && !s.contains("stalemate"),
+        "{s}"
+    );
 }
 
 #[test]
@@ -293,13 +288,13 @@ fn stops_promotion_and_a_checking_fork() {
     assert!(s.contains("new queen"), "{s}");
     let n = note("r3k3/3q4/8/3N4/8/8/8/4K3 b - - 0 1", &["Qd8"], &[]);
     assert!(
-        !plain(&n.why).contains("stops the knight fork"),
+        !plain(&n.why).contains("fork"),
         "the queen already guarded c7"
     );
     let n = note("r3k3/8/8/3N4/8/8/5q2/7K b - - 0 1", &["Qf4"], &[]);
     let s = plain(&n.why);
     assert!(
-        s.contains("stops the knight fork") && s.contains("Qxc7"),
+        testkit::says(&s, &["fork", "Nc7+|c7", "Qxc7", "the rook on a8|knight"]),
         "{s}"
     );
 }

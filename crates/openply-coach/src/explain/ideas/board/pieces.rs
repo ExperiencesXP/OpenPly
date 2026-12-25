@@ -550,7 +550,7 @@ fn king_pressure(c: &PositionChange<'_>) -> Option<Candidate> {
             "from {0} the {a} eyes {b}{1}, right next to the king on {2}.",
             "the {a} on {0} now points at {b}{1}, beside the king on {2}.",
             "the {a} on {0} bears on {b}{1}, one step from the king on {2}.",
-            "on {0} the {a} looks towards the king on {2} and covers {b}{1}.",
+            "on {0} the {a} looks towards the king on {2} and has {b}{1} in its reach.",
         ],
         &[c.to, target, king],
         &[piece_name(c.moved.role), what],

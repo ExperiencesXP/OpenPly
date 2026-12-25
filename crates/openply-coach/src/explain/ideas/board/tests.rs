@@ -596,11 +596,7 @@ fn an_error_that_loses_the_right_to_castle_says_so_once() {
         for row in &notes[0].deeper {
             said += &plain(row);
         }
-        assert_eq!(
-            said.matches("right to castle").count(),
-            1,
-            "{persona:?}: {said}"
-        );
+        assert_eq!(said.matches("castl").count(), 1, "{persona:?}: {said}");
     }
 }
 

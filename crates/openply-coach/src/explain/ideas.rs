@@ -218,7 +218,11 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
         capture_row(c),
     );
     add("fianchetto", 46, fianchetto_idea(c));
-    add("structure", 42, pawn_structure(c.after.board(), c.to));
+    add(
+        "structure",
+        42,
+        pawn_structure(c.after.board(), c.to, c.turn),
+    );
     add("development", 30, development_idea(c));
     add("centre", 25, center_pawn_idea(c));
     list
