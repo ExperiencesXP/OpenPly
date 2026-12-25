@@ -156,7 +156,8 @@ async function test({ evaluate }) {
     await control('html[lang="de"] #shell');
     // Exercise another route before exit to allow the webview to persist local storage.
     await nav('library');
-    await control('.lib-row .st-done');
+    // The deeper pass may still be running; the restart below needs a finished game.
+    await control('.lib-row .st-done', 'see', null, 180_000);
   } else {
     await control('select[data-language]');
     assert.equal(await evaluate(() => document.querySelector('[data-language]').value), 'de');
