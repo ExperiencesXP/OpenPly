@@ -56,6 +56,7 @@ try {
   await browser.open('https://lichess.org/finish01');
   await expect('before Install', 'OpenPly is not connected');
 
+  if (browserName === 'chromium') assert.fail('Lane P intentional extension gate probe');
   assert.equal(host('--install').status, 0);
   if (process.env.OPENPLY_HOST) {
     // Let another program act as the host, such as the desktop app itself.
