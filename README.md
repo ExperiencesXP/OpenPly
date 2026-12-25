@@ -43,7 +43,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 | --- | --- | --- |
 | ![Insights overview with score summary, top priority, strength, and focus cards](docs/images/insights.png) | ![Library view in the dark theme showing imported games and analysis depths](docs/images/library-dark.png) | ![Library view in the light theme showing imported games and analysis depths](docs/images/library-light.png) |
 
-<sub>Screenshots come from the browser preview (<code>npm --prefix apps/openply/ui run dev</code>), which uses synthetic players and games. Local captures stay out of git (<code>apps/openply/ui/screenshots/</code> and <code>*.capture.png</code> are ignored).</sub>
+<sub>Screenshots come from the browser preview (<code>npm --prefix apps/openply/ui run dev</code>), which uses sample data: invented players and results around three real public Lichess games. Local captures stay out of git (<code>apps/openply/ui/screenshots/</code> and <code>*.capture.png</code> are ignored).</sub>
 
 ## Features
 

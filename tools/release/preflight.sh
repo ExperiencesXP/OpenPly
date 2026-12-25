@@ -185,11 +185,11 @@ print(
 )
 PY
 
-# 4: Release asset & checksum manifest script tests.
+# 5: Release asset & checksum manifest script tests.
 bash tools/release/test-release-assets.sh
 pass "tools/release/test-release-assets.sh passed"
 
-# 5: Clean git working tree check.
+# 6: Clean git working tree check.
 if [[ "$ALLOW_DIRTY" -eq 0 ]]; then
   status="$(git status --porcelain)"
   if [[ -n "$status" ]]; then

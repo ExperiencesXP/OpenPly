@@ -206,14 +206,15 @@ The engine starts on the first job, with `Threads = available_parallelism - 1` (
 
 ## Commands
 
-The shell exposes 145 `#[tauri::command]` handlers in `src/ipc.rs` (the authoritative list), grouped
-by area:
+The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
 
 - **Library, import & sync:** `list_games`, `count_games`, `get_game`, `get_analysis`,
   `set_favourite`, `set_game_owner_override`, `get_editable_pgn`, `save_game_pgn`, `import_pgn`,
   `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `list_accounts`,
   `add_account`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
-  `export_annotated_pgn`
+  `export_annotated_pgn`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
+  `delete_library_games`, `list_library_collections`, `save_library_collection`
+- **Start and quit (`src/start.rs`):** `start_status`, `start_choose`, `quit_app`
 - **Review, bookmarks, journal & studies:** `get_bundle`, `get_coach_notes`, `get_summary_line`,
   `grade_branch_move`, `get_grading_status`, `regrade_stale_games`, `dismiss_grading_notice`,
   `review_cloud_eval`, `cloud_eval_fen`, `review_threat`, `review_tablebase`, `review_find_position`,
@@ -225,7 +226,7 @@ by area:
 - **Engine, analysis queue & live analysis:** `request_analysis`, `prioritise_analysis`,
   `request_analysis_batch`, `cancel_analysis`, `cancel_all_analysis`, `pause_analysis`,
   `resume_analysis`, `analysis_queue`, `analyse_position`, `position_talk`, `analyse_infinite`,
-  `stop_infinite`, `analyse_position_exact`, `validate_position`, `compare_engines`, `engine_status`,
+  `stop_infinite`, `analyse_position_exact`, `validate_position`, `explain_candidate_move`, `compare_engines`, `engine_status`,
   `stockfish_releases`, `install_stockfish`, `pick_engine_file`
 - **Insights & opening explorer:** `get_insights`, `archive_opening_explorer`, `opening_explorer`
 - **Puzzles, Practice & training results:** `puzzle_counts`, `list_puzzles`, `woodpecker_sets`,
