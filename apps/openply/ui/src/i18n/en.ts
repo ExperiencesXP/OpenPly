@@ -915,6 +915,7 @@ export const en = {
   'insights.rating': "Rating",
   'insights.ratingMinimum': "A rating line needs at least 3 dated games with ratings in one time control.",
   'insights.ratingOverTime': "Rating over time",
+  'insightsStart.progress': "Read {done} of {total} games",
   'insights.readingYourArchive': "Reading your archive",
   'insights.record': "Record",
   'insights.recurringHelp': "Compare choices you made from the same position in different analysed games. Mean loss is in expected score percentage points.",

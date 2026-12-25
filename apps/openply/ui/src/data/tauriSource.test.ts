@@ -38,6 +38,17 @@ describe('saved tokens between the shell and the page', () => {
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class { onmessage: unknown = null; } }));
 
+it('routes Insights progress to the requesting view only', async () => {
+  const source = new TauriSource();
+  const update = vi.fn();
+  await source.getInsights({}, update);
+  const { progress } = vi.mocked(invoke).mock.lastCall?.[1] as { progress: { onmessage: (counts: number[]) => void } };
+  progress.onmessage([8, 24]);
+  expect(update).toHaveBeenCalledWith(8, 24);
+  await source.getInsights({});
+  expect(invoke).toHaveBeenLastCalledWith('get_insights', { filter: {}, progress: null });
+});
+
 it('gives Ask Coach a channel for its progress', async () => {
   vi.mocked(invoke).mockResolvedValueOnce({});
   const report = vi.fn();
