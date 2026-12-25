@@ -1,5 +1,5 @@
 import { bindLabels, label } from '../i18n/labels';
-import { t as tr } from '../i18n';
+import { documentLanguage, onLocaleChange, t as tr } from '../i18n';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { playUci } from '../data/chessutil';
@@ -25,8 +25,8 @@ import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
-import { analysisCoachView, analysisTalk } from '../logic/analysisCoach';
-import { CoachConversation, coachAiConfigured, type CoachAbout } from '../logic/coachChat';
+import { analysisCoachView, analysisReplies, analysisTalk } from '../logic/analysisCoach';
+import { CoachConversation, coachAiConfigured, emptyCoachChat, retell, type CoachAbout } from '../logic/coachChat';
 
 /** Depth of the local engine's first look at a position, and of "Go deeper". */
 const LOCAL_DEPTH = 18;
@@ -155,6 +155,43 @@ export class AnalysisView {
   ) {
     this.studyStore = analysisStudies(deps.source);
     this.chat = new CoachConversation(deps.source, () => this.paintChat());
+    let language = documentLanguage();
+    onLocaleChange(() => {
+      if (language === documentLanguage()) return;
+      language = documentLanguage();
+      void this.retellCoach();
+    });
+  }
+
+  /** Say everything again in the page's language, from the searches the board already has. */
+  private async retellCoach(): Promise<void> {
+    this.grades.clear();
+    this.talks.clear();
+    this.talkKey = '';
+    const ask = this.deps.source.positionTalk?.bind(this.deps.source);
+    const { messages } = this.chat.state;
+    const keys = new Set(messages.flatMap((m) => (m.builtIn && m.about ? [m.about.key] : [])));
+    for (const key of keys) {
+      const node = this.tree.find(key);
+      if (node && ask) await this.hear(node, ask).catch(() => undefined);
+    }
+    const told = retell(
+      this.chat.state,
+      (about) => analysisReplies(this.talks.get(about.key) ?? [], emptyCoachChat(), about),
+      (answer, cls) => spansToPlain(answer, cls, this.settings()),
+    );
+    this.chat.state = told;
+    if (!this.active || !this.built) return;
+    this.renderCoach();
+    this.paintChat();
+    void this.hearCoach();
+  }
+
+  /** What the coach says about `node`. A finished game has something to say without any search. */
+  private async hear(node: AnalysisNode, ask: NonNullable<AppSource['positionTalk']>): Promise<void> {
+    const evaluation = this.searched(node.fen);
+    const before = node.parent ? this.searched(node.parent.fen) : null;
+    this.talks.set(node.id, await ask(evaluation ?? { fen: node.fen, depth: 0, lines: [] }, before, before ? node.uci : null));
   }
 
   private build(): void {
@@ -477,13 +514,12 @@ export class AnalysisView {
     const evaluation = this.searched(node.fen);
     const before = node.parent ? this.searched(node.parent.fen) : null;
     const { coach_persona, coach_detail } = this.settings();
-    const key = JSON.stringify([node.id, evaluation, before, coach_persona, coach_detail]);
+    const key = JSON.stringify([node.id, evaluation, before, coach_persona, coach_detail, documentLanguage()]);
     if (key === this.talkKey) return;
     this.talkKey = key;
     this.talkBusy = true;
     try {
-      // A finished game has something to say without any search.
-      this.talks.set(node.id, await ask(evaluation ?? { fen: node.fen, depth: 0, lines: [] }, before, before ? node.uci : null));
+      await this.hear(node, ask);
     } catch {
       this.talks.delete(node.id);
     } finally {

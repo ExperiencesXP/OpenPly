@@ -357,17 +357,39 @@ pub(crate) fn opera_analysis(game: &Game) -> GameAnalysis {
     )
 }
 
-/// All the text of a span list, for assertions.
-pub(crate) fn plain(spans: &[Span]) -> String {
-    spans
-        .iter()
-        .map(|span| match span {
-            Span::Text { text } => text.clone(),
-            Span::Move { san, .. } => san.clone(),
-            Span::Square { text, .. } => text.clone(),
-            Span::Eval { text } => text.clone(),
-        })
-        .collect::<String>()
+/// What [`plain`] can read: finished spans, or a sentence that has no language yet.
+pub(crate) trait Readable {
+    fn read(&self) -> String;
+}
+
+impl Readable for [Span] {
+    fn read(&self) -> String {
+        self.iter()
+            .map(|span| match span {
+                Span::Text { text } => text.clone(),
+                Span::Move { san, .. } => san.clone(),
+                Span::Square { text, .. } => text.clone(),
+                Span::Eval { text } => text.clone(),
+            })
+            .collect::<String>()
+    }
+}
+
+impl Readable for Vec<Span> {
+    fn read(&self) -> String {
+        self.as_slice().read()
+    }
+}
+
+impl Readable for crate::prose::Prose {
+    fn read(&self) -> String {
+        self.english().read()
+    }
+}
+
+/// All the text of a span list, for assertions. A sentence without a language reads in English.
+pub(crate) fn plain(text: &(impl Readable + ?Sized)) -> String {
+    text.read()
 }
 
 /// Whether `text` states every one of `facts`. A fact is a square, a piece or a word such as

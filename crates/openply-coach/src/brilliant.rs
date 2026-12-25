@@ -3,9 +3,10 @@
 use openply_core::MoveClass;
 use shakmaty::{Chess, Move, Position, Role, Square};
 
-use crate::Span;
 use crate::actor::Actor;
+use crate::copy::Slots;
 use crate::helpers;
+use crate::prose::{self, Node, Prose};
 
 /// The sentence, or empty when there is no missed opportunity worth a paragraph.
 pub(crate) fn missed(
@@ -16,35 +17,29 @@ pub(crate) fn missed(
     best_uci: &str,
     eval: String,
     mover: &Actor,
-) -> Vec<Span> {
+) -> Prose {
     if best_class != Some(MoveClass::Great) || best_uci == played_uci {
-        return Vec::new();
+        return Prose::new();
     }
     if uci_move(before, best_uci).is_none() {
-        return Vec::new();
+        return Prose::new();
     }
-    let mut spans = vec![Span::Move {
-        san: best_san.to_string(),
-        uci: best_uci.to_string(),
-    }];
-    text(
-        &mut spans,
-        " was great: it was the move the position needed, and nothing else kept the game \
-         together.",
-    );
-    text(
-        &mut spans,
-        &format!(" {} score would have been ", mover.poss_cap),
-    );
-    spans.push(Span::Eval { text: eval });
-    text(&mut spans, ".");
+    let mut spans = prose::move_named(best_san, best_uci);
+    spans.extend(prose::word(
+        " was great: it was the move the position needed, and nothing else kept the game together.",
+    ));
+    spans.push(Node::Break);
+    let slots = Slots {
+        eval,
+        mover: mover.clone(),
+        ..Slots::default()
+    };
+    spans.extend(prose::say(
+        " {Mp} score would have been {eval}.",
+        &slots,
+        Vec::new(),
+    ));
     spans
-}
-
-fn text(spans: &mut Vec<Span>, value: &str) {
-    spans.push(Span::Text {
-        text: value.to_string(),
-    });
 }
 
 fn uci_move(position: &Chess, uci: &str) -> Option<Move> {

@@ -1,5 +1,9 @@
 import type { InsightsReport } from '../data/insightsTypes';
 import type { Color, Game, GameAnalysis, GamePrinciples, Phase, PlyAnalysis, Speed } from '../data/types';
+import { formatPercent, t, tn } from '../i18n';
+import { insightsLabel } from '../i18n/findings';
+import { principleName } from '../i18n/principles';
+import { causeLabel } from './blunderCauses';
 import { formatScore, toWhitePov } from './evalmath';
 
 /**
@@ -23,10 +27,10 @@ export interface HabitLine {
   text: string;
 }
 
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const pct = (x: number) => formatPercent(Math.round(x * 100) / 100);
 
 export function speedLabel(speed: Speed | null | undefined): string {
-  return speed ? speed : 'same time control';
+  return speed ? insightsLabel('speed', speed, speed) : t('summary.sameTimeControl');
 }
 
 /**
@@ -50,7 +54,7 @@ export function habitLine(
     if (row && row.count >= MIN_PATTERN_COUNT && row.share >= MIN_CAUSE_SHARE && total > 0) {
       return {
         kind: 'cause',
-        text: `“${row.label}” is behind ${pct(row.share)} of your serious errors (${row.count} of ${total} in ${games} games).`,
+        text: tn('coach.pattern.cause', games, { label: causeLabel(p.blunder_cause, row.label), share: pct(row.share), errors: row.count, total }),
       };
     }
   }
@@ -61,10 +65,10 @@ export function habitLine(
     const insight = report.principles.find((x) => x.id === violation.principle);
     if (insight && insight.violations >= MIN_PATTERN_COUNT && insight.games > 0) {
       const trend =
-        insight.trend === 'worsening' ? ', more often lately' : insight.trend === 'improving' ? ', less often lately' : '';
+        insight.trend === 'worsening' ? t('coach.pattern.moreOften') : insight.trend === 'improving' ? t('coach.pattern.lessOften') : '';
       return {
         kind: 'principle',
-        text: `You broke “${insight.label}” in ${insight.games_with_violations} of ${insight.games} games${trend}.`,
+        text: tn('coach.pattern.principle', insight.games, { label: principleName(insight.id, insight.label), broken: insight.games_with_violations, trend }),
       };
     }
   }
@@ -75,7 +79,7 @@ export function habitLine(
     if (here && calm && here.moves >= MIN_PRESSURE_MOVES && calm.moves >= MIN_PRESSURE_MOVES && here.error_rate > calm.error_rate) {
       return {
         kind: 'pressure',
-        text: `With a ${here.label.toLowerCase()} clock you err on ${pct(here.error_rate)} of moves, against ${pct(calm.error_rate)} with time in hand.`,
+        text: t(`coach.pattern.${p.pressure}`, { share: pct(here.error_rate), calm: pct(calm.error_rate) }),
       };
     }
   }

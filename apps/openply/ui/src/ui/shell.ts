@@ -2,7 +2,7 @@ import { connectTrainingResults } from '../data/trainingResults';
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
-import { formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
+import { documentLanguage, formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
@@ -202,7 +202,12 @@ export class Shell {
     this.host.addEventListener('click', this.installEngine);
     void this.installer.load();
     connectTrainingResults(this.source).catch((error: unknown) => console.warn('Training results: archive unavailable', error));
+    let language = documentLanguage();
     onLocaleChange(() => {
+      if (language !== documentLanguage()) {
+        language = documentLanguage();
+        void this.review.ctl.languageChanged();
+      }
       document.title = t('title.page', { page: t(TITLES[this.route.name]) });
       this.host.querySelector('#nav')!.setAttribute('aria-label', t('nav.main'));
       this.host.querySelector('.nav-logo')!.setAttribute('aria-label', t('nav.home'));

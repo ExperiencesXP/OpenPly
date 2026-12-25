@@ -1,0 +1,633 @@
+# English template, then Spanish and German. The tokens are explained in lang.rs.
+
+en ", and "
+es " y "
+de " und "
+
+en " and "
+es " y "
+de " und "
+
+en "it ends in checkmate."
+es "la variante termina en jaque mate."
+de "die Variante endet mit Schachmatt."
+
+en "after those moves material is level."
+es "tras esas jugadas el material está igualado."
+de "nach diesen Zügen ist das Material ausgeglichen."
+
+en "at the end of it material is level."
+es "al final de la variante el material está igualado."
+de "am Ende der Variante ist das Material ausgeglichen."
+
+en "at the end of that line material is level."
+es "al final de esa variante el material está igualado."
+de "am Ende dieser Variante ist das Material ausgeglichen."
+
+en "after those moves {m} {m:are|is} {p} of material ahead."
+es "tras esas jugadas {m} {m:tienes|tiene} {p} de ventaja material."
+de "nach diesen Zügen {m:liegst|liegt} {m} im Material mit {p:2} vorn."
+
+en "at the end of it {m} {m:are|is} {p} of material ahead."
+es "al final de la variante {m} {m:tienes|tiene} {p} de ventaja material."
+de "am Ende der Variante {m:liegst|liegt} {m} im Material mit {p:2} vorn."
+
+en "at the end of that line {m} {m:are|is} {p} of material ahead."
+es "al final de esa variante {m} {m:tienes|tiene} {p} de ventaja material."
+de "am Ende dieser Variante {m:liegst|liegt} {m} im Material mit {p:2} vorn."
+
+en "{n} point"
+es "{n} punto"
+de "{n} Punkt ~ {n} Punkt"
+
+en "{n} points"
+es "{n} puntos"
+de "{n} Punkte ~ {n} Punkten"
+
+en "That one cost {n} percentage point of winning chances, this one {n2}"
+es "Aquella costó {n} punto porcentual de opciones de ganar, esta {n2}"
+de "Der damalige Zug kostete {n} Prozentpunkt Gewinnchancen, dieser {n2}"
+
+en "That one cost {n} percentage points of winning chances, this one {n2}"
+es "Aquella costó {n} puntos porcentuales de opciones de ganar, esta {n2}"
+de "Der damalige Zug kostete {n} Prozentpunkte Gewinnchancen, dieser {n2}"
+
+en "{m} {m:offer|offers} up to {p} of material."
+es "{m} {m:ofreces|ofrece} hasta {p} de material."
+de "{m} {m:bietest|bietet} bis zu {p} Material an."
+
+en "play it out with {line}, and {row}"
+es "juega la continuación {line}, y {row}"
+de "spiel es mit {line} aus, und {row}"
+
+en "that is {n} percentage point of winning chances less."
+es "eso es {n} punto porcentual menos de opciones de ganar."
+de "das ist {n} Prozentpunkt weniger Gewinnchancen."
+
+en "that is {n} percentage points of winning chances less."
+es "eso son {n} puntos porcentuales menos de opciones de ganar."
+de "das sind {n} Prozentpunkte weniger Gewinnchancen."
+
+en "{san} no longer wins material there."
+es "{san} ya no gana material ahí."
+de "{san} gewinnt dort kein Material mehr."
+
+en "{san} is not possible there."
+es "{san} no es posible ahí."
+de "{san} ist dort nicht möglich."
+
+en "one line goes {line}."
+es "una variante es {line}."
+de "eine Variante lautet {line}."
+
+en "takes the checking piece"
+es "captura la pieza que da jaque"
+de "schlägt die schachgebende Figur"
+
+en "moves the king out of check"
+es "saca al rey del jaque"
+de "bringt den König aus dem Schach"
+
+en "blocks the check"
+es "bloquea el jaque"
+de "blockt das Schach ab"
+
+en "Against {a}, {b} {how} and prevents immediate mate."
+es "Contra {a}, {b} {how} y evita el mate inmediato."
+de "Gegen {a} hilft {b}: Der Zug {how} und verhindert das sofortige Matt."
+
+en "{a} is no longer mate, because {b} {how}."
+es "{a} ya no es mate, porque {b} {how}."
+de "{a} ist nicht mehr matt, denn {b} {how}."
+
+en "If {a}, then {b} {how}, so it is not mate."
+es "Si {a}, entonces {b} {how}, así que no es mate."
+de "Auf {a} folgt {b}. Das {how}, also ist es nicht matt."
+
+en "The same attack with {a} falls short: {b} {how}."
+es "El mismo ataque con {a} se queda corto: {b} {how}."
+de "Derselbe Angriff mit {a} reicht nicht: {b} {how}."
+
+en "Give check first. After {reply}, {take} still takes the {v}."
+es "Da primero el jaque. Tras {reply}, {take} sigue capturando {v:el}."
+de "Gib zuerst Schach. Nach {reply} schlägt {take} immer noch {v:den}."
+
+en "The check comes first, and after {reply} there is still {take}, taking the {v}."
+es "El jaque va primero, y tras {reply} sigue estando {take}, que captura {v:el}."
+de "Das Schach kommt zuerst, und nach {reply} gibt es immer noch {take} und {v} fällt."
+
+en "First the check, then the capture: after {reply}, {take} takes the {v}."
+es "Primero el jaque, después la captura: tras {reply}, {take} captura {v:el}."
+de "Erst das Schach, dann das Schlagen: Nach {reply} schlägt {take} {v:den}."
+
+en "The capture can wait for the check: after {reply}, {take} still wins the {v}."
+es "La captura puede esperar al jaque: tras {reply}, {take} sigue ganando {v:el}."
+de "Das Schlagen kann auf das Schach warten: Nach {reply} gewinnt {take} immer noch {v:den}."
+
+en "It protects the {v}. If {a}, {b} takes the {r} in return."
+es "Protege {v:el}. Si {a}, {b} captura {r:el} a cambio."
+de "Der Zug schützt {v:den}. Auf {a} schlägt {b} dafür {r:den}."
+
+en "It gives the {v} a defender: {a} is met by {b}, which takes the {r}."
+es "Le da un defensor {v:al}: a {a} responde {b}, que captura {r:el}."
+de "Der Zug gibt {v:dem} einen Verteidiger: Auf {a} folgt {b} und schlägt {r:den}."
+
+en "The {v} is protected after it: {b} answers {a} and takes the {r}."
+es "{v} queda {v:protegido|protegida} después: {b} responde a {a} y captura {r:el}."
+de "{v} ist danach geschützt: {b} beantwortet {a} und schlägt {r:den}."
+
+en "It is ready for {a}, because {b} then takes the {r} back for the {v}."
+es "Está preparada para {a}, porque {b} captura entonces {r:el} a cambio {v:del}."
+de "Der Zug ist auf {a} vorbereitet, denn {b} schlägt dann {r:den} im Tausch gegen {v:den}."
+
+en "delivers checkmate"
+es "da jaque mate"
+de "setzt matt"
+
+en "promotes the pawn to a {p}"
+es "promociona el peón a {p:-}"
+de "wandelt den Bauern in {p:einen} um"
+
+en "takes the {v}"
+es "captura {v:el}"
+de "schlägt {v:den}"
+
+en "gives check"
+es "da jaque"
+de "gibt Schach"
+
+en "after {san}, if the reply is {reply}, {follow} {purpose}."
+es "tras {san}, si la respuesta es {reply}, {follow} {purpose}."
+de "folgt auf {san} die Antwort {reply}, kommt {follow} und {purpose}."
+
+en "if {san} is met by {reply}, {follow} {purpose}."
+es "si a {san} se responde {reply}, {follow} {purpose}."
+de "wird {san} mit {reply} beantwortet, folgt {follow} und {purpose}."
+
+en "look one step past {san}: after {reply}, {follow} {purpose}."
+es "mira una jugada más allá de {san}: tras {reply}, {follow} {purpose}."
+de "schau einen Schritt über {san} hinaus: Nach {reply} kommt {follow} und {purpose}."
+
+en "should {reply} follow {san}, then {follow} {purpose}."
+es "si a {san} le sigue {reply}, entonces {follow} {purpose}."
+de "sollte {reply} auf {san} folgen, kommt {follow} und {purpose}."
+
+en "the idea behind {san} shows after {reply}, when {follow} {purpose}."
+es "la idea de {san} se ve tras {reply}, cuando {follow} {purpose}."
+de "die Idee hinter {san} zeigt sich nach {reply}: {follow} {purpose}."
+
+en "It is checkmate. {M} {m:have|has} won."
+es "Es jaque mate. {m} {m:has|ha} ganado."
+de "Es ist schachmatt. {m} {m:hast|hat} gewonnen."
+
+en "It is stalemate. {M} {m:are|is} not in check and {m:have|has} no legal move, so the game is drawn."
+es "Es ahogado. {m} no {m:estás|está} en jaque y no {m:tienes|tiene} ninguna jugada legal, así que la partida es tablas."
+de "Es ist patt. {m} {m:stehst|steht} nicht im Schach und {m:hast|hat} keinen legalen Zug, also ist die Partie remis."
+
+en "The game is drawn. Neither side has enough material left to give checkmate."
+es "La partida es tablas. A ningún bando le queda material suficiente para dar mate."
+de "Die Partie ist remis. Keine Seite hat noch genug Material, um mattzusetzen."
+
+en "Material is level too."
+es "El material también está igualado."
+de "Auch das Material ist ausgeglichen."
+
+en "{M} {m:are|is} {p} of material ahead, and {o} {o:have|has} enough for it."
+es "{m} {m:tienes|tiene} {p} de ventaja material, y {o} {o:tienes|tiene} compensación suficiente."
+de "{m} {m:liegst|liegt} im Material mit {p:2} vorn, und {o} {o:hast|hat} genug Ausgleich dafür."
+
+en "At the end of the engine's line {m} {m:are|is} {p} of material ahead."
+es "Al final de la variante del motor {m} {m:tienes|tiene} {p} de ventaja material."
+de "Am Ende der Engine-Variante {m:liegst|liegt} {m} im Material mit {p:2} vorn."
+
+en "{M} {m:are|is} {p} of material ahead."
+es "{m} {m:tienes|tiene} {p} de ventaja material."
+de "{m} {m:liegst|liegt} im Material mit {p:2} vorn."
+
+en "Material is level at the end of the engine's line, so the edge is in how the pieces stand."
+es "El material está igualado al final de la variante del motor, así que la ventaja está en la colocación de las piezas."
+de "Am Ende der Engine-Variante ist das Material ausgeglichen, der Vorteil liegt also in der Stellung der Figuren."
+
+en "{M} {m:are|is} {p} of material behind, so the edge is in how the pieces stand."
+es "{m} {m:tienes|tiene} {p} de desventaja material, así que la ventaja está en la colocación de las piezas."
+de "{m} {m:liegst|liegt} im Material mit {p:2} zurück, der Vorteil liegt also in der Stellung der Figuren."
+
+en "it is checkmate."
+es "es jaque mate."
+de "es ist schachmatt."
+
+en "It ended the game: that is checkmate."
+es "Terminó la partida: es jaque mate."
+de "Der Zug hat die Partie beendet: Das ist schachmatt."
+
+en "the game is drawn"
+es "la partida es tablas"
+de "die Partie ist remis ~ die Partie remis ist ~ ist die Partie remis"
+
+en " was great: it was the move the position needed, and nothing else kept the game together."
+es " era genial: era la jugada que pedía la posición, y ninguna otra mantenía la partida."
+de " war großartig: Es war der Zug, den die Stellung brauchte, und nichts anderes hielt die Partie zusammen."
+
+en " {Mp} score would have been {eval}."
+es " {mp:la evaluación} habría sido {eval}."
+de " {mp:die Bewertung} wäre {eval} gewesen."
+
+en "the position around this move could not be rebuilt, so there is nothing more to say about it."
+es "no se pudo reconstruir la posición de esta jugada, así que no hay nada más que decir sobre ella."
+de "die Stellung um diesen Zug ließ sich nicht wiederherstellen, daher gibt es nichts weiter dazu zu sagen."
+
+en "{leader}, with no single turning point, and {ending}."
+es "{leader}, sin un punto de inflexión claro, y {ending}."
+de "{leader}, ohne einen einzelnen Wendepunkt, und {ending}."
+
+en "{leader}, no single move decided it, and {ending}."
+es "{leader}, ninguna jugada decidió por sí sola, y {ending}."
+de "{leader}, kein einzelner Zug entschied sie, und {ending}."
+
+en "{leader}, without one big swing along the way, and {ending}."
+es "{leader}, sin un gran vuelco por el camino, y {ending}."
+de "{leader}, ohne großen Umschwung unterwegs, und {ending}."
+
+en "{leader}, and {ending}. No single move turned the game."
+es "{leader}, y {ending}. Ninguna jugada cambió la partida por sí sola."
+de "{leader}, und {ending}. Kein einzelner Zug drehte die Partie."
+
+en "{leader}, and {ending}. The game was decided in small steps, not in one move."
+es "{leader}, y {ending}. La partida se decidió poco a poco, no en una jugada."
+de "{leader}, und {ending}. Die Partie wurde in kleinen Schritten entschieden, nicht in einem Zug."
+
+en "{leader}, the balance never swung on one move, and {ending}."
+es "{leader}, el equilibrio nunca cambió en una sola jugada, y {ending}."
+de "{leader}, das Gleichgewicht kippte nie in einem einzigen Zug, und {ending}."
+
+en "this game is too short to summarise."
+es "esta partida es demasiado corta para resumirla."
+de "diese Partie ist zu kurz für eine Zusammenfassung."
+
+en "The game stayed balanced for a long time"
+es "La partida estuvo igualada durante mucho tiempo"
+de "Die Partie blieb lange ausgeglichen"
+
+en "{M} {m:were|was} better for most of the game"
+es "{m} {m:estuviste mejor|estuvo mejor|estuvieron mejor} durante la mayor parte de la partida"
+de "{m} {m:standst|stand} die meiste Zeit der Partie besser"
+
+en "the game ended in a draw"
+es "la partida terminó en tablas"
+de "die Partie endete remis"
+
+en "the game stopped without a result"
+es "la partida se interrumpió sin resultado"
+de "die Partie brach ohne Ergebnis ab"
+
+en "{m} won on time"
+es "{m} {m:ganaste|ganó|ganaron} por tiempo"
+de "{m} {m:gewannst|gewann} auf Zeit"
+
+en "{m} won by resignation"
+es "{m} {m:ganaste|ganó|ganaron} por abandono"
+de "{m} {m:gewannst|gewann} durch Aufgabe"
+
+en "{m} won with mate on the board"
+es "{m} {m:ganaste|ganó|ganaron} con mate en el tablero"
+de "{m} {m:gewannst|gewann} mit Matt auf dem Brett"
+
+en "{m} won after an abandoned game"
+es "{m} {m:ganaste|ganó|ganaron} porque se dejó la partida sin terminar"
+de "{m} {m:gewannst|gewann}, weil die Partie verlassen wurde"
+
+en "{m} won"
+es "{m} {m:ganaste|ganó|ganaron}"
+de "{m} {m:gewannst|gewann}"
+
+en "{san} on move {n}"
+es "{san} en la jugada {n}"
+de "{san} im {n}. Zug"
+
+en " and {n} more."
+es " y {n} más."
+de " und {n} weitere."
+
+en "keeping every piece protected"
+es "mantener protegidas todas las piezas"
+de "alle Figuren gedeckt halten"
+
+en "counting exchanges"
+es "contar los cambios"
+de "Abtausche durchrechnen"
+
+en "noticing which piece defends what"
+es "fijarte en qué pieza defiende qué"
+de "darauf achten, welche Figur was deckt"
+
+en "keeping an escape square for each piece"
+es "dejar una casilla de escape a cada pieza"
+de "jeder Figur ein Fluchtfeld lassen"
+
+en "looking after the pawns"
+es "cuidar los peones"
+de "auf die Bauern aufpassen"
+
+en "calculating the forcing replies"
+es "calcular las respuestas forzadas"
+de "die zwingenden Antworten berechnen"
+
+en "seeing forks before they happen"
+es "ver los ataques dobles antes de que lleguen"
+de "Gabeln sehen, bevor sie kommen"
+
+en "pins and skewers"
+es "clavadas y enfiladas"
+de "Fesselungen und Spieße"
+
+en "discovered attacks"
+es "ataques a la descubierta"
+de "Abzugsangriffe"
+
+en "king safety"
+es "seguridad del rey"
+de "Königssicherheit"
+
+en "basic endings"
+es "finales básicos"
+de "grundlegende Endspiele"
+
+en "stopping passed pawns"
+es "frenar los peones pasados"
+de "Freibauern aufhalten"
+
+en "comparing candidate moves in the opening"
+es "comparar jugadas candidatas en la apertura"
+de "Kandidatenzüge in der Eröffnung vergleichen"
+
+en "comparing candidate moves in the middlegame"
+es "comparar jugadas candidatas en el medio juego"
+de "Kandidatenzüge im Mittelspiel vergleichen"
+
+en "comparing candidate moves in the endgame"
+es "comparar jugadas candidatas en el final"
+de "Kandidatenzüge im Endspiel vergleichen"
+
+en "Show sacrifice"
+es "Mostrar sacrificio"
+de "Opfer zeigen"
+
+en "Show reply"
+es "Mostrar respuesta"
+de "Antwort zeigen"
+
+en "Show discovery"
+es "Mostrar descubierta"
+de "Abzug zeigen"
+
+en "Show defender"
+es "Mostrar defensor"
+de "Verteidiger zeigen"
+
+en "Show defence"
+es "Mostrar defensa"
+de "Verteidigung zeigen"
+
+en "Show move"
+es "Mostrar jugada"
+de "Zug zeigen"
+
+en "It looked like a sacrifice, but {back} recaptures and {guards} still {guard} {sq}, so {take} cannot win the {p}."
+es "Parecía un sacrificio, pero {back} recaptura y {guards} {guard} {sq} igualmente, así que {take} no puede ganar {p:el}."
+de "Es sah wie ein Opfer aus, aber {back} schlägt zurück und {guards} {guard} {sq} weiterhin, also kann {take} {p:den} nicht gewinnen."
+
+en "The idea would be {take}, but after {back} {guards} still {guard} {sq}, and the {p} is safe."
+es "La idea sería {take}, pero tras {back} {guards} {guard} {sq} igualmente, y {p} está a salvo."
+de "Die Idee wäre {take}, aber nach {back} gilt weiterhin: {guards} {guard} {sq}, und {p} ist sicher."
+
+en "As a sacrifice it falls short: {back} recaptures, and {guards} {guard} {sq} against {take}."
+es "Como sacrificio se queda corto: {back} recaptura, y {guards} {guard} {sq} contra {take}."
+de "Als Opfer reicht es nicht: {back} schlägt zurück, und {guards} {guard} {sq} gegen {take}."
+
+en "The move aims at {take}, but {back} recaptures and {guards} {keep} {sq} covered."
+es "La jugada busca {take}, pero {back} recaptura y {guards} {keep} {sq} bajo control."
+de "Der Zug zielt auf {take}, aber {back} schlägt zurück und {guards} {keep} {sq} gedeckt."
+
+en "guard"
+es "defienden"
+de "decken"
+
+en "guards"
+es "defiende"
+de "deckt"
+
+en "keep"
+es "mantienen"
+de "halten"
+
+en "keeps"
+es "mantiene"
+de "hält"
+
+en "It mates on the spot."
+es "Da mate en el acto."
+de "Der Zug setzt sofort matt."
+
+en "It is checkmate at once."
+es "Es jaque mate de inmediato."
+de "Es ist auf der Stelle schachmatt."
+
+en "It ends the game with mate."
+es "Termina la partida con mate."
+de "Der Zug beendet die Partie mit Matt."
+
+en "That is mate in one."
+es "Es mate en una."
+de "Das ist Matt in einem Zug."
+
+en "It starts a forced mate in {n}."
+es "Inicia un mate forzado en {n}."
+de "Der Zug leitet ein erzwungenes Matt in {n} ein."
+
+en "There is a forced mate in {n} behind it."
+es "Detrás hay un mate forzado en {n}."
+de "Dahinter steckt ein erzwungenes Matt in {n}."
+
+en "It leads to a forced mate in {n}."
+es "Lleva a un mate forzado en {n}."
+de "Der Zug führt zu einem erzwungenen Matt in {n}."
+
+en "From there it is a forced mate in {n}."
+es "A partir de ahí es mate forzado en {n}."
+de "Von da an ist es ein erzwungenes Matt in {n}."
+
+en " was better."
+es " era mejor."
+de " war besser."
+
+en "{Mp} score would have been {eval}."
+es "{mp:la evaluación} habría sido {eval}."
+de "{mp:die Bewertung} wäre {eval} gewesen."
+
+en "The engine puts it at {eval} for {m}."
+es "El motor la valora en {eval} para {m:obj}."
+de "Die Engine bewertet den Zug mit {eval} für {m:acc}."
+
+en "With it, the score is {eval} for {m}."
+es "Con ella, la evaluación es {eval} para {m:obj}."
+de "Damit lautet die Bewertung {eval} für {m:acc}."
+
+en "After it, {mp} score stands at {eval}."
+es "Tras ella, {mp:la evaluación} queda en {eval}."
+de "Danach liegt {mp:die Bewertung} bei {eval}."
+
+en "That line is rated {eval} for {m}."
+es "Esa variante se valora en {eval} para {m:obj}."
+de "Diese Variante wird mit {eval} für {m:acc} bewertet."
+
+en "The evaluation with it: {eval} for {m}."
+es "La evaluación con ella: {eval} para {m:obj}."
+de "Die Bewertung damit: {eval} für {m:acc}."
+
+en "one second remained on the clock."
+es "quedaba un segundo en el reloj."
+de "auf der Uhr blieb eine Sekunde."
+
+en "{m} had one second left."
+es "{m:a} {m:te|le} quedaba un segundo."
+de "{m} {m:hattest|hatte} noch eine Sekunde."
+
+en "the clock showed a single second."
+es "el reloj marcaba un solo segundo."
+de "die Uhr zeigte eine einzige Sekunde."
+
+en "this was played with one second to go."
+es "se jugó con un segundo por delante."
+de "der Zug kam bei einer Sekunde Restzeit."
+
+en "{m} played this in one second."
+es "{m} {m:jugaste|jugó|jugaron} esto en un segundo."
+de "{m} {m:spieltest|spielte} das in einer Sekunde."
+
+en "this took one second."
+es "esto llevó un segundo."
+de "das dauerte eine Sekunde."
+
+en "the move came after a single second."
+es "la jugada llegó tras un solo segundo."
+de "der Zug kam nach einer einzigen Sekunde."
+
+en "{m} spent one second on it."
+es "{m} {m:dedicaste|dedicó|dedicaron} un segundo a ella."
+de "{m} {m:hast|hat} eine Sekunde darauf verwendet."
+
+en "the engine line starting with {mp} move is {pv}."
+es "la variante del motor que empieza con {mp:la jugada} es {pv}."
+de "die Engine-Variante, die mit {mp:dem Zug} beginnt, lautet {pv}."
+
+en "the engine continues {pv}, {mp} move first."
+es "el motor sigue con {pv}, empezando por {mp:la jugada}."
+de "die Engine setzt mit {pv} fort, {mp:der Zug} zuerst."
+
+en "from {mp} move on, the engine's line is {pv}."
+es "desde {mp:la jugada}, la variante del motor es {pv}."
+de "ab {mp:dem Zug} lautet die Engine-Variante {pv}."
+
+en "the line the engine expects: {pv}."
+es "la variante que espera el motor: {pv}."
+de "die Variante, die die Engine erwartet: {pv}."
+
+en "the engine preferred {pv}."
+es "el motor prefería {pv}."
+de "die Engine bevorzugte {pv}."
+
+en "the engine's own choice here was {pv}."
+es "la elección del motor aquí era {pv}."
+de "die eigene Wahl der Engine war hier {pv}."
+
+en "the engine would have gone {pv}."
+es "el motor habría jugado {pv}."
+de "die Engine hätte {pv} gespielt."
+
+en "the line the engine had ready: {pv}."
+es "la variante que tenía preparada el motor: {pv}."
+de "die Variante, die die Engine bereit hatte: {pv}."
+
+en "{o} {o:threaten|threatens} mate on {x}."
+es "{o} {o:amenazas|amenaza} mate en {x}."
+de "{o} {o:drohst|droht} Matt auf {x}."
+
+en "there is a threat of mate on {x}."
+es "hay una amenaza de mate en {x}."
+de "es droht Matt auf {x}."
+
+en "{o} {o:have|has} mate on {x} in mind."
+es "{o} {o:tienes|tiene} en mente el mate en {x}."
+de "{o} {o:hast|hat} Matt auf {x} im Sinn."
+
+en "the square to watch is {x}, where {o} can mate."
+es "la casilla que hay que vigilar es {x}, donde {o} {o:puedes|puede} dar mate."
+de "das Feld, auf das es ankommt, ist {x}: Dort {o:kannst|kann} {o} mattsetzen."
+
+en "{o} {o:are|is} one step from promoting on {x}."
+es "{o} {o:estás|está} a un paso de promocionar en {x}."
+de "{o} {o:bist|ist} einen Schritt von der Umwandlung auf {x} entfernt."
+
+en "{o} {o:have|has} a pawn one step from promoting on {x}."
+es "{o} {o:tienes|tiene} un peón a un paso de promocionar en {x}."
+de "{o} {o:hast|hat} einen Bauern einen Schritt vor der Umwandlung auf {x}."
+
+en "one more step and {o} {o:promote|promotes} on {x}."
+es "un paso más y {o} {o:promocionas|promociona} en {x}."
+de "noch ein Schritt und {o} {o:wandelst|wandelt} auf {x} um."
+
+en "the square to watch is {x}, where {o} can promote."
+es "la casilla que hay que vigilar es {x}, donde {o} {o:puedes|puede} promocionar."
+de "das Feld, auf das es ankommt, ist {x}: Dort {o:kannst|kann} {o} umwandeln."
+
+en "{o} can play {x}."
+es "{o} {o:puedes|puede} jugar {x}."
+de "{o} {o:kannst|kann} {x} spielen."
+
+en "the reply to see is {x}."
+es "la respuesta que hay que ver es {x}."
+de "die Antwort, die man sehen muss, ist {x}."
+
+en "{o} now {o:have|has} {x}."
+es "{o} {o:tienes|tiene} ahora {x}."
+de "{o} {o:hast|hat} jetzt {x}."
+
+en "it allows the reply {x}."
+es "permite la respuesta {x}."
+de "der Zug lässt die Antwort {x} zu."
+
+en "{o} can answer with {x}."
+es "{o} {o:puedes|puede} responder con {x}."
+de "{o} {o:kannst|kann} mit {x} antworten."
+
+en "Show fork"
+es "Mostrar ataque doble"
+de "Gabel zeigen"
+
+en "Show lost {p}"
+es "Mostrar {p:-} {p:perdido|perdida}"
+de "{p:Verlorenen|Verlorene} {p:-den} zeigen"
+
+en "Show mate"
+es "Mostrar mate"
+de "Matt zeigen"
+
+en "Show threat"
+es "Mostrar amenaza"
+de "Drohung zeigen"
+
+en "Show idea"
+es "Mostrar idea"
+de "Idee zeigen"
+
+en "opening"
+es "la apertura"
+de "die Eröffnung"
+
+en "middlegame"
+es "el medio juego"
+de "das Mittelspiel"
+
+en "endgame"
+es "el final"
+de "das Endspiel"

@@ -33,7 +33,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 
 - **Local-first by design:** your archive, evaluations, bookmarks, studies, puzzles, and training history live in `openply.sqlite` on your machine.
 - **No accounts, subscriptions, or telemetry:** no analytics, no tracking beacons, and no remote paywalls on analysis depth or game count.
-- **Interface languages** — Choose English, Spanish, or German in **Settings → Appearance → Language** for the interface, including Library, Import, Game Review, Principles, Analysis, Insights, Train, and Settings (built-in Coach prose outside the UI chrome is still being translated). Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
+- **Interface languages** — Choose English, Spanish, or German in **Settings → Appearance → Language** for the interface, including Library, Import, Game Review, Principles, Analysis, Insights, Train, and Settings, and for the built-in Coach: its move notes, answers, game summary and Analysis talk. No native speaker has reviewed the Spanish and German wording yet. Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
 
 <p align="center">
   <img src="docs/images/review.png" alt="OpenPly Game Review showing the board, opening card, coach summary, and evaluation and clock graph" width="760">
@@ -78,7 +78,7 @@ Seven integrated training sections under **Train**:
 - **Built-in offline coach** for the current position (once analysed by the local engine), plus **Ask Coach** free-form questions when Coach AI is configured.
 
 ### Offline Neural Voice
-- Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM).
+- Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM). The neural voices speak English; Spanish and German notes need a system voice of that language, and OpenPly says so when there is none.
 - 16 pinned, SHA-256-verified English voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 10 **Piper** voices.
 
 ### Library & Opponent Prep

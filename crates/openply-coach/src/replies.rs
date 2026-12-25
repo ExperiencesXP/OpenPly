@@ -14,6 +14,7 @@ use crate::copy::{self, Slots, Varier};
 use crate::explain::{self, ideas};
 use crate::helpers::{self, Threat};
 use crate::ply::PlyCtx;
+use crate::prose::{self, Part, Prose, number, text, word};
 use crate::story::Earlier;
 use crate::{CoachPersona, dialogue, lines};
 
@@ -106,31 +107,31 @@ pub(crate) const SLIGHT_GAP: f64 = 0.10;
 const CONVERT_POINTS: i32 = 3;
 
 /// The facts the reader has already heard about this move.
-struct Told(Vec<Vec<Span>>);
+struct Told(Vec<Prose>);
 
 impl Told {
     /// Notes `row` down and says whether it is new.
-    fn first_time(&mut self, row: &[Span]) -> bool {
+    fn first_time(&mut self, row: &Prose) -> bool {
         let new = !self.0.iter().any(|told| told == row);
         if new {
-            self.0.push(row.to_vec());
+            self.0.push(row.clone());
         }
         new
     }
 
     /// `row` as a sentence at the end of `answer`, unless it was said before.
-    fn add(&mut self, answer: &mut Vec<Span>, row: Vec<Span>) {
+    fn add(&mut self, answer: &mut Prose, row: Prose) {
         if self.first_time(&row) {
             copy::push_sentence(answer, row);
         }
     }
 }
 
-fn reply(question: CoachQuestion, answer: Vec<Span>) -> CoachReply {
+fn reply(ctx: &PlyCtx, question: CoachQuestion, answer: &Prose) -> CoachReply {
     CoachReply {
         question,
         about: None,
-        answer,
+        answer: answer.spans(ctx.voice.language),
         next: Vec::new(),
     }
 }
@@ -142,7 +143,7 @@ pub(crate) fn say(
     varier: &mut Varier,
     key: &'static str,
     slots: &Slots,
-) -> Option<Vec<Span>> {
+) -> Option<Prose> {
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x6000_0006);
     let mut spans = copy::say(
         varier,
@@ -159,18 +160,18 @@ pub(crate) fn say(
 /// `shown` holds the sentences the note already says, so an answer adds something.
 pub(crate) fn build(
     ctx: &PlyCtx,
-    shown: &[&[Span]],
+    shown: &[&Prose],
     earlier: Option<&Earlier>,
     varier: &mut Varier,
 ) -> Vec<CoachReply> {
     if ctx.after.is_game_over() || matches!(ctx.class, MoveClass::Book | MoveClass::Forced) {
         return Vec::new();
     }
-    let mut told = Told(shown.iter().map(|row| row.to_vec()).collect());
+    let mut told = Told(shown.iter().map(|row| (*row).clone()).collect());
     let mut replies = Vec::new();
-    let mut offer = |question, answer: Option<Vec<Span>>| {
+    let mut offer = |question, answer: Option<Prose>| {
         if let Some(answer) = answer.filter(|spans| !spans.is_empty()) {
-            replies.push(reply(question, answer));
+            replies.push(reply(ctx, question, &answer));
         }
     };
     use CoachQuestion::*;
@@ -194,8 +195,8 @@ pub(crate) fn build(
 }
 
 /// The cause and the numbers behind an error, then the facts this personality looks at.
-fn why(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
-    let mut answer = Vec::new();
+fn why(ctx: &PlyCtx, told: &mut Told) -> Option<Prose> {
+    let mut answer = Prose::new();
     let rows = explain::why_rows(ctx);
     let facts: Vec<_> = explain::facts(ctx, ctx.voice.persona)
         .into_iter()
@@ -209,7 +210,7 @@ fn why(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
 }
 
 /// What to check in a position like this one, with the move that shows it.
-fn look_for(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn look_for(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     let mut slots = Slots {
         san: ctx.best.clone().filter(|_| ctx.has_better_move()),
         san2: ctx.punish.clone(),
@@ -251,7 +252,7 @@ fn main_line(ctx: &PlyCtx) -> Vec<String> {
 }
 
 /// The engine's main line from this position, in words where the line has a clear point.
-pub(crate) fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+pub(crate) fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     let line = crate::ply::san_line(&ctx.before, &main_line(ctx), PLAN_MOVES);
     if line.len() < 2 {
         return None;
@@ -263,13 +264,13 @@ pub(crate) fn plan(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     };
     let mut answer = say(ctx, varier, "plan", &slots)?;
     if let Some(point) = crate::lesson::continuation(ctx) {
-        copy::push_sentence(&mut answer, vec![Span::Text { text: point }]);
+        copy::push_sentence(&mut answer, point);
     }
     Some(answer)
 }
 
 /// The strongest reply to an error, where it leads, and who has more material at the end of it.
-fn best_reply(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn best_reply(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     if ctx.mate_reply.is_some() {
         return None;
     }
@@ -283,13 +284,7 @@ fn best_reply(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
         ..ctx.actor_slots()
     };
     let mut answer = say(ctx, varier, "reply", &slots)?;
-    if let Some(row) = line_balance(
-        ctx,
-        &ctx.after,
-        &ctx.reply_line,
-        line.len(),
-        "after those moves",
-    ) {
+    if let Some(row) = line_balance(ctx, &ctx.after, &ctx.reply_line, line.len(), When::After) {
         copy::push_sentence(&mut answer, row);
     }
     Some(answer)
@@ -321,42 +316,65 @@ pub(crate) fn line_balance(
     from: &Chess,
     line: &[String],
     moves: usize,
-    when: &str,
-) -> Option<Vec<Span>> {
+    when: When,
+) -> Option<Prose> {
     let at = line_end(from, line, moves)?;
     if at.is_checkmate() {
-        return Some(vec![Span::Text {
-            text: "it ends in checkmate.".to_string(),
-        }]);
+        return Some(word("it ends in checkmate."));
     }
     if !is_settled(&at) {
         return None;
     }
     let lead = helpers::material_lead(&at, shakmaty::Color::White);
-    let text = if lead == 0 {
-        format!("{when} material is level.")
-    } else {
-        let ahead = ctx.perspective.of(if lead > 0 {
-            shakmaty::Color::White
-        } else {
-            shakmaty::Color::Black
-        });
-        format!(
-            "{when} {} {} {} of material ahead.",
-            ahead.lower,
-            ahead.is(),
-            points(lead.abs())
-        )
+    if lead == 0 {
+        return Some(word(match when {
+            When::After => "after those moves material is level.",
+            When::Mainline => "at the end of it material is level.",
+            When::Sideline => "at the end of that line material is level.",
+        }));
+    }
+    let slots = Slots {
+        mover: ctx
+            .perspective
+            .of(if lead > 0 {
+                shakmaty::Color::White
+            } else {
+                shakmaty::Color::Black
+            })
+            .clone(),
+        ..Slots::default()
     };
-    Some(vec![Span::Text { text }])
+    Some(prose::say(
+        match when {
+            When::After => "after those moves {m} {m:are|is} {p} of material ahead.",
+            When::Mainline => "at the end of it {m} {m:are|is} {p} of material ahead.",
+            When::Sideline => "at the end of that line {m} {m:are|is} {p} of material ahead.",
+        },
+        &slots,
+        vec![("p", points(lead.abs()))],
+    ))
 }
 
-pub(crate) fn points(n: i32) -> String {
-    format!("{n} point{}", if n == 1 { "" } else { "s" })
+/// The line a balance belongs to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum When {
+    After,
+    Mainline,
+    Sideline,
+}
+
+/// "3 points"
+pub(crate) fn points(n: i32) -> Prose {
+    let template = if n == 1 { "{n} point" } else { "{n} points" };
+    say_plain(template, vec![("n", number(n))])
+}
+
+fn say_plain(template: &'static str, parts: Vec<Part>) -> Prose {
+    prose::say(template, &Slots::default(), parts)
 }
 
 /// What the other side was about to do before this move, and whether the move dealt with it.
-fn threat(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn threat(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     let threat = helpers::threat_by(&ctx.before, !ctx.moved.color, THREAT_GAIN)?;
     let slots = threat_slots(ctx, &threat);
     let mut answer = say(
@@ -399,7 +417,7 @@ pub(crate) fn threat_slots(ctx: &PlyCtx, threat: &Threat) -> Slots {
 }
 
 /// Whether the other side took the chance an error gave.
-fn answered(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn answered(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     if !ctx.class.retry_eligible() || ctx.class == MoveClass::Inaccuracy {
         return None;
     }
@@ -420,7 +438,7 @@ fn answered(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
 }
 
 /// How to recognise this kind of position next time: a habit, not a move.
-fn next_time(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn next_time(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     let key = match ctx.class {
         MoveClass::Brilliant => "next_brilliant",
         MoveClass::Great => "next_great",
@@ -475,33 +493,41 @@ fn seen_before(ctx: &PlyCtx, earlier: &Earlier, varier: &mut Varier) -> Option<C
     let slots = Slots {
         san: Some((earlier.about.san.clone(), earlier.about.uci.clone())),
         n2: earlier.number,
-        phrase: earlier.phrase.to_string(),
-        ending: format!(
-            "That one cost {then} percentage point{} of winning chances, this one {now}",
-            if then == 1 { "" } else { "s" }
+        phrase: word(earlier.phrase),
+        ending: say_plain(
+            if then == 1 {
+                "That one cost {n} percentage point of winning chances, this one {n2}"
+            } else {
+                "That one cost {n} percentage points of winning chances, this one {n2}"
+            },
+            vec![("n", number(then)), ("n2", number(now))],
         ),
         ..ctx.actor_slots()
     };
     Some(CoachReply {
         about: Some(earlier.about.clone()),
-        ..reply(CoachQuestion::SeenBefore, say(ctx, varier, "seen", &slots)?)
+        ..reply(
+            ctx,
+            CoachQuestion::SeenBefore,
+            &say(ctx, varier, "seen", &slots)?,
+        )
     })
 }
 
 /// What makes a Brilliant or Great move work: the material it offers and the point of the line.
-fn what_worked(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
+fn what_worked(ctx: &PlyCtx, told: &mut Told) -> Option<Prose> {
     if !matches!(ctx.class, MoveClass::Brilliant | MoveClass::Great) {
         return None;
     }
-    let mut answer = Vec::new();
+    let mut answer = Prose::new();
     if ctx.class == MoveClass::Brilliant && ctx.sacrificed > 0 {
-        let offer = format!(
-            "{} {} up to {} of material.",
-            ctx.mover().lower,
-            ctx.mover().verb("offer", "offers"),
-            points(i32::try_from(ctx.sacrificed).unwrap_or(0))
+        let offered = points(i32::try_from(ctx.sacrificed).unwrap_or(0));
+        let offer = prose::say(
+            "{m} {m:offer|offers} up to {p} of material.",
+            &ctx.actor_slots(),
+            vec![("p", offered)],
         );
-        told.add(&mut answer, vec![Span::Text { text: offer }]);
+        told.add(&mut answer, offer);
     }
     // The reason in the note is the first idea; these are the others.
     let ideas = ideas::played(ctx, None);
@@ -511,33 +537,23 @@ fn what_worked(ctx: &PlyCtx, told: &mut Told) -> Option<Vec<Span>> {
     let main = main_line(ctx);
     let on_line = ctx.best_pv.first() == Some(&ctx.uci);
     if on_line
-        && let Some(row) = line_balance(ctx, &ctx.before, &main, PLAN_MOVES, "at the end of it")
+        && let Some(row) = line_balance(ctx, &ctx.before, &main, PLAN_MOVES, When::Mainline)
         && main.len() > 1
     {
         let line = crate::ply::san_line(&ctx.before, &main, PLAN_MOVES);
         copy::push_sentence(
             &mut answer,
-            vec![Span::Text {
-                text: format!("play it out with {}, and", line[1..].join(" ")),
-            }],
+            say_plain(
+                "play it out with {line}, and {row}",
+                vec![("line", text(line[1..].join(" ")).into()), ("row", row)],
+            ),
         );
-        for (index, span) in row.into_iter().enumerate() {
-            if index == 0 {
-                copy::push(
-                    &mut answer,
-                    Span::Text {
-                        text: " ".to_string(),
-                    },
-                );
-            }
-            copy::push(&mut answer, span);
-        }
     }
     Some(answer)
 }
 
 /// What a good move sets up: a threat of its own, a won ending, or the move the engine has ready.
-fn what_next(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn what_next(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     if ctx.class.retry_eligible() {
         return None;
     }
@@ -575,7 +591,7 @@ fn what_next(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
 }
 
 /// The moves the engine ranked behind a Brilliant or Great one, when the evaluations are stored.
-fn alternatives(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
+fn alternatives(ctx: &PlyCtx, varier: &mut Varier) -> Option<Prose> {
     if !matches!(ctx.class, MoveClass::Brilliant | MoveClass::Great) {
         return None;
     }
@@ -592,11 +608,12 @@ fn alternatives(ctx: &PlyCtx, varier: &mut Varier) -> Option<Vec<Span>> {
     };
     let mut answer = say(ctx, varier, "alternatives", &slots)?;
     let gap = ((ctx.ep_after - other.ep) * 100.0).round() as i64;
-    let text = format!(
-        "that is {gap} percentage point{} of winning chances less.",
-        if gap == 1 { "" } else { "s" }
-    );
-    copy::push_sentence(&mut answer, vec![Span::Text { text }]);
+    let less = if gap == 1 {
+        "that is {n} percentage point of winning chances less."
+    } else {
+        "that is {n} percentage points of winning chances less."
+    };
+    copy::push_sentence(&mut answer, say_plain(less, vec![("n", number(gap))]));
     Some(answer)
 }
 
@@ -646,29 +663,30 @@ fn better_move(ctx: &PlyCtx, told: &mut Told, varier: &mut Varier) -> Option<Coa
             uci,
             ply: ctx.ply,
         }),
-        ..reply(CoachQuestion::WhatIf, answer)
+        ..reply(ctx, CoachQuestion::WhatIf, &answer)
     })
 }
 
 /// Whether the reply that wins material in the game still does after the better move.
-fn stops_the_reply(ctx: &PlyCtx, better: &Chess) -> Option<Vec<Span>> {
+fn stops_the_reply(ctx: &PlyCtx, better: &Chess) -> Option<Prose> {
     let (san, uci) = ctx.punish.clone()?;
     let same = crate::brilliant::move_in(better, &uci);
     let works = same.is_some_and(|mv| openply_analysis::see::capture_gain(better, mv) > 0);
     if works {
         return None;
     }
-    let text = if same.is_some_and(|mv| mv.capture().is_some()) {
-        " no longer wins material there."
-    } else {
-        " is not possible there."
+    let slots = Slots {
+        san: Some((san, uci)),
+        ..Slots::default()
     };
-    Some(vec![
-        Span::Move { san, uci },
-        Span::Text {
-            text: text.to_string(),
+    copy::render(
+        if same.is_some_and(|mv| mv.capture().is_some()) {
+            "{san} no longer wins material there."
+        } else {
+            "{san} is not possible there."
         },
-    ])
+        &slots,
+    )
 }
 
 /// "What if I had played ...?" for another move the engine looked at, when the evaluations are stored.
@@ -703,20 +721,14 @@ fn other_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<CoachReply> {
     let mut answer = if ctx.class.retry_eligible() {
         say(ctx, varier, key, &slots)?
     } else if line.len() > 1 && ctx.ep_after - option.ep >= CLEAR_GAP {
-        Vec::new()
+        Prose::new()
     } else {
         return None;
     };
     if line.len() > 1 {
-        let text = format!("one line goes {}.", line.join(" "));
-        copy::push_sentence(&mut answer, vec![Span::Text { text }]);
-        if let Some(row) = line_balance(
-            ctx,
-            &ctx.before,
-            &option.pv,
-            line.len(),
-            "at the end of that line",
-        ) {
+        let line_text = vec![("line", text(line.join(" ")).into())];
+        copy::push_sentence(&mut answer, say_plain("one line goes {line}.", line_text));
+        if let Some(row) = line_balance(ctx, &ctx.before, &option.pv, line.len(), When::Sideline) {
             copy::push_sentence(&mut answer, row);
         }
     }
@@ -726,6 +738,6 @@ fn other_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<CoachReply> {
             uci: option.uci.clone(),
             ply: ctx.ply,
         }),
-        ..reply(CoachQuestion::WhatIf, answer)
+        ..reply(ctx, CoachQuestion::WhatIf, &answer)
     })
 }

@@ -50,11 +50,7 @@ fn promotion(c: &PositionChange<'_>) -> Option<Candidate> {
     Some(Candidate::new(
         "underpromotion",
         96,
-        c.say(
-            key,
-            pool,
-            &[("r", word(piece_name(role))), ("to", at(c.to))],
-        ),
+        c.say(key, pool, vec![("r", piece(role)), ("to", at(c.to))]),
     ))
 }
 
@@ -73,7 +69,7 @@ fn king(c: &PositionChange<'_>) -> Option<Candidate> {
                 "with the kings on {to} and {k}, {m} {m:have|has} the opposition.",
                 "the king steps to {to}, straight across from the king on {k}, and takes the opposition.",
             ],
-            &[("to", at(c.to)), ("k", at(them))],
+            vec![("to", at(c.to)), ("k", at(them))],
         );
         if c.after.legal_moves().iter().all(|m| m.role() == Role::King) {
             copy::push_sentence(
@@ -86,7 +82,7 @@ fn king(c: &PositionChange<'_>) -> Option<Candidate> {
                         "{O} must now move the king.",
                         "The king on {k} has to give way.",
                     ],
-                    &[("k", at(them))],
+                    vec![("k", at(them))],
                 ),
             );
         }
@@ -112,7 +108,7 @@ fn king(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the king gets ahead of the pawn on {p}: {to} is one of its key squares.",
                 "with the king on the key square {to}, the pawn on {p} has help on its way to promotion.",
             ],
-            &[("to", at(c.to)), ("p", at(pawn))],
+            vec![("to", at(c.to)), ("p", at(pawn))],
         ),
     ))
 }
@@ -152,7 +148,7 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
             "nobody catches the pawn on {p}: the king on {k} cannot get to {goal} in time.",
             "the pawn on {p} outruns the king on {k} on its way to {goal}.",
         ],
-        &[
+        vec![
             ("p", at(pawn)),
             ("k", at(b.king_of(!us)?)),
             ("goal", at(goal)),
@@ -200,7 +196,7 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
                     "The pawn on {rival} is too slow: this one queens first{c}.",
                     "Against the pawn on {rival}, it queens first{c}.",
                 ],
-                &[
+                vec![
                     ("rival", self::at(rival)),
                     ("c", word(if at.is_check() { " with check" } else { "" })),
                 ],
@@ -227,7 +223,7 @@ fn race(c: &PositionChange<'_>) -> Option<Candidate> {
                             "The other pawn can queen too, but the new queen simply takes it.",
                             "If the other pawn queens as well, the new queen can take it.",
                         ],
-                        &[],
+                        Vec::new(),
                     ),
                 );
                 line.extend([uci_of(promote), uci_of(take)]);
@@ -269,7 +265,7 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> {
                     "after this, the pawn on {p} gets through before the king can stop it.",
                     "the king had to stay close to the pawn on {p}, which can now run through to promotion.",
                 ],
-                &[("p", at(pawn))],
+                vec![("p", at(pawn))],
             ),
         ));
     }
@@ -296,8 +292,8 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> {
                             "{san} takes the opposition, with the kings on {a} and {b}.",
                             "{o} can take the opposition with {san}, which leaves the kings on {a} and {b}.",
                         ],
-                        &[
-                            ("san", word(san_of(c.after, reply)?.0)),
+                        vec![
+                            ("san", text(san_of(c.after, reply)?.0).into()),
                             ("a", at(c.to)),
                             ("b", at(mv.to())),
                         ],

@@ -3,6 +3,7 @@
  * eval, in the exact `CoachNote` span shape of crates/openply-coach. The real coach (motif
  * detection, large template set) replaces this behind the same `ReviewSource`.
  */
+import { documentLanguage } from '../i18n/locale';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { formatClock, formatThink } from '../logic/clock';
 import { PIECE_NAMES, forkTargets, newPin, materialBalance, playUci } from './chessutil';
@@ -328,7 +329,8 @@ export function withBookExplanations(bundle: ReviewBundle, addressing: CoachAddr
     const headline = headlineWithClass(original.headline, original.class);
     const note = headline === original.headline ? original : { ...original, headline };
     const pos = bundle.positions[i];
-    if (!p || p.class !== 'book' || !pos) return note;
+    // `bookWhy` writes English. In another language the desktop's own sentence stays.
+    if (!p || p.class !== 'book' || !pos || documentLanguage() !== 'en') return note;
     const played = describeMove(p.uci, pos.fen_before, p.san);
     return played ? {
       ...note,
@@ -352,7 +354,7 @@ export function enrichBranchGrade(
   if (!grade.note) return grade;
   const headline = headlineWithClass(grade.note.headline, grade.analysis.class);
   let note = headline === grade.note.headline ? grade.note : { ...grade.note, headline };
-  if (grade.analysis.class === 'book') {
+  if (grade.analysis.class === 'book' && documentLanguage() === 'en') {
     const played = describeMove(grade.analysis.uci, input.fenBefore, grade.analysis.san);
     if (played) {
       note = {

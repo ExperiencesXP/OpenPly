@@ -1,4 +1,4 @@
-import { t as tr, tn } from '../i18n';
+import { documentLanguage, t as tr, tn } from '../i18n';
 import type { PositionMatch, ReviewTablebaseMove } from '../data/appTypes';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { explainGrade } from '../logic/gradeExplain';
@@ -136,7 +136,9 @@ export function renderWhyNotPanel(s: AppState): string {
     const cls = r.class;
     const head = r.is_best
       ? tr('boardView.reviewPanels.isTheEngineSTopChoice', { value: spansToHtml(note.headline.slice(0, 1), cls, s.settings) })
-      : spansToHtml([...note.headline, { kind: 'text', text: '{a:class}.' }], cls, s.settings);
+      : documentLanguage() === 'en'
+        ? spansToHtml([...note.headline, { kind: 'text', text: '{a:class}.' }], cls, s.settings)
+        : tr('boardView.reviewPanels.wouldBe', { move: spansToHtml(note.headline.slice(0, 1), cls, s.settings), label: escapeHtml(classLabel(s.settings, cls)) });
     const stats: string[] = [];
     if (r.candidate.score) stats.push(`<span>${tr('boardView.reviewPanels.evalAfter', { value: escapeHtml(r.candidate.san) })} <b>${escapeHtml(formatScore(toWhitePov(r.candidate.score, turnOf(r.fen))))}</b></span>`);
     if (r.best && !r.is_best && r.best.score) stats.push(`<span>${tr('boardView.reviewPanels.best', { value: escapeHtml(r.best.san) })} <b>${escapeHtml(formatScore(toWhitePov(r.best.score, turnOf(r.fen))))}</b></span>`);

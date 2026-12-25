@@ -8,6 +8,8 @@
  * Field names are therefore snake_case, exactly as serde emits them.
  */
 
+import type { Language } from '../i18n/locale';
+
 export type MoveClass =
   | 'brilliant'
   | 'great'
@@ -625,6 +627,8 @@ export interface ReviewBundle {
   analysis: GameAnalysis;
   coach: CoachNote[];
   summaryLine: Span[];
+  /** The language of the coach's sentences here. English when it is not given. */
+  language?: Language;
   /** Questions about the whole game, for the summary. Absent in the preview fixtures. */
   talk?: CoachReply[];
   /**

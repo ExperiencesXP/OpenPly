@@ -65,18 +65,21 @@ export function spansToPlain(spans: Span[], cls: MoveClass, settings: ReviewSett
   return spans
     .map((s) => (s.kind === 'text' ? resolveClassTokens(s.text, cls, settings) : s.kind === 'move' ? s.san : s.text))
     .join('')
-    .replace(/\u2212/g, 'minus ');
+    .replace(/\u2212/g, documentLanguage() === 'es' ? 'menos ' : 'minus ');
 }
 
 export function fmtAcc(n: number | null | undefined): string {
   return n == null ? '\u2013' : n.toFixed(1);
 }
 
-/** Keep the original coach analysis available alongside a localized result and its move links. */
-export function coachSummaryHtml(bundle: Pick<ReviewBundle, 'summaryLine' | 'game'>, settings: ReviewSettings): string {
+/**
+ * The coach's line about the game. The desktop writes it in the page's language. A line in English,
+ * from the browser preview or an older archive, stands behind a translated result with its moves.
+ */
+export function coachSummaryHtml(bundle: Pick<ReviewBundle, 'summaryLine' | 'game' | 'language'>, settings: ReviewSettings): string {
   const { summaryLine, game } = bundle;
   const original = spansToHtml(summaryLine, 'best', settings);
-  if (documentLanguage() === 'en') return `<p>${original}</p>`;
+  if (documentLanguage() === 'en' || bundle.language === documentLanguage()) return `<p>${original}</p>`;
   if (game.moves.length < 4) return `<p>${t('coach.shortGame')}</p>`;
   const winner = game.result === '1-0' ? 'w' : game.result === '0-1' ? 'b' : null;
   let result: string;

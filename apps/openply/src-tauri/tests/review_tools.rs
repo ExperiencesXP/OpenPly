@@ -11,7 +11,7 @@ use openply_app::review_tools::{
     ExportNote, ExportPgnOptions, ExportVariation, ExportVariationNode,
     check_tablebase_eligibility, classify_tablebase_report, null_move_fen,
 };
-use openply_coach::{ArrowColor, coach_notes};
+use openply_coach::{ArrowColor, CoachLanguage, coach_notes};
 use openply_core::archive::Archive;
 use openply_core::{
     Backend as EvalBackend, Color, EngineProfile, GameEvals, GradingContext, Line, MoveClass,
@@ -126,7 +126,15 @@ async fn why_not_uses_blacks_archived_rating_for_a_black_candidate() {
         (None, MoveClass::Inaccuracy),
     ] {
         let report = backend
-            .explain_candidate_move(before, None, "c7c5", Some(12), id, Some(2))
+            .explain_candidate_move(
+                before,
+                None,
+                "c7c5",
+                Some(12),
+                id,
+                Some(2),
+                CoachLanguage::En,
+            )
             .await
             .unwrap();
         assert_eq!(report.candidate.score, Some(Score::Cp(-60)));
@@ -182,6 +190,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             fen_after_bad,
             Some("g7g6"),
             Some(12),
+            CoachLanguage::En,
         )
         .await
         .unwrap();
@@ -219,6 +228,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             fen_after_good,
             Some("b8c6"),
             Some(12),
+            CoachLanguage::En,
         )
         .await
         .unwrap();
@@ -457,33 +467,36 @@ fn annotated_pgn_export_includes_selected_grades_variations_notes_and_reimports(
 
     let backend = backend_with_fake(&path, HashMap::new());
     let exported = backend
-        .export_annotated_pgn(&ExportPgnOptions {
-            game_id: game.id.as_str().to_string(),
-            include_grades: true,
-            selected_classes: vec!["mistake".to_string()],
-            include_evals: true,
-            include_clocks: true,
-            include_coach_notes: false,
-            variations: vec![ExportVariation {
-                ply: 3, // alternative to 2... Nc6
-                name: Some("Petrov".to_string()),
-                moves: vec![ExportVariationNode {
-                    uci: "g8f6".to_string(),
-                    san: "Nf6".to_string(),
-                    note: Some("Avoids the Ruy Lopez {sharp!}".to_string()),
-                    children: vec![ExportVariationNode {
-                        uci: "f3e5".to_string(),
-                        san: "Nxe5".to_string(),
-                        note: None,
-                        children: vec![],
+        .export_annotated_pgn(
+            &ExportPgnOptions {
+                game_id: game.id.as_str().to_string(),
+                include_grades: true,
+                selected_classes: vec!["mistake".to_string()],
+                include_evals: true,
+                include_clocks: true,
+                include_coach_notes: false,
+                variations: vec![ExportVariation {
+                    ply: 3, // alternative to 2... Nc6
+                    name: Some("Petrov".to_string()),
+                    moves: vec![ExportVariationNode {
+                        uci: "g8f6".to_string(),
+                        san: "Nf6".to_string(),
+                        note: Some("Avoids the Ruy Lopez {sharp!}".to_string()),
+                        children: vec![ExportVariationNode {
+                            uci: "f3e5".to_string(),
+                            san: "Nxe5".to_string(),
+                            note: None,
+                            children: vec![],
+                        }],
                     }],
                 }],
-            }],
-            notes: vec![ExportNote {
-                ply: 4,
-                text: "Normal developing move".to_string(),
-            }],
-        })
+                notes: vec![ExportNote {
+                    ply: 4,
+                    text: "Normal developing move".to_string(),
+                }],
+            },
+            CoachLanguage::En,
+        )
         .unwrap();
 
     assert!(exported.verified, "warning: {:?}", exported.warning);

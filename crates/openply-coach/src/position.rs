@@ -14,13 +14,14 @@ use openply_core::{
 use serde::{Deserialize, Serialize};
 use shakmaty::{Chess, EnPassantMode, Position, Role, fen::Fen};
 
-use crate::actor::Perspective;
+use crate::actor::{Actor, Perspective};
 use crate::copy::{self, Slots, Varier};
 use crate::explain::{self, ideas};
 use crate::helpers;
 use crate::ply::{self, PlyCtx};
+use crate::prose::{self, Prose, word};
 use crate::replies::{self, CLEAR_GAP, PLAN_MOVES, SLIGHT_GAP, THREAT_GAIN};
-use crate::{CoachDetail, CoachPersona, CoachVoice, Span, motifs};
+use crate::{CoachDetail, CoachLanguage, CoachPersona, CoachVoice, Span, motifs};
 
 /// A search shallower than this has not settled on anything worth explaining.
 const MIN_DEPTH: u16 = 10;
@@ -86,7 +87,7 @@ pub fn position_talk(
     let mut varier = Varier::default();
     let mut replies: Vec<PositionReply> = Vec::new();
     replies.extend(tried.and_then(|t| tried_move(&pos, eval, t, voice, &mut varier)));
-    if let Some(over) = game_over(&pos) {
+    if let Some(over) = game_over(&pos, voice.language) {
         replies.push(over);
         return replies;
     }
@@ -118,36 +119,51 @@ fn usable(eval: &PositionEval) -> Option<&Line> {
     eval.best().filter(|_| eval.depth >= MIN_DEPTH)
 }
 
-fn text(value: impl Into<String>) -> Vec<Span> {
-    vec![Span::Text { text: value.into() }]
-}
-
-fn reply(question: PositionQuestion, answer: Vec<Span>, basis: String) -> PositionReply {
+/// `basis` is what the answer rests on, in English whatever the answer is in: it is compared, never
+/// shown.
+fn reply(
+    language: CoachLanguage,
+    question: PositionQuestion,
+    answer: &Prose,
+    basis: String,
+) -> PositionReply {
     PositionReply {
         question,
         about: None,
-        answer,
+        answer: answer.spans(language),
         basis,
     }
 }
 
+/// The English of a sentence, to tell two answers apart.
+fn english(prose: &Prose) -> String {
+    prose.plain(CoachLanguage::En)
+}
+
 /// A finished game needs no engine.
-fn game_over(pos: &Chess) -> Option<PositionReply> {
+fn game_over(pos: &Chess, language: CoachLanguage) -> Option<PositionReply> {
     let colors = Perspective::colors();
+    let about = |color| Slots {
+        mover: colors.of(color).clone(),
+        ..Slots::default()
+    };
     let said = if pos.is_checkmate() {
-        format!("It is checkmate. {} has won.", colors.of(!pos.turn()).cap)
+        copy::render(
+            "It is checkmate. {M} {m:have|has} won.",
+            &about(!pos.turn()),
+        )?
     } else if pos.is_stalemate() {
-        format!(
-            "It is stalemate. {} is not in check and has no legal move, so the game is drawn.",
-            colors.of(pos.turn()).cap
-        )
+        copy::render(
+            "It is stalemate. {M} {m:are|is} not in check and {m:have|has} no legal move, so the game is drawn.",
+            &about(pos.turn()),
+        )?
     } else if pos.is_insufficient_material() {
-        "The game is drawn. Neither side has enough material left to give checkmate.".to_string()
+        word("The game is drawn. Neither side has enough material left to give checkmate.")
     } else {
         return None;
     };
-    let basis = said.clone();
-    Some(reply(PositionQuestion::Standing, text(said), basis))
+    let basis = english(&said);
+    Some(reply(language, PositionQuestion::Standing, &said, basis))
 }
 
 /// The phase a single position reads as: only the choice of ideas depends on it.
@@ -324,15 +340,24 @@ fn standing(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     };
     let mut answer = replies::say(ctx, varier, "pos_standing", &slots)?;
     let reason = reason(ctx);
-    let basis = format!("{phrase}|{}", reason.as_deref().unwrap_or(""));
+    let basis = format!(
+        "{}|{}",
+        english(&phrase),
+        reason.as_ref().map(english).unwrap_or_default()
+    );
     if let Some(reason) = reason {
-        copy::push_sentence(&mut answer, text(reason));
+        copy::push_sentence(&mut answer, reason);
     }
-    Some(reply(PositionQuestion::Standing, answer, basis))
+    Some(reply(
+        ctx.voice.language,
+        PositionQuestion::Standing,
+        &answer,
+        basis,
+    ))
 }
 
 /// Where the game stands, said about the side that is better: "White is winning".
-fn verdict(ctx: &PlyCtx, score: Score, ep: f64) -> String {
+fn verdict(ctx: &PlyCtx, score: Score, ep: f64) -> Prose {
     let (one, two, score, ep) = if ep < 0.5 {
         (ctx.other(), ctx.mover(), score.negate(), 1.0 - ep)
     } else {
@@ -343,7 +368,7 @@ fn verdict(ctx: &PlyCtx, score: Score, ep: f64) -> String {
 
 /// What the material has to do with the verdict. It says the edge lies elsewhere only when the count
 /// at the end of the line says so too.
-fn reason(ctx: &PlyCtx) -> Option<String> {
+fn reason(ctx: &PlyCtx) -> Option<Prose> {
     if matches!(ctx.score_before, Score::Mate(_)) {
         return None;
     }
@@ -356,39 +381,49 @@ fn reason(ctx: &PlyCtx) -> Option<String> {
         .filter(replies::is_settled)
         .map(|at| helpers::material_lead(&at, ahead));
     let (one, two) = (ctx.perspective.of(ahead), ctx.perspective.of(!ahead));
+    let points = |up: &Actor, down: &Actor, template: &'static str, n: i32| {
+        let slots = Slots {
+            mover: up.clone(),
+            other: down.clone(),
+            ..Slots::default()
+        };
+        Some(prose::say(
+            template,
+            &slots,
+            vec![("p", replies::points(n))],
+        ))
+    };
     if level {
         return match now? {
-            0 => Some("Material is level too.".to_string()),
+            0 => Some(word("Material is level too.")),
             lead => {
                 let (up, down) = if lead > 0 { (one, two) } else { (two, one) };
-                Some(format!(
-                    "{} is {} of material ahead, and {} has enough for it.",
-                    up.cap,
-                    replies::points(lead.abs()),
-                    down.lower
-                ))
+                points(
+                    up,
+                    down,
+                    "{M} {m:are|is} {p} of material ahead, and {o} {o:have|has} enough for it.",
+                    lead.abs(),
+                )
             }
         };
     }
     match (now, end) {
-        (_, Some(end)) if end > 0 && now.is_none_or(|now| end > now) => Some(format!(
-            "At the end of the engine's line {} is {} of material ahead.",
-            one.lower,
-            replies::points(end)
+        (_, Some(end)) if end > 0 && now.is_none_or(|now| end > now) => points(
+            one,
+            two,
+            "At the end of the engine's line {m} {m:are|is} {p} of material ahead.",
+            end,
+        ),
+        (Some(now), _) if now > 0 => points(one, two, "{M} {m:are|is} {p} of material ahead.", now),
+        (Some(now), Some(0)) if now <= 0 => Some(word(
+            "Material is level at the end of the engine's line, so the edge is in how the pieces stand.",
         )),
-        (Some(now), _) if now > 0 => Some(format!(
-            "{} is {} of material ahead.",
-            one.cap,
-            replies::points(now)
-        )),
-        (Some(now), Some(0)) if now <= 0 => {
-            Some("Material is level at the end of the engine's line, so the edge is in how the pieces stand.".to_string())
-        }
-        (Some(now), Some(end)) if now < 0 && end < 0 => Some(format!(
-            "{} is {} of material behind, so the edge is in how the pieces stand.",
-            one.cap,
-            replies::points(-now)
-        )),
+        (Some(now), Some(end)) if now < 0 && end < 0 => points(
+            one,
+            two,
+            "{M} {m:are|is} {p} of material behind, so the edge is in how the pieces stand.",
+            -now,
+        ),
         _ => None,
     }
 }
@@ -398,7 +433,12 @@ fn reason(ctx: &PlyCtx) -> Option<String> {
 fn danger(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     if ctx.before.is_check() {
         let answer = replies::say(ctx, varier, "pos_check", &ctx.actor_slots())?;
-        return Some(reply(PositionQuestion::Danger, answer, "check".to_string()));
+        return Some(reply(
+            ctx.voice.language,
+            PositionQuestion::Danger,
+            &answer,
+            "check".to_string(),
+        ));
     }
     let threat = helpers::threat_by(&ctx.before, !ctx.before.turn(), THREAT_GAIN)?;
     let key = if threat.target.is_some() {
@@ -423,7 +463,12 @@ fn danger(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     }
     let stops = if met { ctx.uci.as_str() } else { "" };
     let basis = format!("{}|{stops}", threat.mv.1);
-    Some(reply(PositionQuestion::Danger, answer, basis))
+    Some(reply(
+        ctx.voice.language,
+        PositionQuestion::Danger,
+        &answer,
+        basis,
+    ))
 }
 
 /// The ideas behind the engine's move, and how far it stands above the next one.
@@ -435,7 +480,7 @@ fn best_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     };
     let mut answer = replies::say(ctx, varier, "pos_best", &slots)?;
     if ctx.is_mate {
-        copy::push_sentence(&mut answer, text("it is checkmate."));
+        copy::push_sentence(&mut answer, word("it is checkmate."));
     }
     let most = match ctx.voice.detail {
         CoachDetail::Brief => 1,
@@ -458,7 +503,7 @@ fn best_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     }
     let mut basis = best.1.clone();
     if let Some((key, next, phrase)) = compared(ctx) {
-        basis = format!("{basis}|{key}|{}|{phrase}", next.1);
+        basis = format!("{basis}|{key}|{}|{}", next.1, english(&phrase));
         let slots = Slots {
             san2: Some(next),
             phrase,
@@ -471,11 +516,16 @@ fn best_move(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
             san: best.0,
             uci: best.1,
         }),
-        ..reply(PositionQuestion::BestMove, answer, basis)
+        ..reply(
+            ctx.voice.language,
+            PositionQuestion::BestMove,
+            &answer,
+            basis,
+        )
     })
 }
 
-type Compared = (&'static str, (String, String), String);
+type Compared = (&'static str, (String, String), Prose);
 
 /// The engine's second move beside its first. Silent in between, where neither "as good" nor
 /// "worse" is safe to say.
@@ -485,7 +535,7 @@ fn compared(ctx: &PlyCtx) -> Option<Compared> {
     let named = (next.san.clone(), next.uci.clone());
     let mates = |score| matches!(score, Score::Mate(_));
     if gap.abs() < CLEAR_GAP / 2.0 && mates(ctx.score_before) == mates(next.score) {
-        return Some(("pos_close", named, String::new()));
+        return Some(("pos_close", named, Prose::new()));
     }
     let (with, without) = (
         verdict(ctx, ctx.score_before, ctx.ep_before),
@@ -499,13 +549,18 @@ fn line(ctx: &PlyCtx, varier: &mut Varier) -> Option<PositionReply> {
     let mut answer = replies::plan(ctx, varier)?;
     let moves = ctx.best_pv.len().min(PLAN_MOVES);
     if let Some(row) =
-        replies::line_balance(ctx, &ctx.before, &ctx.best_pv, moves, "after those moves")
+        replies::line_balance(ctx, &ctx.before, &ctx.best_pv, moves, replies::When::After)
     {
         copy::push_sentence(&mut answer, row);
     }
     // The tail of a line changes with every depth. What it is about is its beginning.
     let basis = ctx.best_pv.iter().take(3).cloned().collect::<Vec<_>>();
-    Some(reply(PositionQuestion::Line, answer, basis.join(" ")))
+    Some(reply(
+        ctx.voice.language,
+        PositionQuestion::Line,
+        &answer,
+        basis.join(" "),
+    ))
 }
 
 /// What the move the reader tried did to the game, against the engine's choice in that position.
@@ -552,15 +607,16 @@ fn tried_move(
         return Some(PositionReply {
             about,
             ..reply(
+                voice.language,
                 PositionQuestion::Tried,
-                text("It ended the game: that is checkmate."),
+                &word("It ended the game: that is checkmate."),
                 "mate".to_string(),
             )
         });
     }
     let with = verdict(&ctx, ctx.score_before, ctx.ep_before);
     let now = if after.is_game_over() {
-        "the game is drawn".to_string()
+        word("the game is drawn")
     } else {
         verdict(&ctx, score_after, ep_after)
     };
@@ -589,9 +645,9 @@ fn tried_move(
     {
         copy::push_sentence(&mut answer, idea.spans);
     }
-    let basis = format!("{key}|{}|{with}|{now}", best.uci);
+    let basis = format!("{key}|{}|{}|{}", best.uci, english(&with), english(&now));
     Some(PositionReply {
         about,
-        ..reply(PositionQuestion::Tried, answer, basis)
+        ..reply(voice.language, PositionQuestion::Tried, &answer, basis)
     })
 }

@@ -82,7 +82,6 @@ fn bishop_pair(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
     {
         return None;
     }
-    let piece = piece_name(c.moved.role);
     let own = (b.bishops() & b.by_color(us)).count() == 2 && has_both_bishops(b, us);
     let spans = if own {
         say(
@@ -95,7 +94,7 @@ fn bishop_pair(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
                 "taking the bishop on {0} leaves {m} with two bishops against one.",
             ],
             &[c.to],
-            &[piece],
+            vec![piece(c.moved.role)],
         )
     } else {
         say(
@@ -108,7 +107,7 @@ fn bishop_pair(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
                 "taking the bishop on {0} ends {op} bishop pair.",
             ],
             &[c.to],
-            &[piece],
+            vec![piece(c.moved.role)],
         )
     }?;
     Some(Candidate::new("bishop pair", swap.rank(56), spans))
@@ -141,7 +140,7 @@ fn opposite_bishops(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
             "with the exchange on {0} done, the bishop on {1} and the bishop on {2} cover squares of different colours.",
         ],
         &[c.to, own, other],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("opposite bishops", swap.rank(57), spans))
 }
@@ -186,7 +185,12 @@ fn ending(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
             "taking the {b} on {0} simplifies to a {c}.",
         ],
         &[c.to],
-        &[piece_name(c.moved.role), piece_name(swap.taken), name, left],
+        vec![
+            piece(c.moved.role),
+            piece(swap.taken),
+            word(name),
+            word(left),
+        ],
     )?;
     Some(Candidate::new("named ending", swap.rank(60), spans))
 }
@@ -207,7 +211,7 @@ fn queens_off(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
                 "taking on {0} leaves both sides without a queen.",
             ],
             &[c.to],
-            &[piece_name(c.moved.role)],
+            vec![piece(c.moved.role)],
         )?;
         return Some(Candidate::new("queens off", swap.rank(58), spans));
     }
@@ -224,7 +228,7 @@ fn queens_off(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
             "the queen takes on {0} and can be recaptured, which leaves no queens on the board.",
         ],
         &[c.to, c.from],
-        &[],
+        vec![],
     )?;
     // Above the check that a queen trade often comes with.
     let rank = if swap.shapes_pawns { SHAPED } else { 66 };
@@ -251,10 +255,10 @@ fn trade_ahead(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
             "with a lead of {c}, {m} {m:exchange|exchanges} the {a} for the {b} on {0} and {m:keep|keeps} the lead with fewer pieces left.",
         ],
         &[c.to],
-        &[
-            piece_name(c.moved.role),
-            piece_name(swap.taken),
-            &crate::replies::points(lead),
+        vec![
+            piece(c.moved.role),
+            piece(swap.taken),
+            crate::replies::points(lead),
         ],
     )?;
     Some(Candidate::new("trade ahead", swap.rank(57), spans))
@@ -285,7 +289,7 @@ fn king_cover(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
             "taking on {0} removes a pawn that sheltered the king on {1}.",
         ],
         &[c.to, king],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("king cover", swap.rank(57), spans).mark(c.from, c.to))
 }

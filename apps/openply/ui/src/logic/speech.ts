@@ -8,9 +8,53 @@
  * system lists first.
  */
 import type { MoveClass, ReviewSettings, Span } from '../data/types';
+import { documentLanguage, type Language } from '../i18n/locale';
 import { resolveClassTokens } from '../ui/format';
 
-const PIECES: Record<string, string> = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
+interface Words {
+  pieces: Record<string, string>;
+  check: string;
+  mate: string;
+  long: string;
+  short: string;
+  takes: string;
+  to: string;
+  /** Before the square a piece comes from, when the notation names it. */
+  from: string;
+  promotes: (piece: string) => string;
+  plus: string;
+  minus: string;
+  point: string;
+  level: string;
+  mateIn: (moves: number) => string;
+  matedIn: (moves: number) => string;
+}
+
+/** How each language says moves and scores. */
+const WORDS: Record<Language, Words> = {
+  en: {
+    pieces: { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' },
+    check: 'check', mate: 'checkmate', long: 'castles queenside', short: 'castles kingside',
+    takes: 'takes', to: 'to', from: '', promotes: (piece) => ` promotes to ${piece}`,
+    plus: 'plus', minus: 'minus', point: 'point', level: 'level',
+    mateIn: (n) => `mate in ${n}`, matedIn: (n) => `mated in ${n}`,
+  },
+  es: {
+    pieces: { K: 'rey', Q: 'dama', R: 'torre', B: 'alfil', N: 'caballo' },
+    check: 'jaque', mate: 'jaque mate', long: 'enroque largo', short: 'enroque corto',
+    takes: 'captura en', to: 'a', from: 'de ', promotes: (piece) => `, promoción a ${piece}`,
+    plus: 'más', minus: 'menos', point: 'coma', level: 'igualdad',
+    mateIn: (n) => `mate en ${n}`, matedIn: (n) => `mate en ${n} para el otro bando`,
+  },
+  de: {
+    pieces: { K: 'König', Q: 'Dame', R: 'Turm', B: 'Läufer', N: 'Springer' },
+    check: 'Schach', mate: 'Schachmatt', long: 'lange Rochade', short: 'kurze Rochade',
+    takes: 'schlägt', to: 'nach', from: 'von ', promotes: (piece) => `, Umwandlung in ${piece}`,
+    plus: 'plus', minus: 'minus', point: 'Komma', level: 'ausgeglichen',
+    mateIn: (n) => `Matt in ${n}`, matedIn: (n) => `Matt in ${n} für die andere Seite`,
+  },
+};
+
 const SAN_MOVE = /([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=?([QRBN]))?/;
 const SAN_MOVE_EXACT = new RegExp(`^${SAN_MOVE.source}$`);
 // Coach templates can embed an engine line as plain text. Match whole moves and keep the prose punctuation.
@@ -20,51 +64,52 @@ const SAN_IN_TEXT = new RegExp(
 );
 
 /** "Nxe5+" -> "knight takes e5, check"; "O-O" -> "castles kingside"; "e8=Q#" -> "e8 promotes to queen, checkmate". */
-export function sanToSpeech(san: string): string {
+export function sanToSpeech(san: string, language: Language = documentLanguage()): string {
+  const say = WORDS[language];
   let s = san.trim().replace(/[!?]+$/, '');
   let suffix = '';
   if (s.endsWith('#')) {
-    suffix = ', checkmate';
+    suffix = `, ${say.mate}`;
     s = s.slice(0, -1);
   } else if (s.endsWith('+')) {
-    suffix = ', check';
+    suffix = `, ${say.check}`;
     s = s.slice(0, -1);
   }
-  if (/^(O-O-O|0-0-0)$/.test(s)) return `castles queenside${suffix}`;
-  if (/^(O-O|0-0)$/.test(s)) return `castles kingside${suffix}`;
+  if (/^(O-O-O|0-0-0)$/.test(s)) return `${say.long}${suffix}`;
+  if (/^(O-O|0-0)$/.test(s)) return `${say.short}${suffix}`;
 
   const m = SAN_MOVE_EXACT.exec(s);
   if (!m) return `${san}`;
   const [, piece, fromFile, fromRank, capture, to, promo] = m;
   const words: string[] = [];
-  if (piece) words.push(PIECES[piece] as string);
+  if (piece) words.push(say.pieces[piece] as string);
   const from = `${fromFile ?? ''}${fromRank ?? ''}`;
-  if (from) words.push(from);
-  if (capture) words.push('takes');
-  else if (piece && from) words.push('to');
+  if (from) words.push(`${piece ? say.from : ''}${from}`);
+  if (capture) words.push(say.takes);
+  else if (piece && from) words.push(say.to);
   words.push(to as string);
-  if (promo) words.push(`promotes to ${PIECES[promo]}`);
-  return `${words.join(' ')}${suffix}`;
+  return `${words.join(' ')}${promo ? say.promotes(say.pieces[promo]!) : ''}${suffix}`;
 }
 
 /** "+1.20" -> "plus 1 point 2"; "−0.50" -> "minus 0 point 5"; "#3" / "M3" -> "mate in 3"; "#-2" -> "mated in 2". */
-export function evalToSpeech(text: string): string {
+export function evalToSpeech(text: string, language: Language = documentLanguage()): string {
+  const say = WORDS[language];
   const t = text.trim().replace(/−/g, '-');
   const mate = /^[+-]?(?:#|M)(-)?(\d+)$/i.exec(t) ?? /^(-)(?:#|M)(\d+)$/i.exec(t);
   if (mate) {
     const n = Number(mate[2]);
     const against = mate[1] === '-' || t.startsWith('-');
-    return `${against ? 'mated' : 'mate'} in ${n}`;
+    return against ? say.matedIn(n) : say.mateIn(n);
   }
   const num = /^([+-])?(\d+)(?:\.(\d+))?$/.exec(t);
   if (num) {
     const whole = num[2]!.replace(/^0+(?=\d)/, '');
     const fraction = (num[3] ?? '').replace(/0+$/, '');
-    if (whole === '0' && !fraction) return 'level';
-    const sign = num[1] === '-' ? 'minus' : 'plus';
-    return fraction ? `${sign} ${whole} point ${[...fraction].join(' ')}` : `${sign} ${whole}`;
+    if (whole === '0' && !fraction) return say.level;
+    const sign = num[1] === '-' ? say.minus : say.plus;
+    return fraction ? `${sign} ${whole} ${say.point} ${[...fraction].join(' ')}` : `${sign} ${whole}`;
   }
-  return text.replace(/−/g, 'minus ');
+  return text.replace(/−/g, `${say.minus} `);
 }
 
 /** Coach spans as text for the voice: class tokens resolved, moves and scores spelled out. */
@@ -74,7 +119,7 @@ export function spansToSpeech(spans: Span[], cls: MoveClass, settings: Pick<Revi
       switch (s.kind) {
         case 'text': {
           const text = s.text.replace(SAN_IN_TEXT, (_, prefix: string, san: string) => prefix + sanToSpeech(san));
-          return resolveClassTokens(text, cls, settings).replace(/−/g, 'minus ');
+          return resolveClassTokens(text, cls, settings).replace(/−/g, `${WORDS[documentLanguage()].minus} `).replace(/\s*·\s*/g, ': ');
         }
         case 'move':
           return sanToSpeech(s.san);
@@ -151,7 +196,9 @@ export interface VoiceLike {
 /** What the settings' voice section needs to know about the platform's speech synthesis. */
 export interface VoiceMenu {
   supported: boolean;
-  /** English voices, best first (see `rankVoices`). */
+  /** The language that is read aloud: the page's. English when it is not given. */
+  language?: Language;
+  /** The voices of that language, best first (see `rankVoices`). */
   voices: VoiceLike[];
   /** The voice "Automatic" resolves to right now. */
   auto: VoiceLike | null;
@@ -183,26 +230,26 @@ function langScore(voiceLang: string, wanted: string): number {
 }
 
 /**
- * Voices in the order to offer them: the reader's language first (the coach writes English, so
- * English when the reader's language has no voice), then by quality, the system default breaking
- * ties. Voices in other languages are dropped; they would read English text with a foreign accent.
+ * Voices in the order to offer them: the reader's own variant of the coach's `language` first, then
+ * by quality, the system default breaking ties. Voices of other languages are dropped: they would
+ * read the text with a foreign accent, or not make sense at all.
  */
-export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredLang = 'en-US'): V[] {
-  const wanted = preferredLang.toLowerCase().startsWith('en') ? preferredLang : 'en-US';
+export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredLang = 'en-US', language: Language = 'en'): V[] {
+  const wanted = langScore(preferredLang, language) ? preferredLang : { en: 'en-US', es: 'es-ES', de: 'de-DE' }[language];
   return voices
-    .filter((v) => langScore(v.lang, 'en') > 0)
+    .filter((v) => langScore(v.lang, language) > 0)
     .map((v, i) => ({ v, i, score: langScore(v.lang, wanted) * 1000 + QUALITY_SCORE[voiceQuality(v)] + (v.default ? 10 : 0) + (v.localService ? 1 : 0) }))
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .map((x) => x.v);
 }
 
-/** The voice to speak with: the saved one when it still exists, otherwise the best ranked. */
-export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: string | null | undefined, preferredLang?: string): V | null {
+/** The voice to speak with: the saved one when it exists and knows the language, otherwise the best ranked. */
+export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: string | null | undefined, preferredLang?: string, language: Language = 'en'): V | null {
   if (name) {
     const saved = voices.find((v) => v.name === name);
-    if (saved) return saved;
+    if (saved && langScore(saved.lang, language)) return saved;
   }
-  return rankVoices(voices, preferredLang)[0] ?? null;
+  return rankVoices(voices, preferredLang, language)[0] ?? null;
 }
 
 export const QUALITY_LABEL: Record<VoiceQuality, string> = {

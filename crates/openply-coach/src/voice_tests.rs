@@ -30,6 +30,7 @@ pub(crate) fn voices() -> impl Iterator<Item = CoachVoice> {
                 addressing,
                 persona,
                 detail,
+                ..CoachVoice::default()
             })
         })
     })
@@ -279,10 +280,10 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
             n2: 9,
             pv: "Qxf7+ Kh8".to_string(),
             opening: "Sicilian Defense".to_string(),
-            count: "second".to_string(),
-            phrase: "allowed a fork".to_string(),
-            leader: "White was better for most of the game".to_string(),
-            ending: "Black won".to_string(),
+            count: crate::prose::word("second"),
+            phrase: crate::prose::word("allowed a fork"),
+            leader: crate::prose::word("White was better for most of the game"),
+            ending: crate::prose::word("Black won"),
             mover,
             other,
         };

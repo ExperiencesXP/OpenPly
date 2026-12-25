@@ -248,6 +248,7 @@ describe('gradeBranchMove', () => {
       before,
       after,
       ply: 1,
+      language: 'en',
     });
     const headline = spansToPlain(graded.note!.headline, 'book', DEFAULT_SETTINGS);
     expect(headline).toBe('e4 is book');

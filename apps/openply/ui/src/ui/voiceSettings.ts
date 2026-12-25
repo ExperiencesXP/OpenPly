@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { languages, t as tr } from '../i18n';
 /**
  * The Voice settings: read-aloud on/off, which engine (the system's voices or a downloadable neural
  * model), which voice, speed, and the downloads themselves.
@@ -59,21 +59,33 @@ function testButton(): string {
   return `<button class="chip-btn" data-action="testVoice" title="${tr('voiceSettings.hearASampleSentence')}">${icons.speaker(14)}<span>${tr('voiceSettings.test')}</span></button>`;
 }
 
+/** Which voice reads the page's language, or that none does. Shown for every language but English. */
+function languageNotice(menu: FullVoiceMenu): string {
+  const language = languages[menu.language ?? 'en'];
+  return menu.auto
+    ? `<p class="set-hint pad">${esc(tr('voiceSettings.readsWith', { language, name: menu.auto.name }))}</p>`
+    : `<p class="set-msg is-warn" role="status">${icons.warn(15)}<span>${esc(tr('voiceSettings.noVoiceForLanguage', { language }))}</span></p>`;
+}
+
 /* --------------------------------------------------------------- system */
 
 function systemPanel(opts: VoiceOptions, menu: FullVoiceMenu, active: boolean): string {
+  const foreign = (menu.language ?? 'en') !== 'en';
+  // The notice above says why there is no voice to pick.
+  if (foreign && !menu.voices.length) return '';
   if (!menu.supported) return `<p class="set-hint pad">${tr('voiceSettings.thisSystemOffersNoSpeech')}</p>`;
   const saved = opts.name;
   const missing = saved && !menu.voices.some((v) => v.name === saved);
   const autoName = menu.auto ? tr('voiceSettings.automaticName', { name: esc(menu.auto.name) }) : tr('voiceSettings.automatic');
   const options = [
-    `<option value="" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
+    // A voice chosen for English stays saved while the page has another language.
+    `<option value="${foreign && missing ? esc(saved) : ''}" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
     ...menu.voices.map((v) => `<option value="${esc(v.name)}" ${v.name === saved ? 'selected' : ''}>${esc(systemVoiceLabel(v))}</option>`),
   ].join('');
   const hasGood = menu.voices.some((v) => voiceQuality(v) === 'natural' || voiceQuality(v) === 'enhanced');
   const tip = menu.voices.length === 0
     ? tr('voiceSettings.loadingTheSystemSVoices')
-    : missing
+    : missing && !foreign
       ? tr('voiceSettings.voiceMissing', { saved: esc(saved) })
       : hasGood
         ? tr('voiceSettings.naturalAndEnhancedVoicesSound')
@@ -170,10 +182,12 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
   const rate = clampRate(opts.rate);
   const n = menu.neural;
   const installed = n?.status?.installed ?? [];
-  const active = activeEngine(opts, installed);
+  // The downloadable voices are English, so another language always has a system voice, or none.
+  const foreign = (menu.language ?? 'en') !== 'en';
+  const active = foreign ? 'system' : activeEngine(opts, installed);
   const head = `<h3>${tr('settings.voice')}</h3>
     ${toggleRow(st.voice, 'voice', tr('voiceSettings.readAloud'), tr('voiceSettings.readAloudHelp'))}
-    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', tr('voiceSettings.skipWasBetter'), tr('voiceSettings.leaveTheBetterMoveSection'))}`;
+    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', tr('voiceSettings.skipWasBetter'), tr('voiceSettings.leaveTheBetterMoveSection'))}${foreign ? languageNotice(menu) : ''}`;
   const error = n?.error ? `<p class="set-msg is-warn vm-err" role="alert">${icons.warn(15)}<span>${tr('voiceSettings.systemFallback', { value: esc(n.error.replace(/\.+$/, '')) })}</span></p>` : '';
 
   if (compact) {

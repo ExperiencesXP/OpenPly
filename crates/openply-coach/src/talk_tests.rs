@@ -523,7 +523,10 @@ fn close_alternatives_share_the_verdict_on_the_move_played() {
                         let other = people.of_core(ply.color.other());
                         let verdict =
                             crate::explain::outcome(mover, other, ply.score_after, ply.ep_after);
-                        assert!(text.contains(&verdict), "{number} {persona:?}: {text}");
+                        assert!(
+                            text.contains(&plain(&verdict)),
+                            "{number} {persona:?}: {text}"
+                        );
                     }
                 });
             }

@@ -65,15 +65,19 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Vec<Candidate> {
     list
 }
 
+/// The names of the squares and words of a sentence, by position.
+const SQUARES: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+const WORDS: [&str; 4] = ["a", "b", "c", "d"];
+
 /// One of the wordings of a fact. `{0}` to `{9}` are squares, `{a}` to `{d}` words, and the slots
 /// for the two players are those of [`copy::render`].
 fn say(
     c: &PositionChange<'_>,
     key: &str,
-    options: &[&str],
+    options: &[&'static str],
     squares: &[Square],
-    words: &[&str],
-) -> Option<Vec<Span>> {
+    words: Vec<Prose>,
+) -> Option<Prose> {
     say_move(c, key, options, squares, words, None)
 }
 
@@ -81,43 +85,24 @@ fn say(
 fn say_move(
     c: &PositionChange<'_>,
     key: &str,
-    options: &[&str],
+    options: &[&'static str],
     squares: &[Square],
-    words: &[&str],
+    words: Vec<Prose>,
     san: Option<(String, String)>,
-) -> Option<Vec<Span>> {
+) -> Option<Prose> {
     let slots = Slots {
         san,
         mover: c.perspective.of(c.moved.color).clone(),
         other: c.perspective.of(!c.moved.color).clone(),
         ..Slots::default()
     };
-    let mut spans = Vec::new();
-    let mut rest = copy::wording(c.turn, key, options)?;
-    while let Some((before, tail)) = rest.split_once('{') {
-        let (slot, after) = tail.split_once('}')?;
-        if !before.is_empty() {
-            copy::push(&mut spans, text(before));
-        }
-        match slot.as_bytes() {
-            [n @ b'0'..=b'9'] => {
-                copy::push(&mut spans, square(*squares.get(usize::from(n - b'0'))?));
-            }
-            [w @ b'a'..=b'd'] => {
-                copy::push(&mut spans, text(*words.get(usize::from(w - b'a'))?));
-            }
-            _ => {
-                for span in copy::render(&format!("{{{slot}}}"), &slots)? {
-                    copy::push(&mut spans, span);
-                }
-            }
-        }
-        rest = after;
-    }
-    if !rest.is_empty() {
-        copy::push(&mut spans, text(rest));
-    }
-    Some(spans)
+    let template = copy::wording(c.turn, key, options)?;
+    let squares = SQUARES.into_iter().zip(squares.iter().copied().map(at));
+    let parts: Vec<Part> = squares.chain(WORDS.into_iter().zip(words)).collect();
+    prose::tokens(template)?
+        .iter()
+        .all(|token| parts.iter().any(|(name, _)| name == token) || slots.has(token))
+        .then(|| copy::compose(template, &slots, parts))
 }
 
 /// The squares from the mover's side of the board up, so both colours choose the same one.
@@ -136,10 +121,6 @@ fn is_lost_on(pos: &Chess, target: Square) -> bool {
 
 fn ours(board: &Board, us: Color) -> Bitboard {
     board.by_color(us)
-}
-
-fn name_at(board: &Board, sq: Square) -> Option<&'static str> {
-    board.role_at(sq).map(piece_name)
 }
 
 fn has_both_bishops(board: &Board, side: Color) -> bool {
@@ -161,12 +142,13 @@ fn sheltered_king(board: &Board, side: Color) -> Option<Square> {
 }
 
 /// "4 squares", "one square", "none".
-fn squares_word(n: usize) -> String {
-    match n {
-        0 => "none".to_string(),
-        1 => "one square".to_string(),
-        n => format!("{n} squares"),
-    }
+fn squares_word(n: usize) -> Prose {
+    let template = match n {
+        0 => "none",
+        1 => "one square",
+        _ => "{n} squares",
+    };
+    prose::say(template, &Slots::default(), vec![("n", number(n))])
 }
 
 #[cfg(test)]

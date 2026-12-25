@@ -11,8 +11,9 @@ use crate::copy::{self, Slots, Varier};
 use crate::explain::{self, ideas};
 use crate::persona::CoachVoice;
 use crate::ply::{self, PlyCtx};
+use crate::prose::{self, Prose, number, text, word};
 use crate::story::{self, BeatKind, Story};
-use crate::{CoachQuestion, CoachReply, Span, dialogue, lines, summary};
+use crate::{CoachQuestion, CoachReply, dialogue, lines, summary};
 
 /// A run of strong moves worth a question.
 const LONG_RUN: usize = 4;
@@ -162,7 +163,7 @@ impl Talk<'_> {
         }
     }
 
-    fn say(&mut self, key: &'static str, slots: &Slots) -> Option<Vec<Span>> {
+    fn say(&mut self, key: &'static str, slots: &Slots) -> Option<Prose> {
         let hash = copy::hash_for(
             self.voice.persona,
             self.game.id.as_str(),
@@ -179,12 +180,14 @@ impl Talk<'_> {
         &self,
         question: CoachQuestion,
         at: Option<usize>,
-        answer: Option<Vec<Span>>,
+        answer: Option<Prose>,
     ) -> Option<CoachReply> {
         Some(CoachReply {
             question,
             about: at.map(|at| story::about(self.ply(at))),
-            answer: answer.filter(|spans| !spans.is_empty())?,
+            answer: answer
+                .filter(|spans| !spans.is_empty())?
+                .spans(self.voice.language),
             next: Vec::new(),
         })
     }
@@ -254,7 +257,7 @@ impl Talk<'_> {
 
     fn went_well(&mut self, side: Color) -> Option<CoachReply> {
         let high = self.high_points(side);
-        let mut answer = Vec::new();
+        let mut answer = Prose::new();
         if let Some(first) = high.first() {
             let slots = self.slots_at(side, *first);
             copy::push_sentence(&mut answer, self.say("talk_high_point", &slots)?);
@@ -277,7 +280,7 @@ impl Talk<'_> {
             copy::push_sentence(&mut answer, self.say("talk_share", &slots)?);
         } else if let Some(phase) = self.steadiest_phase(&own) {
             let slots = Slots {
-                phrase: phase.to_string(),
+                phrase: word(phase),
                 ..self.slots(side)
             };
             copy::push_sentence(&mut answer, self.say("talk_phase", &slots)?);
@@ -352,11 +355,11 @@ impl Talk<'_> {
     ) -> Option<CoachReply> {
         let focus = focus?;
         let cause = self.ply(focus).blunder_cause;
-        let mut answer = Vec::new();
+        let mut answer = Prose::new();
         if let Some(moves) = theme {
             let slots = Slots {
                 n: moves.len() as u64,
-                phrase: cause.and_then(story::error_phrase)?.to_string(),
+                phrase: word(cause.and_then(story::error_phrase)?),
                 ..self.slots(side)
             };
             answer = self.say("talk_theme", &slots)?;
@@ -366,7 +369,7 @@ impl Talk<'_> {
             copy::push_sentence(&mut answer, self.say("talk_worst", &slots)?);
         }
         let slots = Slots {
-            phrase: topic(cause, self.ply(focus).phase).to_string(),
+            phrase: word(topic(cause, self.ply(focus).phase)),
             ..self.slots(side)
         };
         copy::push_sentence(&mut answer, self.say("talk_topic", &slots)?);
@@ -374,43 +377,32 @@ impl Talk<'_> {
     }
 
     /// Appends "Nf3 on move 4, Bd3 on move 9 and Qe2 on move 14." in the order of the game.
-    fn push_moves(&self, answer: &mut Vec<Span>, moves: &[usize]) {
+    fn push_moves(&self, answer: &mut Prose, moves: &[usize]) {
         let mut moves = moves.to_vec();
         moves.sort_by(|a, b| self.ply(*b).ep_loss.total_cmp(&self.ply(*a).ep_loss));
         let more = moves.len().saturating_sub(LISTED);
         moves.truncate(LISTED);
         moves.sort_unstable();
+        let last = moves.len().saturating_sub(1);
         for (index, at) in moves.iter().enumerate() {
-            if index > 0 {
-                let last = index + 1 == moves.len() && more == 0;
-                copy::push(
-                    answer,
-                    Span::Text {
-                        text: if last { " and " } else { ", " }.to_string(),
-                    },
-                );
+            if index > 0 && index == last && more == 0 {
+                answer.extend(word(" and "));
+            } else if index > 0 {
+                answer.push(text(", "));
             }
-            let ply = self.ply(*at);
-            copy::push(
-                answer,
-                Span::Move {
-                    san: ply.san.clone(),
-                    uci: ply.uci.clone(),
-                },
-            );
-            copy::push(
-                answer,
-                Span::Text {
-                    text: format!(" on move {}", self.number(*at)),
-                },
-            );
+            let slots = Slots {
+                san: self.san(*at),
+                n: self.number(*at),
+                ..Slots::default()
+            };
+            answer.extend(prose::say("{san} on move {n}", &slots, Vec::new()));
         }
-        let end = if more > 0 {
-            format!(" and {more} more.")
+        if more > 0 {
+            let rest = vec![("n", number(more))];
+            answer.extend(prose::say(" and {n} more.", &Slots::default(), rest));
         } else {
-            ".".to_string()
-        };
-        copy::push(answer, Span::Text { text: end });
+            answer.push(text("."));
+        }
     }
 
     /// The moment to replay: the most expensive error with a better move, preferring one the talk has
@@ -467,7 +459,7 @@ impl Talk<'_> {
             let mut answer = self.say("talk_clock", &slots)?;
             let after = self.errors(side).into_iter().filter(|e| *e >= at).count();
             let slots = Slots {
-                count: after.to_string(),
+                count: number(after),
                 ..self.slots(side)
             };
             let key = if after > 0 {
@@ -528,7 +520,7 @@ impl Talk<'_> {
             .filter(|run| run.len() >= LONG_RUN)?;
         let (first, last) = (*run.first()?, *run.last()?);
         let slots = Slots {
-            count: run.len().to_string(),
+            count: number(run.len()),
             san: self.san(first),
             n2: self.number(first),
             san2: self.san(last),
@@ -587,7 +579,7 @@ impl Talk<'_> {
     /// The reason behind one move: the idea the note leads with, or the cause of the error.
     fn what_happened(&mut self, at: usize) -> Option<CoachReply> {
         let ctx = self.context(at)?;
-        let mut answer = Vec::new();
+        let mut answer = Prose::new();
         if let Some(idea) = ideas::played(&ctx, None).into_iter().next() {
             copy::push_sentence(&mut answer, idea.spans);
         }
@@ -632,7 +624,7 @@ impl Talk<'_> {
                 uci,
                 ply: ctx.ply,
             }),
-            answer,
+            answer: answer.spans(self.voice.language),
             next: Vec::new(),
         })
     }

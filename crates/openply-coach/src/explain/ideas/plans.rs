@@ -56,7 +56,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                     c.say(
                         key,
                         pool,
-                        &[("to", at(to)), ("t", on(b.role_at(target)?, target))],
+                        vec![("to", at(to)), ("t", on(b.role_at(target)?, target))],
                     ),
                 )
                 .mark(to, target),
@@ -79,7 +79,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                             "rooks belong behind passed pawns, and from {to} this one backs the pawn on {p}.",
                             "from {to} the rook pushes the passed pawn on {p} from behind.",
                         ],
-                        &[("to", at(to)), ("p", at(pawn))],
+                        vec![("to", at(to)), ("p", at(pawn))],
                     ),
                 )
                 .mark(to, pawn),
@@ -102,7 +102,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                         "the rook gets in on {to}, where the pawn on {p} is a target from the side.",
                         "from {to}, on the seventh rank, the rook hits the pawn on {p}.",
                     ],
-                    &[("to", at(to)), ("p", at(pawn))],
+                    vec![("to", at(to)), ("p", at(pawn))],
                 ),
             )
             .mark(to, pawn),
@@ -121,10 +121,10 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                         "the rook joins the one on {other}, so two rooks work together on the {f}-file.",
                         "the rook on {to} lines up with the rook on {other} on the {f}-file.",
                     ],
-                    &[
+                    vec![
                         ("to", at(to)),
                         ("other", at(other)),
-                        ("f", word(to.file().to_string())),
+                        ("f", text(to.file().to_string()).into()),
                     ],
                 ),
             )
@@ -145,7 +145,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
     let mut parts = vec![
         ("to", at(to)),
         ("kind", word(kind)),
-        ("f", word(to.file().to_string())),
+        ("f", text(to.file().to_string()).into()),
     ];
     let spans = if let Some(rival) = (reach & file & enemy & b.rooks()).first() {
         parts.push(("rival", at(rival)));
@@ -157,7 +157,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the {kind} {f}-file is disputed: the rook on {to} stands opposite the rook on {rival}.",
                 "from {to} the rook challenges the rook on {rival} for the {kind} {f}-file.",
             ],
-            &parts,
+            parts,
         )
     } else {
         let mut pool = vec![
@@ -173,7 +173,7 @@ pub(super) fn rook(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the rook on {to} has the {kind} {f}-file, with the pawn on {pawn} at the end of it.",
             ]);
         }
-        c.say("rook file", &pool, &parts)
+        c.say("rook file", &pool, parts)
     };
     Some(Candidate::new("rook file", 40, spans))
 }
@@ -211,8 +211,8 @@ pub(super) fn outpost(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {p} settles on an outpost on {to}, backed by the pawn on {g} and out of reach of the enemy pawns.",
             "with the pawn on {g} behind it, the {p} sits on an outpost on {to} that no enemy pawn can attack.",
         ],
-        &[
-            ("p", word(piece_name(c.moved.role))),
+        vec![
+            ("p", piece(c.moved.role)),
             ("to", at(c.to)),
             ("g", at(pawn)),
         ],
@@ -232,7 +232,7 @@ pub(super) fn outpost(c: &PositionChange<'_>) -> Option<Candidate> {
                     "The {t} is in its sights.",
                     "It also hits the {t}.",
                 ],
-                &[("t", on(b.role_at(s)?, s))],
+                vec![("t", on(b.role_at(s)?, s))],
             ),
         );
         target = Some(s)
@@ -267,7 +267,7 @@ pub(super) fn pawn_break(c: &PositionChange<'_>) -> Option<Candidate> {
                 "to loosen the pawn on {s}, the pawn on {to} attacks its supporter on {t}.",
                 "the pawn on {to} attacks the chain at {t}, the square that props up the pawn on {s}.",
             ],
-            &parts,
+            parts,
         )
     } else {
         c.say(
@@ -282,7 +282,7 @@ pub(super) fn pawn_break(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the pawn on {t} is put to the test by the pawn on {to}.",
                 "with the pawn on {to}, a trade against the pawn on {t} is in the air.",
             ],
-            &parts,
+            parts,
         )
     };
     let mut score = if chain.is_some() { 50 } else { 38 };
@@ -309,9 +309,9 @@ pub(super) fn pawn_break(c: &PositionChange<'_>) -> Option<Candidate> {
                         "Taking with {san} would open the {f}-file for the rook on {r}.",
                         "The rook on {r} gets an open {f}-file after {san}.",
                     ],
-                    &[
-                        ("san", word(san_of(c.after, &uci_of(take))?.0)),
-                        ("f", word(target.file().to_string())),
+                    vec![
+                        ("san", text(san_of(c.after, &uci_of(take))?.0).into()),
+                        ("f", text(target.file().to_string()).into()),
                         ("r", at(r)),
                     ],
                 ),
@@ -335,7 +335,7 @@ pub(super) fn pawn_break(c: &PositionChange<'_>) -> Option<Candidate> {
                         "The move also lets the bishop on {b} look at the {t}.",
                         "Behind it, the diagonal from {b} to the {t} is open.",
                     ],
-                    &[("b", at(bishop)), ("x", at(t)), ("t", on(b.role_at(t)?, t))],
+                    vec![("b", at(bishop)), ("x", at(t)), ("t", on(b.role_at(t)?, t))],
                 ),
             );
             score = 59;
@@ -375,7 +375,7 @@ pub(super) fn prevent(c: &PositionChange<'_>) -> Option<Candidate> {
                     "{san} was coming, and this takes care of it.",
                     "it takes the sting out of {san}.",
                 ],
-                &[("san", word(san))],
+                vec![("san", text(san).into())],
             );
             let mut line = vec![uci_of(c.played)];
             if let Some(attempt) = move_in(c.after, &uci) {
@@ -403,9 +403,9 @@ pub(super) fn prevent(c: &PositionChange<'_>) -> Option<Candidate> {
                                 "If {a}, then {b} {how}.",
                                 "The answer to {a} is {b}: it {how}.",
                             ],
-                            &[
-                                ("a", word(san_of(c.after, &uci)?.0)),
-                                ("b", word(san_of(&next, &answer)?.0)),
+                            vec![
+                                ("a", text(san_of(c.after, &uci)?.0).into()),
+                                ("b", text(san_of(&next, &answer)?.0).into()),
                                 ("how", word(how)),
                             ],
                         ),
@@ -454,10 +454,10 @@ pub(super) fn prevent(c: &PositionChange<'_>) -> Option<Candidate> {
                         "{a} would have been a fork, and now {b} takes the knight, so the {t} is safe.",
                         "a knight fork was in the air: {a} hits the king and the {t}. This prepares {b} as the answer.",
                     ],
-                    &[
+                    vec![
                         ("src", at(src)),
-                        ("a", word(san_of(c.after, &uci)?.0)),
-                        ("b", word(san_of(&next, &uci_of(answer))?.0)),
+                        ("a", text(san_of(c.after, &uci)?.0).into()),
+                        ("b", text(san_of(&next, &uci_of(answer))?.0).into()),
                         ("t", on(next.board().role_at(t)?, t)),
                     ],
                 );
@@ -514,8 +514,8 @@ fn stop_advance(c: &PositionChange<'_>, old: &Chess) -> Option<Candidate> {
                     "with the {p} on {to}, the pawn on {from} has nowhere to go.",
                     "the pawn on {from} was one step from {to}, and the {p} gets there first.",
                 ],
-                &[
-                    ("p", word(piece_name(c.moved.role))),
+                vec![
+                    ("p", piece(c.moved.role)),
                     ("from", at(from)),
                     ("to", at(to)),
                 ],
@@ -545,12 +545,12 @@ fn stop_advance(c: &PositionChange<'_>, old: &Chess) -> Option<Candidate> {
                     "the {p} covers {to}, because {a} can now be answered by {b}, taking the {x}.",
                     "from {post} the {p} watches {to}. Should {a} come, {b} takes the {x}.",
                 ],
-                &[
-                    ("p", word(piece_name(c.moved.role))),
+                vec![
+                    ("p", piece(c.moved.role)),
                     ("post", at(c.to)),
                     ("to", at(to)),
-                    ("a", word(san_of(c.after, &uci)?.0)),
-                    ("b", word(san_of(&actual, &take)?.0)),
+                    ("a", text(san_of(c.after, &uci)?.0).into()),
+                    ("b", text(san_of(&actual, &take)?.0).into()),
                     (
                         "x",
                         word(if promotion {
@@ -596,8 +596,8 @@ pub(super) fn danger(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> 
                     "{from} was an outpost for the {p}, and this move leaves it behind. The alternative stays put.",
                     "on {from} the {p} had the pawn on {g} to support it and no enemy pawn to fear. The alternative lets it stay.",
                 ],
-                &[
-                    ("p", word(piece_name(c.moved.role))),
+                vec![
+                    ("p", piece(c.moved.role)),
                     ("from", at(c.from)),
                     ("g", at(guard)),
                 ],
@@ -642,7 +642,7 @@ pub(super) fn danger(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> 
             ],
         )
     };
-    let mut spans = c.say(key, pool, &[("k", at(king)), ("from", at(c.from))]);
+    let mut spans = c.say(key, pool, vec![("k", at(king)), ("from", at(c.from))]);
     copy::push_sentence(
         &mut spans,
         c.say(
@@ -653,7 +653,7 @@ pub(super) fn danger(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> 
                 "The {c} gives check after {san}.",
                 "The point is {san}: check from the {c}.",
             ],
-            &[("san", word(san)), ("c", on(role, checker))],
+            vec![("san", text(san).into()), ("c", on(role, checker))],
         ),
     );
     let flights = next
@@ -672,7 +672,7 @@ pub(super) fn danger(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> 
                     "No square is free for the king after that.",
                     "The king then has nowhere to step.",
                 ],
-                &[],
+                Vec::new(),
             ),
         );
     }
@@ -692,7 +692,7 @@ pub(super) fn danger(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> 
                     "That leaves the king just {e}.",
                     "The king then has one square, {e}.",
                 ],
-                &[("e", at(escape.to()))],
+                vec![("e", at(escape.to()))],
             ),
         );
     }
