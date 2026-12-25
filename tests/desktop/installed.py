@@ -133,7 +133,15 @@ def ui(exe, scenario):
         for key, value in options.items():
             with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, policy + "\\" + key) as handle:
                 winreg.SetValueEx(handle, exe.name, 0, winreg.REG_SZ, value)
-    subprocess.run(["node", "tests/desktop/ui.mjs", exe, scenario], check=True, timeout=360)
+    try:
+        subprocess.run(["node", "tests/desktop/ui.mjs", exe, scenario], check=True, timeout=360)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        # A surviving app inherits this step's output and would hold the job until its limit.
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/IM", exe.name], timeout=30)
+        else:
+            subprocess.run(["pkill", "-KILL", "-f", f"^{exe}|WebKitWebDriver"], timeout=30)
+        raise
 
 
 def main(fmt):
