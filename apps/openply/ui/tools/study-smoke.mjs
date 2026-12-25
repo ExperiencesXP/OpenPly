@@ -1,12 +1,12 @@
 // Run from the UI directory after npm run build.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await launch();
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -47,6 +47,9 @@ try {
   assert.equal((await fen()).split(' ')[5], '2');
   assert.deepEqual(errors, []);
   console.log('Practice, coach and analysis preview passed.');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();

@@ -10,8 +10,12 @@ fi
 cargo fmt --all -- --check
 bash tools/release/test-release-assets.sh
 npm --prefix apps/openply/ui ci
-npm --prefix apps/openply/ui test
+npm --prefix apps/openply/ui test -- --maxWorkers=4
 npm --prefix apps/openply/ui run build
+if [[ -z ${CHROMIUM_PATH:-} || ${1:-} == --a11y ]]; then
+  npx --prefix apps/openply/ui playwright install --only-shell chromium
+fi
+npm --prefix apps/openply/ui run smoke
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 
@@ -25,6 +29,5 @@ else
 fi
 
 if [[ ${1:-} == --a11y ]]; then
-  npx --prefix apps/openply/ui playwright install --only-shell chromium
   npm --prefix apps/openply/ui run a11y
 fi

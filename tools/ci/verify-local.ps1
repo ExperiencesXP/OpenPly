@@ -1,4 +1,4 @@
-# Use the same gates and exit status as Bash, including the release asset tests.
+# Use the same gates and exit status as Bash, including npm run smoke after the UI build.
 $ErrorActionPreference = 'Stop'
 $bash = 'bash'
 if ($env:OS -eq 'Windows_NT') {

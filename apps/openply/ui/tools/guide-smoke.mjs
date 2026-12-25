@@ -1,7 +1,7 @@
 // Key-moments guide: keyboard flow, focus, and reachable controls at small and tall windows.
 // Run from the UI directory after npm run build. CHROMIUM_PATH picks another installed Chromium.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 // 560 px is the desktop app's least window height (tauri.conf.json).
@@ -51,7 +51,9 @@ async function open(width, height) {
   page.setDefaultTimeout(8000);
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
-  await page.goto(`${server.resolvedUrls.local[0]}?games=3#/review/game-3`);
+  // The tour button is the readiness signal. Waiting for the full load event also
+  // charges unrelated resources to the navigation timeout on a busy machine.
+  await page.goto(`${server.resolvedUrls.local[0]}?games=3#/review/game-3`, { waitUntil: 'commit' });
   await page.locator('[data-action=tour]').first().click();
   await page.locator('.guide-host [aria-current]').waitFor({ state: 'attached' });
   return page;
@@ -185,9 +187,16 @@ async function flow() {
 }
 
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  const [, ...sizes] = await Promise.all([flow(), ...SIZES.map(layout)]);
+  browser = await launch();
+  // Each walk drives hundreds of real key events and animation frames. Avoid competing
+  // with six other renderers for navigation, focus and wheel processing on busy runners.
+  await flow();
+  const sizes = [];
+  for (const size of SIZES) sizes.push(await layout(size));
   console.log(`Key-moments guide passed on Chromium ${browser.version()}.\n${sizes.join('\n')}`);
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();
