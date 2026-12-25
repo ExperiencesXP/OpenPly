@@ -12,8 +12,11 @@ import { scrollBehavior } from './motion';
 function trickyMark(s: AppState, p: PlyAnalysis, size: number): string {
   const tricky = trickyAt(s, p);
   if (!tricky) return '';
-  const outcome = tricky.found == null ? '' : tricky.found ? ' (found)' : ' (missed)';
-  const title = `Tricky — only good reply was ${tricky.refutationSan}${outcome}`;
+  const title = tricky.found == null
+    ? t('reviewMoves.trickyOnly', { san: tricky.refutationSan })
+    : tricky.found
+      ? t('reviewMoves.trickyFound', { san: tricky.refutationSan })
+      : t('reviewMoves.trickyMissed', { san: tricky.refutationSan });
   return trickyBadge(size, title);
 }
 
@@ -21,7 +24,7 @@ function timeCell(s: AppState, p: PlyAnalysis): string {
   if (!s.settings.show_time_per_move || !s.bundle || !hasClockData(s.bundle.game) || p.think_ms == null) return '';
   const d = paceDelta(s.bundle.game, p.think_ms);
   const sign = d == null ? '' : d > 0 ? 'is-over' : 'is-under';
-  return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span> <span class="ml-delta ${sign}" title="Against the even-pace budget">${formatDelta(d)}</span></span>`;
+  return `<span class="ml-time"><span class="ml-think">${formatThink(p.think_ms)}</span> <span class="ml-delta ${sign}" title="${escapeHtml(t('reviewMoves.againstPace'))}">${formatDelta(d)}</span></span>`;
 }
 
 /**
@@ -82,10 +85,10 @@ function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
   const cloud = !spoiler && !engine && !!cloudGradeAt(s, p.ply);
   const graded = engine || cloud;
   const hl = graded && stops.has(p.ply) ? ' is-key' : '';
-  const tp = engine && s.settings.turning_point_layer && p.turning_point ? '<span class="ml-tp" title="Turning point"></span>' : '';
+  const tp = engine && s.settings.turning_point_layer && p.turning_point ? `<span class="ml-tp" title="${escapeHtml(t('reviewMoves.turningPoint'))}"></span>` : '';
   const rk = engine ? trickyMark(s, p, 16) : '';
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${moveLabel(s, p, { graded, cloud, delta: true })}`;
-  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ' title="Graded from the Lichess cloud; the local analysis will confirm it"' : ''}>
+  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ` title="${escapeHtml(t('reviewMoves.cloudTitle'))}"` : ''}>
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${graded ? missedCell(s, p) : ''}${tp}${rk} ${timeCell(s, p)}</button>`;
 }
 
@@ -114,7 +117,7 @@ export class MoveList {
   private stamp = 0;
 
   constructor(el: HTMLElement) {
-    el.innerHTML = `<div class="ml-head" aria-hidden="true"><span></span><span>White</span><span>Black</span></div><div class="ml-body" role="list" aria-label="Moves"></div>`;
+    el.innerHTML = `<div class="ml-head" aria-hidden="true"><span></span><span>${escapeHtml(t('summary.white'))}</span><span>${escapeHtml(t('summary.black'))}</span></div><div class="ml-body" role="list" aria-label="${escapeHtml(t('reviewMoves.moves'))}"></div>`;
     this.body = el.querySelector('.ml-body') as HTMLElement;
   }
 
@@ -126,6 +129,9 @@ export class MoveList {
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
+      const head = this.body.previousElementSibling;
+      if (head) head.innerHTML = `<span></span><span>${escapeHtml(t('summary.white'))}</span><span>${escapeHtml(t('summary.black'))}</span>`;
+      this.body.setAttribute('aria-label', t('reviewMoves.moves'));
       const stops = new Set(reviewTargets(s, null));
       const rows = moveRows(s)
         .filter((r) => !spoiler || (r.w != null && r.w.ply <= s.ply))
@@ -173,9 +179,9 @@ export class MoveStrip {
   private stamp = 0;
 
   constructor(el: HTMLElement) {
-    el.innerHTML = `<button class="ms-arrow" data-action="prev" aria-label="Previous move">${icons.chevronLeft(20)}</button>
-      <div class="ms-track" role="list" aria-label="Moves"></div>
-      <button class="ms-arrow" data-action="next" aria-label="Next move">${icons.chevronRight(20)}</button>`;
+    el.innerHTML = `<button class="ms-arrow" data-action="prev" aria-label="${escapeHtml(t('reviewMoves.previousMove'))}">${icons.chevronLeft(20)}</button>
+      <div class="ms-track" role="list" aria-label="${escapeHtml(t('reviewMoves.moves'))}"></div>
+      <button class="ms-arrow" data-action="next" aria-label="${escapeHtml(t('reviewMoves.nextMove'))}">${icons.chevronRight(20)}</button>`;
     this.track = el.querySelector('.ms-track') as HTMLElement;
   }
 
@@ -187,6 +193,9 @@ export class MoveStrip {
     if (key !== this.key) {
       this.key = key;
       this.current = -1;
+      this.track.previousElementSibling?.setAttribute('aria-label', t('reviewMoves.previousMove'));
+      this.track.setAttribute('aria-label', t('reviewMoves.moves'));
+      this.track.nextElementSibling?.setAttribute('aria-label', t('reviewMoves.nextMove'));
       const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
       this.track.innerHTML = plies
         .map((p) => {

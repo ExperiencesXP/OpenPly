@@ -7,7 +7,9 @@ import { DEFAULT_CLASS_LABELS } from '../data/types';
 import { resolveClassTokens } from '../ui/format';
 import { describeTimeControl } from './clock';
 import { formatScore, toWhitePov } from './evalmath';
-import { formatMediumDate } from '../i18n';
+import { formatMediumDate, t as tr } from '../i18n';
+import { insightsLabel } from '../i18n/findings';
+import { principleName } from '../i18n/principles';
 
 /**
  * Everything the "Share as image" card shows for one move, as plain data, so the canvas drawing
@@ -113,22 +115,23 @@ export function recapCardModel(report: InsightsReport, period: InsightsFilters['
   const weapon = trends.openings.filter(o => !o.variation && o.games > 0 && o.name && o.name !== 'Unknown')
     .sort((a, b) => b.score_low - a.score_low || b.games - a.games)[0];
   const phases = trends.phases.flatMap(p => p.accuracy == null || !p.games ? [] : [{
-    label: p.phase[0].toUpperCase() + p.phase.slice(1), value: p.accuracy,
+    label: tr(`summary.${p.phase}`), value: p.accuracy,
   }]);
   const strengths = phases.length >= 2 ? phases : report.principles.flatMap(p =>
     p.violation_rate == null || p.observations < report.min_established_n ? [] :
-      [{ label: p.label, value: (1 - p.violation_rate) * 100 }]);
+      [{ label: principleName(p.id, p.label), value: (1 - p.violation_rate) * 100 }]);
   strengths.sort((a, b) => b.value - a.value);
   const describe = (item: typeof strengths[number]) => `${item.label} · ${item.value.toFixed(1)}%`;
   const compare = strengths.length >= 2 && strengths[0].value !== strengths.at(-1)!.value;
   const gains = report.principles.flatMap(p =>
     p.recent_rate == null || p.previous_rate == null || Math.min(p.recent_observations, p.previous_observations) < PRINCIPLE_MIN_HALF
-      ? [] : [{ label: p.label, gain: 100 * (p.previous_rate - p.recent_rate) }]);
+      ? [] : [{ label: principleName(p.id, p.label), gain: 100 * (p.previous_rate - p.recent_rate) }]);
   if (summary.recent_accuracy != null && summary.previous_accuracy != null) {
-    gains.push({ label: 'Accuracy', gain: summary.recent_accuracy - summary.previous_accuracy });
+    gains.push({ label: tr('shareImage.accuracy'), gain: summary.recent_accuracy - summary.previous_accuracy });
   }
   const improved = gains.sort((a, b) => b.gain - a.gain)[0];
-  const scope = [filter.speed, filter.color === 'w' ? 'As White' : filter.color === 'b' ? 'As Black' : ''].filter(Boolean).join(' · ');
+  const speedText = filter.speed ? insightsLabel('speed', filter.speed, filter.speed) : '';
+  const scope = [speedText, filter.color === 'w' ? tr('shareImage.asWhite') : filter.color === 'b' ? tr('shareImage.asBlack') : ''].filter(Boolean).join(' · ');
   return {
     title: periodLabel(period),
     scope,
@@ -137,10 +140,10 @@ export function recapCardModel(report: InsightsReport, period: InsightsFilters['
     peak: summary.peak_rating ?? null,
     current: summary.current_rating ?? null,
     accuracy: summary.mean_accuracy,
-    opening: weapon ? `${weapon.name} · ${Math.round(weapon.score * 100)}% as ${weapon.color === 'w' ? 'White' : 'Black'}` : null,
+    opening: weapon ? tr('shareImage.openingAs', { name: weapon.name, pct: Math.round(weapon.score * 100), side: weapon.color === 'w' ? tr('summary.white') : tr('summary.black') }) : null,
     strongest: compare ? describe(strengths[0]) : null,
     weakest: compare ? describe(strengths.at(-1)!) : null,
-    improvement: improved && improved.gain >= 0.05 ? `${improved.label} · +${improved.gain.toFixed(1)} pts` : null,
+    improvement: improved && improved.gain >= 0.05 ? tr('shareImage.improvement', { label: improved.label, gain: improved.gain.toFixed(1) }) : null,
     brilliants: brilliants.length,
     highlight: move ? {
       label: `${Math.ceil(move.ply / 2)}${move.color === 'w' ? '.' : '…'} ${move.san}!!`,

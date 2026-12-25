@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { localizeError } from '../i18n/errors';
 import { escapeHtml, icons } from './icons';
 
 export interface WarningModalOptions {
@@ -31,7 +32,7 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
     scrim.innerHTML = `
       <div class="modal modal-warn" role="dialog" aria-modal="true" aria-labelledby="mdTitle" aria-describedby="mdText" tabindex="-1">
         <header class="modal-head"><span class="modal-ico">${hasCheck || opts.readOnly ? icons.shield(22) : icons.warn(22)}</span><h2 id="mdTitle">${escapeHtml(opts.title)}</h2></header>
-        <div class="modal-text" id="mdText" tabindex="0" role="document" aria-label="Warning text"></div>
+        <div class="modal-text" id="mdText" tabindex="0" role="document" aria-label="${escapeHtml(tr('modal.warningText'))}"></div>
         ${hasCheck ? `<label class="modal-check"><input type="checkbox" id="mdCheck" /><span>${escapeHtml(opts.checkLabel ?? '')}</span></label>` : ''}
         <p class="modal-err" id="mdErr" role="alert" hidden></p>
         <footer class="modal-foot">
@@ -98,7 +99,7 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
         .then(() => close(true))
         .catch((e: unknown) => {
           err.hidden = false;
-          err.textContent = e instanceof Error ? e.message : String(e);
+          err.textContent = localizeError(e);
           ok.disabled = !check.checked;
           cancel.disabled = false;
         });
