@@ -79,8 +79,8 @@ export function diagnosticsSection(state: DiagnosticsState, available: boolean):
     `<button class="chip-btn" type="button" data-action="diagnostics" data-diag="${action}"${state.busy ? ' disabled' : ''}>${icon}<span>${esc(label)}</span></button>`;
   const shown = state.text === null
     ? ''
-    : `<p class="set-hint pad">${esc(tr('diagnostics.review'))}</p>
-    <pre class="upd-log" tabindex="0" role="region" aria-label="${esc(tr('diagnostics.textLabel'))}">${esc(state.text)}</pre>
+    : `<div class="upd-fail"><p class="set-msg">${icons.info(15)}<span>${esc(tr('diagnostics.review'))}</span></p>
+    <pre class="upd-log" tabindex="0" role="region" aria-label="${esc(tr('diagnostics.textLabel'))}">${esc(state.text)}</pre></div>
     <div class="btn-row">${button('copy', icons.check(14), tr('diagnostics.copyText'))}${button('hide', '', tr('diagnostics.hide'))}</div>`;
   const msg = state.msg
     ? `<p class="set-msg ${state.msg.ok ? 'is-ok' : 'is-warn'}" role="${state.msg.ok ? 'status' : 'alert'}">${state.msg.ok ? icons.check(15) : icons.warn(15)}<span>${esc(state.msg.text)}</span></p>`

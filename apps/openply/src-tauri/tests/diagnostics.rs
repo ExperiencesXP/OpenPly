@@ -105,7 +105,7 @@ async fn planted_run() {
     }
     for player in [WHITE, BLACK] {
         // `Debug` output quotes strings, which is how names reach a panic message.
-        let result: Result<(), String> = Err(format!("no games by {player}"));
+        let result: Result<(), String> = std::hint::black_box(Err(format!("no games by {player}")));
         let _ = std::thread::Builder::new()
             .name("planted-thread".into())
             .spawn(move || result.unwrap())
