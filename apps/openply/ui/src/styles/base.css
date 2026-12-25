@@ -11,10 +11,14 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: var(--fs-md);
   line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Keep `html` at the browser's root size so `rem` type tokens honour 200% text scaling. */
+body {
+  font-size: var(--fs-md);
 }
 
 #app {

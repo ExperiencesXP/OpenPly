@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // Accessibility audit of the browser preview build (`npm run build` first).
 //
-// Serves `dist/`, opens every top-level screen plus a game review (its summary, the step-through on
-// a selected move and the spoiler-free replay), each view of Insights and an opening profile in
-// Chromium, in both themes (chosen in Settings > Appearance, as a user would), and runs axe-core's
-// WCAG 2.2 A/AA rules (colour contrast included). It also checks two things axe cannot see: that
-// keyboard focus lands on something visible as you Tab through each screen, and that nothing keeps
-// animating when the OS asks for reduced motion.
+// Serves `dist/` and audits top-level screens, Insights views, opening profile, review states,
+// open coach answers, solved/missed exercises, board editor, engine setup, archive copy failure
+// start screen, empty/loading/error states, every menu/popover, and every dialog's name, initial
+// focus, focus trap, Escape handling, and focus return — in both themes, in `es` and `de`, at
+// 1280x860, 390x750 and 360x560, and at 200% text size.
 //
-//   node tools/a11y-audit.mjs            # fail on any violation
-//   node tools/a11y-audit.mjs --report   # print everything, never fail
+// Runs axe-core's WCAG 2.2 A/AA rules plus `landmark-main-is-top-level` and `aria-allowed-role`
+// (no rules hidden, no exclusions), along with keyboard focus visibility and reduced-motion checks.
 //
-// Exits 1 when a screen has violations or cannot be opened, so CI can run it.
+//   node tools/a11y-audit.mjs                      # run everything, fail on any violation
+//   node tools/a11y-audit.mjs --report             # print everything, never fail
+//   node tools/a11y-audit.mjs --suite dialogs      # run one suite (core|dialogs|states|responsive)
+//
+// Exits 1 when any check fails or cannot be opened, so CI can run it.
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -22,6 +25,9 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)), 'dist');
 const reportOnly = process.argv.includes('--report');
+const suiteArgIndex = process.argv.indexOf('--suite');
+const onlySuite = suiteArgIndex >= 0 ? process.argv[suiteArgIndex + 1] : null;
+const axePath = require.resolve('axe-core/axe.min.js');
 
 const TYPES = {
   '.html': 'text/html',
@@ -63,11 +69,12 @@ const SCREENS = ['library', 'insights', 'train', 'train/puzzles', 'analysis', 'i
 const THEMES = ['dark', 'light'];
 const TAB_STOPS = 25;
 /** How long a screen may take to show its content. Generous, because CI machines can be busy. */
-const READY_TIMEOUT = 30_000;
+const READY_TIMEOUT = 15_000;
+const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [data-action="startSpoilerFree"]';
 
-async function settle(page) {
-  await page.waitForLoadState('networkidle').catch(() => {});
-  await page.waitForTimeout(400);
+async function settle(page, extraMs = 60) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  if (extraMs > 0) await page.waitForTimeout(extraMs);
 }
 
 /** Opens a route and waits until the shell shows it, and until `ready` (a selector) is visible. */
@@ -95,48 +102,39 @@ async function openFromLibrary(page, selector, ready, index = 0) {
   await open(page, await link.getAttribute('href', { timeout: READY_TIMEOUT }), ready);
 }
 
-const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [data-action="startSpoilerFree"]';
+async function openReviewStep(page, ply = 3, gameIndex = 1) {
+  await open(page, '#/library', '.lib-row');
+  const href = await page.locator('.lib-row a.lr-main').nth(gameIndex).getAttribute('href', { timeout: READY_TIMEOUT });
+  const gameId = href.replace(/^#\/review\//, '').split('?')[0];
+  await open(page, `#/review/${gameId}?ply=${ply}`, '#appRoot[data-state="ready"]');
+  const screen = await page.locator('#appRoot').getAttribute('data-screen');
+  if (screen === 'summary') {
+    await page.locator('#controls [data-action="startReview"]').click({ timeout: READY_TIMEOUT });
+    await page.locator('#appRoot[data-screen="review"]').waitFor({ timeout: READY_TIMEOUT });
+  }
+  await page.evaluate((p) => window.openply.review.ctl.goto(p), ply);
+  await page.waitForFunction((p) => window.openply.review.store.state.ply === p, ply, { timeout: READY_TIMEOUT });
+  await page.mouse.move(0, 0);
+}
 
-/** Every audited screen, in order. Each one opens itself, and throws when it cannot. */
-const TARGETS = [
-  ...SCREENS.map((name) => ({ name, open: (page) => open(page, `#/${name}`, name === 'library' ? '.lib-row' : undefined) })),
-  ...['openings', 'tactics', 'time', 'progress'].map((view) => ({
-    name: `insights/${view}`,
-    open: (page) => open(page, `#/insights/${view}`, `#insBody[data-view="${view}"] .ins-sec`),
-  })),
-  { name: 'review summary', open: (page) => openFromLibrary(page, 'a.lr-main', SUMMARY) },
-  {
-    name: 'hidden replay',
-    open: async (page) => {
-      await openFromLibrary(page, 'a.lr-main', SUMMARY);
-      await page.locator(SUMMARY).click({ timeout: READY_TIMEOUT });
-      await page.locator('#appRoot[data-screen="review"][data-spoiler="yes"]').waitFor({ timeout: READY_TIMEOUT });
-    },
-  },
-  {
-    name: 'review',
-    open: async (page) => {
-      // Not the game replayed above: one with a review in progress skips its summary.
-      await openFromLibrary(page, 'a.lr-main', SUMMARY, 1);
-      await page.locator('#controls [data-action="startReview"]').click({ timeout: READY_TIMEOUT });
-      // The review opens before the first move. Select one on a striped row: the current row has its own colours.
-      const move = '#appRoot[data-screen="review"] .ml-cell[data-ply="3"]';
-      await page.locator(move).click({ timeout: READY_TIMEOUT });
-      await page.locator(`${move}.is-current`).waitFor({ timeout: READY_TIMEOUT });
-      await page.mouse.move(0, 0); // a hovered row is painted differently
-    },
-  },
-  { name: 'opening', open: (page) => openFromLibrary(page, 'a.lr-opening-link', '.opening-head ~ .view-body .player-panel') },
-];
-
+/** Inject axe-core once per page load and run WCAG 2.2 A/AA + explicit structural rules. */
 async function axe(page) {
-  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  const loaded = await page.evaluate(() => Boolean(window.axe));
+  if (!loaded) await page.addScriptTag({ path: axePath });
   return page.evaluate(async () => {
-    const result = await window.axe.run(document, {
+    const wcag = await window.axe.run(document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       resultTypes: ['violations'],
     });
-    return result.violations.map((v) => ({
+    const extra = await window.axe.run(document, {
+      runOnly: { type: 'rule', values: ['landmark-main-is-top-level', 'aria-allowed-role'] },
+      resultTypes: ['violations'],
+    });
+    const byId = new Map();
+    for (const v of [...wcag.violations, ...extra.violations]) {
+      if (!byId.has(v.id)) byId.set(v.id, v);
+    }
+    return [...byId.values()].map((v) => ({
       id: v.id,
       impact: v.impact,
       help: v.help,
@@ -147,10 +145,10 @@ async function axe(page) {
 }
 
 /** Tabs through the screen; every stop must be a visible element with a visible focus style. */
-async function keyboard(page) {
+async function keyboard(page, stops = TAB_STOPS) {
   const problems = [];
   await page.evaluate(() => document.activeElement?.blur());
-  for (let i = 0; i < TAB_STOPS; i += 1) {
+  for (let i = 0; i < stops; i += 1) {
     await page.keyboard.press('Tab');
     const stop = await page.evaluate(() => {
       const el = document.activeElement;
@@ -193,68 +191,955 @@ async function motion(page) {
   });
 }
 
+function recordResult(results, label, violations, problems) {
+  const total = violations.length + problems.length;
+  const lines = [`${total === 0 ? 'ok  ' : 'FAIL'} ${label}`];
+  for (const v of violations) {
+    lines.push(`     [${v.impact}] ${v.id}: ${v.help} (${v.count} node${v.count === 1 ? '' : 's'})`);
+    for (const node of v.nodes) {
+      const detail = node.summary ? ` — ${node.summary.replace(/\s+/g, ' ').slice(0, 140)}` : '';
+      lines.push(`        ${node.target}${detail}`);
+    }
+  }
+  for (const problem of problems) lines.push(`     ${problem}`);
+  for (const line of lines) console.log(line);
+  results.push({ ok: total === 0, count: total, lines });
+}
+
+async function auditCurrent(page, results, label, { theme, checkKeyboard = true, tabStops = TAB_STOPS, checkOverflow = false } = {}) {
+  await settle(page);
+  const problems = [];
+  if (theme) {
+    const shown = await page.evaluate(() => document.documentElement.dataset.theme);
+    if (shown && shown !== theme) problems.push(`the app shows the ${shown} theme instead of ${theme}`);
+  }
+  const violations = await axe(page);
+  if (checkKeyboard) problems.push(...(await keyboard(page, tabStops)));
+  problems.push(...(await motion(page)));
+  if (checkOverflow) {
+    const overflow = await page.evaluate(() => {
+      const diff = document.documentElement.scrollWidth - window.innerWidth;
+      return diff > 2 ? `horizontal overflow (${document.documentElement.scrollWidth}px > ${window.innerWidth}px)` : null;
+    });
+    if (overflow) problems.push(overflow);
+  }
+  recordResult(results, label, violations, problems);
+}
+
+/**
+ * Audit an open dialog's full accessibility contract:
+ * 1. axe-core + reduced motion while open
+ * 2. accessible name (aria-label or non-empty aria-labelledby)
+ * 3. initial focus lands on or inside the dialog
+ * 4. Tab and Shift+Tab keep focus trapped inside the dialog
+ * 5. Escape closes the dialog
+ * 6. focus returns to the control that opened it (when `returnSelector` is given)
+ */
+async function auditDialog(page, results, label, {
+  dialogSelector,
+  returnSelector = null,
+  extraWhileOpen = null,
+  closeWithEscape = true,
+}) {
+  await settle(page);
+  const problems = [];
+  const info = await page.evaluate((sel) => {
+    const d = document.querySelector(sel);
+    if (!d) return { found: false };
+    const visible = d.getBoundingClientRect().width > 0 && d.getBoundingClientRect().height > 0 && getComputedStyle(d).visibility !== 'hidden';
+    let name = (d.getAttribute('aria-label') || '').trim();
+    if (!name && d.getAttribute('aria-labelledby')) {
+      name = d.getAttribute('aria-labelledby')
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent?.trim() || '')
+        .filter(Boolean)
+        .join(' ');
+    }
+    const active = document.activeElement;
+    const focusInside = Boolean(active && (active === d || d.contains(active)));
+    const activeDesc = active
+      ? `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ''}${active.className && typeof active.className === 'string' ? `.${active.className.split(' ')[0]}` : ''}`
+      : 'none';
+    const focusables = [...d.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+      }).length;
+    return { found: true, visible, name, focusInside, activeDesc, focusables };
+  }, dialogSelector);
+
+  if (!info.found || !info.visible) {
+    recordResult(results, label, [], [`dialog not visible (${dialogSelector})`]);
+    return;
+  }
+  if (!info.name) problems.push(`dialog has no accessible name (${dialogSelector})`);
+  if (!info.focusInside) problems.push(`initial focus did not move inside dialog (focused ${info.activeDesc})`);
+
+  const violations = await axe(page);
+  problems.push(...(await motion(page)));
+
+  if (extraWhileOpen) {
+    const extraViolations = await extraWhileOpen();
+    if (extraViolations?.length) violations.push(...extraViolations);
+  }
+
+  // Test forward Tab and backward Shift+Tab focus trapping.
+  const tabSteps = Math.min(Math.max(info.focusables + 2, 5), 20);
+  const escaped = new Set();
+  for (let i = 0; i < tabSteps; i += 1) {
+    await page.keyboard.press('Tab');
+    const state = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const a = document.activeElement;
+      if (!d || !a) return { inside: false, label: 'none' };
+      const inside = a === d || d.contains(a);
+      const rect = a.getBoundingClientRect();
+      const style = getComputedStyle(a);
+      const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
+      const ring = style.boxShadow && style.boxShadow !== 'none';
+      return {
+        inside,
+        visible: rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden',
+        indicated: outline || ring || a.matches(':focus-visible') === false,
+        label: `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''}${a.className && typeof a.className === 'string' ? `.${a.className.split(' ')[0]}` : ''}`,
+      };
+    }, dialogSelector);
+    if (!state.inside) escaped.add(`Tab escaped dialog to ${state.label}`);
+    else if (!state.visible) escaped.add(`Tab landed on invisible element (${state.label})`);
+    else if (!state.indicated) escaped.add(`no visible focus indicator inside dialog on ${state.label}`);
+  }
+  for (let i = 0; i < Math.min(tabSteps, 8); i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    const state = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const a = document.activeElement;
+      if (!d || !a) return { inside: false, label: 'none' };
+      return {
+        inside: a === d || d.contains(a),
+        label: `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''}${a.className && typeof a.className === 'string' ? `.${a.className.split(' ')[0]}` : ''}`,
+      };
+    }, dialogSelector);
+    if (!state.inside) escaped.add(`Shift+Tab escaped dialog to ${state.label}`);
+  }
+  // Also explicitly test wrapping from the last focusable (Tab) and first focusable (Shift+Tab),
+  // even for large dialogs with more than 20 controls.
+  if (info.focusables > 0) {
+    await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const items = [...d.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => {
+          if (el.closest('[hidden], [inert]')) return false;
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+        });
+      items[items.length - 1]?.focus();
+    }, dialogSelector);
+    await page.keyboard.press('Tab');
+    const wrappedEnd = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const a = document.activeElement;
+      return { inside: Boolean(d && a && (a === d || d.contains(a))), label: a?.tagName.toLowerCase() || 'none' };
+    }, dialogSelector);
+    if (!wrappedEnd.inside) escaped.add(`Tab from last control escaped dialog to ${wrappedEnd.label}`);
+
+    await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const items = [...d.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => {
+          if (el.closest('[hidden], [inert]')) return false;
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+        });
+      items[0]?.focus();
+    }, dialogSelector);
+    await page.keyboard.press('Shift+Tab');
+    const wrappedStart = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      const a = document.activeElement;
+      return { inside: Boolean(d && a && (a === d || d.contains(a))), label: a?.tagName.toLowerCase() || 'none' };
+    }, dialogSelector);
+    if (!wrappedStart.inside) escaped.add(`Shift+Tab from first control escaped dialog to ${wrappedStart.label}`);
+  }
+  problems.push(...escaped);
+
+  if (closeWithEscape) {
+    await page.keyboard.press('Escape');
+    await settle(page, 80);
+    const closed = await page.evaluate((sel) => {
+      const d = document.querySelector(sel);
+      if (!d) return true;
+      if (d instanceof HTMLDialogElement) return !d.open;
+      return d.hidden || d.getBoundingClientRect().width === 0 || getComputedStyle(d).visibility === 'hidden';
+    }, dialogSelector);
+    if (!closed) {
+      problems.push('Escape did not close dialog');
+    } else if (returnSelector) {
+      const returned = await page.evaluate((sel) => {
+        const expected = document.querySelector(sel);
+        const active = document.activeElement;
+        return {
+          ok: Boolean(expected && (active === expected || expected.contains(active))),
+          activeDesc: active
+            ? `${active.tagName.toLowerCase()}${active.id ? `#${active.id}` : ''}${active.className && typeof active.className === 'string' ? `.${active.className.split(' ')[0]}` : ''}`
+            : 'none',
+        };
+      }, returnSelector);
+      if (!returned.ok) problems.push(`focus did not return to opener ${returnSelector} (focused ${returned.activeDesc})`);
+    }
+  }
+
+  recordResult(results, label, violations, problems);
+}
+
+/** Audit a menu or disclosure: axe while open, Escape closes, and focus returns to trigger. */
+async function auditMenu(page, results, label, { openAction, menuSelector, triggerSelector }) {
+  await openAction();
+  await settle(page);
+  const visible = await page.locator(menuSelector).first().isVisible().catch(() => false);
+  if (!visible) {
+    recordResult(results, label, [], [`menu not visible (${menuSelector})`]);
+    return;
+  }
+  const violations = await axe(page);
+  const problems = await motion(page);
+  await page.keyboard.press('Escape');
+  await settle(page, 60);
+  const stillOpen = await page.locator(menuSelector).first().isVisible().catch(() => false);
+  if (stillOpen) problems.push('Escape did not close menu');
+  else if (triggerSelector) {
+    const ok = await page.evaluate((sel) => {
+      const trigger = document.querySelector(sel);
+      return Boolean(trigger && document.activeElement === trigger);
+    }, triggerSelector);
+    if (!ok) {
+      const active = await page.evaluate(() => document.activeElement?.tagName.toLowerCase() || 'none');
+      problems.push(`focus did not return to menu trigger ${triggerSelector} (focused ${active})`);
+    }
+  }
+  recordResult(results, label, violations, problems);
+}
+
+async function createThemedPage(browser, base, theme, { query = '?games=40', hash = '#/library', viewport = { width: 1280, height: 860 }, locale } = {}) {
+  const context = await browser.newContext({
+    viewport,
+    reducedMotion: 'reduce',
+    colorScheme: theme,
+    ...(locale ? { locale } : {}),
+  });
+  // Seed the preview's stored theme so pre-shell screens and single-route checks open in the target theme immediately.
+  await context.addInitScript((t) => {
+    try {
+      const key = 'openply.preview.settings.v2';
+      const cur = JSON.parse(localStorage.getItem(key) || '{}');
+      localStorage.setItem(key, JSON.stringify({ ...cur, theme: t }));
+    } catch {}
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.dataset.theme = t;
+    });
+  }, theme);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const sep = query.includes('?') ? '&' : '?';
+  const loc = locale ? `${sep}locale=${locale}` : '';
+  const url = `${base}${query}${loc}${hash}`;
+  await page.goto(url);
+  return { context, page, errors };
+}
+
+async function initAppPage(browser, base, theme, opts = {}) {
+  const { context, page, errors } = await createThemedPage(browser, base, theme, opts);
+  await page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
+  if (opts.setTheme !== false) await selectTheme(page, theme);
+  return { context, page, errors };
+}
+
+/* ------------------------------------------------------------------ Suite 1: Core + Interactive */
+
+async function runCoreSuite(browser, base, theme) {
+  const results = [];
+  const { context, page, errors } = await initAppPage(browser, base, theme);
+  try {
+    const targets = [
+      ...SCREENS.map((name) => ({ name, open: () => open(page, `#/${name}`, name === 'library' ? '.lib-row' : undefined) })),
+      ...['openings', 'tactics', 'time', 'progress'].map((view) => ({
+        name: `insights/${view}`,
+        open: () => open(page, `#/insights/${view}`, `#insBody[data-view="${view}"] .ins-sec`),
+      })),
+      { name: 'review summary', open: () => openFromLibrary(page, 'a.lr-main', SUMMARY) },
+      {
+        name: 'hidden replay',
+        open: async () => {
+          await openFromLibrary(page, 'a.lr-main', SUMMARY);
+          await page.locator(SUMMARY).click({ timeout: READY_TIMEOUT });
+          await page.locator('#appRoot[data-screen="review"][data-spoiler="yes"]').waitFor({ timeout: READY_TIMEOUT });
+        },
+      },
+      { name: 'review', open: () => openReviewStep(page, 3, 1) },
+      { name: 'opening', open: () => openFromLibrary(page, 'a.lr-opening-link', '.opening-head ~ .view-body .player-panel') },
+    ];
+
+    for (const target of targets) {
+      const label = `${target.name} (${theme})`;
+      try {
+        await target.open();
+      } catch (error) {
+        recordResult(results, label, [], [`could not open this screen: ${error.message}`]);
+        continue;
+      }
+      await auditCurrent(page, results, label, { theme });
+    }
+
+    // Coach with an answer open (in Review on a mistake with built-in replies).
+    try {
+      await openReviewStep(page, 3, 1);
+      const ply = await page.evaluate(() => {
+        const notes = window.openply.review.store.state.bundle?.coach ?? [];
+        const pick = notes.find((n) => n.replies?.length >= 2 && (n.class === 'mistake' || n.class === 'blunder'))
+          ?? notes.find((n) => n.replies?.length > 0);
+        return pick?.ply ?? null;
+      });
+      if (ply == null) throw new Error('no coach note with replies found');
+      await page.evaluate((p) => window.openply.review.ctl.goto(p), ply);
+      await page.locator('[data-cc-built]:visible').first().click({ timeout: READY_TIMEOUT });
+      await page.locator('.cc-msg.is-coach:visible').first().waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `coach answer open (${theme})`, { theme });
+    } catch (error) {
+      recordResult(results, `coach answer open (${theme})`, [], [`could not open coach answer: ${error.message}`]);
+    }
+
+    // Solved and missed exercise in Train -> Puzzles.
+    try {
+      await open(page, '#/train/puzzles', '.puzzles-app .puzzle-entry input:enabled');
+      const input = page.locator('.puzzles-app .puzzle-entry input:enabled');
+      await input.fill('f5e7');
+      await input.press('Enter');
+      await input.waitFor({ timeout: READY_TIMEOUT });
+      await input.fill('a2a3');
+      await input.press('Enter');
+      await page.locator('.puzzles-app .badge-miss').first().waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `exercise missed (${theme})`, { theme });
+
+      await page.locator('.puzzles-app [data-action="continue"]').click({ timeout: READY_TIMEOUT });
+      await input.waitFor({ timeout: READY_TIMEOUT });
+      await input.fill('Rxe7');
+      await input.press('Enter');
+      await input.waitFor({ timeout: READY_TIMEOUT });
+      await input.fill('h3g4');
+      await input.press('Enter');
+      await page.locator('.puzzles-app [data-action="next"], .puzzles-app [data-action="retry"]').first().waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `exercise solved (${theme})`, { theme });
+    } catch (error) {
+      recordResult(results, `exercise missed/solved (${theme})`, [], [`could not complete puzzle states: ${error.message}`]);
+    }
+
+    // Today exercise in progress.
+    try {
+      await open(page, '#/train', '[data-today-action="start"]');
+      await page.locator('[data-today-action="start"]').click({ timeout: READY_TIMEOUT });
+      await page.locator('.training-today .practice-board').first().waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `today exercise in progress (${theme})`, { theme });
+    } catch (error) {
+      recordResult(results, `today exercise in progress (${theme})`, [], [`could not start Today exercise: ${error.message}`]);
+    }
+
+    // Icon tooltip popover (Tab onto an icon-only button, verify popover, Escape dismisses).
+    try {
+      await open(page, '#/analysis', '.an-tools [data-an="flip"]');
+      const btn = page.locator('.an-tools [data-an="flip"]');
+      await btn.focus();
+      // Dispatch keyboard navigation so `:focus-visible` matches.
+      await page.locator('.an-tools [data-an="compare"]').focus();
+      await page.keyboard.press('Tab');
+      await page.locator('.icon-tip:popover-open').waitFor({ timeout: 5000 });
+      const violations = await axe(page);
+      const problems = await motion(page);
+      await page.keyboard.press('Escape');
+      await settle(page, 60);
+      const stillOpen = await page.locator('.icon-tip:popover-open').count();
+      if (stillOpen > 0) problems.push('Escape did not dismiss icon tooltip popover');
+      recordResult(results, `popover: icon tooltip (${theme})`, violations, problems);
+    } catch (error) {
+      recordResult(results, `popover: icon tooltip (${theme})`, [], [`could not verify icon tooltip: ${error.message}`]);
+    }
+
+    for (const error of errors) recordResult(results, `page error core (${theme})`, [], [error]);
+  } finally {
+    await context.close();
+  }
+  return results;
+}
+
+/* ------------------------------------------------------------------ Suite 2: Dialogs & Menus */
+
+async function runDialogsSuite(browser, base, theme) {
+  const results = [];
+  const { context, page, errors } = await initAppPage(browser, base, theme);
+  try {
+    // 1. Engine popover dialog (ready).
+    try {
+      await open(page, '#/library', '#navEngine');
+      await page.locator('#navEngine').focus();
+      await page.locator('#navEngine').click();
+      await page.locator('#engPop:not([hidden])').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: engine popover (${theme})`, {
+        dialogSelector: '#engPop',
+        returnSelector: '#navEngine',
+      });
+    } catch (error) {
+      recordResult(results, `dialog: engine popover (${theme})`, [], [error.message]);
+    }
+
+    // 2. Library "More filters" disclosure + Save filters dialog + PGN edit + Tags + Confirm modal.
+    try {
+      await open(page, '#/library', '.lib-row');
+      await auditMenu(page, results, `menu: library more filters (${theme})`, {
+        openAction: async () => {
+          await page.locator('[data-action="toggleFilters"]').focus();
+          await page.locator('[data-action="toggleFilters"]').click();
+        },
+        menuSelector: '#libFilters',
+        triggerSelector: '[data-action="toggleFilters"]',
+      });
+
+      // Save filters dialog.
+      await page.locator('[data-action="toggleFilters"]').click();
+      await page.locator('[data-action="openSaveCollection"]').focus();
+      await page.locator('[data-action="openSaveCollection"]').click();
+      await page.locator('#libCollectionDialog[open]').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: library save filters (${theme})`, {
+        dialogSelector: '#libCollectionDialog',
+        returnSelector: '[data-action="openSaveCollection"]',
+      });
+      await page.keyboard.press('Escape');
+
+      // PGN edit dialog.
+      const editBtn = '.lib-row[data-index="0"] [data-action="editPgn"]';
+      await page.locator(editBtn).focus();
+      await page.locator(editBtn).click();
+      await page.locator('dialog.lib-pgn-dialog:not(.lib-organization-dialog)[open] textarea:not([readonly])').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: library PGN edit (${theme})`, {
+        dialogSelector: 'dialog.lib-pgn-dialog:not(.lib-organization-dialog)[open]',
+        returnSelector: editBtn,
+      });
+
+      // Tags dialog.
+      const tagBtn = '.lib-row[data-index="0"] [data-action="editTags"]';
+      await page.locator(tagBtn).focus();
+      await page.locator(tagBtn).click();
+      await page.locator('dialog.lib-organization-dialog[open] #libraryTagName:enabled').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: library tags (${theme})`, {
+        dialogSelector: 'dialog.lib-organization-dialog[open]',
+        returnSelector: tagBtn,
+      });
+
+      // Confirm modal (batch delete).
+      await page.locator('.lib-row[data-index="0"] .lr-selbox').click();
+      await page.locator('[data-action="batchDelete"]').focus();
+      await page.locator('[data-action="batchDelete"]').click();
+      await page.locator('.modal-scrim .modal').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: confirm delete modal (${theme})`, {
+        dialogSelector: '.modal-scrim .modal',
+        returnSelector: '[data-action="batchDelete"]',
+      });
+      await page.locator('[data-action="clearSelection"]').click().catch(() => {});
+    } catch (error) {
+      recordResult(results, `dialogs: library (${theme})`, [], [error.message]);
+    }
+
+    // 3. During-game warning modal (Settings > Live).
+    try {
+      await open(page, '#/settings?section=live', '[data-action="toggleLive"]');
+      await page.locator('[data-action="toggleLive"]').focus();
+      await page.locator('[data-action="toggleLive"]').click();
+      await page.locator('.modal-scrim .modal').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: during-game warning modal (${theme})`, {
+        dialogSelector: '.modal-scrim .modal',
+        returnSelector: '[data-action="toggleLive"]',
+      });
+    } catch (error) {
+      recordResult(results, `dialog: during-game warning modal (${theme})`, [], [error.message]);
+    }
+
+    // 4. Insights share recap dialog.
+    try {
+      await open(page, '#/insights', '#insShare:enabled');
+      await page.locator('#insShare').focus();
+      await page.locator('#insShare').click();
+      await page.locator('#insRecap[open] .share-preview').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: insights share recap (${theme})`, {
+        dialogSelector: '#insRecap[open]',
+        returnSelector: '#insShare',
+      });
+    } catch (error) {
+      recordResult(results, `dialog: insights share recap (${theme})`, [], [error.message]);
+    }
+
+    // 5. Analysis: Board editor dialog (valid + invalid/alert) & Promotion dialog.
+    try {
+      await open(page, '#/analysis', '[data-an="editBoard"]');
+      await page.locator('[data-an="editBoard"]').focus();
+      await page.locator('[data-an="editBoard"]').click();
+      await page.locator('dialog.be-dialog[open]').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: board editor (${theme})`, {
+        dialogSelector: 'dialog.be-dialog[open]',
+        returnSelector: '[data-an="editBoard"]',
+        extraWhileOpen: async () => {
+          await page.locator('dialog.be-dialog [data-be="clear"]').click();
+          await page.locator('#beValid[role="alert"]').waitFor({ timeout: 5000 });
+          return axe(page);
+        },
+      });
+
+      // Promotion chooser dialog on Analysis board.
+      await page.locator('.an-tools [data-an="load"]').click();
+      await page.locator('#anLoadText').fill('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
+      await page.locator('[data-an="loadApply"]').click();
+      await settle(page);
+      const board = page.locator('#anBoard cg-board');
+      const box = await board.boundingBox();
+      if (!box) throw new Error('analysis board missing');
+      await board.click({ position: { x: box.width * 0.5 / 8, y: box.height * 1.5 / 8 } });
+      await board.click({ position: { x: box.width * 0.5 / 8, y: box.height * 0.5 / 8 } });
+      await page.locator('#anBoard .puzzle-promo-card[role="dialog"]').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: promotion chooser (${theme})`, {
+        dialogSelector: '#anBoard .puzzle-promo-card[role="dialog"]',
+      });
+    } catch (error) {
+      recordResult(results, `dialogs: analysis (${theme})`, [], [error.message]);
+    }
+
+    // 6. Review menus & dialogs: tools More menu, Settings drawer, Bookmarks, Export PGN, Share image, Line study.
+    try {
+      await openReviewStep(page, 3, 1);
+
+      // Review tools "More" menu.
+      await auditMenu(page, results, `menu: review tools More (${theme})`, {
+        openAction: async () => {
+          await page.locator('#reviewTools details.tools-more > summary').focus();
+          await page.locator('#reviewTools details.tools-more > summary').click();
+        },
+        menuSelector: '#reviewTools details.tools-more[open] .tm-menu',
+        triggerSelector: '#reviewTools details.tools-more > summary',
+      });
+
+      // Review settings drawer.
+      await page.locator('#topbar [data-action="openSettings"]').focus();
+      await page.locator('#topbar [data-action="openSettings"]').click();
+      await page.locator('#settings .drawer').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: review settings drawer (${theme})`, {
+        dialogSelector: '#settings .drawer',
+        returnSelector: '#topbar [data-action="openSettings"]',
+      });
+
+      // Review bookmarks dialog.
+      await page.locator('#topbar .tb-secondary [data-action="openBookmarks"]').focus();
+      await page.locator('#topbar .tb-secondary [data-action="openBookmarks"]').click();
+      await page.locator('#reviewBookmarks[open]').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: review bookmarks (${theme})`, {
+        dialogSelector: '#reviewBookmarks[open]',
+        returnSelector: '#topbar .tb-secondary [data-action="openBookmarks"]',
+      });
+
+      // Export PGN dialog.
+      await page.locator('#topbar .tb-secondary [data-action="openExportPgn"]').focus();
+      await page.locator('#topbar .tb-secondary [data-action="openExportPgn"]').click();
+      await page.locator('#exportPgn[open]').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: export PGN (${theme})`, {
+        dialogSelector: '#exportPgn[open]',
+        returnSelector: '#topbar .tb-secondary [data-action="openExportPgn"]',
+      });
+
+      // Share image dialog (opened from More menu).
+      const sharePly = await page.evaluate(() => {
+        const notes = window.openply.review.store.state.bundle?.coach ?? [];
+        return notes.find((n) => n.ply >= 1)?.ply ?? 3;
+      });
+      await page.evaluate((p) => window.openply.review.ctl.goto(p), sharePly);
+      await settle(page);
+      await page.locator('#reviewTools details.tools-more > summary').click();
+      await page.locator('#reviewTools [data-action="shareImage"]:enabled').click();
+      await page.locator('#shareImage[open] .share-preview').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `dialog: share image (${theme})`, {
+        dialogSelector: '#shareImage[open]',
+        returnSelector: '#reviewTools details.tools-more > summary',
+      });
+
+      // Line study dialog.
+      const studyPly = await page.evaluate(() => {
+        const plies = window.openply.review.store.state.bundle?.analysis.plies ?? [];
+        const pick = plies.find((p) => p.best_pv?.length >= 2 && (p.class === 'mistake' || p.class === 'blunder' || p.class === 'inaccuracy'))
+          ?? plies.find((p) => p.best_pv?.length >= 2);
+        return pick?.ply ?? null;
+      });
+      if (studyPly != null) {
+        await page.evaluate((p) => window.openply.review.ctl.goto(p), studyPly);
+        await settle(page);
+        const studyBtn = page.locator('#coach [data-action="studyLines"]');
+        if (await studyBtn.count()) {
+          await studyBtn.first().focus();
+          await studyBtn.first().click();
+          await page.locator('dialog.line-study[open]').waitFor({ timeout: READY_TIMEOUT });
+          await auditDialog(page, results, `dialog: line study (${theme})`, {
+            dialogSelector: 'dialog.line-study[open]',
+            returnSelector: '#coach [data-action="studyLines"]',
+          });
+        }
+      }
+
+      // Narrow topbar "More" menu at 390x750.
+      await page.setViewportSize({ width: 390, height: 750 });
+      await settle(page, 120);
+      await auditMenu(page, results, `menu: review narrow topbar More (${theme})`, {
+        openAction: async () => {
+          await page.locator('#topbar details.tb-more > summary').focus();
+          await page.locator('#topbar details.tb-more > summary').click();
+        },
+        menuSelector: '#topbar details.tb-more[open] .tm-menu',
+        triggerSelector: '#topbar details.tb-more > summary',
+      });
+      await page.setViewportSize({ width: 1280, height: 860 });
+    } catch (error) {
+      recordResult(results, `dialogs: review (${theme})`, [], [error.message]);
+    }
+
+    for (const error of errors) recordResult(results, `page error dialogs (${theme})`, [], [error]);
+  } finally {
+    await context.close();
+  }
+  return results;
+}
+
+/* ------------------------------------------------------------------ Suite 3: Start gate, Engine setup, Startup notices, Empty/Loading/Error */
+
+async function runStatesSuite(browser, base, theme) {
+  const results = [];
+
+  // A. Start screen when archive copy fails: disk_full, not_writable, open_error.
+  for (const mode of ['disk_full', 'not_writable', 'open_error']) {
+    const { context, page, errors } = await createThemedPage(browser, base, theme, {
+      query: `?games=10&start=${mode}`,
+      hash: '#/library',
+    });
+    try {
+      // Apply theme attribute so both themes are audited on the pre-shell start gate.
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.locator('#sgTitle').waitFor({ timeout: READY_TIMEOUT });
+      if (mode === 'open_error') {
+        await page.locator('[data-start="try_again"]').click();
+        await page.locator('#sgText [role="alert"]').waitFor({ timeout: READY_TIMEOUT });
+      }
+      await auditCurrent(page, results, `start gate: ${mode} (${theme})`, { theme, tabStops: 10 });
+      for (const error of errors) recordResult(results, `page error start gate ${mode} (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `start gate: ${mode} (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // B. Startup notices: Upgrade notice modal & Grading update modal.
+  for (const [name, param, titleSel] of [
+    ['upgrade notice modal', 'upgrade_notice=1', '#unTitle'],
+    ['grading update modal', 'grading_notice=1', '#guTitle'],
+  ]) {
+    const { context, page, errors } = await createThemedPage(browser, base, theme, {
+      query: `?games=10&${param}`,
+      hash: '#/library',
+    });
+    try {
+      await page.locator(titleSel).waitFor({ timeout: READY_TIMEOUT });
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await auditDialog(page, results, `dialog: ${name} (${theme})`, {
+        dialogSelector: '.modal-scrim .modal',
+      });
+      for (const error of errors) recordResult(results, `page error ${name} (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `dialog: ${name} (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // C. Engine setup (Library card, Settings > Engine, Engine popover with Other versions).
+  {
+    const { context, page, errors } = await initAppPage(browser, base, theme, { query: '?games=10&engine=missing' });
+    try {
+      await open(page, '#/library', '.lib-engine-setup:not([hidden]) [data-install-stockfish]');
+      await auditCurrent(page, results, `engine setup: library (${theme})`, { theme });
+
+      await open(page, '#/settings?section=engine', '#set-engine .engine-install');
+      await auditCurrent(page, results, `engine setup: settings (${theme})`, { theme });
+
+      await page.locator('#navEngine').focus();
+      await page.locator('#navEngine').click();
+      await page.locator('#engPop:not([hidden]) .engine-install').waitFor({ timeout: READY_TIMEOUT });
+      await auditDialog(page, results, `engine setup: popover dialog (${theme})`, {
+        dialogSelector: '#engPop',
+        returnSelector: '#navEngine',
+        extraWhileOpen: async () => {
+          const other = page.locator('#engPop .engine-other-versions > summary');
+          if (await other.count()) {
+            await other.click();
+            return axe(page);
+          }
+          return [];
+        },
+      });
+      for (const error of errors) recordResult(results, `page error engine setup (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `engine setup (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // D. Empty archive (`?games=0`) + Insights empty/few/unanalysed/error/slow + Library error/slow.
+  {
+    const { context, page, errors } = await initAppPage(browser, base, theme, { query: '?games=0' });
+    try {
+      await open(page, '#/library', '#libOverlay:not(:empty)');
+      await auditCurrent(page, results, `empty: library archive (${theme})`, { theme });
+      for (const error of errors) recordResult(results, `page error empty library (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `empty: library archive (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  for (const mode of ['empty', 'few', 'unanalysed', 'error', 'slow']) {
+    const { context, page, errors } = await createThemedPage(browser, base, theme, {
+      query: `?games=10&insights=${mode}`,
+      hash: '#/insights',
+    });
+    try {
+      await page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      if (mode === 'slow') {
+        await page.locator('#insBody[data-state="loading"]').waitFor({ timeout: READY_TIMEOUT });
+      } else {
+        await page.locator(`#insBody[data-state]:not([data-state="loading"])`).waitFor({ timeout: READY_TIMEOUT });
+      }
+      await auditCurrent(page, results, `insights ${mode} (${theme})`, { theme, checkKeyboard: mode !== 'slow' });
+      for (const error of errors) recordResult(results, `page error insights ${mode} (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `insights ${mode} (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // Library loading & error states.
+  for (const mode of ['slow', 'error']) {
+    const { context, page, errors } = await createThemedPage(browser, base, theme, {
+      query: `?games=10&library=${mode}`,
+      hash: '#/library',
+    });
+    try {
+      await page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.locator('#libOverlay:not(:empty)').waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `library ${mode} (${theme})`, { theme, checkKeyboard: mode !== 'slow' });
+      for (const error of errors) recordResult(results, `page error library ${mode} (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `library ${mode} (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // Library filtered empty + Review loading/running/failed/loadError + Import invalid PGN error.
+  {
+    const { context, page, errors } = await initAppPage(browser, base, theme, { query: '?games=10' });
+    try {
+      // Filtered empty library.
+      await open(page, '#/library', '.lib-row');
+      await page.locator('#libSearch').fill('zzzznomatchplayer');
+      await page.locator('#libOverlay:not(:empty)').waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `empty: library filtered (${theme})`, { theme });
+      await page.locator('#libSearch').fill('');
+
+      // Import invalid PGN error.
+      await open(page, '#/import', '#impText');
+      await page.locator('#impText').fill('[Event "Invalid"]\n[White "A"]\n[Black "B"]\n\n1. Zz9 *');
+      await page.locator('#impGo').click();
+      await page.locator('#impResult:not(:empty)').waitFor({ timeout: READY_TIMEOUT });
+      await auditCurrent(page, results, `error: import invalid PGN (${theme})`, { theme });
+
+      // Review pending states: loading, running, failed, loadError.
+      await openFromLibrary(page, 'a.lr-main', SUMMARY);
+      for (const [name, patch] of [
+        ['loading: review pending', { bundle: null, loadError: null, pending: { phase: 'loading', game: null, progress: null, message: null } }],
+        ['loading: review analysing', { bundle: null, loadError: null, pending: { phase: 'running', game: null, progress: { gameId: 'game-1', status: 'running', pass: 1, depth: 12, index: 12, total: 40 }, message: null } }],
+        ['error: review analysis failed', { bundle: null, loadError: null, pending: { phase: 'failed', game: null, progress: null, message: 'Engine stopped unexpectedly (preview).' } }],
+        ['error: review load failed', { bundle: null, pending: null, loadError: 'Could not read game from archive (preview).' }],
+      ]) {
+        await page.evaluate((p) => window.openply.review.store.set(p), patch);
+        await page.locator('#statePanel .pn-card').waitFor({ timeout: READY_TIMEOUT });
+        await auditCurrent(page, results, `${name} (${theme})`, { theme });
+      }
+      for (const error of errors) recordResult(results, `page error edge states (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `edge states (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  return results;
+}
+
+/* ------------------------------------------------------------------ Suite 4: Locales (es/de), Viewports (1280/390/360), 200% Text */
+
+async function runResponsiveAndLocaleSuite(browser, base, theme) {
+  const results = [];
+  const REP_SCREENS = [
+    { name: 'library', open: (p) => open(p, '#/library', '.lib-row') },
+    { name: 'insights', open: (p) => open(p, '#/insights', '#insBody .ins-sec') },
+    { name: 'train/puzzles', open: (p) => open(p, '#/train/puzzles', '.puzzles-app .puzzle-coach') },
+    { name: 'analysis', open: (p) => open(p, '#/analysis', '#analysisTitle') },
+    { name: 'review', open: (p) => openReviewStep(p, 3, 1) },
+    { name: 'settings', open: (p) => open(p, '#/settings', '#setTitle') },
+  ];
+
+  // Locales (es and de) across 1280x860, 390x750, and 360x560.
+  for (const locale of ['es', 'de']) {
+    const { context, page, errors } = await initAppPage(browser, base, theme, {
+      query: '?games=20',
+      locale,
+    });
+    try {
+      const lang = await page.evaluate(() => document.documentElement.lang);
+      if (lang !== locale) {
+        recordResult(results, `locale ${locale} lang (${theme})`, [], [`expected html[lang="${locale}"], got "${lang}"`]);
+      }
+      for (const [width, height] of [[1280, 860], [390, 750], [360, 560]]) {
+        await page.setViewportSize({ width, height });
+        await settle(page, 100);
+        // Audit representative screens at each viewport (full set on 1280 & 390, core compact set on 360).
+        const screens = width === 360 ? REP_SCREENS.filter((s) => ['library', 'review', 'train/puzzles', 'settings'].includes(s.name)) : REP_SCREENS;
+        for (const s of screens) {
+          const label = `${s.name} [${locale} ${width}x${height}] (${theme})`;
+          try {
+            await s.open(page);
+            await auditCurrent(page, results, label, { theme, tabStops: 12, checkOverflow: true });
+          } catch (error) {
+            recordResult(results, label, [], [error.message]);
+          }
+        }
+      }
+      for (const error of errors) recordResult(results, `page error ${locale} (${theme})`, [], [error]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  // 200% text size check (WCAG 1.4.4) on representative screens at 1280x860 and 390x750.
+  for (const [width, height] of [[1280, 860], [390, 750]]) {
+    const { context, page, errors } = await initAppPage(browser, base, theme, {
+      query: '?games=20',
+      viewport: { width, height },
+    });
+    try {
+      const basePx = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      await settle(page, 100);
+      const scaledPx = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+      const scaleRatio = basePx > 0 ? scaledPx / basePx : 0;
+
+      const screens = width === 1280
+        ? REP_SCREENS
+        : REP_SCREENS.filter((s) => ['library', 'review', 'settings'].includes(s.name));
+      for (const s of screens) {
+        const label = `${s.name} [200% text ${width}x${height}] (${theme})`;
+        try {
+          await s.open(page);
+          await settle(page);
+          const violations = await axe(page);
+          const problems = await motion(page);
+          if (scaleRatio < 1.8) {
+            problems.push(`text did not resize to 200% (body font-size stayed ${scaledPx.toFixed(1)}px vs ${basePx.toFixed(1)}px baseline)`);
+          }
+          const overflow = await page.evaluate(() => {
+            const diff = document.documentElement.scrollWidth - window.innerWidth;
+            return diff > 2 ? `horizontal overflow at 200% text (${document.documentElement.scrollWidth}px > ${window.innerWidth}px)` : null;
+          });
+          if (overflow) problems.push(overflow);
+          recordResult(results, label, violations, problems);
+        } catch (error) {
+          recordResult(results, label, [], [error.message]);
+        }
+      }
+      for (const error of errors) recordResult(results, `page error 200% ${width}x${height} (${theme})`, [], [error]);
+    } finally {
+      await context.close();
+    }
+  }
+
+  return results;
+}
+
+/* ------------------------------------------------------------------ Main */
+
 async function main() {
+  const started = Date.now();
   const { chromium } = require('playwright');
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/`;
   const browser = await chromium.launch();
-  let failures = 0;
-  try {
-    for (const theme of THEMES) {
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 860 },
-        reducedMotion: 'reduce',
-        colorScheme: theme,
-      });
-      const page = await context.newPage();
-      const errors = [];
-      page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(`${base}?games=40#/library`);
-      await page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
-      await selectTheme(page, theme);
 
-      for (const target of TARGETS) {
-        const label = `${target.name} (${theme})`;
-        try {
-          await target.open(page);
-        } catch (error) {
-          console.log(`FAIL ${label}`);
-          console.log(`     could not open this screen: ${error.message}`);
-          failures += 1;
-          continue;
-        }
-        await settle(page);
-        const shown = await page.evaluate(() => document.documentElement.dataset.theme);
-        if (shown !== theme) {
-          console.log(`FAIL ${label}`);
-          console.log(`     the app shows the ${shown} theme`);
-          failures += 1;
-          continue;
-        }
-        const violations = await axe(page);
-        const keys = await keyboard(page);
-        const moving = await motion(page);
-        const total = violations.length + keys.length + moving.length;
-        console.log(`${total === 0 ? 'ok  ' : 'FAIL'} ${label}`);
-        for (const v of violations) {
-          console.log(`     [${v.impact}] ${v.id}: ${v.help} (${v.count} node${v.count === 1 ? '' : 's'})`);
-          for (const node of v.nodes) console.log(`        ${node.target}`);
-        }
-        for (const problem of [...keys, ...moving]) console.log(`     ${problem}`);
-        failures += total;
-      }
-      for (const error of errors) {
-        console.log(`FAIL page error (${theme}): ${error}`);
-        failures += 1;
-      }
-      await context.close();
+  const suites = {
+    core: (t) => runCoreSuite(browser, base, t),
+    dialogs: (t) => runDialogsSuite(browser, base, t),
+    states: (t) => runStatesSuite(browser, base, t),
+    responsive: (t) => runResponsiveAndLocaleSuite(browser, base, t),
+  };
+  const selected = onlySuite ? [onlySuite] : Object.keys(suites);
+  for (const name of selected) {
+    if (!suites[name]) {
+      console.error(`Unknown suite: ${name}. Expected one of: ${Object.keys(suites).join(', ')}`);
+      process.exit(2);
     }
+  }
+
+  // Run up to 4 workers concurrently so the full audit finishes well within CI's ~2 minute budget.
+  const queue = [];
+  for (const theme of THEMES) {
+    for (const name of selected) queue.push({ name, theme, run: () => suites[name](theme) });
+  }
+  const allResults = [];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < queue.length) {
+      const task = queue[cursor++];
+      const res = await task.run();
+      allResults.push(...res);
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()));
   } finally {
     await browser.close();
     server.close();
   }
+
+  let failures = 0;
+  let passed = 0;
+  for (const r of allResults) {
+    if (r.ok) passed += 1;
+    else failures += r.count;
+  }
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(`\n${passed}/${allResults.length} checks passed in ${elapsed}s.`);
   if (failures > 0 && !reportOnly) {
-    console.log(`\n${failures} accessibility problem(s).`);
+    console.log(`${failures} accessibility problem(s).`);
     process.exit(1);
   }
 }

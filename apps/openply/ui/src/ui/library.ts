@@ -39,6 +39,7 @@ import { formatRoute, type Route } from '../logic/router';
 import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
+import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
@@ -132,6 +133,7 @@ export class LibraryView {
   private collections = new Map<string, Partial<LibraryFilters>>();
   private currentCollection = '';
   private savingCollection = false;
+  private collectionOpener: HTMLElement | null = null;
   private loaded = false;
   private filtersOpen = false;
   private viewRows: ViewRow[] = [];
@@ -344,12 +346,20 @@ export class LibraryView {
     });
     this.host.addEventListener('click', (e) => this.onClick(e));
     const dialog = this.collectionDialog;
+    dialog.addEventListener('keydown', (event) => {
+      if (dialog.open) trapDialogTab(dialog, event);
+    });
     dialog.addEventListener('submit', (event) => {
       event.preventDefault();
       void this.saveCollection();
     });
     dialog.addEventListener('cancel', (event) => {
       if (this.savingCollection) event.preventDefault();
+    });
+    dialog.addEventListener('close', () => {
+      const opener = this.collectionOpener;
+      this.collectionOpener = null;
+      restoreDialogOpener(opener);
     });
     this.els.tools.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !this.filtersOpen) return;
@@ -538,6 +548,7 @@ export class LibraryView {
 
   private openSaveCollection(): void {
     if (this.savingCollection || this.collectionDialog.open) return;
+    this.collectionOpener = captureDialogOpener();
     const dialog = this.collectionDialog;
     dialog.querySelector<HTMLInputElement>('input')!.value = this.currentCollection;
     dialog.querySelector<HTMLElement>('[role="alert"]')!.hidden = true;

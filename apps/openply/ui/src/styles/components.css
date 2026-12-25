@@ -843,6 +843,12 @@
 .ms-track::-webkit-scrollbar {
   display: none;
 }
+.ms-item {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 .ms-n {
   flex: none;
   color: var(--text-faint);

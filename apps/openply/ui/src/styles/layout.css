@@ -553,7 +553,7 @@
   padding-bottom: 8px;
 }
 .app[data-layout='stack'] .coach-body {
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   line-height: 1.42;
 }
 

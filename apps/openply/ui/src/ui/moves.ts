@@ -212,7 +212,7 @@ export class MoveStrip {
             s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
               ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
               : '';
-          return `${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" role="listitem" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(label)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${missed}${rk} ${time}</button>`;
+          return `<span class="ms-item" role="listitem">${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(label)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${missed}${rk} ${time}</button></span>`;
         })
         .join('');
     }
@@ -223,10 +223,8 @@ export class MoveStrip {
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
     if (ply === this.current) return;
     this.current = ply;
-    this.track.querySelectorAll('.is-current').forEach((n) => n.classList.remove('is-current'));
-    const chip = this.track.querySelector<HTMLElement>(`[data-ply="${ply}"]`);
+    const chip = markCurrentMove(this.track, ply);
     if (chip) {
-      chip.classList.add('is-current');
       const left = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
       this.track.scrollTo({ left: Math.max(0, left), behavior: scrollBehavior() });
     } else this.track.scrollTo({ left: 0, behavior: scrollBehavior() });

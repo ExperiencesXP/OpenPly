@@ -1143,6 +1143,8 @@ export class SettingsView {
     });
     this.keys.delete('live');
     this.render();
-    if (!confirmed) toggle?.focus();
+    if (!confirmed) {
+      this.host.querySelector<HTMLElement>('[data-action="toggleLive"], [data-action="readWarning"]')?.focus();
+    }
   }
 }

@@ -206,7 +206,7 @@ export function classNamesSection(st: ReviewSettings): string {
 export function renderSettings(s: AppState, ctlVoiceMenu: FullVoiceMenu): string {
   const st = s.settings;
   return `<div class="drawer-scrim" data-action="closeSettings"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-label="${tr('settings.reviewSettings')}" tabindex="-1">
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="${tr('settings.reviewSettings')}" tabindex="-1">
     <header class="drawer-head"><h2>${tr('settings.reviewSettings')}</h2><button class="icon-btn" data-action="closeSettings" aria-label="${tr('settings.closeSettings')}">${icons.close(20)}</button></header>
     <div class="drawer-body">
       ${boardCoachSection(st)}
@@ -217,7 +217,7 @@ export function renderSettings(s: AppState, ctlVoiceMenu: FullVoiceMenu): string
       ${classNamesSection(st)}
       <p class="set-hint pad">${tr('settings.engineAccountsAndThePly')}</p>
     </div>
-  </aside>`;
+  </div>`;
 }
 
 /** Settings controls shared by the drawer and the Settings screen. True when the click was one of them. */

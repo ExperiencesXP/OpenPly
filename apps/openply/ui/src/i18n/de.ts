@@ -3699,7 +3699,7 @@ export const de = {
   'reviewTools.journal': "Entscheidungsjournal",
   'reviewTools.journalHint': "Notiere Bewertung, Kandidatenzug und Sicherheit, bevor die Engine sichtbar wird",
   'reviewTools.more': "Mehr",
-  'reviewTools.moreTools': "Weitere Review-Werkzeuge",
+  'reviewTools.moreTools': "Mehr Review-Werkzeuge",
   'reviewTools.playOut': "Ausspielen",
   'reviewTools.playOutHint': "Spiel von hier gegen die Engine weiter",
   'reviewTools.session': "Partienübergreifend prüfen",

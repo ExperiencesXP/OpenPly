@@ -2,6 +2,7 @@ import { bindLabels, label } from '../i18n/labels';
 import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import { formatLibraryCount, libraryTagKey } from '../logic/library';
+import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 
 type Selection = { ids: readonly string[]; single: boolean; tags: string[] };
@@ -16,6 +17,7 @@ export class LibraryTagsDialog {
   private readonly closeButton: HTMLButtonElement;
   private selection: Selection | null = null;
   private saving = false;
+  private opener: HTMLElement | null = null;
 
   constructor(
     private readonly source: AppSource,
@@ -58,18 +60,25 @@ export class LibraryTagsDialog {
       if (button) void this.changeTag(button.dataset['removeTag'] ?? '', false);
     });
     this.closeButton.addEventListener('click', () => this.close());
+    this.dialog.addEventListener('keydown', (event) => {
+      if (this.dialog.open) trapDialogTab(this.dialog, event);
+    });
     this.dialog.addEventListener('cancel', (event) => {
       if (this.saving) event.preventDefault();
     });
     this.dialog.addEventListener('close', () => {
       if (this.dialog.open) return;
       this.selection = null;
+      const opener = this.opener;
+      this.opener = null;
+      restoreDialogOpener(opener);
       if (document.activeElement === document.body) onFocusLost();
     });
   }
 
   async open(ids: readonly string[], title: string | null, tags: readonly string[]): Promise<void> {
     if (this.dialog.open || ids.length === 0) return;
+    this.opener = captureDialogOpener();
     const selection: Selection = { ids, single: title != null, tags: [] };
     this.selection = selection;
     this.dialog.querySelector('h2')!.textContent = title == null

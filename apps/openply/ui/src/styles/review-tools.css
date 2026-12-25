@@ -761,7 +761,7 @@
 .ex-preview {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-2xs);
   padding: 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -876,7 +876,7 @@
 .tm-item:disabled {
   opacity: 0.45;
 }
-.review-tools-bar .tm-item[aria-pressed='true'] .tm-label::after {
+.review-tools-bar .tm-item[aria-checked='true'] .tm-label::after {
   content: ' \00b7  open';
   color: var(--primary-text);
   font-weight: var(--fw-regular, 400);
@@ -928,7 +928,7 @@
   top: calc(100% + 6px);
   bottom: auto;
 }
-.tm-item[aria-pressed='true'] .tm-ico {
+.tm-item[aria-checked='true'] .tm-ico {
   color: var(--primary-text);
 }
 .app[data-layout='stack'] .tb-mid {

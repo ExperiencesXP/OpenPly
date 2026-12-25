@@ -1,6 +1,7 @@
 import type { Color } from '../data/types';
 import { t as tr } from '../i18n';
 import { sideName, type StudyLine } from '../logic/lineStudy';
+import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml } from './icons';
 import { renderMiniBoard } from './miniBoard';
 
@@ -14,6 +15,7 @@ interface StudyOptions {
 /** Keep a snapshot so a deeper pass cannot change the line under the cursor. */
 export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions): void {
   if (!lines.length || lines.some(line => !line.steps.length)) return;
+  const opener = captureDialogOpener();
   const dialog = document.createElement('dialog');
   dialog.className = 'line-study';
   dialog.setAttribute('aria-labelledby', 'lineStudyTitle');
@@ -100,6 +102,7 @@ export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions)
   });
   dialog.addEventListener('keydown', event => {
     event.stopPropagation();
+    if (trapDialogTab(dialog, event)) return;
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     switch (event.key) {
       case 'ArrowLeft': show(cursor - 1); break;
@@ -115,6 +118,7 @@ export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions)
   dialog.addEventListener('close', () => {
     window.removeEventListener('hashchange', dismiss);
     dialog.remove();
+    restoreDialogOpener(opener);
   }, { once: true });
   document.body.appendChild(dialog);
   show(1);

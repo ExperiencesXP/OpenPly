@@ -7,6 +7,7 @@ import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
 import { AnalysisView } from './analysisView';
+import { focusDialog, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 import { EngineInstaller } from './engineInstall';
 import { ImportView } from './importView';
@@ -90,7 +91,7 @@ export class Shell {
           <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="${t('engine.label')}" title="${t('engine.label')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
             <div class="eng-pop" id="engPop" role="dialog" aria-label="${t('engine.dialog')}" hidden></div></div>
         </nav>
-        <div class="views" id="views">
+        <main class="views" id="views">
           <section class="view" id="view-library" data-view="library" hidden></section>
           <section class="view" id="view-player" data-view="player" hidden></section>
           <section class="view" id="view-opening" data-view="opening" hidden></section>
@@ -100,7 +101,7 @@ export class Shell {
           <section class="view" id="view-review" data-view="review" hidden aria-label="${t('nav.review')}"></section>
           <section class="view" id="view-import" data-view="import" hidden></section>
           <section class="view" id="view-settings" data-view="settings" hidden></section>
-        </div>
+        </main>
       </div>`;
     for (const name of ['library', 'player', 'opening', 'insights', 'train', 'analysis', 'review', 'import', 'settings'] as const) {
       this.views.set(name, host.querySelector<HTMLElement>(`#view-${name}`) as HTMLElement);
@@ -309,9 +310,15 @@ export class Shell {
       if (!pop.contains(t) && !button.contains(t)) this.toggleEnginePop(false);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !pop.hidden) {
+      if (pop.hidden) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         this.toggleEnginePop(false);
         button.focus();
+      } else if (e.key === 'Tab') {
+        e.stopPropagation();
+        trapDialogTab(pop, e);
       }
     });
   }
@@ -397,9 +404,12 @@ export class Shell {
     };
     keepOpen(library, () => this.library.showEngineSetup(missing ? this.installer.html() : ''));
     for (const slot of this.host.querySelectorAll<HTMLElement>('#engPop [data-engine-install], #view-settings [data-engine-install]')) {
+      const pop = slot.closest<HTMLElement>('#engPop');
+      const hadFocus = Boolean(pop && !pop.hidden && slot.contains(document.activeElement));
       keepOpen(slot, () => {
         slot.innerHTML = this.installer.html(slot.dataset['engineInstall'] === 'full' ? 'full' : 'compact');
       });
+      if (hadFocus && pop && !pop.contains(document.activeElement)) focusDialog(pop);
     }
   }
 
@@ -463,17 +473,25 @@ export class Shell {
     pop.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
     if (open) {
+      this.renderEnginePop(true);
       void this.refreshEngine();
       void this.queue.refresh();
-      this.renderEnginePop();
-      pop.querySelector<HTMLElement>('button, a')?.focus();
     }
   }
 
   /** The engine panel behind the sidebar button: what the engine is doing and what to do about it. */
-  private renderEnginePop(): void {
+  private renderEnginePop(focus = false): void {
     const pop = this.host.querySelector<HTMLElement>('#engPop');
     if (!pop || pop.hidden) return;
+    const active = document.activeElement instanceof HTMLElement && pop.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    const keepKey = active?.dataset['eng']
+      ? `[data-eng="${active.dataset['eng']}"]`
+      : active?.dataset['installStockfish'] !== undefined
+        ? `[data-install-stockfish][data-version="${active.dataset['version'] ?? ''}"]`
+        : undefined;
+    const hadFocus = focus || Boolean(active) || document.activeElement === document.body;
     const e = this.engine;
     const health = engineHealth(e);
     const name = e?.name ?? (e?.path ? baseName(e.path) : null) ?? (e?.candidates[0] ? t('engine.found') : t('engine.none'));
@@ -481,7 +499,7 @@ export class Shell {
     const count = this.queue.count;
     const paused = this.queue.paused;
     const view = this.queue.view();
-    const active = e?.active ?? null;
+    const activeJob = e?.active ?? null;
     const queueLine = count === 0
       ? `<p class="eng-pop-muted">${t('engine.queue.empty')}</p>`
       : `<p>${tn(paused ? 'engine.queue.paused' : 'engine.queue.running', count)}${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
@@ -490,7 +508,7 @@ export class Shell {
       ? ''
       : `<div class="eng-pop-row">${paused
           ? `<button class="chip-btn" data-eng="resume">${icons.play(14)}<span>${t('engine.resume')}</span></button>`
-          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>${t('engine.pause')}</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>${t('engine.stopAll')}</span></button>${active ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(active)}">${icons.board(14)}<span>${t('engine.openGame')}</span></button>` : ''}</div>`;
+          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>${t('engine.pause')}</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>${t('engine.stopAll')}</span></button>${activeJob ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(activeJob)}">${icons.board(14)}<span>${t('engine.openGame')}</span></button>` : ''}</div>`;
     const facts = e && health !== 'missing'
       ? `<dl class="eng-pop-facts"><div><dt>${t('engine.threads')}</dt><dd>${formatNumber(e.threads)}</dd></div><div><dt>${t('engine.hash')}</dt><dd>${t('engine.hashValue', { mb: e.hash_mb })}</dd></div>${e.path ? `<div class="is-wide"><dt>${t('engine.path')}</dt><dd title="${escapeHtml(e.path)}">${escapeHtml(baseName(e.path))}</dd></div>` : ''}</dl>`
       : `<p class="eng-pop-muted">${t('engine.needed')}</p>`;
@@ -503,6 +521,7 @@ export class Shell {
         <button class="chip-btn" data-eng="analysis">${icons.analysis(14)}<span>${t('nav.analysisBoard')}</span></button>
         <button class="chip-btn" data-eng="settings">${icons.gear(14)}<span>${t(health === 'missing' ? 'engine.choose' : 'engine.settings')}</span></button>
       </footer>`;
+    if (hadFocus) focusDialog(pop, keepKey);
   }
 
   private async onEngineAction(event: Event): Promise<void> {
