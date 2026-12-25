@@ -32,6 +32,8 @@ async function windows() {
   }, 45_000);
   const browser = await chromium.connectOverCDP(url);
   const page = await until('app window', () => browser.contexts()[0]?.pages()[0]);
+  // CDP can attach to about:blank before WebView2 loads the embedded application.
+  await page.locator('#shell[data-ready="true"]').waitFor();
   return {
     evaluate: (fn, arg) => page.evaluate(fn, arg),
     async close() {
