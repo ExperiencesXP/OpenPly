@@ -24,10 +24,10 @@ use crate::model::{GameFacts, InsightsFilter, InsightsReport};
 pub const FACTS_RULES_VERSION: u32 = 3;
 
 /// Reports kept for repeated filter/report combinations (the filters a user flips between).
-const MAX_REPORTS: usize = 8;
+pub(crate) const MAX_REPORTS: usize = 8;
 
 /// What a game's cached facts were derived from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct FactsKey {
     revision: GameRevision,
     color: Color,

@@ -1,15 +1,14 @@
-#![allow(clippy::unwrap_used)]
 //! Run with OPENPLY_DATA_DIR set to a fresh temporary directory:
 //! cargo test --release -p openply-insights benchmark::start -- --ignored --nocapture
 //! Set INSIGHTS_BENCH=generate once, then omit it to measure a fresh process.
 
-use crate::{InsightsCache, InsightsFilter, insights_cached, testarchive::*, testkit::*};
+use crate::{FileInsights, InsightsFilter, testarchive::*, testkit::*};
 use openply_core::archive::Archive;
 use openply_core::{AccuracyMethod, Color, GameResult, LinkedAccount, MoveRecord, Platform};
 use shakmaty::{Chess, EnPassantMode, Position, fen::Fen, san::SanPlus};
 use std::time::Instant;
 
-fn generate(archive: &Archive, n: usize) {
+pub(crate) fn generate(archive: &Archive, n: usize) {
     archive
         .upsert_account(&LinkedAccount {
             platform: Platform::ChessCom,
@@ -93,8 +92,7 @@ fn start() {
         return;
     }
     assert!(path.exists());
-    let archive = Archive::open(&path).unwrap();
-    let cache = InsightsCache::new();
+    let cache = FileInsights::new(&path);
     for (label, color) in [
         ("first", None),
         ("repeat", None),
@@ -105,9 +103,26 @@ fn start() {
             ..Default::default()
         };
         let t = Instant::now();
-        let report =
-            insights_cached(&archive, &filter, AccuracyMethod::Lichess, T0, &cache).unwrap();
+        let mut scan = None;
+        let mut loaded = None;
+        let report = cache
+            .report(&filter, AccuracyMethod::Lichess, T0, |done, total| {
+                if done == 0 {
+                    scan = Some(t.elapsed());
+                }
+                if done == total {
+                    loaded = Some(t.elapsed());
+                }
+            })
+            .unwrap();
         let elapsed = t.elapsed();
+        if let (Some(scan), Some(loaded)) = (scan, loaded) {
+            println!(
+                "scan {scan:?}, facts {:?}, commit + report {:?}",
+                loaded - scan,
+                elapsed - loaded
+            );
+        }
         if color.is_none() {
             assert_eq!(report.games_analysed as usize, n);
         }

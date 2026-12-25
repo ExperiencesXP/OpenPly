@@ -178,7 +178,6 @@ fn extract_from_board(
 
     let by_ply: BTreeMap<u16, &PlyAnalysis> = analysis.plies.iter().map(|p| (p.ply, p)).collect();
     for (i, mv_rec) in game.moves.iter().enumerate() {
-        let fen_before = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
         let Some(mv) = UciMove::from_ascii(mv_rec.uci.as_bytes())
             .ok()
             .and_then(|u| u.to_move(&pos).ok())
@@ -188,7 +187,6 @@ fn extract_from_board(
         let Ok(after) = pos.clone().play(mv) else {
             break;
         };
-        let fen_after = Fen::from_position(&after, EnPassantMode::Legal).to_string();
 
         if let Some(grade) = by_ply.get(&mv_rec.ply)
             && grade.color == color
@@ -202,7 +200,9 @@ fn extract_from_board(
                 grade.class,
                 MoveClass::Brilliant | MoveClass::Great | MoveClass::Best | MoveClass::Excellent
             );
+            // Formatting both FENs at every ply dominated replay, even on quiet moves.
             if is_strong {
+                let fen_before = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
                 for m in motifs::detect(&fen_before, std::slice::from_ref(&grade.uci), 1) {
                     push(
                         grade.ply,
@@ -213,9 +213,11 @@ fn extract_from_board(
                     );
                 }
             } else if is_error {
+                let fen_after = Fen::from_position(&after, EnPassantMode::Legal).to_string();
                 if let Some(best_uci) = grade.best_uci.as_deref()
                     && best_uci != grade.uci
                 {
+                    let fen_before = Fen::from_position(&pos, EnPassantMode::Legal).to_string();
                     let line: Vec<String> = if !grade.best_pv.is_empty() {
                         grade.best_pv.iter().take(2).cloned().collect()
                     } else {

@@ -679,6 +679,18 @@ impl Archive {
         Archive::from_connection(Connection::open(path)?)
     }
 
+    /// Independent reader for an already open, migrated archive. No DDL or writer lock.
+    /// The optional memory map is file-backed and released when the reader drops.
+    pub fn open_read_only(path: &Path, map_bytes: u32) -> Result<Archive> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        if map_bytes > 0 {
+            // Mapping is an optimisation only. SQLite can decline it on some systems.
+            let _ = conn.pragma_update(None, "mmap_size", map_bytes);
+        }
+        Ok(Archive { conn })
+    }
+
     pub fn open_in_memory() -> Result<Archive> {
         Archive::from_connection(Connection::open_in_memory()?)
     }
@@ -834,6 +846,32 @@ impl Archive {
             }
             None => Ok(None),
         }
+    }
+
+    /// Fetch both records for a primary id and owner already resolved by the game list.
+    /// One statement keeps the pair consistent and avoids two alternate-id lookups and
+    /// another owner query per analysed game.
+    pub fn listed_game_analysis(
+        &self,
+        summary: &GameSummary,
+    ) -> Result<(Option<Game>, Option<GameAnalysis>)> {
+        let sql = format!(
+            "SELECT g.game_json, (SELECT json FROM analyses WHERE game_id = g.id
+              ORDER BY {BEST_ANALYSIS_ORDER} LIMIT 1) FROM games g WHERE g.id = ?1"
+        );
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut rows = statement.query([summary.id.as_str()])?;
+        let Some(row) = rows.next()? else {
+            return Ok((None, None));
+        };
+        let mut game: Game = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        game.user_color = summary.user_color;
+        let analysis = row
+            .get::<_, Option<String>>(1)?
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?;
+        Ok((Some(game), analysis))
     }
 
     /// Explicitly mark which side the archive owner played for this game, or pass `None` to

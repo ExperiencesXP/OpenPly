@@ -17,6 +17,8 @@ pub mod cache;
 pub mod cohort;
 pub mod detect;
 pub mod engine;
+mod file;
+pub use file::FileInsights;
 pub mod load;
 pub mod model;
 mod positions;
