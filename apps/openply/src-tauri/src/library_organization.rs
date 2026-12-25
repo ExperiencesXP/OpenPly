@@ -65,7 +65,10 @@ pub async fn delete_library_games(state: Shared<'_>, ids: Vec<GameId>) -> Result
     for id in &ids {
         state.cancel_analysis(id.as_str());
     }
-    with_archive(state.inner(), move |archive| archive.delete_games(&ids)).await
+    blocking(state.inner(), move |backend| {
+        backend.delete_with_insights(&ids)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

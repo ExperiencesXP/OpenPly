@@ -513,7 +513,7 @@ export interface AppSource extends ReviewSource {
   setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
 
   /** The insights report (claims, focus list, trend series) for the archive owner's games. Desktop command: `get_insights`. */
-  getInsights(filter: InsightsFilterWire): Promise<InsightsReport>;
+  getInsights(filter: InsightsFilterWire, onProgress?: (done: number, total: number) => void): Promise<InsightsReport>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
   /** `gameId` names the archived game on screen: it decides whether `fen` may be sent. */

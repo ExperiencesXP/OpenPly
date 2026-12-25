@@ -885,6 +885,7 @@ export const es = {
   'insights.rating': "Puntuación",
   'insights.ratingMinimum': "La curva requiere al menos tres partidas puntuadas con fecha y el mismo ritmo.",
   'insights.ratingOverTime': "Evolución de la puntuación",
+  'insightsStart.progress': "{done} de {total} partidas leídas",
   'insights.readingYourArchive': "Leyendo tu archivo",
   'insights.record': "Balance",
   'insights.recurringHelp': "Compara tus decisiones en la misma posición en distintas partidas analizadas. La pérdida media se expresa en puntos porcentuales del resultado esperado.",

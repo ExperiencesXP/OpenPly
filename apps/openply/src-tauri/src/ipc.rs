@@ -974,8 +974,16 @@ pub async fn check_link_host(
 pub async fn get_insights(
     state: Shared<'_>,
     filter: Option<InsightsFilter>,
+    progress: Option<tauri::ipc::Channel<[usize; 2]>>,
 ) -> Result<InsightsReport, AppError> {
-    blocking(state.inner(), move |backend| backend.get_insights(filter)).await
+    blocking(state.inner(), move |backend| {
+        backend.insights_with_progress(filter, |done, total| {
+            if let Some(channel) = &progress {
+                let _ = channel.send([done, total]);
+            }
+        })
+    })
+    .await
 }
 
 // ---- Opening explorer ---------------------------------------------------------------------

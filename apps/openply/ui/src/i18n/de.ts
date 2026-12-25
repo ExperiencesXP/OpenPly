@@ -885,6 +885,7 @@ export const de = {
   'insights.rating': "Wertung",
   'insights.ratingMinimum': "Die Wertungskurve benötigt mindestens drei datierte Partien mit Wertung und gleicher Bedenkzeit.",
   'insights.ratingOverTime': "Wertungsverlauf",
+  'insightsStart.progress': "{done} von {total} Partien gelesen",
   'insights.readingYourArchive': "Archiv wird gelesen",
   'insights.record': "Bilanz",
   'insights.recurringHelp': "Vergleiche Entscheidungen in derselben Stellung aus verschiedenen analysierten Partien. Mittlerer Verlust in Prozentpunkten des erwarteten Ergebnisses.",

@@ -529,7 +529,7 @@ pub struct Backend {
     hash_mb: u32,
     /// Facts and reports derived from this archive, reused across insights requests while the
     /// games they came from are unchanged.
-    insights_cache: openply_insights::InsightsCache,
+    pub(crate) insights_cache: openply_insights::FileInsights,
     /// One engine comparison at a time: each one starts two engine processes with their own hash.
     compare_gate: tokio::sync::Semaphore,
     install_gate: tokio::sync::Mutex<()>,
@@ -605,7 +605,7 @@ impl Backend {
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
-            insights_cache: openply_insights::InsightsCache::new(),
+            insights_cache: openply_insights::FileInsights::new(path),
             compare_gate: tokio::sync::Semaphore::new(1),
             install_gate: tokio::sync::Mutex::new(()),
             live_search: tokio::sync::watch::Sender::new(None),
@@ -915,20 +915,12 @@ impl Backend {
         Ok(())
     }
 
-    /// The insights report for the archive owner's games under `filter`. Reads through the shared
-    /// archive one record at a time (see [`crate::insights`]).
+    /// The insights report for the archive owner's games under `filter`.
     pub fn get_insights(
         &self,
         filter: Option<openply_insights::InsightsFilter>,
     ) -> Result<openply_insights::InsightsReport, AppError> {
-        let method = self.settings.get().accuracy_method;
-        crate::insights::get_insights(
-            &self.archive,
-            &self.insights_cache,
-            &filter.unwrap_or_default(),
-            method,
-            crate::now_ms(),
-        )
+        self.insights_with_progress(filter, |_, _| {})
     }
 
     pub fn get_analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {

@@ -407,8 +407,10 @@ export class TauriSource implements AppSource {
     await call<void>('remove_account', { platform, username });
   }
 
-  getInsights(filter: InsightsFilterWire): Promise<InsightsReport> {
-    return call<InsightsReport>('get_insights', { filter });
+  getInsights(filter: InsightsFilterWire, onProgress?: (done: number, total: number) => void): Promise<InsightsReport> {
+    const progress = onProgress ? new Channel<[number, number]>() : null;
+    if (progress && onProgress) progress.onmessage = ([done, total]) => onProgress(done, total);
+    return call<InsightsReport>('get_insights', { filter, progress });
   }
 
   archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {

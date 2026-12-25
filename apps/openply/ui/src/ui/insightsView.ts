@@ -341,7 +341,13 @@ export class InsightsView {
     try {
       const filters = { ...this.filters };
       const wire = wireFilter(filters, Date.now(), new Date().getTimezoneOffset());
-      const report = await this.deps.source.getInsights(wire);
+      const report = await this.deps.source.getInsights(wire, (done, total) => {
+        if (ticket !== this.version || !this.loading) return;
+        const count = this.host.querySelector<HTMLElement>('#insCount');
+        if (count) count.textContent = tr('insightsStart.progress', {
+          done: formatNumber(done), total: formatNumber(total),
+        });
+      });
       if (ticket !== this.version) return;
       this.report = report;
       this.reportFilters = filters;
