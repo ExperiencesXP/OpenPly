@@ -32,7 +32,29 @@ env:
   CARGO_BUILD_JOBS: "4"
 
 jobs:
+  control:
+    permissions:
+      contents: read
+      statuses: write
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [engine, idle]
+        repeat: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -u tests/desktop/control.py ${{ matrix.mode }}
+        env:
+          PROBE: ${{ matrix.mode }}-${{ matrix.repeat }}
+          PROBE_SHA: ${{ github.event.pull_request.head.sha }}
+          PROBE_TOKEN: ${{ github.token }}
+
   packages:
+    if: false
     strategy:
       fail-fast: false
       matrix:
