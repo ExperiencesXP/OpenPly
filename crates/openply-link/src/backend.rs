@@ -355,7 +355,12 @@ impl LiveBackend {
             Some(Archive::open(&archive_path))
         }));
         let archive = match opened {
-            Ok(Some(Ok(archive))) => Some(archive),
+            Ok(Some(Ok(archive))) => {
+                if let Ok(accounts) = archive.list_accounts() {
+                    crate::redact::protect(accounts.iter().map(|account| &account.username));
+                }
+                Some(archive)
+            }
             Ok(None) => {
                 errors.push(ConfigError::new(
                     file_label(&archive_path),

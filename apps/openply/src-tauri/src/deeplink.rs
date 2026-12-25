@@ -53,6 +53,20 @@ pub enum Route {
     },
 }
 
+impl Route {
+    /// The kind of route, for the log. What it points at is private.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Route::Review { .. } => "review",
+            Route::Open { .. } => "open",
+            Route::Import { .. } => "import",
+            Route::Player { .. } => "player",
+            Route::Insights => "insights",
+            Route::Train { .. } => "train",
+        }
+    }
+}
+
 /// Links that arrive before the webview listens for them.
 ///
 /// The link that launched the app (and any that arrive while the UI is still starting) would be
@@ -93,18 +107,6 @@ impl DeepLinkInbox {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.ready = true;
         std::mem::take(&mut state.pending)
-    }
-}
-
-/// A link for the log: escaped (no raw control characters or newlines) and shortened.
-pub fn for_log(raw: &str) -> String {
-    const MAX: usize = 160;
-    let escaped: String = raw.escape_debug().collect();
-    if escaped.chars().count() <= MAX {
-        escaped
-    } else {
-        let short: String = escaped.chars().take(MAX).collect();
-        format!("{short}… ({} bytes)", raw.len())
     }
 }
 
@@ -156,7 +158,7 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             if !key.chars().all(safe_char) || !value.chars().all(safe_value_char) {
                 return Err(format!(
-                    "openply://{head} {key} contains characters a deep link may not carry"
+                    "openply://{head} \"{key}\" contains characters a deep link may not carry"
                 ));
             }
         }
@@ -333,16 +335,6 @@ mod tests {
         let later = parse("openply://game/lichess:abcd").unwrap();
         assert_eq!(inbox.accept(later.clone()), Some(later));
         assert!(inbox.take().is_empty());
-    }
-
-    #[test]
-    fn logged_links_are_escaped_and_bounded() {
-        assert_eq!(for_log("openply://x\nINFO fake"), "openply://x\\nINFO fake");
-        assert_eq!(for_log("a\nb"), "a\\nb");
-        let long = "x".repeat(1000);
-        let logged = for_log(&long);
-        assert!(logged.len() < 300, "{logged}");
-        assert!(logged.ends_with("(1000 bytes)"));
     }
 
     #[test]

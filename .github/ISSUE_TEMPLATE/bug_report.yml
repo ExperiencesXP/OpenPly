@@ -15,12 +15,14 @@ body:
       description: A concise description of the bug and how it affects you.
     validations:
       required: true
-  - type: input
-    id: version
+  - type: textarea
+    id: diagnostics
     attributes:
-      label: OpenPly version or commit
-      description: From Settings → About / Updates, installer filename, or `git rev-parse --short HEAD`.
-      placeholder: "e.g. v0.1.0 or 75faad1"
+      label: Diagnostics
+      description: |
+        In OpenPly, open **Settings → Diagnostics**, choose **Copy diagnostics…**, read the text, then **Copy this text** and paste it here. It holds the version, your system, the engine and recent warnings.
+        If OpenPly does not start, or your version has no Diagnostics section, write the version from the installer filename (or `git rev-parse --short HEAD`) and the text of any error message.
+      render: text
     validations:
       required: true
   - type: dropdown
@@ -54,11 +56,6 @@ body:
         - Other
     validations:
       required: true
-  - type: input
-    id: engine
-    attributes:
-      label: Engine setup (if relevant)
-      placeholder: "e.g. Managed Stockfish 18 AVX2, /usr/games/stockfish, or none"
   - type: textarea
     id: steps
     attributes:
@@ -78,9 +75,11 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs or error output
-      description: Tip — run OpenPly with `OPENPLY_LOG=debug` to print detailed shell logs to stderr.
-      render: text
+      label: Log files
+      description: |
+        For a crash, a freeze or an import or analysis problem, choose **Open log folder** in **Settings → Diagnostics** and drag `openply.log` into this box. For Ply Link, add `openply-link.log`.
+        If OpenPly does not start, the folder is `%APPDATA%\OpenPly\OpenPly\data\logs` on Windows (paste that into the Explorer address bar), `~/Library/Application Support/org.OpenPly.OpenPly/logs` on macOS and `~/.local/share/openply/logs` on Linux.
+        OpenPly leaves names, games, keys and your home folder out of these files. Nothing is sent unless you attach it, so look through them first.
   - type: checkboxes
     id: checks
     attributes:

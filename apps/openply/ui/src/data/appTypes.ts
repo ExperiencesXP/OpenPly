@@ -594,6 +594,10 @@ export interface AppSource extends ReviewSource {
   deleteUpgradeCopy?(name: string): Promise<void>;
   /** Desktop only: restart OpenPly (the promise never settles). */
   restartApp?(): Promise<void>;
+  /** Desktop only: the text for a bug report, already without names, games and keys. */
+  diagnosticsText?(): Promise<string>;
+  /** Desktop only: show the log files in the file manager. */
+  openLogFolder?(): Promise<void>;
 
   sealedLiveWarning(): Promise<SealedLiveWarning>;
   /** Registers the host for one browser (Firefox when omitted). `extensionId` is a second Chromium extension to allow. */
