@@ -280,7 +280,7 @@ Nobody has upgraded a real 0.2.0 archive yet. Prove that nothing is lost.
 
 **Done when** the upgrade is covered by a test in CI and the report says plainly what was not tried.
 
-## Lane L: a safe first start
+## Lane L: a safe first start (merged)
 
 **Owns:** `src-tauri/src/archive_backup.rs`, `crates/openply-core/src/backup.rs`, `ui/src/ui/backupSettings.ts`,
 `.github/workflows/release*` and `tools/release`.
@@ -302,7 +302,7 @@ Lane K proved that the upgrade loses nothing and left three things open.
 **Done when** nobody can lose the way back without having chosen it, and a candidate updates to the final
 version on every packaged system, or the pull request says where that could not be tested.
 
-## Lane M: the coach outside Review
+## Lane M: the coach outside Review (merged)
 
 **Owns:** the built-in answers for Analysis and Insights: new files, `ui/src/state/coachContext.ts`,
 `ui/src/logic/coachChat.ts`, and the places in `analysisView.ts` and `insightsView.ts` where the coach is
@@ -325,7 +325,7 @@ Without a model the coach talks in Review, its summary and Train, and is missing
 **Done when** the coach answers on every main screen without a model, and a reader can go from a finding
 to an example game to a training session by talking to it.
 
-## Lane G: consistent design (after H, I and J are merged)
+## Lane G: consistent design (merged)
 
 **Owns:** `ui/src/styles` and shared components.
 
@@ -350,5 +350,5 @@ to an example game to a training session by talking to it.
 
 ## Order
 
-A to F, H to K and T are merged. G, L and M run in parallel. The candidate
+A to M and T are merged (G, L and M in PRs 184–186). The candidate
 follows after a full check and a trial install.

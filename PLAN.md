@@ -31,6 +31,10 @@ and the code or `docs/` disagree, the code and `docs/` win. The product vision i
 
 ## 1. Roles
 
+> **Historical note:** This section describes OpenSkak as the browser extension. On `main`, OpenPly
+> ships its own first-party browser extension (`extension/`) for Firefox and Chromium while keeping
+> OpenSkak working as an optional client.
+
 | | OpenSkak | OpenPly |
 | --- | --- | --- |
 | What | Firefox extension: live bridge plus a light standalone | Desktop app: the full product |
@@ -89,7 +93,9 @@ one.
 
 - OpenPly ships a small binary **`openply-link`**, registered as native host `openply_link` for
   extension id `openskak@experiencesxp.github.io` only (HKCU, no admin rights, opt-in in the app's
-  settings rather than at install time).
+  settings rather than at install time). *(Historical: on `main`, the host allows OpenPly's
+  first-party Firefox and Chromium extension IDs as well as OpenSkak as an optional client, and an
+  installed app serves the host itself without a second binary.)*
 - `openply-link` links the same `openply-core` crate as the app. It works **whether or not the GUI is
   running**: it opens the SQLite archive directly (WAL handles the concurrent writer), runs engines
   from the app's configured profiles, and tells the GUI about new data over a local named pipe if
