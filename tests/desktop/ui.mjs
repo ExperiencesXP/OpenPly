@@ -29,16 +29,7 @@ async function windows() {
   await until('WebView2', async () => {
     if (app.exitCode !== null) throw new Error(`OpenPly exited with ${app.exitCode}`);
     return fetch(url + '/json/version').then(r => r.ok, () => false);
-  }, 45_000).catch(error => {
-    execFileSync('pwsh', ['-NoProfile', '-Command', `
-      Get-Process -Id ${app.pid} | Format-List MainWindowTitle,Responding
-      Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" |
-        Where-Object { $_.CommandLine -notmatch '--type=' } | Select-Object -ExpandProperty CommandLine
-      Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue
-      exit 0
-    `], { stdio: 'inherit' });
-    throw error;
-  });
+  }, 45_000);
   const browser = await chromium.connectOverCDP(url);
   const page = await until('app window', () => browser.contexts()[0]?.pages()[0]);
   return {

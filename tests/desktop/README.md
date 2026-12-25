@@ -15,12 +15,14 @@ VMs. The tests install and remove software and may change file and URL associati
   actually ran. SQLite checks cover both the upgrade and uninstall.
 - `ui.mjs` uses WebKitWebDriver directly on Linux and Playwright over WebView2's local
   debugging connection on Windows. The latter avoids needing an Edge driver matching the
-  runner's installed WebView2 runtime. Both drive the installed window through its DOM.
+  runner's installed WebView2 runtime. On the elevated Windows VM the test sets the
+  [WebView2 machine policy](https://github.com/tauri-apps/wry/issues/1782) for
+  `openply-app.exe` only. Both drivers interact with the installed window through its DOM.
   The tests use no preview server, test-only app code or direct Tauri commands.
 - The fresh archive and webview profile live separately from the upgrade fixture. Stockfish
   is Ubuntu's package or a checksum-pinned official Windows build on PATH. The test imports
-  a PGN, queues analysis, opens its summary and Insights, switches to German and repeats
-  the read checks after restarting. Both archives live under `RUNNER_TEMP` with the keychain
+  a PGN, queues analysis, marks the player in the summary, opens Insights, switches to German
+  and reopens the review after restarting. Both archives live under `RUNNER_TEMP` with the keychain
   disabled. The uninstall check covers those overridden paths.
 
 This does not test signing, interactive installer screens, default user data locations, the
