@@ -706,7 +706,7 @@ button.fchip:hover {
 }
 .nav-review:hover .nav-close,
 .nav-review:focus-within .nav-close,
-.nav-review:has([aria-current='page']) .nav-close {
+.nav-review [aria-current='page'] + .nav-close {
   opacity: 1;
 }
 .nav-close:hover {

@@ -63,11 +63,14 @@ abstract class Chart {
       this.pendingTip = null;
       this.tip.hidden = true;
     });
-    this.ro = new ResizeObserver(() => {
-      this.key = '';
+    // Measure the actual drawing area after layout. Reading clientWidth/Height while
+    // stepping through moves would flush the board and player bar changes mid-render.
+    this.ro = new ResizeObserver(([entry]) => {
+      this.w = Math.round(entry.contentRect.width);
+      this.h = Math.round(entry.contentRect.height);
       if (this.lastState) this.update(this.lastState);
     });
-    this.ro.observe(el);
+    this.ro.observe(this.svgHost);
   }
 
   private ro: ResizeObserver;
@@ -124,8 +127,7 @@ export class EvalGraph extends Chart {
   update(s: AppState): void {
     this.lastState = s;
     if (!s.bundle) return;
-    const w = this.svgHost.clientWidth;
-    const h = this.svgHost.clientHeight;
+    const { w, h } = this;
     if (w < 10 || h < 10) return;
     const analysis = s.bundle.analysis;
     this.total = totalPlies(s);
@@ -134,8 +136,6 @@ export class EvalGraph extends Chart {
     const graded = hasEngineAnalysis(s.bundle);
     const cloud = graded ? null : s.cloudPreview;
     const local = graded ? null : s.positionPreviews;
-    this.w = w;
-    this.h = h;
     if (key !== this.key || cloud !== this.cloudPreview || local !== this.positionPreviews) {
       this.key = key;
       this.cloudPreview = cloud;
@@ -227,12 +227,9 @@ export class ClockStrip extends Chart {
     const available = hasClockData(game) && !isReplayHidden(s);
     this.el.classList.toggle('is-empty', !available);
     if (!available) return;
-    const w = this.svgHost.clientWidth;
-    const h = this.svgHost.clientHeight;
+    const { w, h } = this;
     if (w < 10 || h < 10) return;
     this.total = totalPlies(s);
-    this.w = w;
-    this.h = h;
     const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${w}|${h}|${s.layout.mode}`;
     if (key !== this.key) {
       this.key = key;
