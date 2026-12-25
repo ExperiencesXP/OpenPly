@@ -5,8 +5,9 @@
 #   1. Version parity across Cargo.toml, tauri.conf.json, ui/package.json, and CHANGELOG.md.
 #   2. Workspace crate Cargo.toml metadata (license.workspace = true, repository.workspace = true).
 #   3. Presence of required desktop bundle icons and legal notices (LICENSE, THIRD_PARTY_NOTICES.md).
-#   4. Passing release-asset manifest tests (tools/release/test-release-assets.sh).
-#   5. Clean git working tree (pass --allow-dirty to skip only the git-clean check locally).
+#   4. README.md move-class benchmark numbers match docs/grading-parity.json.
+#   5. Passing release-asset manifest tests (tools/release/test-release-assets.sh).
+#   6. Clean git working tree (pass --allow-dirty to skip only the git-clean check locally).
 set -euo pipefail
 
 ALLOW_DIRTY=0
@@ -130,6 +131,58 @@ for src in resources:
     if not resolved.is_file() or resolved.stat().st_size == 0:
         sys.exit(f"FAIL: bundled resource source missing or empty: {src}")
 print("OK: LICENSE and THIRD_PARTY_NOTICES.md present and wired into bundle.resources")
+
+# 4: README.md move-class benchmark numbers match docs/grading-parity.json.
+parity_path = root / "docs/grading-parity.json"
+if not parity_path.is_file():
+    sys.exit("FAIL: docs/grading-parity.json is missing")
+parity = json.loads(parity_path.read_text(encoding="utf-8"))
+heldout = [p for p in parity.get("positions", []) if str(p.get("case", "")).startswith("obf-heldout-")]
+if not heldout:
+    sys.exit("FAIL: docs/grading-parity.json has no obf-heldout-* positions")
+total_labels = len(heldout)
+matched_labels = sum(1 for p in heldout if p.get("predicted") == p.get("expected"))
+match_pct = f"{matched_labels / total_labels * 100:.1f}"
+bril_total = sum(1 for p in heldout if p.get("expected") == "brilliant")
+bril_hit = sum(1 for p in heldout if p.get("expected") == "brilliant" and p.get("predicted") == "brilliant")
+heldout_games = parity.get("heldout_games")
+
+readme_text = (root / "README.md").read_text(encoding="utf-8")
+bench_re = re.compile(
+    r"On\s+([\d,]+)\s+Chess\.com Game Review labels from\s+([\d,]+)\s+held-out games,\s+"
+    r"OpenPly matches\s+(\d+\.\d+)%\s+of labels(?:\s+\(([\d,]+)\s+of\s+([\d,]+)\))?\s+"
+    r"and finds\s+([\d,]+)\s+of\s+([\d,]+)\s+Brilliants"
+)
+m = bench_re.search(readme_text)
+if not m:
+    sys.exit("FAIL: README.md is missing the expected move-class benchmark summary sentence")
+r_total = int(m.group(1).replace(",", ""))
+r_games = int(m.group(2).replace(",", ""))
+r_pct = m.group(3)
+r_matched = int(m.group(4).replace(",", "")) if m.group(4) else None
+r_total2 = int(m.group(5).replace(",", "")) if m.group(5) else None
+r_bril_hit = int(m.group(6).replace(",", ""))
+r_bril_total = int(m.group(7).replace(",", ""))
+
+mismatches = []
+if r_total != total_labels:
+    mismatches.append(f"total labels: README={r_total} vs json={total_labels}")
+if r_games != heldout_games:
+    mismatches.append(f"held-out games: README={r_games} vs json={heldout_games}")
+if r_pct != match_pct:
+    mismatches.append(f"match %: README={r_pct}% vs json={match_pct}%")
+if r_matched is not None and r_matched != matched_labels:
+    mismatches.append(f"matched labels: README={r_matched} vs json={matched_labels}")
+if r_total2 is not None and r_total2 != total_labels:
+    mismatches.append(f"total labels (paren): README={r_total2} vs json={total_labels}")
+if r_bril_hit != bril_hit or r_bril_total != bril_total:
+    mismatches.append(f"Brilliants: README={r_bril_hit}/{r_bril_total} vs json={bril_hit}/{bril_total}")
+if mismatches:
+    sys.exit("FAIL: README.md benchmark numbers disagree with docs/grading-parity.json: " + "; ".join(mismatches))
+print(
+    f"OK: README.md benchmark numbers match docs/grading-parity.json "
+    f"({matched_labels}/{total_labels} = {match_pct}%, {bril_hit}/{bril_total} Brilliants across {heldout_games} games)"
+)
 PY
 
 # 4: Release asset & checksum manifest script tests.
