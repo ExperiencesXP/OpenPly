@@ -75,7 +75,7 @@ async fn planted_run() {
     let mut settings = backend.get_settings();
     settings.coach_ai_api_key = Some(API_KEY.to_string());
     settings.lichess_explorer_token = Some(TOKEN.to_string());
-    backend.set_settings(settings).unwrap();
+    backend.set_settings(settings, None).unwrap();
     backend.add_account(Platform::ChessCom, ACCOUNT).unwrap();
 
     // Every kind of secret as a field, in an error and in a message.

@@ -56,8 +56,9 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| Rules {
     pgn: rule(
         r#"(?s)(?:\[\s*[A-Za-z][A-Za-z0-9_]*\s+\\*"|\b\d{1,3}\.(?:\.\.)?\s*(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)\b).*"#,
     ),
+    // Four ranks are enough, so a shortened position goes too.
     fen: rule(
-        r"(?:[pnbrqkPNBRQK1-8]{1,8}/){7}[pnbrqkPNBRQK1-8]{1,8}(?:\s+[wb]\s+(?:-|[KQkqA-Ha-h]{1,4})(?:\s+(?:-|[a-h][36]))?(?:\s+\d+){0,2})?",
+        r"(?:[pnbrqkPNBRQK1-8]{1,8}/){3,}[pnbrqkPNBRQK1-8]{0,8}(?:\s+[wb]\s+(?:-|[KQkqA-Ha-h]{1,4})(?:\s+(?:-|[a-h][36]))?(?:\s+\d+){0,2})?",
     ),
     url: rule(r#"(?i)\b(https?|wss?)://([^\s"'<>]+)"#),
     deep_link: rule(
@@ -70,7 +71,7 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| Rules {
     user_folder_end: rule(r#"(?i)([\\/](?:Users|home)[\\/]+)[^\\/:*?"<>|\s\[\]]+"#),
     game_id: rule(r"(?i)\b(chesscom|lichess|pgn|practice|otb|local|unknown):[A-Za-z0-9][\w.-]*"),
     credential: rule(
-        r"(?i)\b(bearer|basic)\s+[^\s,;]+|\b((?:api[_-]?|access[_-]?|auth[_-]?)?(?:key|token)|authorization|password|passwd|secret)(\s*[=:]\s*)[^\s,;]+|\b(?:sk|pk|lip|lio|ghp|gho|ghu|ghs|ghr|github_pat|glpat|hf|gsk|xai|AIza)[_-]?[A-Za-z0-9][\w-]{11,}",
+        r"(?i)\b(bearer|basic)\s+[^\s,;]+|\b((?:api[_-]?|access[_-]?|auth[_-]?)?(?:key|token)|authorization|password|passwd|secret)(\s*[=:]\s*)(?:(?:bearer|basic|token)\s+)?[^\s,;]+|\b(?:sk|pk|lip|lio|ghp|gho|ghu|ghs|ghr|github_pat|glpat|hf|gsk|xai|AIza)[_-]?[A-Za-z0-9][\w-]{11,}",
     ),
     email: rule(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
     long_token: rule(r"[A-Za-z0-9_+=-]{24,}"),
