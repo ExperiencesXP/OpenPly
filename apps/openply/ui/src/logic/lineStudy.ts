@@ -1,5 +1,6 @@
-import { PIECE_NAMES, PIECE_VALUES, playUci } from '../data/chessutil';
+import { PIECE_VALUES, playUci } from '../data/chessutil';
 import type { Color, PlyAnalysis, PlyPosition } from '../data/types';
+import { t as tr } from '../i18n';
 
 export interface LineStep {
   fen: string;
@@ -16,7 +17,19 @@ export interface StudyLine {
 }
 
 export function sideName(color: Color): string {
-  return color === 'w' ? 'White' : 'Black';
+  return color === 'w' ? tr('summary.white') : tr('summary.black');
+}
+
+function pieceName(piece: string): string {
+  switch (piece) {
+    case 'p': return tr('principleText.role.pawn');
+    case 'n': return tr('principleText.role.knight');
+    case 'b': return tr('principleText.role.bishop');
+    case 'r': return tr('principleText.role.rook');
+    case 'q': return tr('principleText.role.queen');
+    case 'k': return tr('principleText.role.king');
+    default: return piece;
+  }
 }
 
 /** Rebuild notation and facts locally. Never play past a broken prefix or a terminal position. */
@@ -36,19 +49,27 @@ export function traceLine(fen: string, moves: readonly string[]): LineStep[] {
       + (move.promotion ? PIECE_VALUES[move.promotion] - PIECE_VALUES.p : 0);
     balance += move.color === first ? gain : -gain;
 
-    let action = `moves the ${PIECE_NAMES[move.piece]} from ${move.from} to ${move.to}`;
-    if (move.isKingsideCastle()) action = 'castles kingside';
-    if (move.isQueensideCastle()) action = 'castles queenside';
+    let detail = move.promotion
+      ? tr('lineStudy.movesPiecePromotes', { side, piece: pieceName(move.piece), from: move.from, to: move.to, promotion: pieceName(move.promotion) })
+      : tr('lineStudy.movesPiece', { side, piece: pieceName(move.piece), from: move.from, to: move.to });
+    if (move.isKingsideCastle()) detail = tr('lineStudy.castlesKingside', { side });
+    if (move.isQueensideCastle()) detail = tr('lineStudy.castlesQueenside', { side });
     if (move.captured) {
-      action = `takes a ${PIECE_NAMES[move.captured]} with the ${PIECE_NAMES[move.piece]} on ${move.to}`;
-      if (move.isEnPassant()) action = `captures en passant on ${move.to}`;
+      if (move.isEnPassant()) {
+        detail = tr('lineStudy.capturesEnPassant', { side, to: move.to });
+      } else if (move.promotion) {
+        detail = tr('lineStudy.takesPiecePromotes', { side, captured: pieceName(move.captured), piece: pieceName(move.piece), to: move.to, promotion: pieceName(move.promotion) });
+      } else {
+        detail = tr('lineStudy.takesPiece', { side, captured: pieceName(move.captured), piece: pieceName(move.piece), to: move.to });
+      }
     }
-    if (move.promotion) action += ` and promotes to a ${PIECE_NAMES[move.promotion]}`;
     const mate = chess.isCheckmate();
     const stalemate = chess.isStalemate();
-    const result = mate ? ' Checkmate.' : stalemate ? ' Stalemate.' : chess.isCheck() ? ' Check.' : '';
+    if (mate) detail = tr('lineStudy.checkmate', { detail });
+    else if (stalemate) detail = tr('lineStudy.stalemate', { detail });
+    else if (chess.isCheck()) detail = tr('lineStudy.check', { detail });
     fen = chess.fen();
-    steps.push({ fen, uci, label, detail: `${side} ${action}.${result}`, balance });
+    steps.push({ fen, uci, label, detail, balance });
     if (mate || stalemate || chess.isInsufficientMaterial()) break;
   }
   return steps;
@@ -68,17 +89,17 @@ export function reviewLines(p: PlyAnalysis, pos: PlyPosition, next?: PlyPosition
     : candidateMoves(p.uci, stored?.pv ?? []);
   const played = traceLine(pos.fen_before, continuation);
   if (!played.length) return [];
-  lines.push({ name: 'Played', steps: played });
+  lines.push({ name: tr('lineStudy.played'), steps: played });
   if (p.best_uci && p.best_uci !== p.uci) {
     const pv = p.best_pv[0] === p.best_uci ? p.best_pv
       : pos.lines.find(line => line.uci === p.best_uci)?.pv ?? [];
     const steps = traceLine(pos.fen_before, candidateMoves(p.best_uci, pv));
-    if (steps.length) lines.push({ name: 'Best', steps });
+    if (steps.length) lines.push({ name: tr('lineStudy.best'), steps });
   }
   if (attempt && attempt !== p.uci && attempt !== p.best_uci) {
     const pv = pos.lines.find(line => line.uci === attempt)?.pv ?? [];
     const steps = traceLine(pos.fen_before, candidateMoves(attempt, pv));
-    if (steps.length) lines.push({ name: 'Your try', steps });
+    if (steps.length) lines.push({ name: tr('lineStudy.yourTry'), steps });
   }
   return lines;
 }

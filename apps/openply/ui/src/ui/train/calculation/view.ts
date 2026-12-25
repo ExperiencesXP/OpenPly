@@ -441,7 +441,7 @@ export class CalculationView {
             id="calcVariationInput"
             class="calc-textarea"
             data-role="variation-input"
-            placeholder="e.g. 1. Rxd8 Rxd8 2. Qe8+ Rxe8 3. Rxe8#"
+            placeholder="${esc(tr('training.calculation.placeholderLine'))}"
             ${this.scoring ? 'disabled' : ''}
           >${esc(this.rawInput)}</textarea>
           <div class="calc-token-preview" aria-label="${tr('training.calculation.parsedMoveTokens')}">

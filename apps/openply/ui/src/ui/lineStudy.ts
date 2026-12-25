@@ -1,4 +1,5 @@
 import type { Color } from '../data/types';
+import { t as tr } from '../i18n';
 import { sideName, type StudyLine } from '../logic/lineStudy';
 import { escapeHtml } from './icons';
 import { renderMiniBoard } from './miniBoard';
@@ -17,23 +18,23 @@ export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions)
   dialog.className = 'line-study';
   dialog.setAttribute('aria-labelledby', 'lineStudyTitle');
   dialog.innerHTML = `
-    <header><h2 id="lineStudyTitle">Study the lines</h2>
-      <button class="chip-btn" data-do="close" autofocus>Close</button></header>
-    <div class="ls-choices" role="group" aria-label="Continuations">
+    <header><h2 id="lineStudyTitle">${escapeHtml(tr('lineStudy.title'))}</h2>
+      <button class="chip-btn" data-do="close" autofocus>${escapeHtml(tr('lineStudy.close'))}</button></header>
+    <div class="ls-choices" role="group" aria-label="${escapeHtml(tr('lineStudy.continuations'))}">
       ${lines.map((line, i) => `<button class="chip-btn" data-line="${i}">${escapeHtml(line.name)} · ${escapeHtml(line.steps[0].label)}</button>`).join('')}
     </div>
     <div class="ls-grid">
       <div class="ls-board" aria-hidden="true"></div>
       <div class="ls-text">
-        <p class="muted">${insert ? 'Scores are shown from the White side. Previewing leaves your move tree unchanged.' : 'Played starts with the game move. All follow-ups are engine suggestions.'}</p>
-        <div class="ls-moves" role="group" aria-label="Jump to move"></div>
+        <p class="muted">${escapeHtml(insert ? tr('lineStudy.hintInsert') : tr('lineStudy.hintReview'))}</p>
+        <div class="ls-moves" role="group" aria-label="${escapeHtml(tr('lineStudy.jumpToMove'))}"></div>
         <div aria-live="polite" aria-atomic="true">
           <h3></h3><p class="ls-detail"></p><p class="ls-material muted"></p>
         </div>
         <div class="ls-controls">
-          <button class="chip-btn" data-do="back" aria-keyshortcuts="ArrowLeft">Previous</button>
-          <button class="chip-btn" data-do="next" aria-keyshortcuts="ArrowRight">Next</button>
-          <button class="chip-btn" data-do="flip">Flip board</button>
+          <button class="chip-btn" data-do="back" aria-keyshortcuts="ArrowLeft">${escapeHtml(tr('lineStudy.previous'))}</button>
+          <button class="chip-btn" data-do="next" aria-keyshortcuts="ArrowRight">${escapeHtml(tr('lineStudy.next'))}</button>
+          <button class="chip-btn" data-do="flip">${escapeHtml(tr('lineStudy.flipBoard'))}</button>
         </div>
         ${insert ? '<button class="btn-primary" data-do="insert"></button>' : ''}
       </div>
@@ -47,7 +48,7 @@ export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions)
     cursor = Math.max(0, Math.min(at, steps.length));
     const step = steps[cursor - 1];
     if (built !== index) {
-      find('.ls-moves').innerHTML = ['Start', ...steps.map(s => s.label)]
+      find('.ls-moves').innerHTML = [tr('lineStudy.start'), ...steps.map(s => s.label)]
         .map((label, i) => `<button data-step="${i}">${escapeHtml(label)}</button>`).join('');
       built = index;
     }
@@ -59,19 +60,19 @@ export function openLineStudy({ fen, orientation, lines, insert }: StudyOptions)
       fen: step?.fen ?? fen, lastMove: step?.uci, coordinates: true,
       orientation: orientation === 'w' ? 'white' : 'black',
     });
-    find('h3').textContent = `${name} · ${step?.label ?? 'Start'} · ${cursor}/${steps.length}`;
-    find('.ls-detail').textContent = step?.detail ?? `${sideName(fen.split(' ')[1] === 'w' ? 'w' : 'b')} to move.`;
+    find('h3').textContent = `${name} · ${step?.label ?? tr('lineStudy.start')} · ${cursor}/${steps.length}`;
+    find('.ls-detail').textContent = step?.detail ?? tr('lineStudy.toMove', { side: sideName(fen.split(' ')[1] === 'w' ? 'w' : 'b') });
     const balance = step?.balance ?? 0;
-    const ahead = (fen.split(' ')[1] === 'w') === (balance > 0) ? 'White' : 'Black';
+    const ahead = sideName((fen.split(' ')[1] === 'w') === (balance > 0) ? 'w' : 'b');
     find('.ls-material').textContent = balance
-      ? `Material change since start: +${Math.abs(balance)} for ${ahead} (pawn units).`
-      : 'No net material change since start.';
+      ? tr('lineStudy.materialChange', { amount: Math.abs(balance), side: ahead })
+      : tr('lineStudy.noMaterialChange');
     find('[data-do="back"]').setAttribute('aria-disabled', String(!cursor));
     find('[data-do="next"]').setAttribute('aria-disabled', String(cursor === steps.length));
     if (insert) {
       const button = find('[data-do="insert"]') as HTMLButtonElement;
       button.disabled = !cursor;
-      button.textContent = cursor ? `Add through ${step.label}` : 'Select a move to add';
+      button.textContent = cursor ? tr('lineStudy.addThrough', { label: step.label }) : tr('lineStudy.selectMoveToAdd');
     }
   }
   dialog.addEventListener('click', event => {
