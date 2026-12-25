@@ -34,7 +34,7 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
             if i % 2 == 0 {
                 return None;
             }
-            outcome = Some(("ends in checkmate".to_owned(), 104));
+            outcome = Some((true, 104));
             break;
         }
         if at.is_game_over() {
@@ -50,19 +50,12 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
             if balance + recovered.max(0) <= -2
                 && !at.legal_moves().iter().any(|m| m.promotion().is_some())
             {
-                outcome = Some((
-                    format!(
-                        "costs {} {} points of material",
-                        ctx.mover().lower,
-                        -balance
-                    ),
-                    88,
-                ));
+                outcome = Some((false, 88));
                 break;
             }
         }
     }
-    let (ending, rank) = outcome?;
+    let (mates, rank) = outcome?;
     let first = move_in(&ctx.after, line.get(1)?)?;
     let mut spans = vec![];
     // Name the actual fork and its second victim, but only on the line where
@@ -81,21 +74,57 @@ pub(super) fn punishment(ctx: &PlyCtx) -> Option<Candidate> {
             && checked.board().piece_at(target) == next.board().piece_at(target)
             && let Some(victim) = capture.capture()
         {
-            spans.extend([
-                text(format!(
-                    "{} forks the king and the {} on ",
-                    san_of(&ctx.after, attack)?.0,
-                    piece_name(victim)
-                )),
-                square(target),
-                text(". In this line, "),
-            ]);
+            spans = tell(
+                ctx,
+                "line fork",
+                &[
+                    "{a} forks the king and the {t}.",
+                    "{a} is a fork: it hits the king and the {t}.",
+                    "the danger is {a}, a fork of the king and the {t}.",
+                    "a knight fork decides it: {a} attacks the king and the {t} together.",
+                ],
+                &[
+                    ("a", word(san_of(&ctx.after, attack)?.0)),
+                    ("t", on(victim, target)),
+                ],
+            );
         }
     }
+    let (key, pool): (&str, &[&str]) = if mates {
+        (
+            "line mate",
+            &[
+                "in this line, {line} ends in checkmate.",
+                "one way it can end is {line}, which is checkmate.",
+                "the line {line} finishes in checkmate.",
+                "play it out: {line} is checkmate.",
+            ],
+        )
+    } else {
+        (
+            "line loss",
+            &[
+                "in this line, {line} costs {m} {n} points of material.",
+                "after {line}, {m} {m:have|has} given up {n} points of material.",
+                "the line {line} wins {n} points of material for {o}.",
+                "one way it goes wrong is {line}, at a cost of {n} points of material.",
+            ],
+        )
+    };
+    let outcome = tell(
+        ctx,
+        key,
+        pool,
+        &[
+            ("line", word(sans.join(" "))),
+            ("n", word((-balance).to_string())),
+        ],
+    );
     if spans.is_empty() {
-        spans.push(text("in this line, "))
+        spans = outcome;
+    } else {
+        copy::push_sentence(&mut spans, outcome);
     }
-    spans.push(text(format!("{} {ending}.", sans.join(" "))));
     let mut idea = Candidate::new("continuation", rank, spans).replay(line);
     if let Some(from) = first.from()
         && from != first.to()
@@ -121,35 +150,58 @@ pub(super) fn loose(ctx: &PlyCtx) -> Option<Candidate> {
     if gain <= 0 {
         return None;
     }
-    let mut spans = vec![
-        text(format!("the {} on ", piece_name(role))),
-        square(victim),
-    ];
     let san = san_of(&ctx.after, &uci_of(cap))?.0;
-    if let Some(guard) = b.attacks_to(victim, ctx.moved.color, b.occupied()).first() {
-        let next = ctx.after.clone().play(cap).ok()?;
-        if next
-            .capture_moves()
-            .iter()
-            .any(|r| r.to() == victim && r.from() == Some(guard))
+    let guard = b.attacks_to(victim, ctx.moved.color, b.occupied()).first();
+    let next = ctx.after.clone().play(cap).ok()?;
+    let (key, pool): (&str, &[&str]) = match guard {
+        Some(guard)
+            if next
+                .capture_moves()
+                .iter()
+                .any(|r| r.to() == victim && r.from() == Some(guard)) =>
         {
-            spans.extend([
-                text(format!(
-                    " is defended by the {} on ",
-                    piece_name(b.role_at(guard)?)
-                )),
-                square(guard),
-                text(format!(", but {san} still gains material in the exchange.")),
-            ]);
-        } else {
-            spans.push(text(format!(
-                " can be taken with {san}. The {} on {guard} cannot recapture.",
-                piece_name(b.role_at(guard)?)
-            )))
+            (
+                "loose guarded",
+                &[
+                    "the {t} is defended by the {g}, but {san} still gains material in the exchange.",
+                    "the {g} protects the {t}, but not well enough: {san} wins material.",
+                    "{san} wins material, even with the {g} defending the {t}.",
+                    "count the exchange on {v}: {san} comes out ahead, although the {g} defends the {t}.",
+                ],
+            )
         }
-    } else {
-        spans.push(text(format!(" is undefended and {san} takes it.")))
-    }
+        Some(_) => (
+            "loose false guard",
+            &[
+                "the {t} can be taken with {san}. The {g} cannot recapture.",
+                "the {g} looks like a defender of the {t}, but it cannot take back after {san}.",
+                "{san} takes the {t}, and the {g} is not able to recapture.",
+                "the {t} only seems to be protected: after {san} the {g} cannot take back.",
+            ],
+        ),
+        None => (
+            "loose alone",
+            &[
+                "the {t} is undefended and {san} takes it.",
+                "nothing defends the {t}, so {san} simply takes it.",
+                "the {t} has no defender, and {san} picks it up.",
+                "{san} takes the {t} for free, because nothing protects it.",
+                "the {t} stands without a defender: {san} takes it.",
+            ],
+        ),
+    };
+    let guard = guard.unwrap_or(victim);
+    let spans = tell(
+        ctx,
+        key,
+        pool,
+        &[
+            ("t", on(role, victim)),
+            ("v", at(victim)),
+            ("g", on(b.role_at(guard)?, guard)),
+            ("san", word(san)),
+        ],
+    );
     Some(Candidate::new("loose piece", 87, spans))
 }
 
@@ -162,10 +214,16 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
         return Some(Candidate::new(
             "avoid stalemate",
             102,
-            vec![text(format!(
-                "it avoids stalemate by leaving {} available.",
-                san_of(c.after, &uci_of(reply))?.0
-            ))],
+            c.say(
+                "no stalemate",
+                &[
+                    "it avoids stalemate by leaving {san} available.",
+                    "it keeps the game alive: {san} is still a legal move.",
+                    "{o} still {o:have|has} {san} there, so it is not stalemate.",
+                    "it leaves {o} the move {san}, so there is no stalemate.",
+                ],
+                &[("san", word(san_of(c.after, &uci_of(reply))?.0))],
+            ),
         ));
     }
     let (san, uci) = ctx.engine_reply.as_ref()?;
@@ -186,14 +244,16 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
         && !has_sound_capture_on(c.after, mv.to())
         && !c.after.is_check()
     {
-        spans = Some(vec![
-            text(format!(
-                "it prevents {san} and keeps the {} on ",
-                piece_name(role)
-            )),
-            square(mv.to()),
-            text(" safe from that capture."),
-        ])
+        spans = Some(c.say(
+            "capture prevented",
+            &[
+                "it prevents {san} and keeps the {t} safe from that capture.",
+                "it rules out {san}, so the {t} stays safe from that capture.",
+                "after it, {san} is not possible, and the {t} survives.",
+                "the {t} is safer there, because {san} is no longer possible.",
+            ],
+            &[("san", word(san)), ("t", on(role, mv.to()))],
+        ))
     } else if then.is_check()
         && !then.is_checkmate()
         && !c.after.is_check()
@@ -203,17 +263,31 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
             next.is_check()
         })
     {
-        spans = Some(vec![text(format!("it prevents the check {san}."))])
+        spans = Some(c.say(
+            "check prevented",
+            &[
+                "it prevents the check {san}.",
+                "it does not allow the check {san}.",
+                "after it, {o} {o:do|does} not have the check {san}.",
+                "it takes away the check {san}.",
+            ],
+            &[("san", word(san))],
+        ))
     } else if mv.role() == Role::Rook
         && relative_rank(ctx.after.turn(), mv.to()) == 6
         && retry.is_none()
         && !c.after.is_check()
     {
-        spans = Some(vec![
-            text("it blocks the rook’s entry on "),
-            square(mv.to()),
-            text("."),
-        ])
+        spans = Some(c.say(
+            "entry prevented",
+            &[
+                "it blocks the rook’s entry on {to}.",
+                "it keeps the rook out of {to}.",
+                "it closes the way to {to} for the rook.",
+                "after it, the rook does not get in on {to}.",
+            ],
+            &[("to", at(mv.to()))],
+        ))
     } else if let Some(r) = retry
         && !r.is_capture()
         && !r.is_castle()
@@ -232,16 +306,20 @@ pub(super) fn contrast(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate
                 Candidate::new(
                     "counter",
                     85,
-                    vec![
-                        text(format!(
-                            "now {} would allow {}, taking the {} on ",
-                            san_of(c.after, uci)?.0,
-                            san_of(&next, &take)?.0,
-                            piece_name(r.role())
-                        )),
-                        square(r.to()),
-                        text("."),
-                    ],
+                    c.say(
+                        "counter",
+                        &[
+                            "now {a} would allow {b}, taking the {t}.",
+                            "there, {a} runs into {b}, which takes the {t}.",
+                            "it has an answer to {a}: {b} takes the {t}.",
+                            "after it, {a} fails to {b}, which takes the {t}.",
+                        ],
+                        &[
+                            ("a", word(san_of(c.after, uci)?.0)),
+                            ("b", word(san_of(&next, &take)?.0)),
+                            ("t", on(r.role(), r.to())),
+                        ],
+                    ),
                 )
                 .replay(vec![uci_of(c.played), uci.clone(), take]),
             );
@@ -297,18 +375,20 @@ fn saved_target(ctx: &PlyCtx, c: &PositionChange<'_>) -> Option<Candidate> {
                 Candidate::new(
                     "saved target",
                     90,
-                    vec![
-                        text(format!(
-                            "in the line {}, the {} on ",
-                            short.join(" "),
-                            piece_name(role)
-                        )),
-                        square(t),
-                        text(format!(
-                            " stays on the board. The played line allows {}.",
-                            san_of(&played, a)?.0
-                        )),
-                    ],
+                    c.say(
+                        "saved target",
+                        &[
+                            "in the line {line}, the {t} stays on the board. The played line allows {x}.",
+                            "the {t} survives the line {line}, while the move played allows {x}.",
+                            "it keeps the {t}: compare {line} with the game, where {x} can follow.",
+                            "the {t} is still there after {line}. The move played allows {x}.",
+                        ],
+                        &[
+                            ("line", word(short.join(" "))),
+                            ("t", on(role, t)),
+                            ("x", word(san_of(&played, a)?.0)),
+                        ],
+                    ),
                 )
                 .replay(ctx.best_pv[..=i + 1].to_vec()),
             );

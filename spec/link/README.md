@@ -421,7 +421,7 @@ configures them through UCI `options`. A non-empty `args` list is validated (so 
 OpenSkak config still loads) and logged as ignored.
 
 Data directory (`org.OpenPly.OpenPly`): archive `openply.sqlite` (WAL, shared with the GUI),
-`engines.json`, `logs/link.log`, and, on Windows, the generated native-messaging manifests.
+`engines.json`, `logs/openply-link.log` (and its older `.1.log` and `.2.log`), and, on Windows, the generated native-messaging manifests.
 
 Settings read by the host from the archive: `link.sealed_live` (bool, default false),
 `engine.profile_id` (the default profile for queued reviews), `accuracy_method` (the app's

@@ -41,7 +41,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 tokio = { workspace = true }
 shakmaty = { workspace = true }
 tempfile = { workspace = true }
@@ -61,6 +60,7 @@ apple-native-keyring-store = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { workspace = true }
+windows-version = { workspace = true }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus-secret-service-keyring-store = { workspace = true }

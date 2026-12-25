@@ -4,11 +4,10 @@
 //! start directly so an installed app needs no second program. Browsers pass the calling extension
 //! as an argument, and that is how the app tells such a start from a normal one.
 
-use std::io::Write;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::backend::LiveBackend;
+use crate::logging;
 use crate::manifest::{self, EXTENSION_ID, OPENPLY_EXTENSION_ID};
 use crate::server;
 
@@ -27,10 +26,24 @@ pub fn started_by_browser(args: &[String]) -> bool {
     }
 }
 
-/// Speaks native messaging on stdin/stdout until the browser closes the pipe.
+/// Speaks native messaging on stdin/stdout until the browser closes the pipe. Logs go to files
+/// only: stdout is the protocol, and browsers show stderr as errors. `OPENPLY_LINK_LOG` overrides
+/// the filter.
 pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    logging::init(
+        &openply_core::paths::default_log_dir(),
+        &logging::Options {
+            name: logging::HOST_LOG,
+            filter_env: "OPENPLY_LINK_LOG",
+            filter: "info",
+            stderr: false,
+        },
+    );
+    serve_logged().inspect_err(|error| tracing::error!(%error, "Ply Link stopped"))
+}
+
+fn serve_logged() -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = manifest::data_dir();
-    init_logging(&data_dir.join("logs").join("link.log"));
     tracing::info!(version = crate::PROTOCOL_VERSION, "starting Ply Link");
     let config_path = data_dir.join("engines.json");
     let backend = LiveBackend::open(&data_dir, &config_path)?;
@@ -40,51 +53,6 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
         std::io::stdout(),
     )?;
     Ok(())
-}
-
-/// A writer that appends to one log file from any thread.
-struct FileWriter(Arc<Mutex<std::fs::File>>);
-
-impl Write for FileWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let mut file = match self.0.lock() {
-            Ok(file) => file,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        file.write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        let mut file = match self.0.lock() {
-            Ok(file) => file,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        file.flush()
-    }
-}
-
-/// Logs go to a file, never to stdout (the protocol owns that) and never to stderr unless the
-/// browser is showing it. `OPENPLY_LINK_LOG` overrides the filter (default `info`).
-fn init_logging(path: &Path) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let file = match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        Ok(file) => Arc::new(Mutex::new(file)),
-        Err(_) => return,
-    };
-    let filter = std::env::var("OPENPLY_LINK_LOG").unwrap_or_else(|_| "info".to_string());
-    let filter = tracing_subscriber::EnvFilter::try_new(&filter)
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_ansi(false)
-        .with_writer(move || FileWriter(Arc::clone(&file)))
-        .try_init();
 }
 
 #[cfg(test)]

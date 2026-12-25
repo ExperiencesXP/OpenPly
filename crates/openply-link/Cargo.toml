@@ -23,6 +23,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tokio = { workspace = true }
 directories = { workspace = true }
+# What the log leaves out (src/redact.rs).
+regex = { workspace = true }
 # SAN/UCI handling for live sealed games (`live.ply` carries SAN).
 shakmaty = { workspace = true }
 

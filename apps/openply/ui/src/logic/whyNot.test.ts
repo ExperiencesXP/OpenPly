@@ -113,6 +113,8 @@ describe('"Ask why not…" state', () => {
   it('labels motifs like the desktop card', () => {
     expect(motifLabel('fork')).toBe('fork');
     expect(motifLabel('hanging_piece')).toBe('loose piece');
+    expect(motifLabel('intermezzo')).toBe('in-between move');
+    expect(motifLabel('x_ray')).toBe('X-ray');
     expect(motifLabel('something_new')).toBe('something new');
   });
 });
