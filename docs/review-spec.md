@@ -633,7 +633,9 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
 5. **Deeper** (collapsed): threats, plan, piece activity, concepts (DecodeChess-style rows, R2 rec
    11).
 
-Rules: the template set must be large enough that consecutive moves do not repeat sentences;
+Rules: the template set must be large enough that consecutive moves do not repeat sentences: at least
+ten phrasings per shared pool, eight per personality pool and four per board fact, chosen from a hash of
+the game id so two games do not open with the same lines;
 templates use the payload R7 found unused today (`pv`, `bestPv`, `clock`); every highlighted word
 that names a square or piece draws its arrow on hover (R1 §4).
 

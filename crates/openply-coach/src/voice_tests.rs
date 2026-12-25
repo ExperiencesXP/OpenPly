@@ -186,7 +186,18 @@ fn no_voice_criticises_a_good_move() {
                 testkit::walk(&note.replies, &mut |reply, _| {
                     said.push_str(&plain(&reply.answer));
                 });
-                for phrase in ["less active", "is isolated", "is doubled", "went wrong"] {
+                for phrase in [
+                    "less active",
+                    "less room",
+                    "was more active",
+                    "down from",
+                    "is isolated",
+                    "stands alone",
+                    "is doubled",
+                    "so they are doubled",
+                    "went wrong",
+                    "the reason it fails",
+                ] {
                     assert!(!said.contains(phrase), "{voice:?} ply {}: {said}", note.ply);
                 }
             }
@@ -233,8 +244,13 @@ fn every_personal_phrase_renders_agrees_and_stays_kind() {
             let Some(pool) = persona::pool(persona, key) else {
                 continue;
             };
-            let least = if *key == "lens" { 3 } else { 4 };
-            assert!(pool.len() >= least, "{persona:?} {key}");
+            assert!(pool.len() >= 8, "{persona:?} {key}: {}", pool.len());
+            let distinct: std::collections::HashSet<_> = pool.iter().collect();
+            assert_eq!(
+                distinct.len(),
+                pool.len(),
+                "a phrasing twice: {persona:?} {key}"
+            );
             // A template that needs a slot others in the pool do not must not be the only choice.
             templates.extend(pool.iter().map(|t| (persona, key.to_string(), *t)));
         }

@@ -14,6 +14,16 @@ const TURNING_POINT_SWING: f64 = 0.15;
 /// Above this average expected score the lead is worth calling.
 const LEANING_EP: f64 = 0.58;
 
+/// The result line of a game without a turning point.
+const NO_TURN: &[&str] = &[
+    "{leader}, with no single turning point, and {ending}.",
+    "{leader}, no single move decided it, and {ending}.",
+    "{leader}, without one big swing along the way, and {ending}.",
+    "{leader}, and {ending}. No single move turned the game.",
+    "{leader}, and {ending}. The game was decided in small steps, not in one move.",
+    "{leader}, the balance never swung on one move, and {ending}.",
+];
+
 /// The result line, followed by one thing that stood out (none for a brief coach, up to three for
 /// a detailed one).
 pub(crate) fn summary_line(
@@ -36,7 +46,7 @@ pub(crate) fn summary_line(
         CoachDetail::Detailed => 3,
     };
     if limit > 0 {
-        let hash = copy::hash(game.id.as_str(), 0, 0x9000_0009);
+        let hash = copy::hash_for(voice.persona, game.id.as_str(), 0, 0x9000_0009);
         for highlight in
             Story::new(game, analysis).highlights(voice.persona, &perspective, limit, hash)
         {
@@ -60,17 +70,20 @@ fn result_line(
     };
 
     let Some((ply, san, uci)) = turning_point(analysis, &white_ep) else {
-        return vec![Span::Text {
-            text: format!(
-                "{}, with no single turning point, and {}.",
-                slots.leader, slots.ending
-            ),
-        }];
+        let hash = copy::hash_for(voice.persona, game.id.as_str(), 0, 0x4000_0004);
+        return copy::say(
+            &mut copy::Varier::default(),
+            "summary_steady",
+            NO_TURN,
+            &slots,
+            hash,
+        )
+        .unwrap_or_default();
     };
     slots.san = Some((san, uci));
     slots.n = move_number(game, ply);
 
-    let hash = copy::hash(game.id.as_str(), 0, 0x4000_0004);
+    let hash = copy::hash_for(voice.persona, game.id.as_str(), 0, 0x4000_0004);
     let pool = persona::pool(voice.persona, "summary").unwrap_or(copy::SUMMARY);
     copy::say(&mut copy::Varier::default(), "summary", pool, &slots, hash).unwrap_or_default()
 }

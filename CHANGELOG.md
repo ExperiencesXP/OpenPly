@@ -8,6 +8,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **A coach with more to say:** What the coach notices on the board, such as a developing move, a capture,
+  a check or a new weakness, is now put in at least four different ways, and every personality has about
+  twice as many phrases. Notes repeat themselves far less within a game, and two games with the same
+  opening no longer begin with the same comments.
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
   exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
