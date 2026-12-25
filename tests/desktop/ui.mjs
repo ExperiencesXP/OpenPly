@@ -86,6 +86,7 @@ const pgn = `[Event "Desktop smoke"]
 [Site "Local"]
 [Date "2026.12.20"]
 [Round "1"]
+[TimeControl "300+0"]
 [White "Quinn"]
 [Black "Robin"]
 [Result "0-1"]
@@ -138,6 +139,10 @@ async function test({ evaluate }) {
   await control('.lib-row .st-done', 'see', null, 180_000);
   await click('.lib-row a.lr-main');
   await control('#appRoot[data-state="ready"][data-screen="summary"] #summary');
+  // Insights only counts games with an unambiguous owner. A pasted PGN has none.
+  const white = '#summary [data-action="markSelf"][data-color="w"]';
+  if (scenario === 'fresh') await click(white);
+  await control(white + '[aria-pressed="true"]');
   await nav('insights');
   await control('#insBody .ins-sec');
   await nav('settings');
