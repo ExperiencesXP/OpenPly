@@ -4,7 +4,7 @@ import { playUci } from '../data/chessutil';
 import type { Arrow, Color, MoveClass } from '../data/types';
 import { activeCandidate } from '../logic/compare';
 import { isSpoilerHidden, isJournalBlind, trickyAt } from './selectors';
-import { destsFor, fenAtPly, orientation, plyAnalysis, plyNote, plyPosition, turnOf } from './selectors';
+import { destsFor, effectivePlyAnalysis, effectivePlyNote, effectivePlyPosition, fenAtPly, orientation, turnOf } from './selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { whyNotArrows } from '../logic/whyNot';
 import type { AppState } from './store';
@@ -198,8 +198,8 @@ export function boardModel(s: AppState): BoardModel {
 
   // Retry drill.
   if (s.retry) {
-    const pos = plyPosition(s, s.retry.ply);
-    const p = plyAnalysis(s, s.retry.ply);
+    const pos = effectivePlyPosition(s, s.retry.ply);
+    const p = effectivePlyAnalysis(s, s.retry.ply);
     if (pos && p) {
       if (s.retry.status === 'solved' && s.retry.solvedWith) {
         const r = playUci(pos.fen_before, s.retry.solvedWith);
@@ -217,7 +217,7 @@ export function boardModel(s: AppState): BoardModel {
         return {
           ...base,
           fen: pos.fen_before,
-          lastMove: lastOf(plyAnalysis(s, s.retry.ply - 1)?.uci),
+          lastMove: lastOf(effectivePlyAnalysis(s, s.retry.ply - 1)?.uci ?? s.bundle?.game.moves[s.retry.ply - 2]?.uci),
           check: checkOf(pos.fen_before),
           shapes: [toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }), ...hoverShapes],
           resetKey,
@@ -226,7 +226,7 @@ export function boardModel(s: AppState): BoardModel {
       return {
         ...base,
         fen: pos.fen_before,
-        lastMove: lastOf(plyAnalysis(s, s.retry.ply - 1)?.uci),
+        lastMove: lastOf(effectivePlyAnalysis(s, s.retry.ply - 1)?.uci ?? s.bundle?.game.moves[s.retry.ply - 2]?.uci),
         check: checkOf(pos.fen_before),
         mode: 'retry',
         movableColor: p.color,
@@ -245,7 +245,7 @@ export function boardModel(s: AppState): BoardModel {
     return {
       ...base,
       fen,
-      lastMove: v.idx > 0 ? lastOf(v.ucis[v.idx - 1]) : lastOf(plyAnalysis(s)?.uci),
+      lastMove: v.idx > 0 ? lastOf(v.ucis[v.idx - 1]) : lastOf(effectivePlyAnalysis(s)?.uci),
       check: checkOf(fen),
       shapes: [...v.arrows.map(toShape), ...hoverShapes],
       resetKey,
@@ -263,7 +263,7 @@ export function boardModel(s: AppState): BoardModel {
     return {
       ...base,
       fen: draft.fen,
-      lastMove: lastOf(plyAnalysis(s, draft.ply - 1)?.uci),
+      lastMove: lastOf(effectivePlyAnalysis(s, draft.ply - 1)?.uci),
       check: checkOf(draft.fen),
       mode: 'journal',
       movableColor: draft.color,
@@ -276,12 +276,12 @@ export function boardModel(s: AppState): BoardModel {
 
   // Plain review.
   const fen = fenAtPly(s, s.ply);
-  const p = plyAnalysis(s);
+  const p = effectivePlyAnalysis(s);
   const hidden = isSpoilerHidden(s);
   const shapes: DrawShape[] = [];
   if (s.screen === 'review' && p && !hidden) {
     const mode = s.settings.arrows;
-    const note = plyNote(s);
+    const note = effectivePlyNote(s);
     if ((mode === 'coach' || mode === 'both') && note) shapes.push(...note.arrows.map(toShape));
     if ((mode === 'best' || mode === 'both') && p.best_uci && p.best_uci !== p.uci && shouldShareBestMove(p.class)) {
       shapes.push(toShape({ from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' }));

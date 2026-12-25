@@ -6,6 +6,7 @@
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { formatClock, formatThink } from '../logic/clock';
 import { PIECE_NAMES, forkTargets, newPin, materialBalance, playUci } from './chessutil';
+import type { BranchGrade, BranchGradeInput } from './appTypes';
 import type {
   Arrow,
   CoachAddressing,
@@ -14,6 +15,7 @@ import type {
   Game,
   GameAnalysis,
   MoveClass,
+  Opening,
   PlyAnalysis,
   PlyPosition,
   ReviewBundle,
@@ -195,12 +197,14 @@ function actorFor(game: Game, color: 'w' | 'b', addressing: CoachAddressing): Ac
   return { subj: label, Subj: label, obj: label, poss: `${label}\u2019s`, Poss: `${label}\u2019s`, secondPerson: false };
 }
 
-function bookWhy(
+export function bookWhy(
   game: Game,
   p: PlyAnalysis,
   played: NonNullable<ReturnType<typeof describeMove>>,
   idea = moveIdea(played),
   addressing: CoachAddressing = 'you',
+  opening: Opening | null = game.opening ?? null,
+  isLastBook: boolean = game.opening?.book_plies === p.ply,
 ): Span[] {
   const from = p.uci.slice(0, 2);
   const to = p.uci.slice(2, 4);
@@ -208,9 +212,9 @@ function bookWhy(
   const central = ['d4', 'e4', 'd5', 'e5'].includes(to);
   const side = actorFor(game, p.color, addressing).obj;
   const done = (): Span[] => {
-    if (game.opening?.book_plies === p.ply) {
-      const eco = game.opening.eco ? ` (${game.opening.eco})` : '';
-      why.push(t(` This is the last book move in ${game.opening.name}${eco}; the next move leaves recognised opening theory.`));
+    if (isLastBook && opening) {
+      const eco = opening.eco ? ` (${opening.eco})` : '';
+      why.push(t(` This is the last book move in ${opening.name}${eco}; the next move leaves recognised opening theory.`));
     }
     return why;
   };
@@ -333,6 +337,40 @@ export function withBookExplanations(bundle: ReviewBundle, addressing: CoachAddr
     } : note;
   });
   return { ...bundle, coach };
+}
+
+/**
+ * Bring a single branch grade returned by the backend (or preview) up to the UI contract:
+ * complete `"X is "` headlines, and replace generic Rust `WHY_BOOK` with position-aware
+ * `bookWhy` referencing the resolved `opening` and `is_last_book`.
+ */
+export function enrichBranchGrade(
+  grade: BranchGrade,
+  input: BranchGradeInput,
+  addressing: CoachAddressing = 'you',
+): BranchGrade {
+  if (!grade.note) return grade;
+  const headline = headlineWithClass(grade.note.headline, grade.analysis.class);
+  let note = headline === grade.note.headline ? grade.note : { ...grade.note, headline };
+  if (grade.analysis.class === 'book') {
+    const played = describeMove(grade.analysis.uci, input.fenBefore, grade.analysis.san);
+    if (played) {
+      note = {
+        ...note,
+        headline: [mv(grade.analysis.san, grade.analysis.uci), t(' is {class}')],
+        why: bookWhy(
+          input.game,
+          grade.analysis,
+          played,
+          undefined,
+          addressing,
+          grade.opening ?? null,
+          !!grade.is_last_book,
+        ),
+      };
+    }
+  }
+  return note === grade.note ? grade : { ...grade, note };
 }
 
 function noteFor(
