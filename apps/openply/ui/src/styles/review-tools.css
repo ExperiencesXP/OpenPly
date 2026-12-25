@@ -758,6 +758,10 @@
   cursor: pointer;
 }
 
+.ep-class-presets .link {
+  min-height: 24px;
+}
+
 .ex-preview {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -934,6 +938,7 @@
 .app[data-layout='stack'] .tb-mid {
   min-width: 0;
   display: flex;
+  justify-content: flex-start;
   gap: var(--sp-1);
   overflow: hidden;
 }

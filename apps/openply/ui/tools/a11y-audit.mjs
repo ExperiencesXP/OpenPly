@@ -117,11 +117,17 @@ async function openReviewStep(page, ply = 3, gameIndex = 1) {
   await page.mouse.move(0, 0);
 }
 
-/** Inject axe-core once per page load and run WCAG 2.2 A/AA + explicit structural rules. */
-async function axe(page) {
+/**
+ * Inject axe-core once per page load and run WCAG 2.2 A/AA + explicit structural rules.
+ *
+ * `overlay` is an open menu. It covers part of the page behind it, and axe then measures only the
+ * uncovered part of a button there. Closing the menu uncovers it, so `target-size` skips controls
+ * outside the menu that the menu overlaps. The same screens are audited in full without the menu.
+ */
+async function axe(page, overlay = null) {
   const loaded = await page.evaluate(() => Boolean(window.axe));
   if (!loaded) await page.addScriptTag({ path: axePath });
-  return page.evaluate(async () => {
+  return page.evaluate(async (overlaySelector) => {
     const wcag = await window.axe.run(document, {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
       resultTypes: ['violations'],
@@ -134,6 +140,19 @@ async function axe(page) {
     for (const v of [...wcag.violations, ...extra.violations]) {
       if (!byId.has(v.id)) byId.set(v.id, v);
     }
+    const menu = overlaySelector ? document.querySelector(overlaySelector) : null;
+    const covered = (node) => {
+      const el = document.querySelector(node.target[0]);
+      if (!menu || !el || menu.contains(el)) return false;
+      const a = el.getBoundingClientRect();
+      const b = menu.getBoundingClientRect();
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    };
+    const sizes = byId.get('target-size');
+    if (sizes) {
+      sizes.nodes = sizes.nodes.filter((node) => !covered(node));
+      if (sizes.nodes.length === 0) byId.delete('target-size');
+    }
     return [...byId.values()].map((v) => ({
       id: v.id,
       impact: v.impact,
@@ -141,7 +160,7 @@ async function axe(page) {
       nodes: v.nodes.slice(0, 5).map((n) => ({ target: n.target.join(' '), summary: n.failureSummary })),
       count: v.nodes.length,
     }));
-  });
+  }, overlay);
 }
 
 /** Tabs through the screen; every stop must be a visible element with a visible focus style. */
@@ -420,7 +439,7 @@ async function auditMenu(page, results, label, { openAction, menuSelector, trigg
     recordResult(results, label, [], [`menu not visible (${menuSelector})`]);
     return;
   }
-  const violations = await axe(page);
+  const violations = await axe(page, menuSelector);
   const problems = await motion(page);
   await page.keyboard.press('Escape');
   await settle(page, 60);
