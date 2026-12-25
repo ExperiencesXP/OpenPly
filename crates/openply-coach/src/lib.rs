@@ -52,6 +52,10 @@ pub use position::{PositionMove, PositionQuestion, PositionReply, TriedMove, pos
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};
 
 #[cfg(test)]
+mod corpus;
+#[cfg(test)]
+mod english_tests;
+#[cfg(test)]
 mod position_tests;
 #[cfg(test)]
 mod talk_tests;
