@@ -404,7 +404,9 @@ mod tests {
             })
             .unwrap();
         let mut old: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        old[0]["rules_version"] = 0.into();
+        // A valid checksum and matching game revisions must not revive facts
+        // from the previous coach motif detector.
+        old[0]["rules_version"] = 3.into();
         let bytes = serde_json::to_vec(&old).unwrap();
         let digest = Sha256::digest(&bytes);
         db.execute(
