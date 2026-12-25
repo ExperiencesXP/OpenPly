@@ -205,8 +205,26 @@ struct Store(Mutex<Connection>);
 
 impl Store {
     fn open(path: &Path) -> Option<Self> {
-        let db = Connection::open(path).ok()?;
-        db.busy_timeout(Duration::ZERO).ok()?;
+        match Self::connect(path) {
+            Ok(store) => Some(store),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if matches!(
+                    e.code,
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+                ) =>
+            {
+                // Only discard the dedicated sidecar on definite corruption. A busy
+                // database, failed permission check or disk error is just a miss.
+                std::fs::remove_file(path).ok()?;
+                Self::connect(path).ok()
+            }
+            Err(_) => None,
+        }
+    }
+
+    fn connect(path: &Path) -> rusqlite::Result<Self> {
+        let db = Connection::open(path)?;
+        db.busy_timeout(Duration::ZERO)?;
         // Never keep a rollback journal the size of the archive in memory.
         // The sidecar is disposable, so no sync is needed for durability.
         db.execute_batch(
@@ -218,9 +236,8 @@ impl Store {
                  id TEXT PRIMARY KEY, payload BLOB NOT NULL, digest BLOB NOT NULL
              );
              BEGIN;",
-        )
-        .ok()?;
-        Some(Self(Mutex::new(db)))
+        )?;
+        Ok(Self(Mutex::new(db)))
     }
 
     fn get(&self, id: &str, key: FactsKey) -> Option<GameFacts> {
@@ -238,6 +255,7 @@ impl Store {
         let (stored, facts): (FactsKey, GameFacts) = serde_json::from_slice(&payload).ok()?;
         (key == stored && facts.id == id).then_some(facts)
     }
+
     fn put(&self, key: FactsKey, facts: &GameFacts) {
         let Ok(payload) = serde_json::to_vec(&(key, facts)) else {
             return;
@@ -249,6 +267,7 @@ impl Store {
             let _ = stmt.execute(params![facts.id, payload, &digest[..]]);
         }
     }
+
     fn retain(&self, listed: &Listed) {
         let keep: HashSet<_> = listed.games.iter().map(|(s, _, _)| s.id.as_str()).collect();
         let stale: Vec<String> = {
@@ -265,6 +284,7 @@ impl Store {
         };
         self.remove(stale.iter().map(String::as_str));
     }
+
     fn remove<'a>(&self, ids: impl Iterator<Item = &'a str>) {
         if let Ok(mut stmt) = lock(&self.0).prepare_cached("DELETE FROM facts WHERE id=?1") {
             for id in ids {
@@ -272,6 +292,7 @@ impl Store {
             }
         }
     }
+
     fn commit(self) {
         let _ = lock(&self.0).execute_batch("COMMIT");
     }
@@ -397,6 +418,9 @@ mod tests {
         assert_eq!(n, 22);
         std::fs::write(&sidecar, b"not a database").unwrap();
         check(&FileInsights::new(&cache.path), &archive, &all, METHOD);
+        let rebuilt = FileInsights::new(&cache.path);
+        check(&rebuilt, &archive, &all, METHOD);
+        assert_eq!(rebuilt.stats().facts_hits, 22);
         std::fs::remove_file(&sidecar).unwrap();
         std::fs::create_dir(&sidecar).unwrap();
         check(&FileInsights::new(&cache.path), &archive, &all, METHOD);
