@@ -75,6 +75,28 @@ jobs:
         include:
           - os: windows-latest
             format: nsis
+            repeat: 0
+          - os: windows-latest
+            format: nsis
+            repeat: 1
+          - os: windows-latest
+            format: nsis
+            repeat: 2
+          - os: windows-latest
+            format: nsis
+            repeat: 3
+          - os: windows-latest
+            format: nsis
+            repeat: 4
+          - os: windows-latest
+            format: nsis
+            repeat: 5
+          - os: windows-latest
+            format: nsis
+            repeat: 6
+          - os: windows-latest
+            format: nsis
+            repeat: 7
           - os: windows-latest
             format: msi
           - os: ubuntu-24.04
