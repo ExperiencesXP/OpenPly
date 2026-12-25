@@ -152,6 +152,8 @@ impl FileInsights {
             .clamp(1, 4);
         let mut progress = progress;
         progress(0, total);
+        // Avoid contending with the writer for guaranteed misses on the first run.
+        let existing = db.filter(|db| db.has_facts());
         let counter = Mutex::new((0, Instant::now(), progress));
         std::thread::scope(|scope| {
             let mut jobs = Vec::new();
@@ -163,7 +165,7 @@ impl FileInsights {
                     let mut hits = 0;
                     for (s, color, key) in chunk {
                         let id = s.id.as_str();
-                        let cached = db.zip(*key).and_then(|(db, key)| db.get(id, key));
+                        let cached = existing.zip(*key).and_then(|(db, key)| db.get(id, key));
                         let facts = if let Some(facts) = cached {
                             hits += 1;
                             facts
@@ -238,6 +240,12 @@ impl Store {
              BEGIN;",
         )?;
         Ok(Self(Mutex::new(db)))
+    }
+
+    fn has_facts(&self) -> bool {
+        lock(&self.0)
+            .query_row("SELECT EXISTS(SELECT 1 FROM facts)", [], |r| r.get(0))
+            .unwrap_or(false)
     }
 
     fn get(&self, id: &str, key: FactsKey) -> Option<GameFacts> {

@@ -63,10 +63,8 @@ pub(crate) fn samples(game: &Game, analysis: &GameAnalysis, color: Color) -> Vec
                 });
             }
         }
-        let Ok(next) = position.play(mv) else {
-            break;
-        };
-        position = next;
+        // UciMove::to_move already checked legality against this exact position.
+        position.play_unchecked(mv);
     }
     samples
 }

@@ -184,9 +184,9 @@ fn extract_from_board(
         else {
             break;
         };
-        let Ok(after) = pos.clone().play(mv) else {
-            break;
-        };
+        // UciMove::to_move already checked this move against pos.
+        let mut after = pos.clone();
+        after.play_unchecked(mv);
 
         if let Some(grade) = by_ply.get(&mv_rec.ply)
             && grade.color == color
