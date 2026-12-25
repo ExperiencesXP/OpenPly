@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { blackAtBottom, detectBoard, LABELS, tileFeatures, type Guess, type Recognition } from '../logic/boardRecognition';
 import { classify } from '../logic/boardModel';
 import { PIECES } from './shareImage';
@@ -32,7 +33,7 @@ function surface(width: number, height: number): CanvasRenderingContext2D {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Cannot read image pixels on this device.');
+  if (!ctx) throw new Error(tr('imageImport.cannotReadPixels'));
   return ctx;
 }
 
@@ -99,8 +100,8 @@ function match(features: Float32Array, reference: Float32Array, guesses: Guess[]
 }
 
 export async function recogniseImage(file: File): Promise<Recognition> {
-  if (!isBoardImage(file) || file.size > 25 * 1024 * 1024) throw new Error('Choose a PNG or JPEG up to 25 MB.');
-  const bitmap = await createImageBitmap(file).catch(() => { throw new Error('Could not decode this PNG or JPEG.'); });
+  if (!isBoardImage(file) || file.size > 25 * 1024 * 1024) throw new Error(tr('imageImport.chooseImage'));
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error(tr('imageImport.couldNotDecode')); });
   const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
@@ -113,7 +114,7 @@ export async function recogniseImage(file: File): Promise<Recognition> {
     bitmap.close();
   }
   const crop = detectBoard(pixels);
-  if (!crop) throw new Error('No 8×8 board found. Try cropping around a straight, fully visible board.');
+  if (!crop) throw new Error(tr('imageImport.noBoardFound'));
   const features = tileFeatures(pixels, crop);
   const [reference, guesses] = await Promise.all([templates(), classify(features).catch(() => null)]);
   const squares = match(features, reference, guesses);

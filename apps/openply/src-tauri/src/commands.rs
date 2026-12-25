@@ -465,6 +465,7 @@ impl SettingsCache {
             vault.hydrate(&archive, &mut settings);
             settings
         };
+        crate::diagnostics::protect_secrets(&settings);
         SettingsCache {
             archive,
             vault,
@@ -482,6 +483,7 @@ impl SettingsCache {
     /// Persist and cache. Returns the effective settings read back from the archive, with the
     /// secrets the keychain holds.
     pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+        crate::diagnostics::protect_secrets(&settings);
         let for_archive = self.vault.persist(&self.get(), &settings)?;
         let stored = {
             let archive = lock(&self.archive);
@@ -563,6 +565,7 @@ impl Backend {
             tracing::info!(games = reclassified, "archive openings recomputed");
         }
         tracing::info!(archive = %path.display(), "archive opened");
+        openply_link::redact::protect(archive.list_accounts()?.iter().map(|a| &a.username));
         let puzzles = PuzzleStore::open(path)?;
         puzzles.ensure_starter()?;
         // What the previous run left in the queue; re-queued once the queue exists.
@@ -1680,6 +1683,7 @@ impl Backend {
                 "sync is available for chess.com and Lichess accounts".to_string(),
             ));
         }
+        openply_link::redact::protect([username]);
         let existing = self.account(platform, username)?;
         let mut account = existing
             .clone()
@@ -1820,6 +1824,7 @@ impl Backend {
                 "accounts are chess.com or Lichess accounts".to_string(),
             ));
         }
+        openply_link::redact::protect([username]);
         if let Some(existing) = self.account(platform, username)? {
             return Ok(existing);
         }

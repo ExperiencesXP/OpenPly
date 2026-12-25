@@ -383,8 +383,9 @@
 .coach-card.is-collapsed {
   height: auto;
 }
-.coach.fx-in .coach-card {
-  animation: card-in 220ms var(--ease) both;
+/* Fade in once on entry so the note stays readable when scrubbing through moves. */
+.app[data-screen='review'] .coach {
+  animation: card-in var(--dur-fast) var(--ease);
 }
 @keyframes card-in {
   from { opacity: 0; transform: translateY(4px); }

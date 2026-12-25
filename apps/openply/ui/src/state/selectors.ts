@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n';
 import { navTargets } from '../logic/nav';
 import { buildGuide, type GuideView } from '../logic/guide';
 import { trickyMove, type TrickyMove } from '../logic/risky';
@@ -244,9 +245,9 @@ function whiteScore(evaluation: PositionEvaluation | null | undefined): Score | 
 
 export function previewAt(s: AppState, ply: number) {
   const local = s.positionPreviews[ply];
-  if (local?.lines.length) return { evaluation: local, label: 'Local engine' };
+  if (local?.lines.length) return { evaluation: local, label: tr('selector.localEngine') };
   const cloud = s.settings.cloud_evals ? s.cloudPreview[ply] : null;
-  return cloud?.lines.length ? { evaluation: cloud, label: 'Lichess cloud' } : null;
+  return cloud?.lines.length ? { evaluation: cloud, label: tr('selector.lichessCloud') } : null;
 }
 
 export function previewScoreAt(s: AppState, ply: number): { score: Score; source: string } | null {
@@ -258,7 +259,7 @@ export function previewScoreAt(s: AppState, ply: number): { score: Score; source
 export function guessEvaluation(s: AppState) {
   if (s.bundle && hasEngineAnalysis(s.bundle)) {
     const evaluation = positionEvaluationAt(s.bundle, fenAtPly(s, s.ply));
-    if (evaluation?.lines.length) return { evaluation, label: 'Review analysis' };
+    if (evaluation?.lines.length) return { evaluation, label: tr('selector.reviewAnalysis') };
   }
   return previewAt(s, s.ply);
 }

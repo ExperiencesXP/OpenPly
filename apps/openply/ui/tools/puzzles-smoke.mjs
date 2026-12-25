@@ -1,12 +1,12 @@
 // Run from the UI directory with node tools/puzzles-smoke.mjs after npm run build.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(6000);
   const errors = [];
@@ -115,6 +115,9 @@ try {
   await app.getByText('Lichess puzzle database', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Puzzle hints, board feedback, retry, line review, responsive layouts and all seven modes passed.');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();

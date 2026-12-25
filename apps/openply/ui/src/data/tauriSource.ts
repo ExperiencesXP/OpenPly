@@ -611,6 +611,14 @@ export class TauriSource implements AppSource {
     return call<void>('restart_app');
   }
 
+  diagnosticsText(): Promise<string> {
+    return call<string>('diagnostics_text');
+  }
+
+  openLogFolder(): Promise<void> {
+    return call<void>('open_log_folder');
+  }
+
   engineStatus(): Promise<EngineStatus> {
     return call<EngineStatus>('engine_status');
   }

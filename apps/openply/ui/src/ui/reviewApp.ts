@@ -14,7 +14,7 @@ import type { ThreatTab } from '../logic/threat';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { createBranchFromExplore } from '../logic/variationTree';
-import { analysisSummary, cloudMarkerAt } from '../logic/refine';
+import { analysisSummary, cloudMarkerAt, type AnalysisSummary } from '../logic/refine';
 import { conversionChallengeFromBundle } from '../logic/conversionChallenge';
 import { formatRoute, type Route } from '../logic/router';
 import { Controller } from '../state/actions';
@@ -127,6 +127,17 @@ export interface ReviewNav {
   closed?(): void;
   /** A game's saved owner side changed (reload Library and Insights). */
   ownershipChanged?(): void;
+}
+
+/** A move or new bundle batched with progress still needs the full render.
+ * Status and target changes also affect the guide, summary and grade explanations. */
+function onlyReviewIndicators(s: AppState, prev: AppState): boolean {
+  if (s.analysis?.status !== prev.analysis?.status || s.analysis?.target !== prev.analysis?.target) return false;
+  for (const key of Object.keys(s) as (keyof AppState)[]) {
+    if (s[key] === prev[key]) continue;
+    if (key !== 'analysis' && key !== 'analysisQueue' && key !== 'pending' && key !== 'toast' && key !== 'hover') return false;
+  }
+  return true;
 }
 
 /** The game review: summary and step-through, live while the engine refines the analysis. */
@@ -267,7 +278,7 @@ export class ReviewApp {
     );
 
     this.bindEvents();
-    this.store.subscribe((s) => this.render(s));
+    this.store.subscribe((s, prev) => this.render(s, prev));
     const rewriter = new NoteRewriter(this.store, this.source);
     this.store.subscribe((s) => rewriter.follow(this.active ? s : null));
     bindLabels(this.host, () => this.render(this.store.state));
@@ -344,7 +355,14 @@ export class ReviewApp {
 
   /* ----------------------------------------------------------------- render */
 
-  private render(s: AppState): void {
+  private render(s: AppState, prev?: AppState): void {
+    if (prev && s.bundle && onlyReviewIndicators(s, prev)) {
+      if (s.analysis !== prev.analysis) this.renderTop(s);
+      if (s.pending !== prev.pending || s.analysisQueue !== prev.analysisQueue) this.renderPendingBar(s);
+      if (s.toast !== prev.toast) this.renderToast(s);
+      if (s.hover !== prev.hover) this.board.update(s);
+      return;
+    }
     document.documentElement.dataset['theme'] = s.settings.theme;
     const root = this.root;
     const L = s.layout;
@@ -547,7 +565,7 @@ export class ReviewApp {
       : s);
   }
 
-  private analysisChip(s: AppState): string {
+  private analysisChip(s: AppState, sum: AnalysisSummary | null): string {
     if (s.explore && s.screen === 'review' && this.source.analyseInfinite) {
       const ev = this.infinite ? this.live.evaluation : s.explore.evaluation;
       const best = ev?.lines[0];
@@ -564,14 +582,7 @@ export class ReviewApp {
     if (preview) {
       return `<span class="an-chip"><span class="an-source is-active">${preview.label}</span><span>${tr('boardView.reviewApp.depth', { value: preview.evaluation.depth })}</span><button class="an-deepen" data-action="previewLine">${icons.play(12)}<span>${tr('boardView.reviewApp.showLine')}</span></button></span>`;
     }
-    if (!s.bundle || !hasEngineAnalysis(s.bundle)) return '';
-    const sum = analysisSummary(
-      s.analysis,
-      s.bundle.analysis,
-      targetDepth('maximum', s.settings.engine_depths),
-      targetDepth(s.settings.analysis_depth, s.settings.engine_depths),
-    );
-    if (!sum.text) return '';
+    if (!s.bundle || !sum?.text) return '';
     const marker = cloudMarkerAt(s.bundle.positions, s.ply);
     const cloud = `<span class="an-source${marker.active ? ' is-active' : ''}" title="${escapeHtml(marker.title)}" aria-hidden="${!marker.active}">${escapeHtml(marker.label)}</span>`;
     const stop = sum.busy
@@ -583,8 +594,7 @@ export class ReviewApp {
       sum.deepenTo != null
         ? `<button class="an-deepen" data-action="deepen" aria-label="${tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: sum.deepenTo })}" title="${tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: sum.deepenTo })}">${icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: sum.deepenTo })}</span></span></button>`
         : '';
-    const pct = s.analysis && s.analysis.index != null && s.analysis.total > 0 ? Math.round(((s.analysis.index + 1) / s.analysis.total) * 100) : 0;
-    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text">${escapeHtml(sum.text)}</span>${deepen}${sum.busy ? `<i class="an-prog" style="--p:${pct}%" aria-hidden="true"></i>` : ''}${stop}</span>`;
+    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text"></span>${deepen}${sum.busy ? `<i class="an-prog" aria-hidden="true"></i>` : ''}${stop}</span>`;
   }
 
   private renderTop(s: AppState): void {
@@ -593,7 +603,14 @@ export class ReviewApp {
     const spoiler = isSpoilerHidden(s);
     // Back from a hidden replay leads to the library: the summary would tell the result.
     const toSummary = review && !isReplayHidden(s);
-    const acc = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? accuracyFor(s) : null;
+    const graded = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? s.bundle.analysis : null;
+    const sum = graded ? analysisSummary(
+      s.analysis,
+      graded,
+      targetDepth('maximum', s.settings.engine_depths),
+      targetDepth(s.settings.analysis_depth, s.settings.engine_depths),
+    ) : null;
+    const acc = graded && review && !s.explore ? accuracyFor(s) : null;
     const tc = g?.time_control;
     const tcText = tc ? [describeTimeControl(tc) || tc.raw, speedLabel(tc.speed)].filter(Boolean).join(' ') : '';
     const resText = spoiler ? tr('boardView.reviewApp.spoilerFree') : (g?.termination && g.result !== '*' ? `${g.result} ${terminationLabel(g.termination)}` : (g?.result ?? ''));
@@ -606,7 +623,7 @@ export class ReviewApp {
     const adj = (c: 'white' | 'black') => {
       return adjusted(c) ? `<small class="acc-adj-chip" title="${tr('boardView.reviewApp.adjustedAfterYourRetriedMoves')}">${adjusted(c).trim()}</small>` : '';
     };
-    const accChip = acc && !s.explore
+    const accChip = acc
       ? `<button class="acc-chip" data-action="backSummary" title="${escapeHtml(tr('boardView.reviewApp.accuracyOpenTheSummary', { value: s.settings.accuracy_method === 'lichess' ? tr('insights.lichessFormula') : tr('insights.chessComStyleEstimate') }))}" aria-label="${tr('boardView.reviewApp.accuracyWhiteBlack', { value: fmtAcc(acc.report.white.overall) + adjusted('white'), value2: fmtAcc(acc.report.black.overall) + adjusted('black') })}"><i class="pl-colour is-white"></i><b>${fmtAcc(acc.report.white.overall)}</b> ${adj('white')} <i class="pl-colour is-black"></i><b>${fmtAcc(acc.report.black.overall)}</b> ${adj('black')}</button>`
       : '';
     const html = `
@@ -619,7 +636,7 @@ export class ReviewApp {
           <span class="tb-sub">${escapeHtml(sub)}</span>
         </div>
       </div>
-      <div class="tb-mid">${review ? accChip : ''}${spoiler ? '' : this.analysisChip(s)}</div>
+      <div class="tb-mid">${accChip}${spoiler ? '' : this.analysisChip(s, sum)}</div>
       <div class="tb-right">
         <div class="tb-secondary">
         ${review ? `<button class="icon-btn${s.pinnedBoard ? ' is-on' : ''}" data-action="${s.pinnedBoard ? 'unpinBoard' : 'pinBoard'}" aria-pressed="${!!s.pinnedBoard}" aria-label="${s.pinnedBoard ? tr('boardView.reviewApp.unpinComparisonBoard') : tr('boardView.reviewApp.pinComparisonBoard')}" title="${s.pinnedBoard ? tr('boardView.reviewApp.unpinBoard') : tr('boardView.reviewApp.pinBoard')}">${icons.pin(20)}</button>` : ''}
@@ -633,9 +650,19 @@ export class ReviewApp {
         <button class="icon-btn" data-action="openSettings" aria-label="${tr('settings.reviewSettings')}" title="${tr('settings.reviewSettings')}">${icons.gear(20)}</button>
         <button class="icon-btn tb-close" data-action="closeGame" aria-label="${tr('boardView.reviewApp.closeThisGame')}" title="${tr('boardView.reviewApp.closeThisGame')}">${icons.close(18)}</button>
       </div>`;
+    const top = this.$('topbar');
     if (html !== this.lastTop) {
       this.lastTop = html;
-      this.$('topbar').innerHTML = html;
+      top.innerHTML = html;
+    }
+    // Keep focus on the controls and the live region mounted between engine ticks.
+    if (!sum) return;
+    const text = top.querySelector('.an-text');
+    if (text && text.textContent !== sum.text) text.textContent = sum.text;
+    const live = s.analysis;
+    if (sum.busy && live) {
+      const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
+      top.querySelector<HTMLElement>('.an-prog')?.style.setProperty('--p', `${pct}%`);
     }
   }
 

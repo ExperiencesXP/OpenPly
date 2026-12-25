@@ -368,19 +368,21 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
 
   const parts: string[] = [repertoireCallout(s, canAnalyse)];
   if (cloud) {
-    parts.push(`<p class="variation-label"><span class="tag" title="Graded from the Lichess cloud; the local analysis will confirm it">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`);
+    parts.push(`<p class="variation-label"><span class="tag" title="${escapeHtml(tr('reviewMoves.cloudTitle'))}">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`);
   }
   const tricky = local ? trickyAt(s, p) : null;
   if (tricky) {
-    const opp = p.color === 'w' ? 'Black' : 'White';
+    const opp = p.color === 'w' ? tr('summary.black') : tr('summary.white');
     const san = (p.color === 'w' ? '…' : '') + tricky.refutationSan;
-    const held = tricky.bestEp > 0.55 ? `kept ${opp}’s edge`
-      : tricky.bestEp < 0.45 ? `gave ${opp} a fighting chance` : `held for ${opp}`;
-    const outcome = tricky.found == null ? '' : ` ${opp} ${tricky.found ? 'found' : 'missed'} it.`;
+    const held = tricky.bestEp > 0.55 ? tr('coach.trickyKeptEdge', { side: opp })
+      : tricky.bestEp < 0.45 ? tr('coach.trickyGaveChance', { side: opp }) : tr('coach.trickyHeld', { side: opp });
+    const outcome = tricky.found == null ? '' : tricky.found ? tr('coach.trickyFound', { side: opp }) : tr('coach.trickyMissed', { side: opp });
     const samples = s.trickySamples[`${fenAtPly(s, p.ply)}|${tricky.refutationUci}`] ?? [];
     const evidence = samples.map(({ source, missed, total }) =>
-      ` ${source} players missed it ${Math.round(100 * missed / total)}% of the time (${missed}/${total}).`).join('');
-    parts.push(`<p class="tricky-line"><span class="tricky-ico" aria-hidden="true">${trickyBadge(18)}</span><span><b>Tricky</b> — only <span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span> ${held}.${outcome} The next-best reply cost ${Math.round(tricky.trapGap * 100)} percentage points of expected score.${evidence}</span></p>`);
+      tr('coach.trickyEvidence', { source, pct: Math.round(100 * missed / total), missed, total })).join('');
+    const sanSpan = `<span class="sp sp-move" data-hover-uci="${escapeHtml(tricky.refutationUci)}" tabindex="0">${escapeHtml(san)}</span>`;
+    const body = escapeHtml(tr('coach.trickyLine', { san: '\u0000', held, outcome, gap: Math.round(tricky.trapGap * 100), evidence })).replace('\u0000', sanSpan);
+    parts.push(`<p class="tricky-line"><span class="tricky-ico" aria-hidden="true">${trickyBadge(18)}</span><span><b>${escapeHtml(tr('coach.tricky'))}</b> — ${body}</span></p>`);
   }
   // An opt-in rewrite from the user's model takes the place of these sentences once it has checked out.
   const rich = richNote(s);
@@ -475,7 +477,7 @@ export interface CoachThread {
 const replyKey = (s: AppState): string => `${s.gameId}|${s.ply}`;
 
 /**
- * Coach card host: swaps the markup when it changes and cross-fades when the note changes. A
+ * Coach card host: swaps the markup when it changes and resets scroll for a new note. A
  * conversation in it is never taken out of the page while it stays, so typing and focus survive.
  */
 export class CoachCard {
@@ -561,10 +563,5 @@ export class CoachCard {
     const nb = this.el.querySelector('.coach-body');
     if (nb) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');
-    if (noteChanged) {
-      this.el.classList.remove('fx-in');
-      void this.el.offsetWidth;
-      this.el.classList.add('fx-in');
-    }
   }
 }

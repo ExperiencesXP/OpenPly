@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 export async function launch({ root, env, extension, proxyPort }) {
   // Chromium looks for per-user native hosts inside its user data directory.
   const context = await chromium.launchPersistentContext(join(root, 'config/chromium'), {
-    executablePath: process.env.OPENPLY_CHROMIUM || undefined,
+    executablePath: process.env.OPENPLY_CHROMIUM || chromium.executablePath(),
     env,
     locale: 'en-US',
     ignoreDefaultArgs: ['--disable-extensions'],

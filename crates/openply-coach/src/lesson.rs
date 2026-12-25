@@ -6,8 +6,20 @@ use openply_core::MoveClass;
 use shakmaty::{Position, Role};
 
 use crate::brilliant::move_in;
+use crate::copy;
 use crate::helpers::{piece_name, san_of, uci_of};
 use crate::ply::PlyCtx;
+
+/// One wording of a lesson as plain text: `{name}` takes the value paired with it.
+fn tell(ctx: &PlyCtx, key: &str, pool: &[&str], values: &[(&str, String)]) -> String {
+    let mut line = copy::wording(ctx.wording_turn(), key, pool)
+        .unwrap_or_default()
+        .to_string();
+    for (name, value) in values {
+        line = line.replace(&format!("{{{name}}}"), value);
+    }
+    line
+}
 
 /// Explain *why* the recommended move works before falling back to its general features.
 pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
@@ -35,10 +47,20 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
         } else {
             "blocks the check"
         };
-        return Some(format!(
-            "Against {}, {} {how} and prevents immediate mate.",
-            san_of(&position, attack)?.0,
-            san_of(&checked, &uci_of(answer))?.0
+        return Some(tell(
+            ctx,
+            "mate answered",
+            &[
+                "Against {a}, {b} {how} and prevents immediate mate.",
+                "{a} is no longer mate, because {b} {how}.",
+                "If {a}, then {b} {how}, so it is not mate.",
+                "The same attack with {a} falls short: {b} {how}.",
+            ],
+            &[
+                ("a", san_of(&position, attack)?.0),
+                ("b", san_of(&checked, &uci_of(answer))?.0),
+                ("how", how.to_string()),
+            ],
         ));
     }
 
@@ -51,12 +73,20 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
     {
         let next = position.clone().play(move_in(&position, reply)?).ok()?;
         if move_in(&next, later)?.capture() == Some(victim) {
-            return Some(format!(
-                "Give check first. After {}, {} still takes the {} on {}.",
-                san_of(&position, reply)?.0,
-                san_of(&next, later)?.0,
-                piece_name(victim),
-                ctx.to
+            return Some(tell(
+                ctx,
+                "check first",
+                &[
+                    "Give check first. After {reply}, {take} still takes the {v}.",
+                    "The check comes first, and after {reply} there is still {take}, taking the {v}.",
+                    "First the check, then the capture: after {reply}, {take} takes the {v}.",
+                    "The capture can wait for the check: after {reply}, {take} still wins the {v}.",
+                ],
+                &[
+                    ("reply", san_of(&position, reply)?.0),
+                    ("take", san_of(&next, later)?.0),
+                    ("v", format!("{} on {}", piece_name(victim), ctx.to)),
+                ],
             ));
         }
     }
@@ -79,13 +109,21 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<String> {
         .into_iter()
         .filter(|m| m.is_capture() && m.to() == retry.to())
         .find(|m| capture_gain(&next, *m) >= openply_analysis::see::role_value(victim))?;
-    Some(format!(
-        "It protects the {} on {}. If {}, {} takes the {} in return.",
-        piece_name(victim),
-        retry.to(),
-        san_of(&position, attack)?.0,
-        san_of(&next, &uci_of(answer))?.0,
-        piece_name(retry.role())
+    Some(tell(
+        ctx,
+        "recapture",
+        &[
+            "It protects the {v}. If {a}, {b} takes the {r} in return.",
+            "It gives the {v} a defender: {a} is met by {b}, which takes the {r}.",
+            "The {v} is protected after it: {b} answers {a} and takes the {r}.",
+            "It is ready for {a}, because {b} then takes the {r} back for the {v}.",
+        ],
+        &[
+            ("v", format!("{} on {}", piece_name(victim), retry.to())),
+            ("a", san_of(&position, attack)?.0),
+            ("b", san_of(&next, &uci_of(answer))?.0),
+            ("r", piece_name(retry.role()).to_string()),
+        ],
     ))
 }
 
@@ -129,8 +167,22 @@ pub(crate) fn continuation(ctx: &PlyCtx) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!(
-        "after {san}, if the reply is {reply_san}, {follow_san} {purpose}."
+    Some(tell(
+        ctx,
+        "continuation",
+        &[
+            "after {san}, if the reply is {reply}, {follow} {purpose}.",
+            "if {san} is met by {reply}, {follow} {purpose}.",
+            "look one step past {san}: after {reply}, {follow} {purpose}.",
+            "should {reply} follow {san}, then {follow} {purpose}.",
+            "the idea behind {san} shows after {reply}, when {follow} {purpose}.",
+        ],
+        &[
+            ("san", san.clone()),
+            ("reply", reply_san.to_string()),
+            ("follow", follow_san.to_string()),
+            ("purpose", purpose),
+        ],
     ))
 }
 
@@ -157,7 +209,10 @@ mod tests {
             analysis.plies[0].best_pv[1] = reply.into();
             let better = plain(&coach_notes(&game, &analysis)[0].better);
             assert_eq!(
-                better.contains("After Ke7, Qxd8+ still takes the queen on d8"),
+                crate::testkit::says(
+                    &better,
+                    &["after Ke7|After Ke7", "Qxd8+", "the queen on d8"]
+                ),
                 expected,
                 "{better}"
             );
@@ -177,7 +232,7 @@ mod tests {
         );
         let better = plain(&coach_notes(&game, &analysis)[0].better);
         assert!(
-            better.contains("Against Re1+, Kh2 moves the king out of check"),
+            crate::testkit::says(&better, &["Re1+", "Kh2 moves the king out of check"]),
             "{better}"
         );
     }
@@ -198,7 +253,7 @@ mod tests {
         );
         let better = plain(&coach_notes(&game, &analysis)[0].better);
         assert!(
-            better.contains("protects the bishop on d4. If Rxd4, Rxd4 takes the rook in return"),
+            crate::testkit::says(&better, &["he bishop on d4", "Rxd4", "the rook"]),
             "{better}"
         );
     }
@@ -214,7 +269,10 @@ mod tests {
             coach_notes(&game, &analysis)[0]
                 .deeper
                 .iter()
-                .any(|row| plain(row).contains("if the reply is Kd7, Nxa8 takes the rook on a8"))
+                .any(|row| crate::testkit::says(
+                    &plain(row),
+                    &["Kd7", "Nxa8 takes the rook on a8"]
+                ))
         );
     }
 }

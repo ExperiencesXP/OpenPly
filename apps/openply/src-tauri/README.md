@@ -41,7 +41,12 @@ cd apps/openply/src-tauri && ../ui/node_modules/.bin/tauri build --debug --no-bu
 `build.beforeBuildCommand`/`beforeDevCommand` run `npm --prefix ui …`; the Tauri CLI runs them
 from `apps/openply` (the parent of `src-tauri`), which is where the `ui/` project lives.
 
-Logs go to stderr; `OPENPLY_LOG=debug` raises the level. Startup logs `archive opened` and
+Logs go to stderr and to `logs/openply.log` in the data folder; the Ply Link host writes only to
+`logs/openply-link.log`. Each keeps at most three files of 1 MiB. `OPENPLY_LOG=debug` raises the
+level (`OPENPLY_LINK_LOG` for the host). Both outputs pass through `openply_link::redact`, and the
+text of a log field appears only when the field is listed in `openply_link::logging`: use a listed
+name for text that can never identify a person or a game, and quote user input in error messages.
+Startup logs `archive opened` and
 `engine discovered` with the candidates, which is what the smoke test checks.
 
 ## Managed Stockfish
@@ -206,10 +211,50 @@ The engine starts on the first job, with `Threads = available_parallelism - 1` (
 
 ## Commands
 
-`list_games`, `get_game`, `get_analysis`, `set_favourite`, `get_coach_notes`, `get_summary_line`,
-`get_bundle`, `get_settings`, `set_settings`, `get_sealed_live_warning`, `import_pgn`,
-`sync_account`, `list_accounts`, `add_account`, `remove_account`, `request_analysis`,
-`cancel_analysis`, `engine_status`, `install_link_host`, `uninstall_link_host`, `link_host_status`.
+The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
+
+- **Library, import & sync:** `list_games`, `count_games`, `get_game`, `get_analysis`,
+  `set_favourite`, `set_game_owner_override`, `get_editable_pgn`, `save_game_pgn`, `import_pgn`,
+  `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `list_accounts`,
+  `add_account`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
+  `export_annotated_pgn`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
+  `delete_library_games`, `list_library_collections`, `save_library_collection`
+- **Start and quit (`src/start.rs`):** `start_status`, `start_choose`, `quit_app`
+- **Review, bookmarks, journal & studies:** `get_bundle`, `get_coach_notes`, `get_summary_line`,
+  `grade_branch_move`, `get_grading_status`, `regrade_stale_games`, `dismiss_grading_notice`,
+  `review_cloud_eval`, `cloud_eval_fen`, `review_threat`, `review_tablebase`, `review_find_position`,
+  `mark_local_only_positions`, `game_is_local_only`, `position_is_local_only`,
+  `list_review_bookmarks`, `save_review_bookmarks`, `list_decision_journal`, `save_decision_entry`,
+  `delete_decision_entry`, `get_review_progress`, `list_review_progress`, `save_review_progress`,
+  `reset_review_progress`, `list_analysis_studies`, `save_analysis_study`, `delete_analysis_study`
+- **Ask Coach (optional AI):** `coach_ai_chat`, `coach_ai_list_models`, `coach_ai_test_connection`
+- **Engine, analysis queue & live analysis:** `request_analysis`, `prioritise_analysis`,
+  `request_analysis_batch`, `cancel_analysis`, `cancel_all_analysis`, `pause_analysis`,
+  `resume_analysis`, `analysis_queue`, `analyse_position`, `position_talk`, `analyse_infinite`,
+  `stop_infinite`, `analyse_position_exact`, `validate_position`, `explain_candidate_move`, `compare_engines`, `engine_status`,
+  `stockfish_releases`, `install_stockfish`, `pick_engine_file`
+- **Insights & opening explorer:** `get_insights`, `archive_opening_explorer`, `opening_explorer`
+- **Puzzles, Practice & training results:** `puzzle_counts`, `list_puzzles`, `woodpecker_sets`,
+  `create_woodpecker`, `save_woodpecker`, `blunder_shield`, `daily_puzzle`, `generate_puzzles`,
+  `cause_training_puzzles`, `add_training_puzzle`, `record_puzzle_attempt`, `puzzle_stats`,
+  `puzzle_history`, `puzzle_theme_rates`, `remove_puzzle_database`, `lichess_puzzle_info`,
+  `download_puzzle_database`, `puzzle_download_status`, `cancel_puzzle_download`,
+  `record_training_result`, `import_training_baseline`, `training_totals`, `practice_lessons`,
+  `practice_overview`, `practice_tablebase`, `practice_judge`, `practice_best_defence`,
+  `practice_tablebase_enabled`, `practice_set_tablebase`, `practice_record_lesson`,
+  `practice_mine_repertoire`, `practice_import_repertoire`, `practice_repertoires`,
+  `practice_add_repertoire_reply`, `practice_opening_stats`, `practice_review_move`,
+  `practice_due_reviews`, `practice_choose_move`, `practice_from_game`, `practice_finish`,
+  `practice_predict_human_moves`, `practice_coach_move`, `practice_conversion_challenges`
+- **Settings, backups, Ply Link, models, updater & deep links:** `get_settings`, `set_settings`,
+  `get_sealed_live_warning`, `backup_archive`, `stage_archive_restore`, `cancel_archive_restore`,
+  `archive_backup_status`, `dismiss_restore_result`, `dismiss_upgrade_notice`,
+  `delete_upgrade_copy`, `restart_app`, `install_link_host`, `uninstall_link_host`,
+  `link_host_status`, `check_link_host`, `voice_models_status`, `download_voice_model`,
+  `cancel_voice_download`, `delete_voice_model`, `maia_models_status`, `download_maia_model`,
+  `cancel_maia_download`, `delete_maia_model`, `updater_status`, `updater_check_prerequisites`,
+  `updater_list_branches`, `updater_check`, `updater_start`, `updater_cancel`,
+  `updater_install_and_restart`, `take_pending_deep_links`
 
 Arguments are snake_case (`invoke('get_bundle', { id })`,
 `invoke('set_settings', { settings, acknowledged_warning })`,
@@ -223,10 +268,10 @@ Arguments are snake_case (`invoke('get_bundle', { id })`,
 `GameQuery.sort` is `newest_first | oldest_first | accuracy_first | rating_first`; the last two rank
 the side the archive owner played and put rows without an accuracy or rating last.
 
-`get_bundle` returns `{game, analysis, coach, summaryLine, positions}`. `positions` is the one part
-no crate stores: per ply the FEN before/after, up to three engine alternatives in the position
-before (SAN and UCI), and the legal-move count. `sacrifice` is `false` because `PlyAnalysis` does not
-carry the sacrifice walk.
+`get_bundle` returns `{game, repertoire_deviation (optional), analysis, coach, summaryLine, talk,
+positions, openings, principles}` (`src/bundle.rs`). `positions` holds per-ply FEN before/after,
+up to three engine alternatives in the position before (SAN and UCI), stored depth, evaluation
+source, legal-move count, and `sacrifice` (true when the played move offers two or more pawn units).
 
 ## Deep links
 
@@ -321,8 +366,8 @@ workspace crate license/repository inheritance, bundle icons, `LICENSE` / `THIRD
 scripted runner (no engine), the deep-link parser, the settings store and the bundle shape (the key
 sets are compared with `../ui/src/data/types.ts`).
 
-The import and sync paths call `openply-import`, which is implemented in parallel (lane I); the
-tests exercise the store path through `Backend::store_parsed`, so they do not need the parsers.
+The import and sync paths call `openply-import`; the shell's own unit tests exercise the store path
+directly through `Backend::store_parsed`.
 
 ### Release channel and Windows upgrade checklist
 

@@ -337,7 +337,15 @@ fn themes(
             "discovered_attack" => Some("discoveredAttack"),
             "trapped_piece" => Some("trappedPiece"),
             "back_rank_threat" => Some("backRankMate"),
-            "overloaded_defender" => Some("deflection"),
+            "overloaded_defender" | "deflection" => Some("deflection"),
+            "double_check" => Some("doubleCheck"),
+            "discovered_check" => Some("discoveredCheck"),
+            "removed_defender" => Some("capturingDefender"),
+            "decoy" => Some("attraction"),
+            "interference" => Some("interference"),
+            "intermezzo" => Some("intermezzo"),
+            "x_ray" => Some("xRayAttack"),
+            "zugzwang" => Some("zugzwang"),
             _ => None,
         };
         if let Some(theme) = theme {

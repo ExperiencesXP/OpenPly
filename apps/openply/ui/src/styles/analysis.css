@@ -391,8 +391,8 @@
 .an-coach-chat:has(> .coach-chat[hidden]) {
   display: none;
 }
-/* Expanded, it takes the side panel; the board stays in view. */
-.an-side:has(.coach-chat.is-expanded:not([hidden])) > :not(.an-coach-chat) {
+/* Name the panels explicitly. A bare :not() after :has() invalidates the entire subtree. */
+.an-side:has(.coach-chat.is-expanded:not([hidden])) > :is(.an-card, .an-explorer, .an-fen) {
   display: none;
 }
 .an-side:has(.coach-chat.is-expanded:not([hidden])) > .an-coach-chat {

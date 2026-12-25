@@ -157,6 +157,17 @@ export const MOTIF_LABEL: Record<string, string> = {
   get hanging_piece() { return tr('boardView.whyNot.loosePiece'); },
   get trapped_piece() { return tr('boardView.whyNot.trappedPiece'); },
   get overloaded_defender() { return tr('boardView.whyNot.overloadedDefender'); },
+  get double_check() { return tr('boardView.whyNot.doubleCheck'); },
+  get discovered_check() { return tr('boardView.whyNot.discoveredCheck'); },
+  get removed_defender() { return tr('boardView.whyNot.removedDefender'); },
+  get deflection() { return tr('boardView.whyNot.deflection'); },
+  get decoy() { return tr('boardView.whyNot.decoy'); },
+  get interference() { return tr('boardView.whyNot.interference'); },
+  get intermezzo() { return tr('boardView.whyNot.intermezzo'); },
+  get desperado() { return tr('boardView.whyNot.desperado'); },
+  get x_ray() { return tr('boardView.whyNot.xRay'); },
+  get battery() { return tr('boardView.whyNot.battery'); },
+  get zugzwang() { return tr('boardView.whyNot.zugzwang'); },
 };
 
 export function motifLabel(id: string): string {

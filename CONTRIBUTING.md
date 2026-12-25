@@ -20,7 +20,8 @@ OpenPly is a Rust Cargo workspace paired with a Tauri 2 + TypeScript frontend:
 | `crates/openply-practice` | Curated endgames, tablebase judging, repertoire drills, conversion challenges, and Maia-2 encoding |
 | `crates/openply-cloud` | Opt-in Lichess cloud evaluation lookup |
 | `crates/openply-ml` | Embedded compact plain-label inference models |
-| `crates/openply-link` | Ply Link native-messaging host binary (`openply-link`, WIP — disabled in Settings) |
+| `crates/openply-link` | Ply Link native-messaging host (`openply-link`, enabled per browser in **Settings → Ply Link** on `main`; disabled in `0.2.0`) |
+| `extension/` | First-party Ply Link browser extension for Firefox and Chromium (on `main`) |
 | `apps/openply/src-tauri` | Tauri 2 shell, IPC commands, analysis queue, deep links, updater, CSP, and installers |
 | `apps/openply/ui` | Framework-free TypeScript frontend (Vite, Chessground, `chess.js`, ONNX Runtime Web, Vitest) |
 | `spec/` | Cross-repo contracts (`link/` schemas and transcripts, `grading/` golden fixtures, `parity/` corpus) |

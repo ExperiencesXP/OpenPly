@@ -1,3 +1,4 @@
+import { documentLanguage, t as tr } from '../i18n';
 import { formatScore } from '../logic/evalmath';
 import { isSpoilerHidden } from '../logic/spoilerFree';
 import { orientation } from '../state/selectors';
@@ -12,6 +13,7 @@ import { renderMiniBoard } from './miniBoard';
 export class PinnedBoardView {
   private hostEl: HTMLElement | null = null;
   private lastKey = '';
+  private lastLang = '';
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -32,21 +34,23 @@ export class PinnedBoardView {
     const orient = orientation(s) === 'w' ? 'white' : 'black';
     const hidden = isSpoilerHidden(s);
     const scoreText = !hidden && pinned.score ? formatScore(pinned.score) : '';
-    const key = `${pinned.fen}|${pinned.label}|${scoreText}|${orient}|${hidden}|${size}`;
+    const lang = documentLanguage();
+    const key = `${lang}|${pinned.fen}|${pinned.label}|${scoreText}|${orient}|${hidden}|${size}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    if (!this.hostEl) {
+    if (!this.hostEl || this.lastLang !== lang) {
+      this.lastLang = lang;
       this.root.innerHTML = `
         <header class="pinned-head">
           <div class="pinned-title">
-            <span class="pinned-badge">${icons.pin(13)} Pinned</span>
+            <span class="pinned-badge">${icons.pin(13)} ${escapeHtml(tr('pinnedBoard.pinned'))}</span>
             <strong class="pinned-label"></strong>
           </div>
           <div class="pinned-actions">
             <span class="pinned-eval" hidden></span>
-            <button class="chip-btn" data-action="jumpPinned" title="Return active board to this pinned position">Go to</button>
-            <button class="icon-btn" data-action="unpinBoard" aria-label="Unpin comparison board" title="Unpin">${icons.close(16)}</button>
+            <button class="chip-btn" data-action="jumpPinned" title="${escapeHtml(tr('pinnedBoard.goToTitle'))}">${escapeHtml(tr('pinnedBoard.goTo'))}</button>
+            <button class="icon-btn" data-action="unpinBoard" aria-label="${escapeHtml(tr('pinnedBoard.unpinLabel'))}" title="${escapeHtml(tr('pinnedBoard.unpin'))}">${icons.close(16)}</button>
           </div>
         </header>
         <div class="pinned-sq"><div class="cg-host"></div></div>`;

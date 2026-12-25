@@ -124,7 +124,7 @@ export function renderWhyNotPanel(s: AppState): string {
       <p class="rv-muted">${tr('boardView.reviewPanels.playMove', { played, san: '<code>Nf3</code>', uci: '<code>g1f3</code>' })}</p>
       <form class="wn-ask" data-whynot-form>
         <label class="sr-only" for="whyNotInput">${tr('boardView.reviewPanels.moveToAskAbout')}</label>
-        <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="e.g. Nf3" maxlength="12">
+        <input id="whyNotInput" class="wn-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(tr('reviewPanels.placeholderMove'))}" maxlength="12">
         <button class="chip-btn" type="submit" data-action="whyNotSubmit">${tr('boardView.reviewPanels.askWhyNot')}</button>
       </form>
       ${w.error ? `<p class="is-wrong" role="alert">${escapeHtml(w.error)}</p>` : ''}`;
@@ -529,7 +529,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
         </div>
         <div class="dj-field">
           <label class="dj-k" for="journalMoveInput">${tr('boardView.reviewPanels.2CandidateMovePlayOnBoard')}</label>
-          <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="e.g. Nf3 or e2e4" autocomplete="off" spellcheck="false" />
+          <input id="journalMoveInput" class="dj-input" type="text" value="${escapeHtml(d.candidateSan)}" placeholder="${escapeHtml(tr('reviewPanels.placeholderMoveOrUci'))}" autocomplete="off" spellcheck="false" />
         </div>
         <div class="dj-field">
           <span class="dj-k">${tr('boardView.reviewPanels.3Confidence')}</span>

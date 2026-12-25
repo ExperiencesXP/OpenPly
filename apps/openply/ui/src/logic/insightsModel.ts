@@ -16,7 +16,7 @@ import type { Color, Speed } from '../data/types';
 import type { InsightsViewName } from './router';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
-import { formatDecimal, formatNumber, formatPercent, t as tr } from '../i18n';
+import { documentLanguage, formatDecimal, formatNumber, formatPercent, t as tr } from '../i18n';
 import { insightsUnit } from '../i18n/findings';
 
 export { PERIODS, type PeriodKey };
@@ -40,9 +40,9 @@ export function activeInsightsFilters(f: InsightsFilters): number {
 
 export function periodLabel(period: InsightsFilters['period']): string {
   const [kind, year, month] = period.split('-');
-  if (kind === 'year') return `${year} Year in Chess`;
-  if (kind === 'month') return new Date(+year, +month - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' });
-  return PERIODS.find(p => p.key === period)?.label ?? 'All time';
+  if (kind === 'year') return tr('period.yearInChess', { year });
+  if (kind === 'month') return new Date(+year, +month - 1).toLocaleDateString(documentLanguage(), { month: 'long', year: 'numeric' });
+  return PERIODS.find(p => p.key === period)?.label ?? tr('period.all');
 }
 
 export function calendarPeriods(now: Date): InsightsFilters['period'][] {

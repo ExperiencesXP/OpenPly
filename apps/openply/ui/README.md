@@ -4,8 +4,8 @@ The desktop frontend: TypeScript (strict), Vite, `@lichess-org/chessground` 10.5
 framework: each screen is a small class that renders into a stable DOM region.
 
 The navigation rail opens **Library**, **Insights**, **Train**, **Analysis**, **Review**, **Import**,
-and **Settings**. Train contains Puzzles and Practice for repertoire drills, engine practice, and
-endgame lessons. The desktop app uses `TauriSource` to call the Rust shell. In a browser,
+and **Settings**. Train contains seven sections: Today, Puzzles, Woodpecker, Blunder Shield,
+Practice, Calculation, and Clock. The desktop app uses `TauriSource` to call the Rust shell. In a browser,
 `PreviewSource` uses real analysed fixtures and an in-memory archive for UI development.
 
 ```
@@ -137,10 +137,17 @@ After building, run `node tools/guide-smoke.mjs` with Playwright Chromium instal
 `CHROMIUM_PATH` set to a Chromium binary) to exercise the keyboard flow, focus and reachable
 controls from the smallest desktop window to a tall one.
 
+Run `node tools/responsiveness-smoke.mjs` after building to measure move navigation, engine
+progress updates and Library scrolling with 20,000 synthetic games selected. To compare two
+builds, pass the path to the earlier build's `dist` directory as an argument. The script reports
+median and p95 times for JavaScript and layout, excluding paint and the wait for the next frame.
+
 ### Ask Coach (optional)
 
-Off until a model is configured in **Settings → Coach AI**; until then no drawer shows and no
-server is contacted. **Find Ollama on this computer** looks at `localhost:11434` when clicked, and
+On `main`, the built-in offline coach conversation works without a model in Review, the game
+summary, Train, Analysis and Insights. Configuring a model in **Settings → Coach AI** (off by
+default) adds free-form questions to the same conversation; until a model is configured, no server
+is contacted. **Find Ollama on this computer** looks at `localhost:11434` when clicked, and
 **Test connection** sends no chess data.
 
 - It is in Review, the game summary, the key-moments guide, Analysis, Insights and Train. In Train

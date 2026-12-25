@@ -2,6 +2,8 @@ import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/ap
 import { readReviewBookmarks, reviewBookmarksReady, type ReviewBookmark } from '../data/reviewBookmarks';
 import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
 import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
+import { onLocaleChange, t as tr, tn } from '../i18n';
+import { localizeError } from '../i18n/errors';
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
 import { downloadPgnFile } from './pgnEditDialog';
@@ -27,6 +29,9 @@ export class ExportPgnDialog {
     private readonly onClose: () => void,
     private readonly onToast: (msg: string) => void,
   ) {
+    onLocaleChange(() => {
+      if (this.dialog.open) this.render();
+    });
     dialog.addEventListener('close', () => this.onClose());
     dialog.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
@@ -144,10 +149,10 @@ export class ExportPgnDialog {
     if (!this.lastExport) return;
     try {
       await navigator.clipboard?.writeText(this.lastExport.pgn);
-      this.status = 'PGN copied to clipboard.';
-      this.onToast('Annotated PGN copied');
+      this.status = tr('exportPgn.copied');
+      this.onToast(tr('exportPgn.copiedToast'));
     } catch {
-      this.status = 'Copy failed; select from the preview below.';
+      this.status = tr('exportPgn.copyFailed');
     }
     this.render();
   }
@@ -155,7 +160,7 @@ export class ExportPgnDialog {
   private downloadPgn(): void {
     if (!this.lastExport || !this.bundle) return;
     downloadPgnFile(this.lastExport.pgn, `${this.bundle.game.id.replace(/[^a-z0-9_-]+/gi, '_')}-annotated.pgn`);
-    this.status = 'Downloaded annotated PGN.';
+    this.status = tr('exportPgn.downloaded');
     this.render();
   }
 
@@ -164,10 +169,10 @@ export class ExportPgnDialog {
     try {
       const outcome = await this.source.importPgn(this.lastExport.pgn);
       this.status = outcome.errors.length === 0
-        ? `Archive reimport verified (${outcome.parsed} parsed, ${outcome.duplicates} duplicate, ${outcome.inserted} inserted).`
-        : `Reimport reported errors: ${outcome.errors.join('; ')}`;
+        ? tr('exportPgn.reimportVerified', { parsed: outcome.parsed, duplicates: outcome.duplicates, inserted: outcome.inserted })
+        : tr('exportPgn.reimportErrors', { errors: outcome.errors.join('; ') });
     } catch (e) {
-      this.status = e instanceof Error ? e.message : String(e);
+      this.status = localizeError(e);
     }
     this.render();
   }
@@ -180,49 +185,49 @@ export class ExportPgnDialog {
     );
     const exp = this.lastExport;
     const verifyHtml = exp
-      ? `<span class="ep-verify ${exp.verified ? 'is-ok' : 'is-warn'}">${exp.verified ? icons.check(14) : icons.warn(14)} ${exp.verified ? `Verified reimportable (${exp.reimported_plies} plies)` : escapeHtml(exp.warning ?? 'Reimport check failed')}</span>`
+      ? `<span class="ep-verify ${exp.verified ? 'is-ok' : 'is-warn'}">${exp.verified ? icons.check(14) : icons.warn(14)} ${exp.verified ? escapeHtml(tn('exportPgn.verifiedReimportable', exp.reimported_plies)) : escapeHtml(exp.warning ?? tr('exportPgn.reimportFailed'))}</span>`
       : '';
 
     this.dialog.innerHTML = `
       <header class="ep-head">
-        <h2 id="exportPgnTitle">${icons.download(18)} Export annotated PGN</h2>
-        <button class="chip-btn" data-export-action="close">Close</button>
+        <h2 id="exportPgnTitle">${icons.download(18)} ${escapeHtml(tr('exportPgn.title'))}</h2>
+        <button class="chip-btn" data-export-action="close">${escapeHtml(tr('exportPgn.close'))}</button>
       </header>
       <div class="ep-grid">
         <div class="ep-options">
           <fieldset>
-            <legend>Grades &amp; annotations</legend>
-            <label><input type="checkbox" name="includeGrades" ${this.includeGrades ? 'checked' : ''}> Include move grades</label>
+            <legend>${escapeHtml(tr('exportPgn.gradesAndAnnotations'))}</legend>
+            <label><input type="checkbox" name="includeGrades" ${this.includeGrades ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.includeGrades'))}</label>
             <div class="ep-class-presets">
-              <button type="button" class="link" data-export-action="keyClasses">Key &amp; errors</button>
-              <button type="button" class="link" data-export-action="allClasses">All classes</button>
+              <button type="button" class="link" data-export-action="keyClasses">${escapeHtml(tr('exportPgn.keyAndErrors'))}</button>
+              <button type="button" class="link" data-export-action="allClasses">${escapeHtml(tr('exportPgn.allClasses'))}</button>
             </div>
             <div class="ep-classes">
               ${MOVE_CLASSES.map((cls) => `<label><input type="checkbox" name="cls" value="${cls}" ${this.selectedClasses.has(cls) ? 'checked' : ''} ${!this.includeGrades ? 'disabled' : ''}> ${escapeHtml(classLabel(bundle.game ? { class_labels: {} } as never : { class_labels: {} } as never, cls))}</label>`).join('')}
             </div>
           </fieldset>
           <fieldset>
-            <legend>Comments &amp; variations</legend>
-            <label><input type="checkbox" name="includeEvals" ${this.includeEvals ? 'checked' : ''}> Engine evals ([%eval])</label>
-            <label><input type="checkbox" name="includeClocks" ${this.includeClocks ? 'checked' : ''}> Clocks ([%clk])</label>
-            <label><input type="checkbox" name="includeCoachNotes" ${this.includeCoachNotes ? 'checked' : ''}> Coach explanations</label>
-            <label><input type="checkbox" name="includePositionNotes" ${this.includePositionNotes ? 'checked' : ''}> Saved position notes</label>
-            <label><input type="checkbox" name="includeBranchNotes" ${this.includeBranchNotes ? 'checked' : ''}> Per-move variation notes</label>
-            <label><input type="checkbox" name="includeBestLines" ${this.includeBestLines ? 'checked' : ''}> Engine best lines on errors</label>
+            <legend>${escapeHtml(tr('exportPgn.commentsAndVariations'))}</legend>
+            <label><input type="checkbox" name="includeEvals" ${this.includeEvals ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.engineEvals'))}</label>
+            <label><input type="checkbox" name="includeClocks" ${this.includeClocks ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.clocks'))}</label>
+            <label><input type="checkbox" name="includeCoachNotes" ${this.includeCoachNotes ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.coachNotes'))}</label>
+            <label><input type="checkbox" name="includePositionNotes" ${this.includePositionNotes ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.savedPositionNotes'))}</label>
+            <label><input type="checkbox" name="includeBranchNotes" ${this.includeBranchNotes ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.perMoveNotes'))}</label>
+            <label><input type="checkbox" name="includeBestLines" ${this.includeBestLines ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.engineBestLines'))}</label>
           </fieldset>
           ${branches.length > 0 ? `<fieldset>
-            <legend>Saved variation branches (${branches.length})</legend>
-            ${branches.map(({ ply, branch }) => `<label><input type="checkbox" name="branch" value="${escapeHtml(branch.id)}" ${this.selectedBranches.has(branch.id) ? 'checked' : ''}> Ply ${ply} · ${escapeHtml(branch.name)}</label>`).join('')}
+            <legend>${escapeHtml(tr('exportPgn.savedBranches', { count: branches.length }))}</legend>
+            ${branches.map(({ ply, branch }) => `<label><input type="checkbox" name="branch" value="${escapeHtml(branch.id)}" ${this.selectedBranches.has(branch.id) ? 'checked' : ''}> ${escapeHtml(tr('exportPgn.plyBranch', { ply, name: branch.name }))}</label>`).join('')}
           </fieldset>` : ''}
         </div>
         <div class="ep-preview">
           <div class="ep-verify-row">${verifyHtml}</div>
-          <textarea readonly aria-label="Annotated PGN preview">${escapeHtml(exp?.pgn ?? 'Generating…')}</textarea>
+          <textarea readonly aria-label="${escapeHtml(tr('exportPgn.previewLabel'))}">${escapeHtml(exp?.pgn ?? tr('exportPgn.generating'))}</textarea>
           <p class="ep-status" role="status">${escapeHtml(this.status)}</p>
           <footer class="ep-actions">
-            <button class="chip-btn" data-primary data-export-action="copy">Copy PGN</button>
-            <button class="chip-btn" data-export-action="download">Download .pgn</button>
-            <button class="chip-btn" data-export-action="reimport">Verify in archive importer</button>
+            <button class="chip-btn" data-primary data-export-action="copy">${escapeHtml(tr('exportPgn.copyPgn'))}</button>
+            <button class="chip-btn" data-export-action="download">${escapeHtml(tr('exportPgn.downloadPgn'))}</button>
+            <button class="chip-btn" data-export-action="reimport">${escapeHtml(tr('exportPgn.verifyImporter'))}</button>
           </footer>
         </div>
       </div>`;
