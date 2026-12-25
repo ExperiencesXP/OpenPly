@@ -46,7 +46,7 @@ fn open_diagonal(c: &PositionChange<'_>) -> Option<Candidate> {
             "with the pawn gone from {0}, the bishop on {1} reaches {a}.",
         ],
         &[c.from, bishop],
-        &[&squares_word(after), &squares_word(before)],
+        vec![squares_word(after), squares_word(before)],
     )?;
     Some(Candidate::new("open diagonal", 38, spans).mark(bishop, c.from))
 }
@@ -82,7 +82,7 @@ fn luft(c: &PositionChange<'_>) -> Option<Candidate> {
             "a little air for the king on {0}. It can step up to {1} when it needs to.",
         ],
         &[king, exit],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("luft", 49, spans).mark(king, exit))
 }
@@ -110,7 +110,7 @@ fn pawn_storm(c: &PositionChange<'_>) -> Option<Candidate> {
             "the pawn goes to {0} to open lines against the king on {1}.",
         ],
         &[c.to, king, own],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("pawn storm", 50, spans).mark(c.to, king))
 }
@@ -147,7 +147,7 @@ fn denied_square(c: &PositionChange<'_>) -> Option<Candidate> {
             "{1} was open to the {a} on {2}. The pawn on {0} now guards it.",
         ],
         &[c.to, denied, piece],
-        &[name_at(b, piece)?],
+        vec![prose::piece(b.role_at(piece)?)],
     )?;
     Some(Candidate::new("denied square", 43, spans).mark(c.to, denied))
 }
@@ -176,7 +176,7 @@ fn space(c: &PositionChange<'_>) -> Option<Candidate> {
             "the pawn advances into the other half on {0}, where it covers {2} and {3}.",
         ],
         &[c.to, support, left, right],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("space", 45, spans).mark(support, c.to))
 }
@@ -197,7 +197,7 @@ fn pawn_support(c: &PositionChange<'_>) -> Option<Candidate> {
             "the pawns on {0} and {1} form a chain, with {0} holding {1}.",
         ],
         &[c.to, front],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("pawn support", 43, spans).mark(c.to, front))
 }
@@ -231,7 +231,7 @@ fn push_support(c: &PositionChange<'_>) -> Option<Candidate> {
             "the pawn on {0} guards {2}, where the pawn on {1} may want to go next.",
         ],
         &[c.to, from, to],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("push support", 34, spans).mark(from, to))
 }

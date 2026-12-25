@@ -7,11 +7,12 @@
 
 use openply_core::{BlunderCause, Color, Game, GameAnalysis, MoveClass, PlyAnalysis};
 
+use crate::CoachAbout;
 use crate::actor::Perspective;
 use crate::copy::{self, Slots, Varier};
 use crate::persona::{CoachDetail, CoachPersona};
+use crate::prose::{Prose, word};
 use crate::summary;
-use crate::{CoachAbout, Span};
 
 /// At or below this expected score a side is losing (the same line as `explain`'s "lost").
 const LOSING_EP: f64 = 0.25;
@@ -238,7 +239,7 @@ impl Story {
         ctx: &crate::ply::PlyCtx,
         has_time_clause: bool,
         varier: &mut Varier,
-    ) -> Vec<Span> {
+    ) -> Prose {
         let brief = ctx.voice.detail == CoachDetail::Brief;
         let Some(beat) = self.beats.get(index).and_then(|beats| {
             beats.iter().find(|b| match b.kind {
@@ -247,7 +248,7 @@ impl Story {
                 _ => !brief,
             })
         }) else {
-            return Vec::new();
+            return Prose::new();
         };
         let slots = beat.slots(&ctx.perspective);
         let (key, pool) = lines(ctx.voice.persona, beat.kind);
@@ -263,7 +264,7 @@ impl Story {
         perspective: &Perspective,
         limit: usize,
         hash: u64,
-    ) -> Vec<Vec<Span>> {
+    ) -> Vec<Prose> {
         use BeatKind::{Comeback, LowClock, Repeat, Streak};
         let order = match persona {
             CoachPersona::Classic => [Comeback, Repeat, Streak, LowClock],
@@ -345,15 +346,14 @@ pub(crate) fn error_phrase(cause: BlunderCause) -> Option<&'static str> {
     })
 }
 
-fn ordinal(n: u64) -> String {
-    match n {
+fn ordinal(n: u64) -> Prose {
+    word(match n {
         2 => "second",
         3 => "third",
         4 => "fourth",
         5 => "fifth",
         _ => "latest",
-    }
-    .to_string()
+    })
 }
 
 impl Beat {
@@ -369,9 +369,9 @@ impl Beat {
             count: if self.kind == BeatKind::Repeat {
                 ordinal(self.n)
             } else {
-                String::new()
+                Prose::new()
             },
-            phrase: self.phrase.to_string(),
+            phrase: word(self.phrase),
             opening: self.opening.clone(),
             mover: perspective.of_core(self.side).clone(),
             other: perspective.of_core(self.side.other()).clone(),

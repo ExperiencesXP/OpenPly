@@ -68,7 +68,7 @@ fn undefends(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {b} on {0} had the {a} as a defender. With the {a} away from {1}, {san} takes it.",
         ],
         &[target, c.from],
-        &[piece_name(c.moved.role), name_at(b, target)?],
+        vec![piece(c.moved.role), piece(b.role_at(target)?)],
         Some(san_of(c.after, &uci_of(take))?),
     )?;
     let mut idea = Candidate::new("undefends", 50, spans);
@@ -109,7 +109,7 @@ fn blockade_left(c: &PositionChange<'_>) -> Option<Candidate> {
             "with the {a} gone from {0}, nothing stands in front of the passed pawn on {1}.",
         ],
         &[c.from, pawn],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("blockade left", 49, spans).mark(pawn, c.from))
 }
@@ -136,7 +136,7 @@ fn pair_given(c: &PositionChange<'_>) -> Option<Candidate> {
             "trading the bishop for the {a} on {0} leaves the bishop on {1} without its partner.",
         ],
         &[c.to, other],
-        &[piece_name(taken)],
+        vec![piece(taken)],
     )?;
     Some(Candidate::new("pair given", 46, spans))
 }
@@ -189,7 +189,7 @@ fn king_squares(c: &PositionChange<'_>) -> Option<Candidate> {
                 "with the pawn gone from {0}, the squares {1} and {2} near the king on {3} are out of reach for every pawn.",
             ],
             &[c.from, first, second, king],
-            &[],
+            vec![],
         )
     } else {
         say(
@@ -202,7 +202,7 @@ fn king_squares(c: &PositionChange<'_>) -> Option<Candidate> {
                 "with the pawn gone from {0}, the square {1} near the king on {2} is out of reach for every pawn.",
             ],
             &[c.from, first, king],
-            &[],
+            vec![],
         )
     }?;
     Some(Candidate::new("king squares", 45, spans))
@@ -233,7 +233,7 @@ fn weak_square(c: &PositionChange<'_>) -> Option<Candidate> {
             "with the pawn on {2}, the square {1} is out of reach for every pawn on that side.",
         ],
         &[c.from, hole, c.to],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("weak square", 40, spans))
 }
@@ -257,10 +257,10 @@ fn blocked_bishop(c: &PositionChange<'_>) -> Option<Candidate> {
             "the bishop on {1} loses part of its diagonal to the {a} on {0}.",
         ],
         &[c.to, bishop],
-        &[
-            piece_name(c.moved.role),
-            &squares_word(before),
-            &squares_word(after),
+        vec![
+            piece(c.moved.role),
+            squares_word(before),
+            squares_word(after),
         ],
     )?;
     Some(Candidate::new("blocked bishop", 43, spans).mark(bishop, c.to))
@@ -298,7 +298,7 @@ fn moves_again(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} moves to {1}, and {b} minor pieces have yet to join the game.",
         ],
         &[c.from, c.to],
-        &[piece_name(c.moved.role), waiting],
+        vec![piece(c.moved.role), word(waiting)],
     )?;
     Some(Candidate::new("moves again", 38, spans))
 }
@@ -322,7 +322,7 @@ fn rim(c: &PositionChange<'_>) -> Option<Candidate> {
                 "on {0} the knight is far from the centre. It covered {1} and {2} before.",
             ],
             &[c.to, first, second, c.from],
-            &[],
+            vec![],
         )
     } else {
         say(
@@ -335,7 +335,7 @@ fn rim(c: &PositionChange<'_>) -> Option<Candidate> {
                 "on {0} the knight is far from the centre. It covered {1} before.",
             ],
             &[c.to, first, c.from],
-            &[],
+            vec![],
         )
     }?;
     Some(Candidate::new("knight on the rim", 37, spans))
@@ -359,7 +359,7 @@ fn rooks_cut(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} goes to {0} and cuts the link between the rooks on {1} and {2}.",
         ],
         &[c.to, first, last],
-        &[name_at(b, c.to)?],
+        vec![piece(b.role_at(c.to)?)],
     )?;
     Some(Candidate::new("rooks cut", 39, spans))
 }
@@ -392,7 +392,7 @@ fn cover_given_up(c: &PositionChange<'_>) -> Option<Candidate> {
             "on {0} the {a} covered {1} and {2}. From {3} it does not.",
         ],
         &[c.from, first, second, c.to],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("cover given up", 34, spans))
 }
@@ -435,7 +435,7 @@ pub(super) fn allowed(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate>
                 "after {san} the {a} on {0} is under attack.",
             ],
             &[target],
-            &[name_at(then.board(), target)?],
+            vec![piece(then.board().role_at(target)?)],
             Some((san, uci)),
         )?;
         return Some(mark(Candidate::new("allows tempo", 47, spans)));
@@ -451,7 +451,7 @@ pub(super) fn allowed(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate>
                 "after {san} the {a} on {0} cannot leave its line, because of the king behind it.",
             ],
             &[held],
-            &[name_at(then.board(), held)?],
+            vec![piece(then.board().role_at(held)?)],
             Some((san, uci)),
         )?;
         return Some(mark(Candidate::new("allows pin", 47, spans)));
@@ -485,7 +485,7 @@ pub(super) fn allowed(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate>
             "leaving {1} gives up control of {0}, which allows {san}.",
         ],
         &[to, c.from],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
         Some((san, uci)),
     )?;
     Some(mark(Candidate::new("square freed", 46, spans)))

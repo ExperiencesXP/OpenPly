@@ -8,9 +8,8 @@
 use shakmaty::{Chess, Position, Role, Square};
 
 use super::Motif;
-use crate::Span;
-use crate::copy;
-use crate::helpers::piece_name;
+use crate::copy::{self, Slots};
+use crate::prose::{self, Prose};
 
 const FORK: &[&str] = &[
     "{p0} forks {p1} and {p2}.",
@@ -152,7 +151,7 @@ const ZUGZWANG: &[&str] = &[
 ];
 
 /// The sentence for `motif` in the position after the move.
-pub(crate) fn sentence(after: &Chess, motif: &Motif, turn: u64) -> Option<Vec<Span>> {
+pub(crate) fn sentence(after: &Chess, motif: &Motif, turn: u64) -> Option<Prose> {
     let mut at = Vec::with_capacity(motif.squares.len());
     for square in &motif.squares {
         at.push(square.parse::<Square>().ok()?);
@@ -195,38 +194,20 @@ pub(crate) fn sentence(after: &Chess, motif: &Motif, turn: u64) -> Option<Vec<Sp
     fill(copy::wording(turn, motif.id, pool)?, after, &at)
 }
 
-fn fill(template: &str, after: &Chess, at: &[Square]) -> Option<Vec<Span>> {
-    let mut spans = Vec::new();
-    let text = |text: String| Span::Text { text };
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        copy::push(&mut spans, text(rest[..open].to_string()));
-        let token = rest.get(open + 1..open + 3)?;
-        let square = *at.get(token[1..].parse::<usize>().ok()?)?;
-        if token.starts_with('p') {
-            let article = if capital_next(rest, open, &spans) {
-                "The"
-            } else {
-                "the"
-            };
-            let name = piece_name(after.board().role_at(square)?);
-            copy::push(&mut spans, text(format!("{article} {name} on ")));
-        }
-        copy::push(
-            &mut spans,
-            Span::Square {
-                text: square.to_string(),
-                square: square.to_string(),
-            },
-        );
-        rest = &rest[open + 4..];
-    }
-    copy::push(&mut spans, text(rest.to_string()));
-    spans.retain(|span| !matches!(span, Span::Text { text } if text.is_empty()));
-    Some(spans)
-}
+/// The names of the pieces and squares of a motif, by position.
+const PIECES: [&str; 5] = ["p0", "p1", "p2", "p3", "p4"];
+const SQUARES: [&str; 5] = ["s0", "s1", "s2", "s3", "s4"];
 
-/// Whether a piece name at `open` starts a second sentence.
-fn capital_next(rest: &str, open: usize, spans: &[Span]) -> bool {
-    !spans.is_empty() && rest[..open].ends_with(". ")
+fn fill(template: &'static str, after: &Chess, at: &[Square]) -> Option<Prose> {
+    let mut parts = Vec::new();
+    for ((sq, piece), square) in at.iter().zip(PIECES).zip(SQUARES) {
+        if let Some(role) = after.board().role_at(*sq) {
+            parts.push((piece, prose::the(role, *sq)));
+        }
+        parts.push((square, prose::square(*sq).into()));
+    }
+    prose::tokens(template)?
+        .iter()
+        .all(|token| parts.iter().any(|(name, _)| name == token))
+        .then(|| copy::compose(template, &Slots::default(), parts))
 }

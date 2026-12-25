@@ -66,7 +66,7 @@ fn connected_rooks(c: &PositionChange<'_>) -> Option<Candidate> {
                 "castling links the rooks on {0} and {1} along the back rank.",
             ],
             &[a, b, c.to],
-            &[],
+            vec![],
         )
     } else {
         say(
@@ -79,7 +79,7 @@ fn connected_rooks(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the {a} move links the rooks on {0} and {1}.",
             ],
             &[a, b, c.to],
-            &[piece_name(c.moved.role)],
+            vec![piece(c.moved.role)],
         )
     }?;
     Some(Candidate::new("connected rooks", 39, spans).mark(a, b))
@@ -126,7 +126,7 @@ fn castling_path(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} was the last piece between the king on {1} and the rook on {2}.",
         ],
         &[c.from, king, rook],
-        &[piece_name(c.moved.role), wing],
+        vec![piece(c.moved.role), word(wing)],
     )?;
     Some(Candidate::new("castling path", 42, spans).mark(king, rook))
 }
@@ -171,7 +171,7 @@ fn unpin(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} on {0} can move again, because the {b} on {1} no longer pins it to the king.",
         ],
         &[held, by],
-        &[name_at(b, held)?, name_at(b, by)?],
+        vec![piece(b.role_at(held)?), piece(b.role_at(by)?)],
     )?;
     Some(Candidate::new("unpin", 57, spans).mark(by, held))
 }
@@ -210,7 +210,7 @@ fn trade_offer(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} on {0} and the {b} on {1} can now take each other, an even trade.",
         ],
         &[c.to, other],
-        &[piece_name(c.moved.role), name_at(b, other)?],
+        vec![piece(c.moved.role), piece(b.role_at(other)?)],
     )?;
     Some(Candidate::new("trade offer", 45, spans).mark(c.to, other))
 }
@@ -253,10 +253,10 @@ fn protects(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} comes to the defence of the {b} on {0}, the target of the {c} on {1}.",
         ],
         &[target, by, c.to],
-        &[
-            piece_name(c.moved.role),
-            name_at(b, target)?,
-            name_at(b, by)?,
+        vec![
+            piece(c.moved.role),
+            piece(b.role_at(target)?),
+            piece(b.role_at(by)?),
         ],
     )?;
     Some(
@@ -297,7 +297,7 @@ fn first_defender(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {b} on {0} was undefended, and the {a} on {1} now covers it.",
         ],
         &[target, c.to],
-        &[piece_name(c.moved.role), name_at(b, target)?],
+        vec![piece(c.moved.role), piece(b.role_at(target)?)],
     )?;
     Some(Candidate::new("first defender", 41, spans).mark(c.to, target))
 }
@@ -329,22 +329,23 @@ fn reinforces(c: &PositionChange<'_>) -> Option<Candidate> {
             "from {1} the {a} gives the {b} on {0} extra support: attacked {c}, defended {d}.",
         ],
         &[target, c.to],
-        &[
-            piece_name(c.moved.role),
-            name_at(b, target)?,
-            &times(count(b, target, !us)),
-            &times(count(b, target, us)),
+        vec![
+            piece(c.moved.role),
+            piece(b.role_at(target)?),
+            times(count(b, target, !us)),
+            times(count(b, target, us)),
         ],
     )?;
     Some(Candidate::new("reinforces", 42, spans).mark(c.to, target))
 }
 
-fn times(n: usize) -> String {
-    match n {
-        1 => "once".to_string(),
-        2 => "twice".to_string(),
-        n => format!("{n} times"),
-    }
+fn times(n: usize) -> Prose {
+    let template = match n {
+        1 => "once",
+        2 => "twice",
+        _ => "{n} times",
+    };
+    prose::say(template, &Slots::default(), vec![("n", number(n))])
 }
 
 /// A pawn the moved piece could win next, and that was not to be won before.
@@ -369,7 +370,6 @@ fn pawn_target(c: &PositionChange<'_>) -> Option<Candidate> {
     };
     let defenders = b.attacks_to(target, !us, b.occupied()).count();
     let squares = [target, c.to];
-    let piece = piece_name(c.moved.role);
     let spans = if defenders == 0 {
         say(
             c,
@@ -381,7 +381,7 @@ fn pawn_target(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the {a} takes aim at the pawn on {0}. Nothing protects it.",
             ],
             &squares,
-            &[piece],
+            vec![piece(c.moved.role)],
         )
     } else {
         let attackers = b.attacks_to(target, us, b.occupied()).count();
@@ -398,7 +398,7 @@ fn pawn_target(c: &PositionChange<'_>) -> Option<Candidate> {
                 "the pawn on {0} is defended {c}. The {a} on {1} means it is now attacked {b}.",
             ],
             &squares,
-            &[piece, &times(attackers), &times(defenders)],
+            vec![piece(c.moved.role), times(attackers), times(defenders)],
         )
     }?;
     Some(Candidate::new("pawn target", rank, spans).mark(c.to, target))
@@ -427,7 +427,7 @@ fn blockade(c: &PositionChange<'_>) -> Option<Candidate> {
             "on {0} the {a} stops the passed pawn on {1} from going any further.",
         ],
         &[c.to, pawn],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("blockade", 55, spans).mark(pawn, c.to))
 }
@@ -477,7 +477,11 @@ fn battery(c: &PositionChange<'_>) -> Option<Candidate> {
             "with the {a} on {0} backing up the {b} on {1}, there is a battery pointed at the {c} on {2}.",
         ],
         &[rear, front, target],
-        &[name_at(b, rear)?, name_at(b, front)?, name_at(b, target)?],
+        vec![
+            piece(b.role_at(rear)?),
+            piece(b.role_at(front)?),
+            piece(b.role_at(target)?),
+        ],
     )?;
     Some(
         Candidate::new("battery", if score > 0 { 52 } else { 44 }, spans)
@@ -514,7 +518,7 @@ fn rook_lift(c: &PositionChange<'_>) -> Option<Candidate> {
             "on {0} the rook is ready to slide over to {1} and join play against the king on {2}.",
         ],
         &[c.to, goal, king],
-        &[],
+        vec![],
     )?;
     Some(Candidate::new("rook lift", 52, spans).mark(c.to, goal))
 }
@@ -553,7 +557,7 @@ fn king_pressure(c: &PositionChange<'_>) -> Option<Candidate> {
             "on {0} the {a} looks towards the king on {2} and has {b}{1} in its reach.",
         ],
         &[c.to, target, king],
-        &[piece_name(c.moved.role), what],
+        vec![piece(c.moved.role), word(what)],
     )?;
     Some(Candidate::new("king pressure", 46, spans).mark(c.to, target))
 }
@@ -610,7 +614,7 @@ fn centralised(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} is centralised on {0}, where it also controls {1} and {2}.",
         ],
         &[c.to, first, second],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(
         Candidate::new("centralised", 43, spans)
@@ -656,7 +660,7 @@ fn knight_route(c: &PositionChange<'_>) -> Option<Candidate> {
                 "{1} and {2} are now one jump away for the knight on {0}.",
             ],
             &[c.to, goal, other],
-            &[],
+            vec![],
         )
     } else {
         say(
@@ -669,7 +673,7 @@ fn knight_route(c: &PositionChange<'_>) -> Option<Candidate> {
                 "{0} is a stepping stone for the knight. {1} is its next possible stop.",
             ],
             &[c.to, goal],
-            &[],
+            vec![],
         )
     }?;
     Some(Candidate::new("knight route", 37, spans).mark(c.to, goal))
@@ -693,7 +697,7 @@ fn new_squares(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} leaves {3} for {0} and adds {1} and {2} to the squares it covers.",
         ],
         &[c.to, first, second, c.from],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     // A developing move is introduced as one.
     let rank = if development_idea(c).is_some() {
@@ -737,7 +741,7 @@ fn way_cleared(c: &PositionChange<'_>) -> Option<Candidate> {
             "the {a} no longer stands in front of the pawn on {1}.",
         ],
         &[c.from, pawn],
-        &[piece_name(c.moved.role)],
+        vec![piece(c.moved.role)],
     )?;
     Some(Candidate::new("way cleared", 32, spans).mark(pawn, c.from))
 }

@@ -21,9 +21,9 @@
 
 use std::collections::HashMap;
 
-use crate::Span;
 use crate::actor::Actor;
 use crate::persona::CoachPersona;
+use crate::prose::{self, Node, Part, Prose};
 
 /// Values a template can name. Slots the coach could not derive stay empty and hide their
 /// templates.
@@ -48,13 +48,13 @@ pub(crate) struct Slots {
     /// The opening name from `Game::opening`.
     pub opening: String,
     /// An ordinal such as "second".
-    pub count: String,
+    pub count: Prose,
     /// A past-tense clause about one kind of error, e.g. "left a piece hanging".
-    pub phrase: String,
+    pub phrase: Prose,
     /// Summary only: who was better for most of the game.
-    pub leader: String,
+    pub leader: Prose,
     /// Summary only: how the game ended.
-    pub ending: String,
+    pub ending: Prose,
     /// The player who played this move.
     pub mover: Actor,
     /// The other player.
@@ -91,212 +91,9 @@ impl Slots {
     }
 }
 
-/// Renders `template` into spans, or `None` when a slot it needs has no value.
-pub(crate) fn render(template: &str, slots: &Slots) -> Option<Vec<Span>> {
-    let mut spans: Vec<Span> = Vec::new();
-    let mut literal = String::new();
-    let mut chars = template.chars();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '{' => {
-                let mut token = String::new();
-                loop {
-                    match chars.next() {
-                        Some('}') => break,
-                        Some(c) => token.push(c),
-                        None => return None,
-                    }
-                }
-                if !slots.has(&token) {
-                    return None;
-                }
-                flush(&mut spans, &mut literal);
-                if let Some((second, third)) = token
-                    .strip_prefix("m:")
-                    .and_then(|pair| pair.split_once('|'))
-                {
-                    push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.verb(second, third).to_string(),
-                        },
-                    );
-                    continue;
-                }
-                if let Some((second, third)) = token
-                    .strip_prefix("o:")
-                    .and_then(|pair| pair.split_once('|'))
-                {
-                    push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.other.verb(second, third).to_string(),
-                        },
-                    );
-                    continue;
-                }
-                match token.as_str() {
-                    "piece" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.piece.to_string(),
-                        },
-                    ),
-                    "sq" => push(
-                        &mut spans,
-                        Span::Square {
-                            text: slots.sq.clone(),
-                            square: slots.sq.clone(),
-                        },
-                    ),
-                    "sq2" => push(
-                        &mut spans,
-                        Span::Square {
-                            text: slots.sq2.clone(),
-                            square: slots.sq2.clone(),
-                        },
-                    ),
-                    "san" => {
-                        let (san, uci) = slots.san.clone()?;
-                        push(&mut spans, Span::Move { san, uci });
-                    }
-                    "san2" => {
-                        let (san, uci) = slots.san2.clone()?;
-                        push(&mut spans, Span::Move { san, uci });
-                    }
-                    "eval" => push(
-                        &mut spans,
-                        Span::Eval {
-                            text: slots.eval.clone(),
-                        },
-                    ),
-                    "n" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.n.to_string(),
-                        },
-                    ),
-                    "n2" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.n2.to_string(),
-                        },
-                    ),
-                    "pv" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.pv.clone(),
-                        },
-                    ),
-                    "opening" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.opening.clone(),
-                        },
-                    ),
-                    "leader" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.leader.clone(),
-                        },
-                    ),
-                    "count" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.count.clone(),
-                        },
-                    ),
-                    "phrase" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.phrase.clone(),
-                        },
-                    ),
-                    "ending" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.ending.clone(),
-                        },
-                    ),
-                    "m" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.lower.clone(),
-                        },
-                    ),
-                    "M" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.cap.clone(),
-                        },
-                    ),
-                    "mp" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.poss_lower.clone(),
-                        },
-                    ),
-                    "Mp" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.poss_cap.clone(),
-                        },
-                    ),
-                    "m_yours" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.mover.pred_poss.clone(),
-                        },
-                    ),
-                    "o" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.other.lower.clone(),
-                        },
-                    ),
-                    "O" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.other.cap.clone(),
-                        },
-                    ),
-                    "op" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.other.poss_lower.clone(),
-                        },
-                    ),
-                    "Op" => push(
-                        &mut spans,
-                        Span::Text {
-                            text: slots.other.poss_cap.clone(),
-                        },
-                    ),
-                    _ => return None,
-                }
-            }
-            '}' => return None,
-            _ => literal.push(ch),
-        }
-    }
-    flush(&mut spans, &mut literal);
-    Some(spans)
-}
-
-fn flush(spans: &mut Vec<Span>, literal: &mut String) {
-    if !literal.is_empty() {
-        let text = std::mem::take(literal);
-        push(spans, Span::Text { text });
-    }
-}
-
-/// Appends, merging adjacent text spans so the UI never has to join fragments itself.
-pub(crate) fn push(spans: &mut Vec<Span>, span: Span) {
-    if let (Some(Span::Text { text: last }), Span::Text { text }) = (spans.last_mut(), &span) {
-        last.push_str(text);
-        return;
-    }
-    spans.push(span);
+/// The sentence `template` makes with `slots`, or `None` when a slot it needs has no value.
+pub(crate) fn render(template: &'static str, slots: &Slots) -> Option<Prose> {
+    prose::fits(template, slots).then(|| prose::say(template, slots, Vec::new()))
 }
 
 /// Picks a usable template from `pool` and renders it. `None` when no template can be filled.
@@ -306,11 +103,11 @@ pub(crate) fn say(
     pool: &[&'static str],
     slots: &Slots,
     hash: u64,
-) -> Option<Vec<Span>> {
+) -> Option<Prose> {
     let usable: Vec<&'static str> = pool
         .iter()
         .copied()
-        .filter(|t| render(t, slots).is_some())
+        .filter(|t| prose::fits(t, slots))
         .collect();
     varier
         .pick(key, &usable, hash)
@@ -324,7 +121,7 @@ pub(crate) fn say_once(
     pool: &[&'static str],
     slots: &Slots,
     hash: u64,
-) -> Option<Vec<Span>> {
+) -> Option<Prose> {
     let fresh: Vec<&'static str> = pool
         .iter()
         .copied()
@@ -341,7 +138,7 @@ pub(crate) fn say_own(
     shared: &[&'static str],
     slots: &Slots,
     hash: u64,
-) -> Option<Vec<Span>> {
+) -> Option<Prose> {
     let Some(own) = own else {
         return say(varier, key, shared, slots, hash);
     };
@@ -357,32 +154,23 @@ pub(crate) fn is_set_phrase(template: &str) -> bool {
         .any(|slot| template.contains(slot))
 }
 
-/// Appends a sentence to `spans` with a space before it, starting with a capital letter.
-pub(crate) fn push_sentence(spans: &mut Vec<Span>, mut sentence: Vec<Span>) {
+/// Appends a sentence to `prose` with a space before it, starting with a capital letter.
+pub(crate) fn push_sentence(prose: &mut Prose, mut sentence: Prose) {
     if sentence.is_empty() {
         return;
     }
     capitalise(&mut sentence);
-    if !spans.is_empty() {
-        push(
-            spans,
-            Span::Text {
-                text: " ".to_string(),
-            },
-        );
+    if !prose.is_empty() {
+        prose.push(prose::text(" "));
     }
-    for span in sentence {
-        push(spans, span);
-    }
+    prose.push(Node::Joined(sentence));
 }
 
 /// Capitalises the first letter when the sentence starts with text. A move or a square stays as
 /// it is written on the board.
-pub(crate) fn capitalise(spans: &mut [Span]) {
-    if let Some(Span::Text { text }) = spans.first_mut()
-        && let Some(initial) = text.get_mut(..1)
-    {
-        initial.make_ascii_uppercase();
+pub(crate) fn capitalise(sentence: &mut Prose) {
+    if !sentence.is_empty() {
+        sentence.insert(0, Node::Capital);
     }
 }
 
@@ -404,12 +192,12 @@ impl Varier {
         self.used.get(template).is_none_or(|used| *used < limit)
     }
 
-    pub(crate) fn pick<'a>(
+    pub(crate) fn pick(
         &mut self,
         key: &'static str,
-        pool: &'a [&'static str],
+        pool: &[&'static str],
         hash: u64,
-    ) -> Option<&'a str> {
+    ) -> Option<&'static str> {
         if pool.is_empty() {
             return None;
         }
@@ -471,57 +259,30 @@ pub(crate) fn pick_wording<T>(turn: u64, key: &str, mut options: Vec<T>) -> Opti
     Some(options.swap_remove(index))
 }
 
-/// One named part of a fact: `("t", spans)` fills `{t}`.
-pub(crate) type Part<'a> = (&'a str, Vec<Span>);
-
-/// Puts a sentence about the board together: every `{name}` is one of `parts`, or else a token
-/// [`render`] knows, so `{m}` and `{o:have|has}` work here too. A part wins over a slot of the same
+/// One wording of a fact, chosen by [`wording`]: every `{name}` is one of `parts`, or else one of
+/// the [`Slots`], so `{m}` and `{o:have|has}` work here too. A part wins over a slot of the same
 /// name.
-pub(crate) fn compose(template: &str, slots: &Slots, parts: &[Part<'_>]) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let mut rest = template;
-    while let Some((before, tail)) = rest.split_once('{') {
-        if !before.is_empty() {
-            push(
-                &mut spans,
-                Span::Text {
-                    text: before.to_string(),
-                },
-            );
-        }
-        let (token, after) = tail.split_once('}').unwrap_or((tail, ""));
-        let filled = match parts.iter().find(|(name, _)| *name == token) {
-            Some((_, part)) => Some(part.clone()),
-            None => render(&format!("{{{token}}}"), slots),
-        };
-        debug_assert!(filled.is_some(), "no {token} for: {template}");
-        for span in filled.unwrap_or_default() {
-            push(&mut spans, span);
-        }
-        rest = after;
-    }
-    if !rest.is_empty() {
-        push(
-            &mut spans,
-            Span::Text {
-                text: rest.to_string(),
-            },
-        );
-    }
-    spans
-}
-
-/// One wording of a fact, chosen by [`wording`] and put together by [`compose`].
 pub(crate) fn fact(
     turn: u64,
     key: &str,
-    pool: &[&str],
+    pool: &[&'static str],
     slots: &Slots,
-    parts: &[Part<'_>],
-) -> Vec<Span> {
+    parts: Vec<Part>,
+) -> Prose {
     wording(turn, key, pool)
         .map(|template| compose(template, slots, parts))
         .unwrap_or_default()
+}
+
+/// The sentence `template` makes with `parts` and `slots`.
+pub(crate) fn compose(template: &'static str, slots: &Slots, parts: Vec<Part>) -> Prose {
+    debug_assert!(
+        prose::tokens(template).is_some_and(|tokens| tokens
+            .iter()
+            .all(|token| parts.iter().any(|(name, _)| name == token) || slots.has(token))),
+        "a value is missing for: {template}"
+    );
+    prose::say(template, slots, parts)
 }
 
 /// The position of a ply in the rotation [`wording`] walks through: each game starts elsewhere.
@@ -1495,18 +1256,20 @@ pub(crate) mod tests {
 
     #[test]
     fn rendering_merges_neighbouring_text_and_names_squares() {
-        let spans = render("the {piece} on {sq} is loose", &slots()).unwrap();
+        let spans = render("the {piece} on {sq} is loose", &slots())
+            .unwrap()
+            .english();
         assert_eq!(
             spans,
             vec![
-                Span::Text {
+                crate::Span::Text {
                     text: "the knight on ".to_string()
                 },
-                Span::Square {
+                crate::Span::Square {
                     text: "f6".to_string(),
                     square: "f6".to_string()
                 },
-                Span::Text {
+                crate::Span::Text {
                     text: " is loose".to_string()
                 },
             ]
@@ -1619,10 +1382,10 @@ pub(crate) mod tests {
                 n2: 9,
                 pv: "Qxf7+ Kh8".to_string(),
                 opening: "Sicilian Defense".to_string(),
-                count: "second".to_string(),
-                phrase: "allowed a fork".to_string(),
-                leader: "White was better for most of the game".to_string(),
-                ending: "Black won".to_string(),
+                count: crate::prose::word("second"),
+                phrase: crate::prose::word("allowed a fork"),
+                leader: crate::prose::word("White was better for most of the game"),
+                ending: crate::prose::word("Black won"),
                 mover,
                 other,
             };

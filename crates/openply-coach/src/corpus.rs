@@ -389,5 +389,6 @@ pub(crate) fn voices(case: usize) -> impl Iterator<Item = CoachVoice> {
                 CoachDetail::Detailed,
             ][(case / 3 + index) % 4],
             persona,
+            ..CoachVoice::default()
         })
 }

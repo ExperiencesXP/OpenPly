@@ -48,6 +48,7 @@ fn voices() -> Vec<CoachVoice> {
                 addressing: CoachAddressing::You,
                 persona,
                 detail,
+                ..CoachVoice::default()
             });
         }
     }

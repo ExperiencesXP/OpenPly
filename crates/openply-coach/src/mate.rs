@@ -15,9 +15,10 @@
 use shakmaty::attacks::{aligned, between, king_attacks};
 use shakmaty::{Bitboard, Board, Chess, Color, EnPassantMode, Move, Position, Rank, Role, Square};
 
-use crate::Span;
-use crate::helpers::{piece_name, value};
+use crate::copy::Slots;
+use crate::helpers::value;
 pub(crate) use crate::mate_patterns::{LastMove, Pattern, Recent};
+use crate::prose::{self, Part, Prose, square, word};
 
 /// How the mating move itself delivered the mate, when that is worth a sentence of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -245,69 +246,54 @@ pub(crate) fn anatomy(pos: &Chess) -> Option<Anatomy> {
 
 /// The explanation of a final position alone, starting with a capital letter.
 #[cfg(test)]
-pub(crate) fn explain(pos: &Chess) -> Option<Vec<Span>> {
-    anatomy(pos).map(|a| render(&a))
+pub(crate) fn explain(pos: &Chess) -> Option<Vec<crate::Span>> {
+    anatomy(pos).map(|a| join(render(&a)).english())
 }
 
 /// The whole explanation: the named pattern, how the move delivered it, then the anatomy.
-pub(crate) fn render_mate(m: &Mate) -> Vec<Span> {
-    let mut spans = Vec::new();
+pub(crate) fn render_mate(m: &Mate) -> Prose {
+    let mut sentences = Vec::new();
     if let Some(pattern) = m.pattern {
-        text(
-            &mut spans,
-            &format!("This is {}: {}. ", pattern.name(), pattern.gloss()),
-        );
+        sentences.push(say(
+            "This is {name}: {gloss}.",
+            vec![
+                ("name", word(pattern.name())),
+                ("gloss", word(pattern.gloss())),
+            ],
+        ));
     }
     for mechanism in &m.mechanisms {
-        match *mechanism {
-            Mechanism::Castling { rook } => {
-                text(
-                    &mut spans,
-                    "It is delivered by castling: the rook lands on ",
-                );
-                square(&mut spans, rook);
-                text(&mut spans, " with check. ");
-            }
-            Mechanism::EnPassant { to } => {
-                text(&mut spans, "It comes from an en passant capture on ");
-                square(&mut spans, to);
-                text(&mut spans, ". ");
-            }
-            Mechanism::Underpromotion { role, mates } => {
-                let name = piece_name(role);
-                text(
-                    &mut spans,
-                    &if mates {
-                        format!(
-                            "The pawn promotes to a {name}, not a queen, and the {name} is what \
-                             mates. "
-                        )
-                    } else {
-                        format!("The pawn promotes to a {name}. ")
-                    },
-                );
-            }
-            Mechanism::Discovered { moved, checker } => {
-                text(
-                    &mut spans,
-                    &format!(
-                        "It is a discovered mate: the {} leaves ",
-                        piece_name(moved.0)
-                    ),
-                );
-                square(&mut spans, moved.1);
-                text(&mut spans, " and uncovers ");
-                piece(&mut spans, checker);
-                text(&mut spans, ". ");
-            }
+        sentences.push(match *mechanism {
+            Mechanism::Castling { rook } => say(
+                "It is delivered by castling: the rook lands on {sq} with check.",
+                vec![("sq", square(rook).into())],
+            ),
+            Mechanism::EnPassant { to } => say(
+                "It comes from an en passant capture on {sq}.",
+                vec![("sq", square(to).into())],
+            ),
+            Mechanism::Underpromotion { role, mates } => say(
+                if mates {
+                    "The pawn promotes to a {p}, not a queen, and the {p} is what mates."
+                } else {
+                    "The pawn promotes to a {p}."
+                },
+                vec![("p", prose::piece(role))],
+            ),
+            Mechanism::Discovered { moved, checker } => say(
+                "It is a discovered mate: the {p} leaves {sq} and uncovers {c}.",
+                vec![
+                    ("p", prose::piece(moved.0)),
+                    ("sq", square(moved.1).into()),
+                    ("c", piece(checker)),
+                ],
+            ),
             // The anatomy opens with the double check itself.
-            Mechanism::DoubleCheck => {}
-        }
+            Mechanism::DoubleCheck => continue,
+        });
     }
-    for span in render(&m.anatomy) {
-        crate::copy::push(&mut spans, span);
-    }
-    merge_text(spans)
+    sentences.extend(render(&m.anatomy));
+    join(sentences)
 }
 
 /// The pieces a board arrow should point from: the guard of the checker, and each piece that
@@ -441,75 +427,34 @@ fn cover(
 // Wording
 // ---------------------------------------------------------------------------------------------
 
-fn text(spans: &mut Vec<Span>, value: &str) {
-    if let Some(Span::Text { text }) = spans.last_mut() {
-        text.push_str(value);
-    } else {
-        spans.push(Span::Text {
-            text: value.to_string(),
-        });
-    }
-}
-
-fn square(spans: &mut Vec<Span>, sq: Square) {
-    spans.push(Span::Square {
-        text: sq.to_string(),
-        square: sq.to_string(),
-    });
+fn say(template: &'static str, parts: Vec<Part>) -> Prose {
+    prose::say(template, &Slots::default(), parts)
 }
 
 /// "the bishop on c7"
-fn piece(spans: &mut Vec<Span>, (role, sq): Placed) {
-    text(spans, &format!("the {} on ", piece_name(role)));
-    square(spans, sq);
+fn piece((role, sq): Placed) -> Prose {
+    prose::the(role, sq)
 }
 
-/// "a", "a and b", "a, b and c" with a writer for each item.
-fn list<T: Copy>(spans: &mut Vec<Span>, items: &[T], mut write: impl FnMut(&mut Vec<Span>, T)) {
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            text(
-                spans,
-                if index + 1 == items.len() {
-                    " and "
-                } else {
-                    ", "
-                },
-            );
-        }
-        write(spans, *item);
+fn squares(list: impl IntoIterator<Item = Square>) -> Prose {
+    prose::list(
+        list.into_iter().map(|sq| square(sq).into()).collect(),
+        false,
+    )
+}
+
+/// The sentences with a space between them.
+fn join(sentences: Vec<Prose>) -> Prose {
+    let mut all = Prose::new();
+    for sentence in sentences {
+        crate::copy::push_sentence(&mut all, sentence);
     }
-}
-
-fn plural(role: Role) -> &'static str {
-    match role {
-        Role::Pawn => "pawns",
-        Role::Knight => "knights",
-        Role::Bishop => "bishops",
-        Role::Rook => "rooks",
-        Role::Queen => "queens",
-        Role::King => "kings",
-    }
-}
-
-fn capitalise(spans: &mut [Span], index: usize) {
-    if let Some(Span::Text { text }) = spans.get_mut(index)
-        && let Some(first) = text.get(..1)
-    {
-        let upper = first.to_uppercase();
-        text.replace_range(..1, &upper);
-    }
-}
-
-/// "the rook on e8"
-fn checker_phrase(spans: &mut Vec<Span>, checker: Placed) {
-    text(spans, &format!("the {} on ", piece_name(checker.0)));
-    square(spans, checker.1);
+    all
 }
 
 /// One sentence per pinned defender: "The knight on f6 could take the rook on e8 or block the
 /// check, but the bishop on d4 pins it to the king."
-fn pinned_sentences(spans: &mut Vec<Span>, a: &Anatomy, checker: Placed) {
+fn pinned_sentences(sentences: &mut Vec<Prose>, a: &Anatomy, checker: Placed) {
     let mut defenders: Vec<(Pinned, bool, bool)> = Vec::new();
     for p in &a.pinned_capturers {
         defenders.push((p.clone(), true, false));
@@ -521,207 +466,148 @@ fn pinned_sentences(spans: &mut Vec<Span>, a: &Anatomy, checker: Placed) {
         }
     }
     for (pinned, takes, blocks) in defenders {
-        text(spans, " ");
-        let start = spans.len();
-        // A fresh Text span so the capital letter lands on "The", not on the preceding space.
-        spans.push(Span::Text {
-            text: String::new(),
-        });
-        piece(spans, pinned.piece);
-        capitalise(spans, start);
-        text(spans, " could ");
-        if takes {
-            text(spans, "take ");
-            if a.guard.is_some() {
-                text(spans, "it");
-            } else {
-                checker_phrase(spans, checker);
+        // With a guard the sentence before has named the checking piece.
+        let template = match (takes, blocks, a.guard.is_some()) {
+            (true, true, true) => {
+                "{d} could take it or block the check, but {p} pins it to the king."
             }
-            if blocks {
-                text(spans, " or block the check");
+            (true, false, true) => "{d} could take it, but {p} pins it to the king.",
+            (true, true, false) => {
+                "{d} could take {c} or block the check, but {p} pins it to the king."
             }
-        } else {
-            text(spans, "block the check");
-        }
-        text(spans, ", but ");
-        piece(spans, pinned.pinner);
-        text(spans, " pins it to the king.");
+            (true, false, false) => "{d} could take {c}, but {p} pins it to the king.",
+            (false, ..) => "{d} could block the check, but {p} pins it to the king.",
+        };
+        sentences.push(say(
+            template,
+            vec![
+                ("d", piece(pinned.piece)),
+                ("p", piece(pinned.pinner)),
+                ("c", piece(checker)),
+            ],
+        ));
     }
 }
 
 /// [`Anatomy`] in words: one sentence on taking or blocking the checker, one on the flight squares.
-pub(crate) fn render(a: &Anatomy) -> Vec<Span> {
-    let mut spans: Vec<Span> = Vec::new();
+pub(crate) fn render(a: &Anatomy) -> Vec<Prose> {
+    let mut sentences = Vec::new();
     match a.checkers.as_slice() {
         [first, second] => {
-            text(&mut spans, "It is a double-check mate from ");
-            piece(&mut spans, *first);
-            text(&mut spans, " and ");
-            piece(&mut spans, *second);
-            text(&mut spans, ", so the king has to move.");
+            sentences.push(say(
+                "It is a double-check mate from {a} and {b}, so the king has to move.",
+                vec![("a", piece(*first)), ("b", piece(*second))],
+            ));
             for (checker, guard) in &a.checker_guards {
-                text(
-                    &mut spans,
-                    &format!(" It cannot take the {} on ", piece_name(checker.0)),
-                );
-                square(&mut spans, checker.1);
-                text(&mut spans, ", because ");
-                piece(&mut spans, *guard);
-                text(&mut spans, " protects it.");
+                sentences.push(say(
+                    "It cannot take {c}, because {g} protects it.",
+                    vec![("c", piece(*checker)), ("g", piece(*guard))],
+                ));
             }
         }
         [checker] => {
             let checker = *checker;
             if let Some(guard) = a.guard {
-                text(&mut spans, "The king on ");
-                square(&mut spans, a.king);
-                text(
-                    &mut spans,
-                    &format!(" cannot take the {} on ", piece_name(checker.0)),
-                );
-                square(&mut spans, checker.1);
-                text(&mut spans, ", because ");
-                piece(&mut spans, guard);
-                text(&mut spans, " protects it");
-                text(
-                    &mut spans,
+                sentences.push(say(
                     if a.pinned_capturers.is_empty() {
-                        ", and nothing else can take it."
+                        "The king on {k} cannot take {c}, because {g} protects it, and nothing else can take it."
                     } else {
-                        "."
+                        "The king on {k} cannot take {c}, because {g} protects it."
                     },
-                );
+                    vec![
+                        ("k", square(a.king).into()),
+                        ("c", piece(checker)),
+                        ("g", piece(guard)),
+                    ],
+                ));
             } else if a.pinned_capturers.is_empty() {
-                text(&mut spans, "Nothing can take ");
-                checker_phrase(&mut spans, checker);
-                text(
-                    &mut spans,
+                sentences.push(say(
                     if a.blockable && a.pinned_blockers.is_empty() {
-                        " or block the check."
+                        "Nothing can take {c} or block the check."
                     } else {
-                        "."
+                        "Nothing can take {c}."
                     },
-                );
+                    vec![("c", piece(checker))],
+                ));
             }
-            pinned_sentences(&mut spans, a, checker);
+            pinned_sentences(&mut sentences, a, checker);
             let block_said = a.guard.is_none() && a.pinned_capturers.is_empty();
             if a.blockable && a.pinned_blockers.is_empty() && !block_said {
-                text(&mut spans, " Nothing can block the check.");
+                sentences.push(word("Nothing can block the check."));
             }
         }
         _ => return Vec::new(),
     }
-    escape_sentence(&mut spans, a);
-    // Drop the leading space of a first sentence that started with a pinned defender.
-    while let Some(Span::Text { text }) = spans.first_mut() {
-        let trimmed = text.trim_start().to_string();
-        if trimmed.is_empty() {
-            spans.remove(0);
-            continue;
-        }
-        *text = trimmed;
-        break;
-    }
-    merge_text(spans)
+    sentences.extend(escape_sentence(a));
+    sentences
 }
 
-/// Neighbouring text spans joined, as the rest of the coach emits them.
-fn merge_text(spans: Vec<Span>) -> Vec<Span> {
-    let mut out: Vec<Span> = Vec::new();
-    for span in spans {
-        match (out.last_mut(), span) {
-            (Some(Span::Text { text }), Span::Text { text: next }) => text.push_str(&next),
-            (_, Span::Text { text }) if text.is_empty() => {}
-            (_, span) => out.push(span),
-        }
+/// The king's own pieces: "pawns on f2 and g2", or "pawn on f2 and rook on f1".
+fn own_pieces(a: &Anatomy) -> Prose {
+    let first = a.own.first().map(|(role, _)| *role);
+    if a.own.len() > 1 && a.own.iter().all(|(role, _)| Some(*role) == first) {
+        let template = match first {
+            Some(Role::Knight) => "knights on {x}",
+            Some(Role::Bishop) => "bishops on {x}",
+            Some(Role::Rook) => "rooks on {x}",
+            Some(Role::Queen) => "queens on {x}",
+            _ => "pawns on {x}",
+        };
+        return say(
+            template,
+            vec![("x", squares(a.own.iter().map(|(_, sq)| *sq)))],
+        );
     }
-    out
+    let items = a.own.iter().map(|(role, sq)| prose::on(*role, *sq));
+    say(
+        "{items}",
+        vec![("items", prose::list(items.collect(), false))],
+    )
 }
 
 /// "The king has no way out: f1 is covered by the rook on f8, and its own pawns on f2 and g2 are
 /// in the way."
-fn escape_sentence(spans: &mut Vec<Span>, a: &Anatomy) {
-    let own_phrase = |spans: &mut Vec<Span>| {
-        let first_role = a.own.first().map(|(role, _)| *role);
-        if a.own.iter().all(|(role, _)| Some(*role) == first_role)
-            && let Some(role) = first_role
-        {
-            let name = if a.own.len() > 1 {
-                plural(role)
-            } else {
-                piece_name(role)
-            };
-            text(spans, &format!("{name} on "));
-            list(spans, &a.own, |spans, (_, sq)| square(spans, sq));
-        } else {
-            list(spans, &a.own, |spans, (role, sq)| {
-                text(spans, &format!("{} on ", piece_name(role)));
-                square(spans, sq);
-            });
-        }
-    };
-    let covered_phrase = |spans: &mut Vec<Span>| {
-        for (index, (placed, squares)) in a.covered.iter().enumerate() {
-            if index > 0 {
-                text(
-                    spans,
-                    if index + 1 == a.covered.len() && a.own.is_empty() {
-                        " and "
-                    } else {
-                        ", "
-                    },
-                );
-            }
-            list(spans, squares, square);
-            text(
-                spans,
-                if squares.len() > 1 {
-                    " are covered by "
-                } else {
-                    " is covered by "
-                },
-            );
-            piece(spans, *placed);
-        }
-    };
+fn escape_sentence(a: &Anatomy) -> Option<Prose> {
     let several = a.own.len() > 1;
-    match (a.covered.is_empty(), a.own.is_empty()) {
-        (true, true) => {}
-        (true, false) => {
-            text(spans, " Its own ");
-            own_phrase(spans);
-            text(
-                spans,
-                if several {
-                    " leave the king no square."
-                } else {
-                    " leaves the king no square."
-                },
-            );
+    let last = a.covered.len().saturating_sub(1);
+    let mut covered = Prose::new();
+    for (index, (placed, taken)) in a.covered.iter().enumerate() {
+        if index > 0 && index == last && a.own.is_empty() {
+            covered.extend(word(" and "));
+        } else if index > 0 {
+            covered.push(prose::text(", "));
         }
-        (false, own_empty) => {
-            text(spans, " The king has no way out: ");
-            covered_phrase(spans);
-            if !own_empty {
-                text(spans, ", and its own ");
-                own_phrase(spans);
-                text(
-                    spans,
-                    if several {
-                        " are in the way"
-                    } else {
-                        " is in the way"
-                    },
-                );
-            }
-            text(spans, ".");
-        }
+        covered.extend(say(
+            if taken.len() > 1 {
+                "{x} are covered by {p}"
+            } else {
+                "{x} is covered by {p}"
+            },
+            vec![("x", squares(taken.iter().copied())), ("p", piece(*placed))],
+        ));
     }
+    let template = match (a.covered.is_empty(), a.own.is_empty(), several) {
+        (true, true, _) => return None,
+        (true, false, true) => "Its own {own} leave the king no square.",
+        (true, false, false) => "Its own {own} leaves the king no square.",
+        (false, true, _) => "The king has no way out: {covered}.",
+        (false, false, true) => {
+            "The king has no way out: {covered}, and its own {own} are in the way."
+        }
+        (false, false, false) => {
+            "The king has no way out: {covered}, and its own {own} is in the way."
+        }
+    };
+    Some(say(
+        template,
+        vec![("covered", covered), ("own", own_pieces(a))],
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Span;
     use shakmaty::fen::Fen;
     use shakmaty::{CastlingMode, Square};
 

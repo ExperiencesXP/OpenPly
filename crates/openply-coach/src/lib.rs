@@ -34,6 +34,7 @@ mod copy;
 mod dialogue;
 mod explain;
 mod helpers;
+mod lang;
 mod lesson;
 mod lines;
 mod mate;
@@ -41,12 +42,14 @@ mod mate_patterns;
 mod persona;
 mod ply;
 mod position;
+mod prose;
 mod replies;
 mod story;
 mod summary;
 mod talk;
 
 pub use actor::CoachAddressing;
+pub use lang::CoachLanguage;
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
 pub use position::{PositionMove, PositionQuestion, PositionReply, TriedMove, position_talk};
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};
@@ -282,7 +285,7 @@ pub fn coach_notes_with_evals(
                         story.sentence(index, &context, has_time_clause, varier)
                     },
                 ),
-                None => fallback_note(ply),
+                None => fallback_note(ply, voice.language),
             }
         })
         .collect()
@@ -290,7 +293,7 @@ pub fn coach_notes_with_evals(
 
 /// A note for a ply whose surrounding positions could not be reconstructed. It still carries the
 /// move and the class, so the review never drops a step.
-fn fallback_note(ply: &openply_core::PlyAnalysis) -> CoachNote {
+fn fallback_note(ply: &openply_core::PlyAnalysis, language: CoachLanguage) -> CoachNote {
     CoachNote {
         ply: ply.ply,
         class: ply.class,
@@ -303,10 +306,10 @@ fn fallback_note(ply: &openply_core::PlyAnalysis) -> CoachNote {
                 text: " is ".to_string(),
             },
         ],
-        why: vec![Span::Text {
-            text: "the position around this move could not be rebuilt, so there is nothing more to say about it."
-                .to_string(),
-        }],
+        why: prose::word(
+            "the position around this move could not be rebuilt, so there is nothing more to say about it.",
+        )
+        .spans(language),
         better: Vec::new(),
         missed: Vec::new(),
         time: Vec::new(),

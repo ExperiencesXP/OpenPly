@@ -1209,6 +1209,7 @@ mod tests {
 
     fn said(m: &mate::Mate) -> String {
         mate::render_mate(m)
+            .english()
             .iter()
             .map(|span| match span {
                 crate::Span::Text { text }

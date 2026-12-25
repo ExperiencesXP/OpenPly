@@ -6,12 +6,12 @@ use openply_analysis::see::capture_gain;
 use openply_core::{BlunderCause, MoveClass, Phase, Score};
 use shakmaty::{Bitboard, Board, Chess, Color, File, Move, Piece, Position, Rank, Role, Square};
 
-use crate::Span;
-use crate::actor::Perspective;
+use crate::actor::{Actor, Perspective};
 use crate::copy::{self, Slots, Varier};
-use crate::helpers::{self, piece_name};
+use crate::helpers;
 use crate::persona::{self, CoachDetail, CoachPersona};
 use crate::ply::PlyCtx;
+use crate::prose::{self, Part, Prose, number, on, piece, text, word};
 
 /// A change in winning chances below this many percentage points is not worth a sentence.
 const NOTABLE_SWING_PCT: i64 = 5;
@@ -20,48 +20,17 @@ const NOTABLE_SWING_PCT: i64 = 5;
 const NOTABLE_THINK_MS: u64 = 20_000;
 const NOTABLE_CLOCK_MS: u64 = 60_000;
 
-fn text(value: impl Into<String>) -> Span {
-    Span::Text { text: value.into() }
+fn at(sq: Square) -> Prose {
+    prose::square(sq).into()
 }
 
-fn square(sq: Square) -> Span {
-    Span::Square {
-        text: sq.to_string(),
-        square: sq.to_string(),
-    }
+/// "f3, g3 and h3"
+fn squares(list: &[Square]) -> Prose {
+    prose::list(list.iter().copied().map(at).collect(), false)
 }
 
-// The parts a fact is put together from (`copy::compose`).
-
-fn word(value: impl Into<String>) -> Vec<Span> {
-    vec![text(value)]
-}
-
-fn at(sq: Square) -> Vec<Span> {
-    vec![square(sq)]
-}
-
-/// "knight on f3".
-fn on(role: Role, sq: Square) -> Vec<Span> {
-    vec![text(format!("{} on ", piece_name(role))), square(sq)]
-}
-
-fn move_span(san: &str, uci: &str) -> Vec<Span> {
-    vec![Span::Move {
-        san: san.to_string(),
-        uci: uci.to_string(),
-    }]
-}
-
-/// "f6, f7 and h6".
-fn squares(list: &[Square]) -> Vec<Span> {
-    let mut spans = Vec::new();
-    push_squares(&mut spans, list);
-    spans
-}
-
-/// One wording of a fact about this ply, with the mover as `{m}`.
-fn tell(ctx: &PlyCtx, key: &str, pool: &[&str], parts: &[copy::Part<'_>]) -> Vec<Span> {
+/// One wording of a fact about the move that was played.
+fn tell(ctx: &PlyCtx, key: &str, pool: &[&'static str], parts: Vec<Part>) -> Prose {
     copy::fact(ctx.wording_turn(), key, pool, &ctx.actor_slots(), parts)
 }
 
@@ -102,41 +71,52 @@ fn standing(ep: f64) -> Standing {
     }
 }
 
-/// Where a player stands at an expected score, as a clause: "you are winning", "the game is level".
-pub(crate) fn standing_text(actor: &crate::actor::Actor, ep: f64) -> String {
-    let state = match standing(ep) {
-        Standing::Winning => "winning",
-        Standing::Better => "better",
-        Standing::Level => return "the game is level".to_string(),
-        Standing::Worse => "worse",
-        Standing::Lost => "losing",
+/// A template about the side in `slots.mover`.
+fn about(actor: &Actor, template: &'static str) -> Prose {
+    let slots = Slots {
+        mover: actor.clone(),
+        ..Slots::default()
     };
-    format!("{} {} {state}", actor.lower, actor.is())
+    prose::say(template, &slots, Vec::new())
+}
+
+/// Where a player stands at an expected score, as a clause: "you are winning", "the game is level".
+pub(crate) fn standing_text(actor: &Actor, ep: f64) -> Prose {
+    about(
+        actor,
+        match standing(ep) {
+            Standing::Winning => "{m} {m:are|is} winning",
+            Standing::Better => "{m} {m:are|is} better",
+            Standing::Level => "the game is level",
+            Standing::Worse => "{m} {m:are|is} worse",
+            Standing::Lost => "{m} {m:are|is} losing",
+        },
+    )
 }
 
 /// [`standing_text`] in the past tense.
-pub(crate) fn standing_then(actor: &crate::actor::Actor, ep: f64) -> String {
-    let now = standing_text(actor, ep);
-    if standing(ep) == Standing::Level {
-        "the game was level".to_string()
-    } else {
-        now.replacen(
-            &format!(" {} ", actor.is()),
-            &format!(" {} ", actor.was()),
-            1,
-        )
-    }
+pub(crate) fn standing_then(actor: &Actor, ep: f64) -> Prose {
+    about(
+        actor,
+        match standing(ep) {
+            Standing::Winning => "{m} {m:were|was} winning",
+            Standing::Better => "{m} {m:were|was} better",
+            Standing::Level => "the game was level",
+            Standing::Worse => "{m} {m:were|was} worse",
+            Standing::Lost => "{m} {m:were|was} losing",
+        },
+    )
 }
 
 /// [`standing_text`], or the forced mate when the score is one.
-pub(crate) fn outcome(
-    actor: &crate::actor::Actor,
-    other: &crate::actor::Actor,
-    score: Score,
-    ep: f64,
-) -> String {
-    let mate = |side: &crate::actor::Actor, n: u64| {
-        format!("{} {} a forced mate in {n}", side.lower, side.has())
+pub(crate) fn outcome(actor: &Actor, other: &Actor, score: Score, ep: f64) -> Prose {
+    let mate = |side: &Actor, n: u64| {
+        let slots = Slots {
+            mover: side.clone(),
+            n,
+            ..Slots::default()
+        };
+        prose::say("{m} {m:have|has} a forced mate in {n}", &slots, Vec::new())
     };
     match (mate_for(score), mate_against(score)) {
         (Some(n), _) if n > 0 => mate(actor, n),
@@ -179,9 +159,9 @@ type Pool = (&'static str, &'static [&'static str], Slots);
 /// `why_key` is the pool the why sentence came from, so the two sentences never say the same
 /// thing. Empty for book and forced moves, for moves that mate, and when nothing changed enough to
 /// be worth a sentence.
-pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec<Span> {
+pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Prose {
     if matches!(ctx.class, MoveClass::Book | MoveClass::Forced) || ctx.is_mate {
-        return Vec::new();
+        return Prose::new();
     }
     let chosen = if ctx.class.retry_eligible() {
         error_stakes(ctx, why_key)
@@ -191,7 +171,7 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
         None
     };
     let Some((key, pool, slots)) = chosen else {
-        return Vec::new();
+        return Prose::new();
     };
     // A brief coach says what it cost only when it cost a lot.
     if ctx.voice.detail == CoachDetail::Brief
@@ -200,17 +180,15 @@ pub(crate) fn follow_up(ctx: &PlyCtx, why_key: &str, varier: &mut Varier) -> Vec
             MoveClass::Mistake | MoveClass::Miss | MoveClass::Blunder
         )
     {
-        return Vec::new();
+        return Prose::new();
     }
     let own = persona::pool(ctx.voice.persona, key);
     let hash = copy::hash_for(ctx.voice.persona, &ctx.game_id, ctx.ply, 0x4000_0004);
     let Some(rendered) = copy::say_own(varier, key, own, pool, &slots, hash) else {
-        return Vec::new();
+        return Prose::new();
     };
-    let mut spans = vec![text(" ")];
-    for span in rendered {
-        copy::push(&mut spans, span);
-    }
+    let mut spans = Prose::from(text(" "));
+    spans.extend(rendered);
     spans
 }
 
@@ -353,7 +331,7 @@ fn good_stakes(ctx: &PlyCtx) -> Option<Pool> {
 
 /// The extra rows for the "More" section, in reading order.
 /// `has_time_clause` says the note already talks about the clock, so the clock row is left out.
-pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
+pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Prose> {
     let mut rows = Vec::new();
     rows.push(chances_row(ctx));
     if let Some(change) = PositionChange::played(ctx) {
@@ -391,7 +369,7 @@ pub(crate) fn rows(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Vec<Span>> {
 
 /// The board facts this personality brings up first. All of them are rows the "More" section can
 /// show too; a personality only decides which come first and which it leaves alone.
-pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
+pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Prose> {
     let change = PositionChange::played(ctx);
     let change = change.as_ref();
     let error = ctx.class.retry_eligible();
@@ -424,7 +402,7 @@ pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
         })
     };
     let threat = || crate::ply::threat_row(ctx).filter(|_| error);
-    let rows: Vec<Option<Vec<Span>>> = match persona {
+    let rows: Vec<Option<Prose>> = match persona {
         CoachPersona::Classic => vec![activity(), structure(), development(), material()],
         CoachPersona::Mentor => vec![
             threat(),
@@ -446,20 +424,16 @@ pub(crate) fn facts(ctx: &PlyCtx, persona: CoachPersona) -> Vec<Vec<Span>> {
 }
 
 /// Rows that start with their own label ("clock: ...") and state a figure, not a reason.
-pub(crate) fn is_labelled(row: &[Span]) -> bool {
-    matches!(row.first(), Some(Span::Text { text }) if [
-        "clock: ",
-        "development",
-        "material",
-        "winning chances",
-    ]
-    .iter()
-    .any(|label| text.starts_with(label)))
+pub(crate) fn is_labelled(row: &Prose) -> bool {
+    let start = row.opening_words();
+    ["clock: ", "development", "material", "winning chances"]
+        .iter()
+        .any(|label| start.starts_with(label))
 }
 
 /// The numbers behind a note, for the answer to "Why?".
-pub(crate) fn why_rows(ctx: &PlyCtx) -> Vec<Vec<Span>> {
-    let mut rows: Vec<Vec<Span>> = cause_row(ctx).into_iter().collect();
+pub(crate) fn why_rows(ctx: &PlyCtx) -> Vec<Prose> {
+    let mut rows: Vec<Prose> = cause_row(ctx).into_iter().collect();
     if ctx.class.retry_eligible() {
         rows.extend(crate::ply::threat_row(ctx));
         rows.push(chances_row(ctx));
@@ -530,7 +504,7 @@ impl<'a> PositionChange<'a> {
     }
 
     /// One wording of a fact about this move, with the side that makes it as `{m}`.
-    fn say(&self, key: &str, pool: &[&str], parts: &[copy::Part<'_>]) -> Vec<Span> {
+    fn say(&self, key: &str, pool: &[&'static str], parts: Vec<Part>) -> Prose {
         let slots = Slots {
             mover: self.perspective.of(self.moved.color).clone(),
             other: self.perspective.of(!self.moved.color).clone(),
@@ -551,7 +525,7 @@ impl<'a> PositionChange<'a> {
 
 pub(crate) mod ideas;
 
-fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn castling_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     let side = ctx.played.castling_side()?;
     let us = ctx.moved.color;
     let ours = ctx.after.board().pawns() & ctx.after.board().by_color(us);
@@ -578,7 +552,7 @@ fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     Some(ctx.say(
         "castle",
         &pool,
-        &[
+        vec![
             ("k", at(ctx.to)),
             ("r", at(side.rook_to(us))),
             ("pawns", squares(&shield)),
@@ -586,7 +560,7 @@ fn castling_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     ))
 }
 
-pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
+pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Prose> {
     let (san, uci) = ctx.engine_reply.as_ref()?;
     let reply = crate::brilliant::move_in(&ctx.after, uci)?;
     let target = reply.from()?;
@@ -618,10 +592,10 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
             "the {a} goes after the {t}, and {san} moves it to a safer square.",
             "{o} can answer the attack on the {t} by moving it with {san}.",
         ],
-        &[
+        vec![
             ("a", on(ctx.moved.role, ctx.to)),
             ("t", on(reply.role(), target)),
-            ("san", move_span(san, uci)),
+            ("san", prose::move_named(san, uci)),
         ],
     ))
 }
@@ -629,7 +603,7 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
 /// Concrete structural explanation for a non-tactical error: allowing an engine reply that forces a
 /// damaging pawn recapture, inflicting self-damaging pawn structure on a capture, or conceding a
 /// passed pawn that the engine's best move avoided.
-pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
+pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Prose> {
     let (_, best_uci) = ctx.best.as_ref()?;
     let best_mv = crate::brilliant::move_in(&ctx.before, best_uci)?;
     let after_best = ctx.before.clone().play(best_mv).ok()?;
@@ -684,7 +658,7 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
                         "putting the pawn on {to} leaves {o} with {x}.",
                         "the pawn goes to {to} and hands {o} {x}.",
                     ],
-                    &[
+                    vec![
                         ("to", at(played.to)),
                         ("x", passed_pawns(&enemy.new_passers)),
                     ],
@@ -696,7 +670,7 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
     None
 }
 
-fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec<Span>> {
+fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Prose> {
     let (reply_san, reply_uci) = ctx.engine_reply.as_ref()?;
     let reply = crate::brilliant::move_in(&ctx.after, reply_uci)?;
     let after_reply = ctx.after.clone().play(reply).ok()?;
@@ -743,15 +717,15 @@ fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec
             "the trouble starts with {reply}: {m} must take back with {back}, {clauses}.",
             "it lets {o} play {reply}, and {m} must recapture with {back}, {clauses}.",
         ],
-        &[
-            ("reply", move_span(reply_san, reply_uci)),
+        vec![
+            ("reply", prose::move_named(reply_san, reply_uci)),
             ("back", forced.recapture()),
             ("clauses", joined(clauses)),
         ],
     ))
 }
 
-fn escape_idea(change: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn escape_idea(change: &PositionChange<'_>) -> Option<Prose> {
     if change.played.is_capture() || change.moved.role == Role::King {
         return None;
     }
@@ -778,9 +752,9 @@ fn escape_idea(change: &PositionChange<'_>) -> Option<Vec<Span>> {
             "the {a} had its eye on {from}, and the {p} steps aside to {to}.",
             "with the {a} attacking {from}, the {p} relocates to {to}.",
         ],
-        &[
-            ("p", word(piece_name(change.moved.role))),
-            ("role", word(piece_name(attack.role()))),
+        vec![
+            ("p", piece(change.moved.role)),
+            ("role", piece(attack.role())),
             ("a", on(attack.role(), attack.from()?)),
             ("from", at(change.from)),
             ("to", at(change.to)),
@@ -788,7 +762,7 @@ fn escape_idea(change: &PositionChange<'_>) -> Option<Vec<Span>> {
     ))
 }
 
-fn check_evasion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn check_evasion_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     if !ctx.before.is_check() {
         return None;
     }
@@ -848,8 +822,8 @@ fn check_evasion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     Some(ctx.say(
         key,
         pool,
-        &[
-            ("p", word(piece_name(ctx.moved.role))),
+        vec![
+            ("p", piece(ctx.moved.role)),
             ("t", on(ctx.played.capture().unwrap_or(Role::Pawn), taken)),
             ("c", on(board.role_at(checker)?, checker)),
             ("k", at(board.king_of(ctx.moved.color)?)),
@@ -859,7 +833,7 @@ fn check_evasion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     ))
 }
 
-fn promotion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn promotion_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     let role = ctx.played.promotion()?;
     Some(ctx.say(
         "promotion",
@@ -870,15 +844,15 @@ fn promotion_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             "the pawn from {from} arrives on {to} and turns into a {r}.",
             "{to} is the last step, and the pawn becomes a {r}.",
         ],
-        &[
-            ("r", word(piece_name(role))),
+        vec![
+            ("r", piece(role)),
             ("from", at(ctx.from)),
             ("to", at(ctx.to)),
         ],
     ))
 }
 
-fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     let (wing, bishop_file, centre_file) = match ctx.to.file() {
         File::G => ("kingside", File::F, File::E),
         File::B => ("queenside", File::C, File::D),
@@ -906,7 +880,7 @@ fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
                 "the pawn step to {to} gives the bishop on {home} a way out through {entry}.",
                 "the pawn on {to} prepares a {wing} fianchetto, with {entry} free for the bishop on {home}.",
             ],
-            &[
+            vec![
                 ("entry", at(entry)),
                 ("home", at(home)),
                 ("to", at(ctx.to)),
@@ -930,7 +904,7 @@ fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             "the bishop settles on {entry} behind the pawn on {pawn}, a {wing} fianchetto on the long diagonal.",
             "with the pawn on {pawn} in front of it, the bishop takes up the long diagonal from {entry}.",
         ],
-        &[
+        vec![
             ("entry", at(entry)),
             ("pawn", at(pawn)),
             ("wing", word(wing)),
@@ -946,7 +920,7 @@ fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
                 "It will see further once the {x} moves.",
                 "The {x} is still in front of it on that diagonal.",
             ],
-            &[("x", on(piece, inside))],
+            vec![("x", on(piece, inside))],
         ),
         None => ctx.say(
             "fianchetto open",
@@ -956,14 +930,14 @@ fn fianchetto_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
                 "It already looks at {c}.",
                 "Nothing stands between it and {c}.",
             ],
-            &[("c", at(relative(centre_file, Rank::Fourth)))],
+            vec![("c", at(relative(centre_file, Rank::Fourth)))],
         ),
     };
     copy::push_sentence(&mut why, line);
     Some(why)
 }
 
-fn development_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn development_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     let home_rank = ctx.moved.color.relative_rank(Rank::First);
     if ctx.phase != Phase::Opening
         || ctx.from.rank() != home_rank
@@ -984,26 +958,24 @@ fn development_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             "out comes the {p}, from {from} to {to}",
             "the {p} from {from} takes up a post on {to}",
         ],
-        &[
-            ("p", word(piece_name(ctx.moved.role))),
+        vec![
+            ("p", piece(ctx.moved.role)),
             ("from", at(ctx.from)),
             ("to", at(ctx.to)),
         ],
     );
-    for span in development_detail(ctx).unwrap_or_default() {
-        copy::push(&mut why, span);
-    }
-    copy::push(&mut why, text("."));
+    why.extend(development_detail(ctx).unwrap_or_default());
+    why.push(text("."));
     Some(why)
 }
 
 /// What the developed piece does from its new square, as the end of the sentence: the pawn it
 /// attacks, the piece it guards, the centre squares it covers, or the way it clears for castling.
-fn development_detail(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn development_detail(ctx: &PositionChange<'_>) -> Option<Prose> {
     let board = ctx.after.board();
     let us = ctx.moved.color;
     let sees = board.attacks_from(ctx.to);
-    let mut details: Vec<(&str, [&str; 4], Vec<Span>)> = Vec::new();
+    let mut details: Vec<(&str, [&str; 4], Prose)> = Vec::new();
     if let Some(target) = (sees & board.pawns() & board.by_color(!us)).first() {
         details.push((
             "develop attack",
@@ -1069,10 +1041,10 @@ fn development_detail(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         ));
     }
     let (key, pool, x) = copy::pick_wording(ctx.turn, "develop detail", details)?;
-    Some(ctx.say(key, &pool, &[("x", x)]))
+    Some(ctx.say(key, &pool, vec![("x", x)]))
 }
 
-fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     if ctx.phase != Phase::Opening
         || ctx.moved.role != Role::Pawn
         || ctx.from.file() != ctx.to.file()
@@ -1112,7 +1084,7 @@ fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     Some(ctx.say(
         "centre",
         &pool,
-        &[
+        vec![
             ("to", at(ctx.to)),
             ("c", at(covered)),
             ("b", at(freed.unwrap_or(ctx.from))),
@@ -1120,10 +1092,10 @@ fn center_pawn_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     ))
 }
 
-fn chances_row(ctx: &PlyCtx) -> Vec<Span> {
+fn chances_row(ctx: &PlyCtx) -> Prose {
     let before = pct(ctx.ep_before);
     let after = pct(ctx.ep_after);
-    let pool: &[&str] = if before == after {
+    let pool: &[&'static str] = if before == after {
         &[
             "winning chances for {m}: {before}% before the move, {after}% after it{best}.",
             "winning chances for {m} stay at {after}%{best}.",
@@ -1141,21 +1113,27 @@ fn chances_row(ctx: &PlyCtx) -> Vec<Span> {
     let best = ctx
         .ep_if_best
         .filter(|best| ctx.has_better_move() && pct(*best) > after)
-        .map(|best| format!(" ({}% with the engine's move)", pct(best)))
+        .map(|best| {
+            prose::say(
+                " ({n}% with the engine's move)",
+                &Slots::default(),
+                vec![("n", number(pct(best)))],
+            )
+        })
         .unwrap_or_default();
     tell(
         ctx,
         "chances",
         pool,
-        &[
-            ("before", word(before.to_string())),
-            ("after", word(after.to_string())),
-            ("best", word(best)),
+        vec![
+            ("before", number(before)),
+            ("after", number(after)),
+            ("best", best),
         ],
     )
 }
 
-fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn capture_row(ctx: &PositionChange<'_>) -> Option<Prose> {
     let taken = ctx.played.capture()?;
     let gain = capture_gain(ctx.before, ctx.played);
     let mut spans = ctx.say(
@@ -1169,32 +1147,26 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             "the {v} falls to the {a}",
             "the {v} is taken by the {a}",
         ],
-        &[
+        vec![
             ("a", on(ctx.moved.role, ctx.from)),
             ("v", on(taken, ctx.taken_square())),
         ],
     );
     if gain == 0 {
-        copy::push(&mut spans, text(", "));
-        copy::push(
-            &mut spans,
-            text(
-                copy::wording(
-                    ctx.turn,
-                    "even trade",
-                    &[
-                        "an even exchange",
-                        "an equal trade",
-                        "an exchange that comes out level",
-                        "a trade of equal value",
-                    ],
-                )
-                .unwrap_or("an even exchange"),
-            ),
-        );
+        spans.push(text(", "));
+        spans.extend(ctx.say(
+            "even trade",
+            &[
+                "an even exchange",
+                "an equal trade",
+                "an exchange that comes out level",
+                "a trade of equal value",
+            ],
+            Vec::new(),
+        ));
     }
     if let Some(forced) = forced_pawn_recapture(ctx) {
-        copy::push(&mut spans, text("."));
+        spans.push(text("."));
         let finite = !forced.must_recapture;
         let clauses = forced_recapture_clauses(&forced, finite, ctx.perspective, ctx.turn);
         if !clauses.is_empty() {
@@ -1224,7 +1196,7 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
                 ctx.say(
                     key,
                     pool,
-                    &[("back", forced.recapture()), ("clauses", joined(clauses))],
+                    vec![("back", forced.recapture()), ("clauses", joined(clauses))],
                 ),
             );
         }
@@ -1233,15 +1205,16 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
 
     let clauses = direct_capture_clauses(ctx, gain);
     if !clauses.is_empty() {
-        copy::push(&mut spans, text(", "));
-        for span in joined(clauses) {
-            copy::push(&mut spans, span);
-        }
+        spans.extend(prose::say(
+            ", {clauses}",
+            &Slots::default(),
+            vec![("clauses", joined(clauses))],
+        ));
     } else if gain > 0
         && !ctx.after.is_game_over()
         && !ctx.after.capture_moves().iter().any(|mv| mv.to() == ctx.to)
     {
-        for span in ctx.say(
+        spans.extend(ctx.say(
             "free capture",
             &[
                 ", and nothing can take it back",
@@ -1249,16 +1222,14 @@ fn capture_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
                 ", with no recapture available",
                 ", and {o} {o:have|has} no way to take back",
             ],
-            &[],
-        ) {
-            copy::push(&mut spans, span);
-        }
+            Vec::new(),
+        ));
     }
-    copy::push(&mut spans, text("."));
+    spans.push(text("."));
     Some(spans)
 }
 
-fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn check_row(ctx: &PositionChange<'_>) -> Option<Prose> {
     if !ctx.after.is_check() || ctx.after.is_checkmate() {
         return None;
     }
@@ -1281,7 +1252,7 @@ fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
             "the {c} checks the king on {k}.",
             "it is check, with the {c} aiming at the king on {k}.",
         ],
-        &[("c", on(board.role_at(checker)?, checker)), ("k", at(king))],
+        vec![("c", on(board.role_at(checker)?, checker)), ("k", at(king))],
     );
     let stuck = !replies.iter().any(|mv| mv.role() == Role::King);
     let (key, pool): (&str, &[&str]) = match (replies.len(), stuck) {
@@ -1323,14 +1294,14 @@ fn check_row(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
         ctx.say(
             key,
             pool,
-            &[("only", word(only)), ("n", word(replies.len().to_string()))],
+            vec![("only", text(only).into()), ("n", number(replies.len()))],
         ),
     );
     Some(spans)
 }
 
 /// Look for a retreat or an even trade for the minor piece attacked by a pawn push.
-fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> {
+fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Prose {
     let mut retreat = None;
     let mut trade = None;
     for reply in ctx.after.legal_moves() {
@@ -1365,15 +1336,16 @@ fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> 
             "the pawn on {to} chases the {t}.",
             "a pawn attacks a piece: {to} hits the {t}.",
         ],
-        &[("to", at(ctx.to)), ("t", on(role, target))],
+        vec![("to", at(ctx.to)), ("t", on(role, target))],
     );
     let san = |mv: Move| {
         let uci = helpers::uci_of(mv);
-        helpers::san_of(ctx.after, &uci).map_or_else(Vec::new, |(san, uci)| move_span(&san, &uci))
+        helpers::san_of(ctx.after, &uci)
+            .map_or_else(Prose::new, |(san, uci)| prose::move_named(&san, &uci))
     };
-    let name = word(piece_name(role));
+    let name = piece(role);
     let choice = if let Some((taken, reply)) = trade {
-        let pool: &[&str] = if retreat.is_some() {
+        let pool: &[&'static str] = if retreat.is_some() {
             &[
                 "{O} can retreat or trade it for the {v} with {san}.",
                 "{O} can move the {p} away, or trade it for the {v} with {san}.",
@@ -1391,7 +1363,7 @@ fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> 
         ctx.say(
             "kick trade",
             pool,
-            &[
+            vec![
                 ("v", on(taken, reply.to())),
                 ("san", san(reply)),
                 ("p", name),
@@ -1406,10 +1378,10 @@ fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> 
                 "The {p} still has a safe square, such as {sq}.",
                 "It can step back, for instance with {san}.",
             ],
-            &[("san", san(reply)), ("sq", at(reply.to())), ("p", name)],
+            vec![("san", san(reply)), ("sq", at(reply.to())), ("p", name)],
         )
     } else {
-        Vec::new()
+        Prose::new()
     };
     copy::push_sentence(&mut spans, choice);
     spans
@@ -1417,7 +1389,7 @@ fn pawn_kick(ctx: &PositionChange<'_>, target: Square, role: Role) -> Vec<Span> 
 
 /// New threats to win pieces with the piece that moved. Test legal captures and the exchange
 /// on each target so a pinned attacker or an unsound capture does not produce a threat.
-fn attack_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
+fn attack_idea(ctx: &PositionChange<'_>) -> Option<Prose> {
     let board = ctx.after.board();
     let opposing_pieces = board.by_color(ctx.after.turn()) & !(board.pawns() | board.kings());
     if ctx.played.is_castle() || (board.attacks_from(ctx.to) & opposing_pieces).is_empty() {
@@ -1459,23 +1431,10 @@ fn attack_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     targets.sort_by_key(|(sq, role)| (-helpers::value(*role), *sq));
     targets.dedup();
     targets.truncate(3);
-    let mut named = Vec::new();
-    for (index, (sq, role)) in targets.iter().enumerate() {
-        if index > 0 {
-            copy::push(
-                &mut named,
-                text(if index + 1 == targets.len() {
-                    " and "
-                } else {
-                    ", "
-                }),
-            );
-        }
-        copy::push(&mut named, text("the "));
-        for span in on(*role, *sq) {
-            copy::push(&mut named, span);
-        }
-    }
+    let named = targets
+        .iter()
+        .map(|(sq, role)| prose::the(*role, *sq))
+        .collect();
     let mut pool = vec![
         "the {a} now attacks {t}.",
         "the {a} takes aim at {t}.",
@@ -1505,11 +1464,11 @@ fn attack_idea(ctx: &PositionChange<'_>) -> Option<Vec<Span>> {
     Some(ctx.say(
         "attack",
         &pool,
-        &[
+        vec![
             ("a", on(moved.role, ctx.to)),
-            ("p", word(piece_name(moved.role))),
+            ("p", piece(moved.role)),
             ("to", at(ctx.to)),
-            ("t", named),
+            ("t", prose::list(named, false)),
             ("be", word(if targets.len() == 1 { "is" } else { "are" })),
         ],
     ))
@@ -1537,7 +1496,7 @@ fn is_more_active(ctx: &PlyCtx) -> bool {
     reach(ctx.after.board(), ctx.to) > reach(ctx.before.board(), ctx.from)
 }
 
-fn activity_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+fn activity_row(ctx: &PlyCtx) -> Option<Prose> {
     if matches!(ctx.moved.role, Role::Pawn | Role::King)
         || ctx.castled
         || ctx.before.board().role_at(ctx.to).is_some()
@@ -1546,8 +1505,11 @@ fn activity_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     }
     let before = reach(ctx.before.board(), ctx.from);
     let after = reach(ctx.after.board(), ctx.to);
-    let count = |n: usize| format!("{n} square{}", if n == 1 { "" } else { "s" });
-    let pool: &[&str] = match after.cmp(&before) {
+    let count = |n: usize| {
+        let template = if n == 1 { "{n} square" } else { "{n} squares" };
+        prose::say(template, &Slots::default(), vec![("n", number(n))])
+    };
+    let pool: &[&'static str] = match after.cmp(&before) {
         std::cmp::Ordering::Equal => return None,
         std::cmp::Ordering::Greater => &[
             "the {p} reaches {after} from {to}, against {before} from {from}: more active.",
@@ -1568,12 +1530,12 @@ fn activity_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         ctx,
         "activity",
         pool,
-        &[
-            ("p", word(piece_name(ctx.moved.role))),
+        vec![
+            ("p", piece(ctx.moved.role)),
             ("from", at(ctx.from)),
             ("to", at(ctx.to)),
-            ("before", word(count(before))),
-            ("after", word(count(after))),
+            ("before", count(before)),
+            ("after", count(after)),
         ],
     ))
 }
@@ -1697,9 +1659,9 @@ struct ForcedPawnRecapture {
 
 impl ForcedPawnRecapture {
     /// The recapture by name when there is one, else "a pawn".
-    fn recapture(&self) -> Vec<Span> {
+    fn recapture(&self) -> Prose {
         match &self.single {
-            Some((san, uci)) => move_span(san, uci),
+            Some((san, uci)) => prose::move_named(san, uci),
             None => word("a pawn"),
         }
     }
@@ -1941,7 +1903,7 @@ fn forced_pawn_recapture(change: &PositionChange<'_>) -> Option<ForcedPawnRecapt
     })
 }
 
-fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Vec<Span>> {
+fn direct_capture_clauses(ctx: &PositionChange<'_>, gain: i32) -> Vec<Prose> {
     let us = ctx.moved.color;
     let mover_pawn_stays = !has_sound_capture_on(ctx.after, ctx.to);
     let enemy_pawn_not_replaced = !has_sound_pawn_capture_on(ctx.after, ctx.to);
@@ -1991,7 +1953,7 @@ fn forced_recapture_clauses(
     finite: bool,
     perspective: &Perspective,
     turn: u64,
-) -> Vec<Vec<Span>> {
+) -> Vec<Prose> {
     let mut clauses = delta_clauses(&forced.defender_delta, None, finite, perspective, turn);
     if !forced.mover_passers.is_empty() {
         clauses.push(passed_clause(
@@ -2011,7 +1973,7 @@ fn delta_clauses(
     finite: bool,
     perspective: &Perspective,
     turn: u64,
-) -> Vec<Vec<Span>> {
+) -> Vec<Prose> {
     let mut clauses = Vec::new();
 
     if let Some(stack) = &delta.stack {
@@ -2058,9 +2020,9 @@ fn delta_clauses(
             "stack clause",
             pool,
             finite,
-            &[
+            vec![
                 ("n", word(doubled)),
-                ("f", word(stack.file.to_string())),
+                ("f", text(stack.file.to_string()).into()),
                 ("x", squares(&stack.squares)),
             ],
         ));
@@ -2090,7 +2052,7 @@ fn delta_clauses(
                     ),
                 ],
                 finite,
-                &[("x", pawns_on(&delta.other_isolated))],
+                vec![("x", pawns_on(&delta.other_isolated))],
             ));
         } else {
             clauses.push(isolated_clause(
@@ -2142,7 +2104,7 @@ fn delta_clauses(
             "shelter clause",
             pool,
             finite,
-            &[("x", at(ks.king))],
+            vec![("x", at(ks.king))],
         ));
     }
 
@@ -2163,15 +2125,9 @@ fn delta_clauses(
 /// a2" as the verb of its own sentence.
 type Clause = (&'static str, &'static str);
 
-fn clause(
-    turn: u64,
-    key: &str,
-    pool: &[Clause],
-    finite: bool,
-    parts: &[copy::Part<'_>],
-) -> Vec<Span> {
+fn clause(turn: u64, key: &str, pool: &[Clause], finite: bool, parts: Vec<Part>) -> Prose {
     let Some((participle, verb)) = copy::wording(turn, key, pool) else {
-        return Vec::new();
+        return Prose::new();
     };
     copy::compose(
         if finite { verb } else { participle },
@@ -2181,14 +2137,28 @@ fn clause(
 }
 
 /// "pawn on a2", or "pawns on a2 and c2".
-fn pawns_on(list: &[Square]) -> Vec<Span> {
-    let mut spans = word(if list.len() == 1 {
-        "pawn on "
+fn pawns_on(list: &[Square]) -> Prose {
+    let template = if list.len() == 1 {
+        "pawn on {x}"
     } else {
-        "pawns on "
-    });
-    push_squares(&mut spans, list);
-    spans
+        "pawns on {x}"
+    };
+    prose::say(template, &Slots::default(), vec![("x", squares(list))])
+}
+
+/// "the pawn on a2", "your opponent's pawns on a2 and c2".
+fn pawns_of(owner: Option<&Actor>, list: &[Square]) -> Prose {
+    let template = match (owner.is_some(), list.len()) {
+        (false, 1) => "the pawn on {x}",
+        (false, _) => "the pawns on {x}",
+        (true, 1) => "{mp} pawn on {x}",
+        (true, _) => "{mp} pawns on {x}",
+    };
+    let slots = Slots {
+        mover: owner.cloned().unwrap_or_default(),
+        ..Slots::default()
+    };
+    prose::say(template, &slots, vec![("x", squares(list))])
 }
 
 fn isolated_clause(
@@ -2197,25 +2167,27 @@ fn isolated_clause(
     finite: bool,
     perspective: &Perspective,
     turn: u64,
-) -> Vec<Span> {
-    let whose = owner.map_or("the", |side| perspective.of(side).poss_lower.as_str());
+) -> Prose {
     clause(
         turn,
         "isolated clause",
         &[
-            ("isolating {w} {x}", "isolates {w} {x}"),
-            ("leaving {w} {x} isolated", "leaves {w} {x} isolated"),
+            ("isolating {x}", "isolates {x}"),
+            ("leaving {x} isolated", "leaves {x} isolated"),
             (
-                "cutting {w} {x} off from other pawns",
-                "cuts {w} {x} off from other pawns",
+                "cutting {x} off from other pawns",
+                "cuts {x} off from other pawns",
             ),
             (
-                "leaving {w} {x} with no pawn on a neighbouring file",
-                "leaves {w} {x} with no pawn on a neighbouring file",
+                "leaving {x} with no pawn on a neighbouring file",
+                "leaves {x} with no pawn on a neighbouring file",
             ),
         ],
         finite,
-        &[("w", word(whose)), ("x", pawns_on(squares))],
+        vec![(
+            "x",
+            pawns_of(owner.map(|side| perspective.of(side)), squares),
+        )],
     )
 }
 
@@ -2225,7 +2197,7 @@ fn passed_clause(
     finite: bool,
     perspective: &Perspective,
     turn: u64,
-) -> Vec<Span> {
+) -> Prose {
     let pool: &[Clause] = if given_to.is_some() {
         &[
             ("giving {s} {x}", "gives {s} {x}"),
@@ -2246,10 +2218,10 @@ fn passed_clause(
         "passed clause",
         pool,
         finite,
-        &[
+        vec![
             (
                 "s",
-                word(given_to.map_or("", |side| perspective.of(side).lower.as_str())),
+                given_to.map_or_else(Prose::new, |side| prose::player(perspective.of(side))),
             ),
             ("x", passed_pawns(list)),
         ],
@@ -2257,57 +2229,23 @@ fn passed_clause(
 }
 
 /// "a passed pawn on d5", or "passed pawns on d5 and f5".
-fn passed_pawns(list: &[Square]) -> Vec<Span> {
-    let mut spans = word(if list.len() == 1 {
-        "a passed pawn on "
+fn passed_pawns(list: &[Square]) -> Prose {
+    let template = if list.len() == 1 {
+        "a passed pawn on {x}"
     } else {
-        "passed pawns on "
-    });
-    push_squares(&mut spans, list);
-    spans
-}
-
-fn push_squares(spans: &mut Vec<Span>, squares: &[Square]) {
-    for (index, &sq) in squares.iter().enumerate() {
-        if index > 0 {
-            copy::push(
-                spans,
-                text(if index + 1 == squares.len() {
-                    " and "
-                } else {
-                    ", "
-                }),
-            );
-        }
-        copy::push(spans, square(sq));
-    }
+        "passed pawns on {x}"
+    };
+    prose::say(template, &Slots::default(), vec![("x", squares(list))])
 }
 
 /// Join consequence clauses with `, ` and a final `and` (using a serial comma for three or more
 /// clauses so clauses that themselves contain `and` stay readable).
-fn joined(clauses: Vec<Vec<Span>>) -> Vec<Span> {
-    let len = clauses.len();
-    let mut spans = Vec::new();
-    for (index, clause) in clauses.into_iter().enumerate() {
-        if index > 0 {
-            copy::push(
-                &mut spans,
-                text(if index + 1 == len {
-                    if len >= 3 { ", and " } else { " and " }
-                } else {
-                    ", "
-                }),
-            );
-        }
-        for span in clause {
-            copy::push(&mut spans, span);
-        }
-    }
-    spans
+fn joined(clauses: Vec<Prose>) -> Prose {
+    prose::list(clauses, true)
 }
 
 /// Describe the pawn that actually occupies the destination, including after captures.
-fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Vec<Span>> {
+fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Prose> {
     let pawn = board.piece_at(to)?;
     if pawn.role != Role::Pawn {
         return None;
@@ -2324,13 +2262,13 @@ fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Vec<Span>> {
     if enemy_blockers.is_empty() && (same_file & forward).is_empty() {
         return Some(passed_pawn_row(board, us, to, same_file, turn));
     }
-    let say = |key: &str, pool: &[&str], parts: &[copy::Part<'_>]| {
+    let say = |key: &str, pool: &[&'static str], parts: Vec<Part>| {
         copy::fact(turn, key, pool, &Slots::default(), parts)
     };
     if count > 1 {
         let others: Vec<Square> = same_file.into_iter().filter(|sq| *sq != to).collect();
         let all: Vec<Square> = same_file.into_iter().collect();
-        let pool: &[&str] = if is_isolated {
+        let pool: &[&'static str] = if is_isolated {
             &[
                 "the pawn on {to} is {n} with the {others} and is isolated.",
                 "the pawns on {all} are {n} on the {f}-file, with no friendly pawn next to them.",
@@ -2348,10 +2286,10 @@ fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Vec<Span>> {
         return Some(say(
             "stack",
             pool,
-            &[
+            vec![
                 ("to", at(to)),
                 ("n", word(stack_word(count))),
-                ("f", word(to.file().to_string())),
+                ("f", text(to.file().to_string()).into()),
                 ("others", pawns_on(&others)),
                 ("all", squares(&all)),
             ],
@@ -2366,7 +2304,7 @@ fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Vec<Span>> {
                 "the pawn on {to} is isolated, so pieces have to defend it.",
                 "with no friendly pawn on the files beside it, the pawn on {to} is isolated.",
             ],
-            &[("to", at(to))],
+            vec![("to", at(to))],
         ));
     }
     if let Some(partner) = (ours & neighbours & Bitboard::from_rank(to.rank())).first() {
@@ -2383,7 +2321,7 @@ fn pawn_structure(board: &Board, to: Square, turn: u64) -> Option<Vec<Span>> {
                 "a pair of pawns on {to} and {p} now covers {cover}.",
                 "{to} and {p} hold neighbouring pawns, which control {cover} between them.",
             ],
-            &[
+            vec![
                 ("to", at(to)),
                 ("p", at(partner)),
                 ("cover", squares(&cover)),
@@ -2402,18 +2340,14 @@ fn stack_word(count: usize) -> &'static str {
     }
 }
 
-fn passed_pawn_row(
-    board: &Board,
-    us: Color,
-    to: Square,
-    same_file: Bitboard,
-    turn: u64,
-) -> Vec<Span> {
+fn passed_pawn_row(board: &Board, us: Color, to: Square, same_file: Bitboard, turn: u64) -> Prose {
     let distance = to.rank().distance(us.relative_rank(Rank::Eighth));
-    let ranks = format!(
-        "{distance} {}",
-        if distance == 1 { "rank" } else { "ranks" }
-    );
+    let ranks = if distance == 1 {
+        "{n} rank"
+    } else {
+        "{n} ranks"
+    };
+    let ranks = prose::say(ranks, &Slots::default(), vec![("n", number(distance))]);
     let others: Vec<Square> = same_file.into_iter().filter(|sq| *sq != to).collect();
     let guard = (board.attacks_to(to, us, board.occupied()) & board.pawns()).first();
     let (key, pool): (&str, &[&str]) = if !others.is_empty() {
@@ -2453,9 +2387,9 @@ fn passed_pawn_row(
         key,
         pool,
         &Slots::default(),
-        &[
+        vec![
             ("to", at(to)),
-            ("d", word(ranks)),
+            ("d", ranks),
             ("n", word(stack_word(same_file.count()))),
             ("g", at(guard.unwrap_or(to))),
             ("others", pawns_on(&others)),
@@ -2484,17 +2418,20 @@ fn home_minors(board: &Board, color: Color) -> usize {
         .count()
 }
 
-fn development_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+fn development_row(ctx: &PlyCtx) -> Option<Prose> {
     if ctx.phase != Phase::Opening {
         return None;
     }
     let us = ctx.moved.color;
     let ours = home_minors(ctx.after.board(), us);
     let theirs = home_minors(ctx.after.board(), !us);
-    let count = |n: usize| match n {
-        0 => "no minor piece left at home".to_string(),
-        1 => "one minor piece still at home".to_string(),
-        n => format!("{n} minor pieces still at home"),
+    let count = |n: usize| {
+        let template = match n {
+            0 => "no minor piece left at home",
+            1 => "one minor piece still at home",
+            _ => "{n} minor pieces still at home",
+        };
+        prose::say(template, &Slots::default(), vec![("n", number(n))])
     };
     Some(tell(
         ctx,
@@ -2505,16 +2442,16 @@ fn development_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
             "development: {o} {o:have|has} {b}, and {m} {m:have|has} {a}.",
             "development, counted in minor pieces still on their first squares: {x} for {m}, {y} for {o}.",
         ],
-        &[
-            ("a", word(count(ours))),
-            ("b", word(count(theirs))),
-            ("x", word(ours.to_string())),
-            ("y", word(theirs.to_string())),
+        vec![
+            ("a", count(ours)),
+            ("b", count(theirs)),
+            ("x", number(ours)),
+            ("y", number(theirs)),
         ],
     ))
 }
 
-fn king_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+fn king_row(ctx: &PlyCtx) -> Option<Prose> {
     if ctx.phase == Phase::Endgame || ctx.castled {
         return None;
     }
@@ -2534,14 +2471,11 @@ fn king_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
             "{m} {m:give|gives} up castling with this {p} move.",
             "with the {p} gone from {from}, castling is off the table for {m}.",
         ],
-        &[
-            ("p", word(piece_name(ctx.moved.role))),
-            ("from", at(ctx.from)),
-        ],
+        vec![("p", piece(ctx.moved.role)), ("from", at(ctx.from))],
     ))
 }
 
-fn material_row(ctx: &PlyCtx) -> Vec<Span> {
+fn material_row(ctx: &PlyCtx) -> Prose {
     let board = ctx.after.board();
     let side_value = |color: Color| -> i32 {
         let m = board.material_side(color);
@@ -2564,7 +2498,7 @@ fn material_row(ctx: &PlyCtx) -> Vec<Span> {
                 "material: level, {n} each.",
                 "material stands at {n} for both sides.",
             ],
-            &[("n", word(points(white)))],
+            vec![("n", points(white))],
         );
     }
     let ahead = ctx.perspective.of(if white > black {
@@ -2586,34 +2520,32 @@ fn material_row(ctx: &PlyCtx) -> Vec<Span> {
             mover: ahead.clone(),
             ..Slots::default()
         },
-        &[
-            ("n", word(points(more - less))),
-            ("more", word(more.to_string())),
-            ("less", word(less.to_string())),
+        vec![
+            ("n", points(more - less)),
+            ("more", number(more)),
+            ("less", number(less)),
         ],
     )
 }
 
-pub(crate) fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+pub(crate) fn cause_row(ctx: &PlyCtx) -> Option<Prose> {
     if !ctx.class.retry_eligible() {
         return None;
     }
     let what = match ctx.cause? {
-        BlunderCause::HungPiece => "a piece left without enough defenders".to_string(),
-        BlunderCause::OneMoveTactic => {
-            format!("a tactic {} can play straight away", ctx.other().lower)
-        }
-        BlunderCause::Mate => "a mating attack".to_string(),
-        BlunderCause::EndgameTechnique => "endgame technique, not a tactic".to_string(),
-        BlunderCause::MiscountedExchange => "an exchange that does not add up".to_string(),
-        BlunderCause::AllowedFork => "a fork, one piece attacking two targets".to_string(),
-        BlunderCause::PinOrSkewer => "a pin or skewer".to_string(),
-        BlunderCause::DiscoveredAttack => "a discovered attack".to_string(),
-        BlunderCause::TrappedPiece => "a piece left without a safe square".to_string(),
-        BlunderCause::RemovedDefender => "a key defender that could be taken".to_string(),
-        BlunderCause::Combination => "a sequence of moves that wins material".to_string(),
-        BlunderCause::LostPawn => "a pawn left to be taken".to_string(),
-        BlunderCause::AllowedPromotion => "a pawn that could not be stopped".to_string(),
+        BlunderCause::HungPiece => "a piece left without enough defenders",
+        BlunderCause::OneMoveTactic => "a tactic {o} can play straight away",
+        BlunderCause::Mate => "a mating attack",
+        BlunderCause::EndgameTechnique => "endgame technique, not a tactic",
+        BlunderCause::MiscountedExchange => "an exchange that does not add up",
+        BlunderCause::AllowedFork => "a fork, one piece attacking two targets",
+        BlunderCause::PinOrSkewer => "a pin or skewer",
+        BlunderCause::DiscoveredAttack => "a discovered attack",
+        BlunderCause::TrappedPiece => "a piece left without a safe square",
+        BlunderCause::RemovedDefender => "a key defender that could be taken",
+        BlunderCause::Combination => "a sequence of moves that wins material",
+        BlunderCause::LostPawn => "a pawn left to be taken",
+        BlunderCause::AllowedPromotion => "a pawn that could not be stopped",
         BlunderCause::Other => return None,
     };
     Some(tell(
@@ -2626,7 +2558,7 @@ pub(crate) fn cause_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
             "the cause: {what}.",
             "at the root of it: {what}.",
         ],
-        &[("what", word(what))],
+        vec![("what", prose::say(what, &ctx.actor_slots(), Vec::new()))],
     ))
 }
 
@@ -2639,7 +2571,7 @@ fn clock_text(ms: u64) -> String {
     }
 }
 
-fn clock_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
+fn clock_row(ctx: &PlyCtx) -> Option<Prose> {
     let think = ctx.think_ms?;
     let secs = (think + 500) / 1000;
     let spent = if secs < 60 {
@@ -2647,7 +2579,7 @@ fn clock_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
     } else {
         clock_text(think)
     };
-    let pool: &[&str] = if ctx.clock_ms.is_some() {
+    let pool: &[&'static str] = if ctx.clock_ms.is_some() {
         &[
             "clock: {spent} on this move, {left} left.",
             "clock: {spent} spent here, {left} to go.",
@@ -2666,11 +2598,11 @@ fn clock_row(ctx: &PlyCtx) -> Option<Vec<Span>> {
         ctx,
         "clock",
         pool,
-        &[
-            ("spent", word(spent)),
+        vec![
+            ("spent", text(spent).into()),
             (
                 "left",
-                word(ctx.clock_ms.map(clock_text).unwrap_or_default()),
+                text(ctx.clock_ms.map(clock_text).unwrap_or_default()).into(),
             ),
         ],
     ))
@@ -3083,7 +3015,7 @@ mod tests {
         }
     }
 
-    fn says_one_of(text: &str, pool: &[&str]) -> bool {
+    fn says_one_of(text: &str, pool: &[&'static str]) -> bool {
         let pairs = [
             (crate::actor::Actor::you(), crate::actor::Actor::opponent()),
             (crate::actor::Actor::opponent(), crate::actor::Actor::you()),
