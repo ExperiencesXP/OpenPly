@@ -146,6 +146,27 @@ def ui(exe, scenario):
         raise
 
 
+def mark(text):
+    """TEMPORARY: say outside this machine how far it got."""
+    print("mark", text, flush=True)
+    if not os.environ.get("PROBE_TOKEN"):
+        return
+    import urllib.request
+    body = json.dumps({"state": "success", "context": "mark-" + os.environ["PROBE"],
+                       "description": f"{time.strftime('%H:%M:%S')} {text}"}).encode()
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/statuses/"
+        + os.environ["PROBE_SHA"], body,
+        {"Authorization": "Bearer " + os.environ["PROBE_TOKEN"]})
+    for _ in range(3):
+        try:
+            urllib.request.urlopen(request, timeout=10).close()
+            return
+        except OSError as error:
+            print("mark failed", error, flush=True)
+            time.sleep(1)
+
+
 def give_up():
     """End a stuck run while its output can still be read: GitHub drops the log of a job that has
     to be killed."""
@@ -197,17 +218,21 @@ def main(fmt):
     fresh.mkdir()
     os.environ["OPENPLY_DATA_DIR"] = str(fresh)
     ui(exe, "fresh")
+    mark("fresh done and closed")
     saved = analysis(fresh / "openply.sqlite")
     ui(exe, "restart")
+    mark("restart done and closed, uninstalling next")
     assert analysis(fresh / "openply.sqlite") == saved
 
     print(f"Uninstalling {fmt}", flush=True)
     subprocess.run(remove, check=True, timeout=180)
+    mark("uninstaller returned")
     for _ in range(60):  # NSIS can relaunch its uninstaller from a temporary copy.
         if not exe.exists():
             break
         time.sleep(0.5)
     assert not exe.exists(), exe
+    mark("uninstalled")
     assert games(copy, 16) == expected == games(archive, 18)
     assert analysis(fresh / "openply.sqlite") == saved
     print(f"{fmt} retained both archives and the pre-upgrade copy")

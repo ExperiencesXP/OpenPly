@@ -107,13 +107,23 @@ jobs:
             format: nsis
             repeat: 9
           - os: windows-latest
-            format: nsis
-            repeat: 10
-          - os: windows-latest
-            format: nsis
-            repeat: 11
+            format: msi
+            repeat: 0
           - os: windows-latest
             format: msi
+            repeat: 1
+          - os: windows-latest
+            format: msi
+            repeat: 2
+          - os: windows-latest
+            format: msi
+            repeat: 3
+          - os: windows-latest
+            format: msi
+            repeat: 4
+          - os: windows-latest
+            format: msi
+            repeat: 5
           - os: ubuntu-24.04
             format: deb
     runs-on: ${{ matrix.os }}
@@ -150,7 +160,7 @@ jobs:
             $text = "{0:HH:mm:ss} boot {1:HH:mm:ss} free {2}MB [{3}] {4}" -f (Get-Date), $os.LastBootUpTime, [int]($os.FreePhysicalMemory / 1KB), $agents, $line
             $body = @{ state = 'success'; context = "probe-$env:PROBE"; description = $text.Substring(0, [Math]::Min(138, $text.Length)) } | ConvertTo-Json
             try { Invoke-RestMethod -TimeoutSec 10 -Method Post -Headers @{ Authorization = "Bearer $env:PROBE_TOKEN" } -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/statuses/$env:PROBE_SHA" -Body $body | Out-Null } catch {}
-            Start-Sleep 12
+            Start-Sleep 30
           }
           '@ | Set-Content "$env:RUNNER_TEMP\probe.ps1"
           Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$env:RUNNER_TEMP\probe.ps1"
