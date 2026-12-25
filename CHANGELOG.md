@@ -128,6 +128,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Board editor alignment:** The amber markers on uncertain squares after a screenshot import now sit exactly
+  on their squares, the pale strip around the board is gone, and the coordinates have the right size.
 - **Going back after an upgrade:** Closing OpenPly now empties the archive's write-ahead log. Before, a
   log left behind could damage the saved copy when it was put in place of the archive.
 - **Upgrade through Ply Link:** The archive is now also copied before the upgrade when the browser starts

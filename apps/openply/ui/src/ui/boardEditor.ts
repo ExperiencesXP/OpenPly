@@ -229,6 +229,7 @@ export class BoardEditor {
   private ensureBoard(): void {
     if (this.cg) return;
     const boardHost = this.$('#beBoard');
+    const flags = this.$('#beFlags');
     this.cg = Chessground(boardHost, {
       coordinates: true,
       animation: { enabled: true, duration: 120 },
@@ -247,6 +248,8 @@ export class BoardEditor {
       drawable: { enabled: false, visible: false, autoShapes: [] },
       disableContextMenu: true,
       events: {
+        // The markers share the board's own box: the frame around it can be a few pixels larger.
+        insert: ({ container }) => container.appendChild(flags),
         change: () => this.syncFromBoard(),
         dropNewPiece: () => this.syncFromBoard(),
       },

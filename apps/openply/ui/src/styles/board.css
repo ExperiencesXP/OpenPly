@@ -74,6 +74,9 @@ cg-board square.hint {
   text-transform: none;
 }
 .cg-wrap coords.files coord {
+  /* Equal columns: Chessground's default sizes them by letter width. */
+  flex: 1 1 0;
+  min-width: 0;
   text-align: right;
   padding: 0 4px 2px 0;
   line-height: 1;
