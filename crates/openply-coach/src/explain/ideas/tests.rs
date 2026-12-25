@@ -48,11 +48,11 @@ fn discovery_names_both_attackers_and_draws_their_paths() {
 fn overload_requires_a_new_duty_and_a_legal_followup() {
     let s = why("4k3/8/8/1b2r3/2B1n3/8/3P4/7K w - - 0 1", "d3");
     assert!(
-        s.contains("only defender") && s.contains("b5") && s.contains("e4"),
+        s.contains("rook on e5") && s.contains("b5") && s.contains("If the threat is ignored"),
         "{s}"
     );
     let old = why("4k3/8/8/1b2r3/2B1p3/3P4/8/4K3 w - - 0 1", "Kf1");
-    assert!(!old.contains("only defender"), "{old}");
+    assert!(!old.contains("rook on e5"), "{old}");
 }
 
 #[test]
@@ -356,4 +356,67 @@ fn an_exchange_recapture_does_not_draw_a_defender_away() {
     );
     assert!(!s.contains("draw the"), "{s}");
     assert_eq!(n.buttons[0].line, ["e2e5", "d6e5", "c3e5"]);
+}
+
+/// The lead idea is the pattern itself, in the same words as the deeper row, so it is said once.
+#[test]
+fn tactical_patterns_lead_the_note_and_are_not_repeated() {
+    for (fen, san, names) in [
+        (
+            "4k3/8/8/8/4N3/8/8/K3R3 w - - 0 1",
+            "Nf6+",
+            &["knight on f6", "rook on e1"][..],
+        ),
+        (
+            "6k1/1p6/2n5/8/B2b4/8/8/3R3K w - - 0 1",
+            "Bxc6",
+            &["bishop on d4"],
+        ),
+        (
+            "4r1k1/6pp/4n3/8/8/8/R4PPP/4R1K1 w - - 0 1",
+            "Rae2",
+            &["rook on e2", "rook on e1", "knight on e6"],
+        ),
+        (
+            "8/3q4/8/3k4/8/8/4K3/7R w - - 0 1",
+            "Rd1+",
+            &["rook on d1", "king on d5", "queen on d7"],
+        ),
+        (
+            "6k1/6pp/8/3r4/6B1/8/5PPP/3R2K1 w - - 0 1",
+            "Bd7",
+            &["rook on d1", "rook on d5", "bishop on d7"],
+        ),
+    ] {
+        let n = note(fen, &[san], &[]);
+        let s = plain(&n.why).to_lowercase();
+        assert!(
+            names.iter().all(|name| s.contains(name)),
+            "{fen} {san}: {s}"
+        );
+        assert!(!n.deeper.contains(&n.why), "{fen} {san}: {:?}", n.deeper);
+    }
+}
+
+#[test]
+fn a_skewer_or_a_trapped_piece_leads_only_when_it_is_new_and_wins() {
+    let traps = |fen: &str, san: &str| {
+        let s = why(fen, san);
+        ["no safe", "trapped", "nowhere safe"]
+            .iter()
+            .any(|phrase| s.contains(phrase))
+            && s.contains("bishop on b3")
+    };
+    // The bishop on b3 can only give itself up for a pawn.
+    assert!(traps("4k3/8/p7/1pp5/8/1B6/P1P5/4K3 b - - 0 1", "c4"));
+    // It is still trapped a move later, but that is not what this move does.
+    assert!(!traps("4k3/8/p7/1p6/2p5/1B6/P1P5/4K3 b - - 0 1", "Kf8"));
+    // Without the pawn on c2 the bishop drops back.
+    assert!(!traps("4k3/8/p7/1pp5/8/1B6/P7/4K3 b - - 0 1", "c4"));
+    // Only a pawn stands behind the king.
+    let s = why("8/3p4/8/3k4/8/8/4K3/7R w - - 0 1", "Rd1+");
+    assert!(!s.contains("pawn on d7"), "{s}");
+    // The queen on d6 is not behind the king on this file.
+    let s = why("8/8/3q4/2k5/8/8/4K3/7R w - - 0 1", "Rc1+");
+    assert!(!s.contains("queen on d6"), "{s}");
 }

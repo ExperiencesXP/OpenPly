@@ -801,14 +801,17 @@ mod tests {
         );
         let why = testkit::plain(&note.why);
         assert!(
-            why.contains("forks the king on e8 and the rook on a8"),
+            ["knight on c7", "king on e8", "rook on a8"]
+                .iter()
+                .all(|name| why.contains(name)),
             "{why}"
         );
+        assert!(!note.deeper.contains(&note.why));
         assert!(
             !note
                 .deeper
                 .iter()
-                .any(|row| testkit::plain(row).contains("forks"))
+                .any(|row| testkit::plain(row).contains("rook on a8"))
         );
     }
 
@@ -822,7 +825,9 @@ mod tests {
         let note = &coach_notes(&game, &testkit::analysis_for(&game, &[]))[0];
         let why = testkit::plain(&note.why);
         assert!(
-            why.contains("pawn on d5 forks the rook on c6 and the rook on e6"),
+            ["pawn on d5", "rook on c6", "rook on e6"]
+                .iter()
+                .all(|name| why.contains(name)),
             "{why}"
         );
         assert!(
@@ -887,7 +892,13 @@ mod tests {
                 .best("d5c7", &["d5c7", "e8f8"])],
         );
         let note = &coach_notes(&game, &analysis)[0];
-        assert!(testkit::plain(&note.better).contains("forks the king on e8 and the rook on a8"));
+        let better = testkit::plain(&note.better);
+        assert!(
+            ["knight on c7", "king on e8", "rook on a8"]
+                .iter()
+                .all(|name| better.contains(name)),
+            "{better}"
+        );
         let button = note
             .buttons
             .iter()
@@ -902,22 +913,23 @@ mod tests {
             (
                 "4k3/8/2n5/8/8/8/4B3/4K3 w - - 0 1",
                 "Bb5",
-                "absolute pin to the king on e8",
+                ["bishop on b5", "knight on c6", "king on e8"],
             ),
             (
                 "3qk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
                 "Bg5",
-                "relative pin to the queen on d8",
+                ["bishop on g5", "knight on f6", "queen on d8"],
             ),
             (
                 "3rk3/8/5n2/8/8/8/8/2B1K3 w - - 0 1",
                 "Bg5",
-                "relative pin to the rook on d8",
+                ["bishop on g5", "knight on f6", "rook on d8"],
             ),
         ] {
             let game = testkit::game_from_fen_san("test:pin", fen, &[san]);
             let analysis = testkit::analysis_for(&game, &[]);
-            assert!(testkit::plain(&coach_notes(&game, &analysis)[0].why).contains(expected));
+            let why = testkit::plain(&coach_notes(&game, &analysis)[0].why);
+            assert!(expected.iter().all(|name| why.contains(name)), "{why}");
         }
     }
 
