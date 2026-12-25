@@ -443,6 +443,8 @@ struct PositionChange<'a> {
     to: Square,
     phase: Phase,
     perspective: &'a Perspective,
+    /// Where this ply stands in the rotation of wordings ([`copy::wording`]).
+    turn: u64,
 }
 
 impl<'a> PositionChange<'a> {
@@ -452,6 +454,7 @@ impl<'a> PositionChange<'a> {
         played: Move,
         phase: Phase,
         perspective: &'a Perspective,
+        turn: u64,
     ) -> Option<Self> {
         let from = played.from()?;
         let moved = before.board().piece_at(from)?;
@@ -469,12 +472,20 @@ impl<'a> PositionChange<'a> {
             to,
             phase,
             perspective,
+            turn,
         })
     }
 
     fn played(ctx: &'a PlyCtx) -> Option<Self> {
         let played = crate::brilliant::move_in(&ctx.before, &ctx.uci)?;
-        Self::new(&ctx.before, &ctx.after, played, ctx.phase, &ctx.perspective)
+        Self::new(
+            &ctx.before,
+            &ctx.after,
+            played,
+            ctx.phase,
+            &ctx.perspective,
+            ctx.wording_turn(),
+        )
     }
 }
 
@@ -504,7 +515,14 @@ pub(crate) fn answered_attack(ctx: &PlyCtx) -> Option<Vec<Span>> {
         return None;
     }
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let change = PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase, &ctx.perspective)?;
+    let change = PositionChange::new(
+        &ctx.after,
+        &after_reply,
+        reply,
+        ctx.phase,
+        &ctx.perspective,
+        ctx.wording_turn(),
+    )?;
     escape_idea(&change)?;
     let defender = ctx.perspective.of(ctx.after.turn());
     Some(vec![
@@ -543,6 +561,7 @@ pub(crate) fn structural_error_idea(ctx: &PlyCtx) -> Option<Vec<Span>> {
         best_mv,
         ctx.phase,
         &ctx.perspective,
+        ctx.wording_turn(),
     )?;
     let us = played.moved.color;
 
@@ -592,8 +611,14 @@ fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec
     let (reply_san, reply_uci) = ctx.engine_reply.as_ref()?;
     let reply = crate::brilliant::move_in(&ctx.after, reply_uci)?;
     let after_reply = ctx.after.clone().play(reply).ok()?;
-    let reply_change =
-        PositionChange::new(&ctx.after, &after_reply, reply, ctx.phase, &ctx.perspective)?;
+    let reply_change = PositionChange::new(
+        &ctx.after,
+        &after_reply,
+        reply,
+        ctx.phase,
+        &ctx.perspective,
+        ctx.wording_turn(),
+    )?;
     let forced = forced_pawn_recapture(&reply_change)?;
     if !forced.must_recapture || !forced.defender_delta.has_damage() {
         return None;
@@ -606,6 +631,7 @@ fn allowed_forced_pawn_recapture(ctx: &PlyCtx, after_best: &Chess) -> Option<Vec
             best_reply,
             ctx.phase,
             &ctx.perspective,
+            ctx.wording_turn(),
         )
         && let Some(best_forced) = forced_pawn_recapture(&best_reply_change)
         && same_damage(&forced.defender_delta, &best_forced.defender_delta)

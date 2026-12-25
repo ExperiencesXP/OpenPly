@@ -468,6 +468,11 @@ fn moved_piece_is_taken(ctx: &PlyCtx) -> bool {
 }
 
 impl PlyCtx {
+    /// Where this ply stands in the rotation of wordings ([`copy::wording`]).
+    pub(crate) fn wording_turn(&self) -> u64 {
+        copy::wording_turn(&self.game_id, self.ply)
+    }
+
     pub(crate) fn mover(&self) -> &Actor {
         self.perspective.of(self.moved.color)
     }

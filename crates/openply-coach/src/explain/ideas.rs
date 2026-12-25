@@ -5,9 +5,11 @@ use crate::{Arrow, ArrowColor, brilliant::move_in, motifs::Motif};
 use helpers::{san_of, uci_of};
 use openply_analysis::sacrifice::{self, Idea};
 
+mod board;
 mod comparison;
 mod endings;
 mod plans;
+mod tactics;
 
 pub(crate) struct Candidate {
     pub concept: &'static str,
@@ -120,7 +122,14 @@ pub(crate) fn alternatives(ctx: &PlyCtx, uci: &str) -> Vec<Candidate> {
     let Ok(after) = ctx.before.clone().play(mv) else {
         return Vec::new();
     };
-    let Some(c) = PositionChange::new(&ctx.before, &after, mv, ctx.phase, &ctx.perspective) else {
+    let Some(c) = PositionChange::new(
+        &ctx.before,
+        &after,
+        mv,
+        ctx.phase,
+        &ctx.perspective,
+        ctx.wording_turn(),
+    ) else {
         return Vec::new();
     };
     if after.is_stalemate() {
@@ -166,6 +175,8 @@ fn collect(c: &PositionChange<'_>, motifs: &[Motif], brilliant: bool) -> Vec<Can
             _ => {}
         }
     }
+    list.extend(tactics::recognize(c, motifs));
+    list.extend(board::recognize(c));
     list.extend(endings::recognize(c));
     list.extend(plans::rook(c));
     list.extend(plans::outpost(c));

@@ -216,7 +216,7 @@ pub(super) fn error(c: &PositionChange<'_>, ctx: &PlyCtx) -> Option<Candidate> {
             return None;
         }
         let next = c.after.clone().play(mv).ok()?;
-        let opp = PositionChange::new(c.after, &next, mv, c.phase, c.perspective)?;
+        let opp = PositionChange::new(c.after, &next, mv, c.phase, c.perspective, c.turn)?;
         if king(&opp)?.concept == "opposition" && alt.board().king_of(!them)?.distance(mv.to()) != 2
         {
             return Some(Candidate::new("opposition",55,vec![text(format!("after {}, the opposing king takes the opposition. The kings face each other on ",san_of(c.after,reply)?.0)),square(c.to),text(" and "),square(mv.to()),text(".")]).replay(vec![ctx.uci.clone(),reply.clone()]));

@@ -437,6 +437,33 @@ pub(crate) fn hash(seed: &str, ply: u16, salt: u64) -> u64 {
     state
 }
 
+/// Chooses between wordings of the same fact where no [`Varier`] is at hand. `turn` is
+/// [`wording_turn`]; `key` names the group of wordings so different groups do not move in step.
+/// One ply always gets the same wording, so a fact computed twice still compares equal. A group of
+/// three or more never repeats on consecutive plies or on one player's consecutive moves, and
+/// every wording is reached from either side.
+pub(crate) fn wording<T: Copy>(turn: u64, key: &str, options: &[T]) -> Option<T> {
+    let len = options.len() as u64;
+    if len == 0 {
+        return None;
+    }
+    // With an even count one player would only ever hear half of the group: shift every round.
+    let drift = if len > 2 && len.is_multiple_of(2) {
+        turn / len
+    } else {
+        0
+    };
+    let start = hash(key, 0, 0) % len;
+    options
+        .get(((start + turn + drift) % len) as usize)
+        .copied()
+}
+
+/// The position of a ply in the rotation [`wording`] walks through: each game starts elsewhere.
+pub(crate) fn wording_turn(game_id: &str, ply: u16) -> u64 {
+    hash(game_id, 0, 0xb000_000b) % 10_000 + u64::from(ply)
+}
+
 /// [`hash`] for the personalities added after Classic, whose picks are fixed by what it has always
 /// said. The low bits of FNV follow the ply too closely, so small pools would alternate between two
 /// sentences: mix the high bits in (the MurmurHash3 finaliser).
@@ -1356,5 +1383,31 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::wording;
+
+    #[test]
+    fn wordings_do_not_repeat_and_both_players_hear_all_of_them() {
+        for len in 3..=9usize {
+            let options: Vec<usize> = (0..len).collect();
+            let said: Vec<usize> = (0..200)
+                .map(|turn| wording(turn, "key", &options).unwrap())
+                .collect();
+            for (index, one) in said.iter().enumerate().skip(2) {
+                assert_ne!(*one, said[index - 1], "{len}");
+                assert_ne!(*one, said[index - 2], "{len}");
+            }
+            for side in 0..2 {
+                let mut heard: Vec<usize> = said.iter().copied().skip(side).step_by(2).collect();
+                heard.sort_unstable();
+                heard.dedup();
+                assert_eq!(heard, options, "{len}");
+            }
+        }
+        assert_eq!(wording::<u8>(3, "key", &[]), None);
     }
 }
