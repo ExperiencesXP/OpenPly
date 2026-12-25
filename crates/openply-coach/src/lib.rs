@@ -59,6 +59,8 @@ mod corpus;
 #[cfg(test)]
 mod english_tests;
 #[cfg(test)]
+mod language_tests;
+#[cfg(test)]
 mod position_tests;
 #[cfg(test)]
 mod talk_tests;

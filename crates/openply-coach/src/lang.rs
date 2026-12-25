@@ -184,8 +184,17 @@ impl Writer {
     fn words(&mut self, value: &str) {
         let mut written = String::with_capacity(value.len());
         for ch in value.chars() {
-            if std::mem::take(&mut self.swallow) && ch == ' ' {
-                continue;
+            if std::mem::take(&mut self.swallow) {
+                if ch == ' ' {
+                    continue;
+                }
+                // Nothing follows the pronoun, so the space before it goes instead.
+                if !ch.is_alphanumeric()
+                    && let Some(Span::Text { text }) = self.spans.last_mut()
+                    && text.ends_with(' ')
+                {
+                    text.pop();
+                }
             }
             if ch.is_whitespace() {
                 self.capital |= self.ended;
@@ -251,7 +260,6 @@ impl Writer {
                     uci: uci.clone(),
                 }),
                 Node::Square { square, .. } => self.square(square),
-                Node::Eval { text } => self.span(Span::Eval { text: text.clone() }),
                 Node::Say(say) => self.say(say, shape),
                 Node::Noun(noun) => self.noun(noun, shape.case, false),
                 Node::Player(actor) => self.actor(actor, shape.case),

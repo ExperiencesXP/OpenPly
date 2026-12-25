@@ -487,3 +487,7 @@ de "der König ist auf seiner Grundreihe hinter den eigenen Bauern gefangen"
 en "{items}"
 es "{items} ~ {items} ~ {items}"
 de "{items} ~ {items} ~ {items}"
+
+en "checkmate."
+es "jaque mate."
+de "Schachmatt."

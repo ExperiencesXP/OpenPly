@@ -362,7 +362,7 @@ de "{p} von {from} bezieht Posten auf {to}"
 
 en ", attacking the {x}"
 es ", atacando {x:el}"
-de "und greift {x:den} an"
+de " und greift {x:den} an"
 
 en ", where it attacks the {x}"
 es ", donde ataca {x:el}"
@@ -378,7 +378,7 @@ de ", und {x} gerät unter Beschuss"
 
 en ", guarding the {x}"
 es ", protegiendo {x:el}"
-de "und deckt {x:den}"
+de " und deckt {x:den}"
 
 en ", where it protects the {x}"
 es ", donde protege {x:el}"
@@ -386,7 +386,7 @@ de ", wo {x} jetzt Schutz findet"
 
 en ", and it defends the {x}"
 es ", y defiende {x:el}"
-de "und verteidigt {x:den}"
+de " und verteidigt {x:den}"
 
 en ", with the {x} now under its protection"
 es ", con {x:el} ahora bajo su protección"

@@ -35,9 +35,6 @@ pub(crate) enum Node {
         text: String,
         square: String,
     },
-    Eval {
-        text: String,
-    },
     /// A template with its values, or a word on its own.
     Say(Arc<Say>),
     /// A piece, which other languages have to inflect.
@@ -341,7 +338,6 @@ impl English {
                     text: text.clone(),
                     square: square.clone(),
                 }),
-                Node::Eval { text } => self.span(Span::Eval { text: text.clone() }),
                 Node::Say(say) => self.say(say),
                 Node::Noun(noun) => self.noun(noun),
                 Node::Player(actor) => self.push(&actor.lower),

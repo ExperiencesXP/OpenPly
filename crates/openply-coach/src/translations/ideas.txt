@@ -66,7 +66,7 @@ de "{p} kann mit {san} geschlagen werden."
 
 en " to draw the {d} away from {from}"
 es " para desviar {d:el} de {from}"
-de " , um {d:den} von {from} wegzulocken"
+de ", um {d:den} von {from} wegzulocken"
 
 en "the {p} is left under attack{draw}"
 es "{p} queda bajo ataque{draw}"
@@ -662,7 +662,7 @@ de "Gegen den Bauern auf {rival} wandelt er zuerst um{c}."
 
 en " with check"
 es " con jaque"
-de " , mit Schach"
+de ", mit Schach"
 
 en "The new queen can take the other queen immediately."
 es "La nueva dama puede capturar a la otra dama de inmediato."

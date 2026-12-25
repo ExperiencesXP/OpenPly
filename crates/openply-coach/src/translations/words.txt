@@ -1,8 +1,8 @@
 # English template, then Spanish and German. The tokens are explained in lang.rs.
 
 en ", and "
-es "y "
-de "und "
+es " y "
+de " und "
 
 en " and "
 es " y "
