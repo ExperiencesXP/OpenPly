@@ -51,7 +51,9 @@ async function open(width, height) {
   page.setDefaultTimeout(8000);
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
-  await page.goto(`${server.resolvedUrls.local[0]}?games=3#/review/game-3`);
+  // The tour button is the readiness signal. Waiting for the full load event also
+  // charges unrelated resources to the navigation timeout on a busy machine.
+  await page.goto(`${server.resolvedUrls.local[0]}?games=3#/review/game-3`, { waitUntil: 'commit' });
   await page.locator('[data-action=tour]').first().click();
   await page.locator('.guide-host [aria-current]').waitFor({ state: 'attached' });
   return page;
