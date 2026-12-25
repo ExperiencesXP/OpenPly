@@ -17,6 +17,7 @@ import {
   type EditorRole,
   type EditorState,
 } from '../logic/boardEditor';
+import { trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 
 export interface BoardEditorOptions {
@@ -88,6 +89,9 @@ export class BoardEditor {
     });
     this.dialog.addEventListener('click', (e) => this.onClick(e));
     this.dialog.addEventListener('change', (e) => this.onChange(e));
+    this.dialog.addEventListener('keydown', (e) => {
+      if (this.dialog.open) trapDialogTab(this.dialog, e);
+    });
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.close();

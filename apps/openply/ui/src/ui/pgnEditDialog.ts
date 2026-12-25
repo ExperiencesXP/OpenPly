@@ -1,6 +1,7 @@
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr } from '../i18n';
 import type { AppSource, EditablePgn, PgnEditOutcome } from '../data/appTypes';
+import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 
 /**
  * How long a download's blob URL stays valid. WebKit webviews (macOS, Linux) read the blob after
@@ -32,6 +33,7 @@ export class PgnEditDialog {
   private game: { id: string; data: EditablePgn | null } | null = null;
   private baseline = '';
   private saving = false;
+  private opener: HTMLElement | null = null;
 
   constructor(
     private readonly source: Pick<AppSource, 'getEditablePgn' | 'saveGamePgn'>,
@@ -69,12 +71,18 @@ export class PgnEditDialog {
       event.preventDefault();
       void this.savePgn();
     });
+    this.dialog.addEventListener('keydown', (event) => {
+      if (this.dialog.open) trapDialogTab(this.dialog, event);
+    });
     this.dialog.addEventListener('cancel', (event) => {
       if (this.saving) event.preventDefault();
     });
     this.dialog.addEventListener('close', () => {
       if (this.dialog.open) return;
       this.game = null;
+      const opener = this.opener;
+      this.opener = null;
+      restoreDialogOpener(opener);
       if (document.activeElement === document.body) onFocusLost();
     });
     this.text.addEventListener('input', () => this.renderControls());
@@ -85,6 +93,7 @@ export class PgnEditDialog {
 
   async open(id: string, title: string): Promise<void> {
     if (this.dialog.open) return;
+    this.opener = captureDialogOpener();
     const game: { id: string; data: EditablePgn | null } = { id, data: null };
     this.game = game;
     this.title.textContent = tr('libraryView.pgnEditDialog.editPGN', { value: title });

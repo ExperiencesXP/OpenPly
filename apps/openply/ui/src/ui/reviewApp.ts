@@ -34,6 +34,7 @@ import { renderControls } from './controls';
 import { ExportPgnDialog } from './exportDialog';
 import { GuideBar } from './guideBar';
 import { classLabel, fmtAcc } from './format';
+import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 import { MoveList, MoveStrip } from './moves';
 import { OpeningHeader } from './openingHeader';
@@ -82,7 +83,7 @@ const SHELL = `
 <div class="app" id="appRoot" data-state="pending">
   <header class="topbar" id="topbar"></header>
   <div class="state-panel" id="statePanel" role="region" ${label('boardView.reviewApp.gameStatus', 'aria-label')}></div>
-  <main class="stage" id="stage">
+  <div class="stage" id="stage">
     <section class="board-col" ${label('boardView.reviewApp.board', 'aria-label')}>
       <div class="pbar pbar-top" id="pbarTop"></div>
       <div class="boardwrap" id="boardwrap">
@@ -110,7 +111,7 @@ const SHELL = `
       <div class="mstrip" id="mstrip"></div>
       <div class="controls" id="controls"></div>
     </aside>
-  </main>
+  </div>
   <div class="analysis-pending-host" id="analysisPending"></div>
   <dialog class="review-bookmarks" id="reviewBookmarks" aria-labelledby="bookmarkTitle"></dialog>
   <dialog class="export-pgn" id="exportPgn" aria-labelledby="exportPgnTitle"></dialog>
@@ -157,6 +158,8 @@ export class ReviewApp {
   private coachChat!: CoachChatDrawer;
   /** The conversation has the move list's room. */
   private coachTalking = false;
+  private settingsOpener: HTMLElement | null = null;
+  private settingsWasOpen = false;
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
   private openingExplorer!: OpeningExplorer;
@@ -668,21 +671,27 @@ export class ReviewApp {
 
   /** Narrow windows: the secondary top-bar icons fold into one menu (CSS picks which is shown). */
   private topMenu(s: AppState, review: boolean, spoiler: boolean): string {
-    const item = (action: string, icon: string, label: string, pressed: boolean, disabled = false) =>
-      `<button class="tm-item" role="menuitem" data-action="${action}" aria-pressed="${pressed}"${disabled ? ' disabled' : ''}><span class="tm-ico">${icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(label)}</span></span></button>`;
+    const item = (action: string, icon: string, label: string, pressed: boolean | null, disabled = false) => {
+      const roleAttrs = pressed === null ? 'role="menuitem"' : `role="menuitemcheckbox" aria-checked="${pressed}"`;
+      return `<button class="tm-item" ${roleAttrs} data-action="${action}"${disabled ? ' disabled' : ''}><span class="tm-ico">${icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(label)}</span></span></button>`;
+    };
     const items = [
       review ? item(s.pinnedBoard ? 'unpinBoard' : 'pinBoard', icons.pin(16), s.pinnedBoard ? tr('boardView.reviewApp.unpinBoard') : tr('boardView.reviewApp.pinBoard'), !!s.pinnedBoard) : '',
       item(spoiler ? 'revealSpoilerFree' : 'startSpoilerFree', icons.eyeOff(16), spoiler ? tr('boardView.reviewApp.revealGame') : tr('summary.replayWithoutSpoilers'), !!s.spoilerFree, !s.bundle),
-      item('openExportPgn', icons.download(16), tr('summary.exportAnnotatedPGN'), false, !s.bundle || spoiler),
+      item('openExportPgn', icons.download(16), tr('summary.exportAnnotatedPGN'), null, !s.bundle || spoiler),
       item('voice', s.settings.voice ? icons.speaker(16) : icons.speakerOff(16), tr('boardView.reviewApp.readTheCoachAloud'), s.settings.voice),
-      item('openBookmarks', icons.star(16), tr('boardView.reviewApp.savedPositions'), false, !s.bundle),
-      item('openAnalysis', icons.analysis(16), tr('boardView.reviewApp.openInAnalysisBoard'), false, !s.bundle || spoiler),
+      item('openBookmarks', icons.star(16), tr('boardView.reviewApp.savedPositions'), null, !s.bundle),
+      item('openAnalysis', icons.analysis(16), tr('boardView.reviewApp.openInAnalysisBoard'), null, !s.bundle || spoiler),
     ].join('');
     return `<details class="tools-more tb-more"><summary class="icon-btn" aria-label="${tr('coach.more')}" title="${tr('coach.more')}">${icons.more(20)}</summary><div class="tm-menu" role="menu">${items}</div></details>`;
   }
 
   private renderSettings(s: AppState): void {
     const host = this.$('settings');
+    const opening = !this.settingsWasOpen && s.settingsOpen;
+    const closing = this.settingsWasOpen && !s.settingsOpen;
+    if (opening) this.settingsOpener = captureDialogOpener();
+    this.settingsWasOpen = s.settingsOpen;
     // Typing into a label field must not rebuild the panel, so labels are excluded from the key.
     const { class_labels: _labels, ...rest } = s.settings;
     void _labels;
@@ -696,6 +705,10 @@ export class ReviewApp {
     if (s.settingsOpen) {
       host.querySelector<HTMLElement>('.drawer-body')!.scrollTop = scroll;
       host.querySelector<HTMLElement>(focused ? `[data-action="pauseType"][value="${focused}"]` : '.drawer')?.focus({ preventScroll: true });
+    } else if (closing) {
+      const opener = this.settingsOpener;
+      this.settingsOpener = null;
+      restoreDialogOpener(opener);
     }
   }
 
@@ -708,11 +721,27 @@ export class ReviewApp {
       const target = e.target as HTMLElement;
       // The More menu closes on any click outside it and after a pick inside it.
       root.querySelectorAll<HTMLDetailsElement>('details.tools-more[open]').forEach((menu) => {
-        if (!menu.contains(target) || target.closest('.tm-item')) menu.open = false;
+        const picked = Boolean(target.closest('.tm-item') && menu.contains(target));
+        if (!menu.contains(target) || picked) {
+          menu.open = false;
+          if (picked) menu.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+        }
       });
       const el = target.closest<HTMLElement>('[data-action]');
       if (!el || (el as HTMLButtonElement).disabled) return;
       this.dispatch(el);
+    });
+
+    this.$('settings').addEventListener('keydown', (e) => {
+      if (!this.store.state.settingsOpen) return;
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        ctl.openSettings(false);
+        return;
+      }
+      const drawer = this.$('settings').querySelector<HTMLElement>('.drawer');
+      if (drawer) trapDialogTab(drawer, e);
     });
 
     root.addEventListener('change', (e) => {

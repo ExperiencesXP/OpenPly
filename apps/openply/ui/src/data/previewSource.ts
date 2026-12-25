@@ -4,12 +4,17 @@ import type {
   AccountPlatform,
   AnalysisProgress,
   AppSource,
+  ArchiveBackupStatus,
+  ArchiveCopyFailure,
   BatchReport,
   BranchGrade,
   BranchGradeInput,
   DeepLinkEvent,
   EditablePgn,
+  EngineInstallProgress,
   EngineStatus,
+  StartChoice,
+  StockfishRelease,
   PgnEditOutcome,
   GameQuery,
   ImportOutcome,
@@ -362,7 +367,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const now = Date.now();
     const favs = new Set<string>(this.readJson<string[]>(FAVS_KEY, []));
     const games: PreviewGame[] = [];
-    for (let i = 0; i < Math.max(3, total); i++) {
+    const count = total === 0 ? 0 : Math.max(3, total);
+    for (let i = 0; i < count; i++) {
       const t = i % 3;
       const tpl = templates[t] as ReviewBundle;
       const userWhite = tpl.game.user_color === 'w';
@@ -494,10 +500,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.matchingGames(query).length;
   }
 
+  private previewParam(name: string): string {
+    return typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get(name) ?? '';
+  }
+
   async listLibrary(q: GameQuery): Promise<LibraryRow[]> {
     await this.ready;
     await this.listAccounts();
-    await this.latency();
+    const mode = this.previewParam('library');
+    if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1800));
+    else await this.latency();
+    if (mode === 'error') throw new Error('The game library could not be read (preview error state).');
     const rows = this.matchingGames(q).map((g) => ({ row: this.rowOf(g) }));
     const dateDesc = (a: LibraryRow, b: LibraryRow): number =>
       (b.started_at ?? -1) - (a.started_at ?? -1) || a.id.localeCompare(b.id);
@@ -1681,6 +1694,19 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async engineStatus(): Promise<EngineStatus> {
     const threads = (await this.getSettings()).engine_threads ?? 2;
+    if (this.previewParam('engine') === 'missing') {
+      return {
+        path: null,
+        name: null,
+        running: false,
+        candidates: [],
+        threads,
+        max_threads: PREVIEW_MAX_THREADS,
+        hash_mb: 512,
+        queued: this.waiting.length,
+        active: null,
+      };
+    }
     return {
       path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
       name: 'Stockfish 19 (preview, not running)',
@@ -1696,6 +1722,68 @@ export class PreviewSource extends FixtureSource implements AppSource {
       active: this.running?.id ?? null,
     };
   }
+
+  async stockfishReleases(): Promise<StockfishRelease[]> {
+    if (this.previewParam('engine') !== 'missing') return [];
+    const build = (version: string) => ({
+      version,
+      id: `stockfish-windows-x86-64-avx2-${version}`,
+      url: `https://github.com/official-stockfish/Stockfish/releases/download/sf_${version}/stockfish-windows-x86-64-avx2.zip`,
+      member: 'stockfish/stockfish-windows-x86-64-avx2.exe',
+      archive_sha256: '0'.repeat(64),
+      binary_sha256: '0'.repeat(64),
+    });
+    return [
+      { version: '17.1', pinned: true, builds: [build('17.1')], installed: null },
+      { version: '17', pinned: true, builds: [build('17')], installed: null },
+    ];
+  }
+
+  async installStockfish(
+    version: string,
+    _buildId: string,
+    _progress: (event: EngineInstallProgress) => void,
+  ): Promise<EngineStatus> {
+    throw new Error(`Stockfish ${version} cannot be downloaded in browser preview.`);
+  }
+
+  async startStatus(): Promise<ArchiveCopyFailure | null> {
+    const mode = this.previewParam('start');
+    if (mode !== 'disk_full' && mode !== 'not_writable' && mode !== 'open_error') return null;
+    return {
+      reason: mode === 'not_writable' ? 'not_writable' : 'disk_full',
+      folder: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly',
+      needed_bytes: mode === 'not_writable' ? null : 28_000_000,
+      free_bytes: mode === 'not_writable' ? null : 12_000_000,
+      missing_bytes: mode === 'not_writable' ? null : 16_000_000,
+      detail: mode === 'not_writable'
+        ? 'EACCES: permission denied creating backup file (preview)'
+        : 'ENOSPC: no space left on device (preview)',
+    };
+  }
+
+  async startChoose(choice: StartChoice): Promise<ArchiveCopyFailure | null> {
+    if (this.previewParam('start') === 'open_error' && choice === 'try_again') {
+      throw new Error('database disk image is malformed (preview)');
+    }
+    return null;
+  }
+
+  async archiveBackupStatus(): Promise<ArchiveBackupStatus> {
+    if (this.previewParam('upgrade_notice') !== '1') {
+      return { restore_pending: null, last_restore: null, upgrade_copies: [], upgrade_notice: null };
+    }
+    const copy = {
+      name: 'openply-before-v18.sqlite',
+      path: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\openply-before-v18.sqlite',
+      bytes: 18_400_000,
+      made_ms: Date.now() - 60_000,
+      schema_version: 17,
+    };
+    return { restore_pending: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: copy };
+  }
+
+  async dismissUpgradeNotice(): Promise<void> {}
 
   async installLinkHost(browser: LinkBrowserId = 'firefox', extensionId?: string): Promise<LinkHostReport> {
     await this.latency();
@@ -2092,8 +2180,24 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return () => this.deepHandlers.delete(handler);
   }
 
-  /** The browser preview holds no archive graded under older rules. */
+  /** The browser preview holds no archive graded under older rules unless `?grading_notice=1` is set. */
   async gradingStatus(): Promise<GradingStatus> {
+    if (this.previewParam('grading_notice') === '1') {
+      return {
+        current_version: '17',
+        stale_count: 3,
+        regradable_count: 3,
+        oldest_version: '16',
+        notes: [
+          {
+            version: '17',
+            title: 'Grading 17',
+            highlights: ['Sharper tactical move grading for Great, Brilliant and Miss moves.'],
+          },
+        ],
+        notice_seen: false,
+      };
+    }
     return { current_version: 'preview', stale_count: 0, regradable_count: 0, oldest_version: null, notes: [], notice_seen: true };
   }
 

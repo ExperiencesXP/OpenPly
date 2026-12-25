@@ -1,6 +1,7 @@
 import { formatNumber, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import type { RecapCardModel, ShareCardModel } from '../logic/shareCard';
+import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { classBadge, escapeHtml, icons } from './icons';
 import wP from '../assets/pieces/cburnett/wP.svg';
 import wN from '../assets/pieces/cburnett/wN.svg';
@@ -223,13 +224,20 @@ export class ShareImageDialog {
   private blob: Blob | null = null;
   private url = '';
   private model: ShareCardModel | RecapCardModel | null = null;
+  private opener: HTMLElement | null = null;
 
   constructor(readonly dialog: HTMLDialogElement, private readonly onClose: () => void) {
+    dialog.addEventListener('keydown', (e) => {
+      if (dialog.open) trapDialogTab(dialog, e);
+    });
     dialog.addEventListener('close', () => {
+      const opener = this.opener;
+      this.opener = null;
       this.model = null;
       this.url = '';
       this.blob = null;
       this.onClose();
+      if (!document.activeElement || document.activeElement === document.body) restoreDialogOpener(opener);
     });
     dialog.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-share]')?.dataset['share'];
@@ -240,9 +248,11 @@ export class ShareImageDialog {
   }
 
   async open(model: ShareCardModel | RecapCardModel): Promise<void> {
+    this.opener = captureDialogOpener();
     this.model = model;
     this.render(`<p class="rv-muted">${escapeHtml(tr('shareImage.drawing'))}</p>`, false);
     if (!this.dialog.open) this.dialog.showModal();
+    focusDialog(this.dialog);
     try {
       const canvas = 'games' in model ? await drawRecapCard(model) : await drawShareCard(model);
       const blob = await toBlob(canvas);
@@ -269,6 +279,9 @@ export class ShareImageDialog {
 
   private render(body: string, ready: boolean, status = ''): void {
     const recap = this.model && 'games' in this.model;
+    const focusedAct = document.activeElement instanceof HTMLElement && this.dialog.contains(document.activeElement)
+      ? document.activeElement.dataset['share']
+      : undefined;
     this.dialog.innerHTML = `<header><h2 id="${recap ? 'recapTitle' : 'shareTitle'}">${icons.download(18)} ${escapeHtml(recap ? tr('insights.shareRecap') : tr('reviewTools.share'))}</h2><button class="icon-btn" data-share="close" aria-label="${escapeHtml(tr('shareImage.close'))}">${icons.close(18)}</button></header>
       <div class="share-body">${body}</div>
       <p class="share-status rv-muted" role="status">${escapeHtml(status)}</p>
@@ -276,6 +289,9 @@ export class ShareImageDialog {
         <button class="chip-btn" data-share="copy" ${ready ? '' : 'disabled'}>${icons.columns(14)}<span>${escapeHtml(tr('shareImage.copyImage'))}</span></button>
         <button class="chip-btn" data-primary data-share="save" ${ready ? '' : 'disabled'}>${icons.download(14)}<span>${escapeHtml(tr('shareImage.savePng'))}</span></button>
       </footer>`;
+    if (this.dialog.open) {
+      focusDialog(this.dialog, focusedAct ? `[data-share="${focusedAct}"]:not(:disabled)` : undefined);
+    }
   }
 
   private setStatus(text: string): void {

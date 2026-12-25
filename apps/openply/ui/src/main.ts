@@ -37,10 +37,12 @@ installIconTooltips();
 const host = document.getElementById('app');
 if (!host) throw new Error('#app missing');
 
-/** Browser build only: `?games=2400` sizes the preview archive (virtualisation checks). */
+/** Browser build only: `?games=2400` sizes the preview archive (`?games=0` for an empty archive). */
 function previewSize(): number {
-  const n = Number(new URLSearchParams(location.search).get('games'));
-  return Number.isFinite(n) && n >= 3 && n <= 20000 ? Math.floor(n) : 240;
+  const raw = new URLSearchParams(location.search).get('games');
+  if (raw === null || raw === '') return 240;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 && n <= 20000 ? Math.floor(n) : 240;
 }
 
 /** The preview archive and its fixtures are for the browser build only: the desktop app never loads them. */

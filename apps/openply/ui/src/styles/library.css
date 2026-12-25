@@ -227,6 +227,7 @@
   padding: 0 var(--sp-2) 0 var(--sp-4);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+  color: var(--text);
   will-change: transform;
 }
 .lib-row:hover {

@@ -3,15 +3,16 @@
  * Visual family: chess.com Game Review (dark #302E2B, surface #262522, primary green #81B64C).
  */
 :root {
-  /* Type scale (px). 12px is the floor for any text (typeScale.test.ts). */
-  --fs-2xs: 12px;
-  --fs-xs: 12.5px;
-  --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs-lg: 16px;
-  --fs-xl: 19px;
-  --fs-2xl: 26px;
-  --fs-3xl: 34px;
+  /* Type scale (rem against the browser's 16px default, so text scales cleanly to 200%).
+     12px is the floor at 100% scale (typeScale.test.ts). */
+  --fs-2xs: 0.75rem;
+  --fs-xs: 0.78125rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.1875rem;
+  --fs-2xl: 1.625rem;
+  --fs-3xl: 2.125rem;
   --lh-tight: 1.2;
   --lh-body: 1.45;
   --fw-regular: 400;

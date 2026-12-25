@@ -30,6 +30,10 @@
   gap: var(--sp-2);
   min-width: 0;
 }
+/* The title gives way in a narrow bar, not the button. */
+.tb-left > .icon-btn {
+  flex: none;
+}
 .tb-logo {
   display: grid;
   place-items: center;
@@ -541,7 +545,8 @@
 }
 
 .app[data-layout='stack'] .topbar {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* The first column always has room for the back button, also with large text. */
+  grid-template-columns: minmax(36px, 1fr) minmax(0, auto) auto;
   gap: var(--sp-2);
   padding: 0 var(--sp-2) 0 var(--sp-3);
 }
@@ -553,7 +558,7 @@
   padding-bottom: 8px;
 }
 .app[data-layout='stack'] .coach-body {
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   line-height: 1.42;
 }
 

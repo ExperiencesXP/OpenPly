@@ -7,6 +7,7 @@ import { needsPromotion } from '../../../logic/retry';
 import { legalDests } from '../../../data/chessutil';
 import { moveSquares, type PlayedPuzzleMove, type PuzzleSolveState, type SolveFeedback } from '../../../logic/puzzles';
 import { BadgeLayer } from '../../boardBadge';
+import { bindPromotionDialog } from '../../dialogFocus';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { boardAnimation } from '../../motion';
@@ -32,6 +33,7 @@ export class PuzzleBoard {
   private currentFen = '';
   private pendingPromotion: { from: string; to: string; color: 'w' | 'b' } | null = null;
   private promoEl: HTMLElement;
+  private promoDialog: { focus(): void; restore(): void };
 
   constructor(
     private readonly root: HTMLElement,
@@ -57,13 +59,29 @@ export class PuzzleBoard {
     });
     this.overlay = new BoardOverlay(host);
     this.fit = fitBoard(this.cg, root);
+    this.promoDialog = bindPromotionDialog(this.promoEl, () => {
+      if (!this.pendingPromotion) return;
+      this.pendingPromotion = null;
+      this.promoEl.innerHTML = '';
+      this.cg.set({ fen: this.currentFen });
+      this.promoDialog.restore();
+    });
     this.promoEl.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-puzzle-promo]');
       const pending = this.pendingPromotion;
       const promotion = button?.dataset['puzzlePromo'];
-      if (!pending || !promotion) return;
+      if (!pending || !promotion) {
+        if (pending && (event.target as HTMLElement).closest('.puzzle-promo-scrim')) {
+          this.pendingPromotion = null;
+          this.promoEl.innerHTML = '';
+          this.cg.set({ fen: this.currentFen });
+          this.promoDialog.restore();
+        }
+        return;
+      }
       this.pendingPromotion = null;
       this.promoEl.innerHTML = '';
+      this.promoDialog.restore();
       this.onMove(`${pending.from}${pending.to}${promotion}`);
     });
   }
@@ -87,7 +105,8 @@ export class PuzzleBoard {
     const color = pending.color === 'w' ? 'white' : 'black';
     const option = (piece: 'q' | 'n' | 'r' | 'b', name: string) =>
       `<button data-puzzle-promo="${piece}" aria-label="${tr(`training.promotion.${piece}`)}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
-    this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="${tr('training.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+    this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-modal="true" aria-label="${tr('training.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+    this.promoDialog.focus();
   }
 
   update(state: PuzzleSolveState, locked: boolean, ply: number): void {

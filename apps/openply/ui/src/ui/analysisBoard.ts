@@ -6,6 +6,7 @@ import { Chess } from 'chess.js';
 import { legalDests } from '../data/chessutil';
 import type { Color } from '../data/types';
 import { needsPromotion } from '../logic/retry';
+import { bindPromotionDialog } from './dialogFocus';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
 import { boardAnimation } from './motion';
@@ -18,6 +19,7 @@ export class AnalysisBoard {
   private fen = '';
   private pending: { from: string; to: string; color: 'w' | 'b' } | null = null;
   private promoEl: HTMLElement;
+  private promoDialog: { focus(): void; restore(): void };
 
   constructor(
     private readonly root: HTMLElement,
@@ -38,6 +40,13 @@ export class AnalysisBoard {
     });
     this.overlay = new BoardOverlay(host);
     this.fit = fitBoard(this.cg, root);
+    this.promoDialog = bindPromotionDialog(this.promoEl, () => {
+      if (!this.pending) return;
+      this.pending = null;
+      this.promoEl.innerHTML = '';
+      this.set(this.fen, this.orientation, this.lastMove);
+      this.promoDialog.restore();
+    });
     this.promoEl.addEventListener('click', (event) => {
       const piece = (event.target as HTMLElement).closest<HTMLElement>('[data-promo]')?.dataset['promo'];
       const pending = this.pending;
@@ -45,6 +54,7 @@ export class AnalysisBoard {
       this.promoEl.innerHTML = '';
       if (pending && piece) this.onMove(`${pending.from}${pending.to}${piece}`);
       else this.set(this.fen, this.orientation, this.lastMove);
+      this.promoDialog.restore();
     });
   }
 
@@ -59,7 +69,8 @@ export class AnalysisBoard {
       const color = piece.color === 'w' ? 'white' : 'black';
       const option = (p: 'q' | 'n' | 'b' | 'r', name: string) =>
         `<button data-promo="${p}" aria-label="${tr(`boardView.promotion.${p}`)}"><span class="cg-wrap"><piece class="${name} ${color}"></piece></span></button>`;
-      this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-label="${tr('boardView.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+      this.promoEl.innerHTML = `<div class="puzzle-promo-scrim"><div class="puzzle-promo-card" role="dialog" aria-modal="true" aria-label="${tr('boardView.promotion.choose')}">${option('q', 'queen')}${option('n', 'knight')}${option('r', 'rook')}${option('b', 'bishop')}</div></div>`;
+      this.promoDialog.focus();
       return;
     }
     this.onMove(`${from}${to}`);

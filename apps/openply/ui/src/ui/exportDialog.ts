@@ -4,6 +4,7 @@ import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
 import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
 import { onLocaleChange, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
+import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
 import { downloadPgnFile } from './pgnEditDialog';
@@ -22,6 +23,7 @@ export class ExportPgnDialog {
   private selectedBranches = new Set<string>();
   private lastExport: AnnotatedPgnExport | null = null;
   private status = '';
+  private opener: HTMLElement | null = null;
 
   constructor(
     readonly dialog: HTMLDialogElement,
@@ -32,7 +34,15 @@ export class ExportPgnDialog {
     onLocaleChange(() => {
       if (this.dialog.open) this.render();
     });
-    dialog.addEventListener('close', () => this.onClose());
+    dialog.addEventListener('keydown', (e) => {
+      if (dialog.open) trapDialogTab(dialog, e);
+    });
+    dialog.addEventListener('close', () => {
+      const opener = this.opener;
+      this.opener = null;
+      this.onClose();
+      restoreDialogOpener(opener);
+    });
     dialog.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!btn) return;
@@ -79,6 +89,7 @@ export class ExportPgnDialog {
 
   open(bundle: ReviewBundle): void {
     if (this.opening) return;
+    this.opener = captureDialogOpener();
     this.opening = true;
     void reviewBookmarksReady().then(() => {
       this.opening = false;
@@ -99,6 +110,7 @@ export class ExportPgnDialog {
     );
     this.render();
     if (!this.dialog.open) this.dialog.showModal();
+    focusDialog(this.dialog);
     void this.refreshPreview();
   }
 
@@ -180,6 +192,16 @@ export class ExportPgnDialog {
   private render(): void {
     const bundle = this.bundle;
     if (!bundle) return;
+    const active = document.activeElement instanceof HTMLElement && this.dialog.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    const keep = active?.dataset['exportAction']
+      ? `[data-export-action="${active.dataset['exportAction']}"]`
+      : active instanceof HTMLInputElement && active.name
+        ? active.value && active.name !== 'includeGrades' && active.name !== 'includeEvals' && active.name !== 'includeClocks' && active.name !== 'includeCoachNotes' && active.name !== 'includePositionNotes' && active.name !== 'includeBranchNotes' && active.name !== 'includeBestLines'
+          ? `input[name="${active.name}"][value="${CSS.escape(active.value)}"]`
+          : `input[name="${active.name}"]`
+        : undefined;
     const branches = this.bookmarks.flatMap((bm) =>
       (bm.branches ?? []).map((b) => ({ ply: bm.ply, branch: b })),
     );
@@ -231,5 +253,6 @@ export class ExportPgnDialog {
           </footer>
         </div>
       </div>`;
+    if (this.dialog.open) focusDialog(this.dialog, keep);
   }
 }

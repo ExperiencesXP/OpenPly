@@ -8,6 +8,7 @@ import { boardModel, type BoardModel } from '../state/boardModel';
 import type { AppState } from '../state/store';
 import { needsPromotion } from '../logic/retry';
 import { BadgeLayer } from './boardBadge';
+import { bindPromotionDialog } from './dialogFocus';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
 import { escapeHtml } from './icons';
@@ -20,6 +21,7 @@ export class BoardView {
   private fit: BoardFit;
   private badge = new BadgeLayer();
   private promoEl: HTMLElement;
+  private promoDialog: { focus(): void; restore(): void };
   private lastKey = '';
   private lastPosKey = '';
   private lastPromoKey = '';
@@ -52,6 +54,7 @@ export class BoardView {
     this.overlay = new BoardOverlay(host);
     // Keeps Chessground's squares on the painted grid whenever the box or display scale changes.
     this.fit = fitBoard(this.cg, root);
+    this.promoDialog = bindPromotionDialog(this.promoEl, () => this.ctl.cancelPromotion());
     this.promoEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-promo]');
       if (btn) this.ctl.choosePromotion(btn.dataset['promo'] as 'q' | 'r' | 'b' | 'n');
@@ -143,11 +146,13 @@ export class BoardView {
     this.lastPromoKey = key;
     if (!pr) {
       this.promoEl.innerHTML = '';
+      this.promoDialog.restore();
       return;
     }
     const c = pr.color === 'w' ? 'white' : 'black';
     const opt = (p: 'q' | 'r' | 'b' | 'n', name: 'queen' | 'knight' | 'rook' | 'bishop') =>
       `<button class="promo-opt" data-promo="${p}" aria-label="${escapeHtml(tr('boardPromo.promoteTo', { piece: tr(`boardPromo.${name}`) }))}"><span class="promo-piece cg-wrap"><piece class="${name} ${c}"></piece></span></button>`;
-    this.promoEl.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-label="${escapeHtml(tr('boardPromo.choose'))}">${opt('q', 'queen')}${opt('n', 'knight')}${opt('r', 'rook')}${opt('b', 'bishop')}</div></div>`;
+    this.promoEl.innerHTML = `<div class="promo-scrim"><div class="promo-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(tr('boardPromo.choose'))}">${opt('q', 'queen')}${opt('n', 'knight')}${opt('r', 'rook')}${opt('b', 'bishop')}</div></div>`;
+    this.promoDialog.focus();
   }
 }

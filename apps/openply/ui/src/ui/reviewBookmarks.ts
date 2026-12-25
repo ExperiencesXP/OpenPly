@@ -15,6 +15,7 @@ import {
   updateNodeNote,
 } from '../logic/variationTree';
 import { onLocaleChange, t as tr } from '../i18n';
+import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 
 export interface PendingBookmarkBranch {
@@ -61,6 +62,7 @@ export class ReviewBookmarks {
   private editingNote: EditingNoteTarget | null = null;
   private addingReply: AddingReplyTarget | null = null;
   private renamingBranch: { itemIndex: number; branchId: string } | null = null;
+  private opener: HTMLElement | null = null;
 
   constructor(
     readonly dialog: HTMLDialogElement,
@@ -69,6 +71,14 @@ export class ReviewBookmarks {
   ) {
     onLocaleChange(() => {
       if (this.dialog.open) this.render();
+    });
+    dialog.addEventListener('keydown', (event) => {
+      if (dialog.open) trapDialogTab(dialog, event);
+    });
+    dialog.addEventListener('close', () => {
+      const opener = this.opener;
+      this.opener = null;
+      restoreDialogOpener(opener);
     });
     dialog.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
@@ -237,6 +247,7 @@ export class ReviewBookmarks {
     target: Omit<ReviewBookmark, 'note'> | null,
     pendingBranch: PendingBookmarkBranch | null = null,
   ): void {
+    this.opener = captureDialogOpener();
     this.target = target;
     this.pendingBranch = pendingBranch;
     this.editingNote = null;
@@ -251,6 +262,7 @@ export class ReviewBookmarks {
         this.dialog.innerHTML = `<header><h2 id="bookmarkTitle">${escapeHtml(tr('bookmarks.titleShort'))}</h2><button class="chip-btn" data-close>${escapeHtml(tr('bookmarks.close'))}</button></header><p role="alert">${escapeHtml(tr('bookmarks.couldNotRead'))}</p>`;
       }
       if (!this.dialog.open) this.dialog.showModal();
+      focusDialog(this.dialog);
     });
   }
 

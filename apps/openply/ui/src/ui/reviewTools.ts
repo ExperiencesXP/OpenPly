@@ -137,8 +137,12 @@ function chip(t: ReviewTool): string {
   return `<button class="chip-btn" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}" aria-label="${escapeHtml(t.label)}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''} title="${escapeHtml(`${t.label}: ${t.hint}`)}">${t.icon}<span>${escapeHtml(t.label)}</span></button>`;
 }
 
+const TOGGLE_MENU_TOOLS = new Set(['whyNot', 'tablebase', 'findInGames', 'decisionJournal', 'session']);
+
 function menuItem(t: ReviewTool): string {
-  return `<button class="tm-item" role="menuitem" data-action="${t.action}" data-tool="${t.id}" aria-pressed="${t.pressed}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''}><span class="tm-ico">${t.icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(t.label)}</span><span class="tm-hint">${escapeHtml(t.hint)}</span></span></button>`;
+  const toggle = TOGGLE_MENU_TOOLS.has(t.id);
+  const roleAttrs = toggle ? `role="menuitemcheckbox" aria-checked="${t.pressed}"` : 'role="menuitem"';
+  return `<button class="tm-item" ${roleAttrs} data-action="${t.action}" data-tool="${t.id}"${t.data ? ` ${t.data}` : ''}${t.disabled ? ' disabled' : ''}><span class="tm-ico">${t.icon}</span><span class="tm-text"><span class="tm-label">${escapeHtml(t.label)}</span><span class="tm-hint">${escapeHtml(t.hint)}</span></span></button>`;
 }
 
 /** The tool row's markup: primary chips, open overflow tools, then the More menu. */
