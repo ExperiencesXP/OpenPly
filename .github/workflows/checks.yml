@@ -71,7 +71,7 @@ jobs:
           cache-dependency-path: apps/openply/ui/package-lock.json
       - run: node --test extension/tests/*.test.mjs
       - run: npm --prefix apps/openply/ui ci
-      - run: npm --prefix apps/openply/ui test
+      - run: npm --prefix apps/openply/ui test -- --maxWorkers=4
       - run: npm --prefix apps/openply/ui run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -79,6 +79,56 @@ jobs:
           path: apps/openply/ui/dist
           if-no-files-found: error
           retention-days: 7
+
+  smoke:
+    needs: ui
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-dist
+          path: apps/openply/ui/dist
+      - run: npm --prefix apps/openply/ui ci
+      - run: npx --prefix apps/openply/ui playwright install --with-deps --only-shell chromium
+      - run: npm --prefix apps/openply/ui run smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: smoke-diagnostics
+          path: apps/openply/ui/target/smoke
+          retention-days: 7
+
+  extension:
+    needs: rustfmt
+    if: needs.rustfmt.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked -p openply-link
+      - run: npm --prefix apps/openply/ui ci
+      # Extensions require the full Chromium binary. Firefox and geckodriver ship on the runner.
+      - run: npx --prefix apps/openply/ui playwright install --with-deps --no-shell chromium
+      - run: node extension/e2e/run.mjs chromium
+      - if: ${{ !cancelled() }}
+        run: node extension/e2e/run.mjs firefox
 
   desktop:
     needs: ui
@@ -95,7 +145,19 @@ jobs:
           path: apps/openply/ui/dist
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo build --locked -p openply-app
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/openply/ui/package-lock.json
+      - run: npm --prefix apps/openply/ui ci
+      - name: Package unsigned debug NSIS and MSI installers
+        shell: bash
+        working-directory: apps/openply/src-tauri
+        run: |
+          ../ui/node_modules/.bin/tauri build --debug --ci --bundles nsis msi --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+      - name: Check both installer payloads without installing
+        run: ./tools/ci/check-windows-bundles.ps1
 
   # Same runner image and system libraries as the release build.
   desktop-linux:

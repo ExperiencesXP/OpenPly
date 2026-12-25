@@ -3,7 +3,7 @@
 // SHOTS=<dir> also saves screenshots. The model is a stand-in inside the page; nothing is sent.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 const SIZES = [[1280, 860], [390, 750], [360, 640]];
@@ -287,8 +287,11 @@ async function check([width, height]) {
 }
 
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  browser = await launch();
   await Promise.all(SIZES.map(check));
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();

@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
-import { chromium } from 'playwright';
+import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  browser = await launch();
   const page = await browser.newPage({
     viewport: { width: 1180, height: 780 },
     permissions: ['clipboard-read', 'clipboard-write'],
@@ -227,6 +227,9 @@ try {
   assert.equal(await flag.count(), 0);
   assert.deepEqual(errors, []);
   console.log('Board import, correction controls, local analysis and recap export passed.');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
 } finally {
   await browser?.close();
   await server.close();
