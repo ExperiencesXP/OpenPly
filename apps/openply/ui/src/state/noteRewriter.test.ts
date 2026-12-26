@@ -42,19 +42,18 @@ describe('rewritten notes', () => {
   });
 
   it('never asks unless a model is configured and the option is on', async () => {
+    const { store, coachChat, ply, card } = await setup({});
+    const baseSettings = store.state.settings;
+    vi.useFakeTimers();
     for (const settings of [{}, { coach_ai_rewrite_notes: true }, { coach_ai_provider: 'ollama' as const }]) {
-      const { coachChat, at, ply, card } = await setup(settings);
-      vi.useFakeTimers();
-      try {
-        at(ply);
-        const before = card();
-        await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 3);
-        expect(coachChat).not.toHaveBeenCalled();
-        expect(card()).toBe(before);
-        expect(before).not.toContain('toggleRichNote');
-      } finally {
-        vi.useRealTimers();
-      }
+      const rewriter = new NoteRewriter(store, { coachChat });
+      store.set({ screen: 'review', ply, settings: { ...baseSettings, ...settings } });
+      rewriter.follow(store.state);
+      const before = card();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 3);
+      expect(coachChat).not.toHaveBeenCalled();
+      expect(card()).toBe(before);
+      expect(before).not.toContain('toggleRichNote');
     }
   });
 

@@ -714,21 +714,43 @@ export class PreviewSource extends FixtureSource implements AppSource {
     }
 
     const grades: Record<number, BranchGrade> = {};
+    const addressing = settings.coach_addressing ?? 'you';
+    let bookPlies = 0;
+    for (let i = 1; i < openings.length; i++) {
+      if (openings[i]) bookPlies = i;
+    }
     for (let ply = 1; ply <= game.moves.length; ply++) {
       const before = positions[ply - 1];
       const after = positions[ply];
       if (!before?.lines.length || !after?.lines.length) continue;
+      if (g.analysed && tpl && !g.imported && !liveSet?.size) {
+        const analysis = tpl.analysis.plies[ply - 1];
+        if (analysis) {
+          const isBook = analysis.class === 'book';
+          grades[ply] = {
+            analysis,
+            note: tpl.coach[ply - 1] ?? null,
+            opening: isBook ? openingAtPly(openings, ply).opening : null,
+            is_last_book: isBook && ply === bookPlies,
+          };
+          continue;
+        }
+      }
       const move = game.moves[ply - 1]!;
       const fenBefore = ply === 1 ? startFen : game.moves[ply - 2]!.fen_after;
-      grades[ply] = await this.gradeBranchMove({
-        game,
-        ply,
-        uci: move.uci,
-        san: move.san,
-        fenBefore,
-        before,
-        after,
-      });
+      grades[ply] = this.gradeBranchMoveWithContext(
+        {
+          game,
+          ply,
+          uci: move.uci,
+          san: move.san,
+          fenBefore,
+          before,
+          after,
+        },
+        openings,
+        addressing,
+      );
     }
 
     return { openings, positions, grades, sources, live_count, total_positions };
@@ -761,6 +783,15 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async gradeBranchMove(input: BranchGradeInput): Promise<BranchGrade> {
     await this.ready;
+    const addressing = (await this.getSettings()).coach_addressing ?? 'you';
+    return this.gradeBranchMoveWithContext(input, null, addressing);
+  }
+
+  private gradeBranchMoveWithContext(
+    input: BranchGradeInput,
+    precomputedHistory: ReturnType<typeof previewOpeningHistory> | null,
+    addressing: ReviewSettings['coach_addressing'],
+  ): BranchGrade {
     const epd4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
     const requestedPly = input.ply;
     const validPly = requestedPly != null && Number.isInteger(requestedPly) && requestedPly >= 1 && requestedPly <= input.game.moves.length
@@ -774,7 +805,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         : input.game.moves[validPly - 2]?.fen_after;
     const onMainline = validPly != null && !!move && !!expectedBefore && move.uci === input.uci && epd4(input.fenBefore) === epd4(expectedBefore);
     const ply = onMainline ? validPly : 1;
-    const history = onMainline ? previewOpeningHistory(input.game) : [];
+    const history = onMainline ? (precomputedHistory ?? previewOpeningHistory(input.game)) : [];
     let bookPlies = 0;
     for (let i = 1; i < history.length; i++) {
       if (history[i]) bookPlies = i;
@@ -787,7 +818,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       throw new Error(feedback.message ?? 'Cannot grade branch move without evaluations on both sides.');
     }
     const think = onMainline ? (move?.think_ms ?? null) : null;
-    const addressing = (await this.getSettings()).coach_addressing ?? 'you';
+    const resolvedAddressing = addressing ?? 'you';
     const analysis: PlyAnalysis = {
       ...feedback.analysis,
       ply,
@@ -823,7 +854,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
           pv_san: sanLine(input.fenBefore, line.pv),
         })),
       };
-      note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [pos], addressing)[0] ?? note;
+      note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [pos], resolvedAddressing)[0] ?? note;
     } else if (note) {
       note = { ...note, headline: headlineWithClass(note.headline, analysis.class) };
     }
@@ -835,7 +866,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         is_last_book: isLastBook,
       },
       { ...input, ply },
-      addressing,
+      resolvedAddressing,
     );
   }
 
