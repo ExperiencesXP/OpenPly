@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-1] - 2026-12-26
+
 ### Added
 - **A coach with more to say:** What the coach notices on the board, such as a developing move, a capture,
   a check or a new weakness, is now put in at least four different ways, and every personality has about
@@ -17,7 +19,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   loss of the bishop pair. Generic lines about the engine's rating are now rare on good moves.
 - **Eleven more tactical patterns:** Double and discovered checks, removed defenders, deflections, decoys,
   interference, in-between moves, desperados, X-rays, batteries and zugzwang are recognized in the coach's
-  notes, Insights and Why not. A skewer is now named only when it wins something.
+  notes, Insights and Why not, and used as puzzle themes where one matches. A skewer is now named only when
+  it wins something.
 - **Your daily mix:** Today in Train starts a session of about 5 to 15 minutes from due repertoire moves,
   your own mistakes, puzzles you missed, weaker themes, an endgame lesson and a short surprise. Each
   exercise says why it is there, and the recap shows accuracy by theme and what comes back when.
@@ -31,6 +34,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The coach in Today:** The coach opens, comments on and closes each daily session, in your chosen
   personality and length. Turn it off with "Coach comments". Ask Coach is there too once an exercise is
   finished.
+- **The coach in Insights and Analysis:** The coach now answers there without a model. In Insights it says
+  what to work on first, how sure that is, which games show it and what to train, and it opens those games
+  or starts the training. On the Analysis board it says who is better, what the threat is, what the
+  engine's move does and what the move you tried changed.
 - **Puzzle feedback:** A wrong move now shows a check, capture, mate or stalemate it allows. You also see
   your best run of solved puzzles, which survives days off, and can turn on short sounds.
 - **Analysis queue settings:** Choose what pausing does to a running game, what Prioritise does while the
@@ -69,11 +76,29 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only when you click it and stops at games still being played. It is not in the browser stores yet.
 - **Ply Link in Settings:** Install, repair or remove the browser connection, and check it. Each
   problem comes with its cause and what to do.
+- **Log files and Diagnostics:** OpenPly now writes redacted log files in the data folder: `openply.log`
+  for the app and `openply-link.log` for the browser connection, each three files of at most 1 MiB. Panics
+  on any thread are recorded with their place and message, and the old `link.log` is removed at the next
+  start. Settings → Diagnostics opens the log folder and shows the diagnostics text, with the version,
+  system details, recent warnings and errors, before you copy it for a bug report. The startup error
+  dialog names the folder too. Nothing is sent.
+- **A choice before the upgrade:** If OpenPly cannot copy your archive before upgrading it, it says why
+  and how much room is missing. You can try again, continue without a copy or quit.
+- **The copy from before an upgrade:** OpenPly says once where it kept the copy and how to go back. You can
+  delete the copy in Settings → Backup and restore after you confirm.
 - **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
   Insights now open games. Where the report does not say which games a chart counted, it offers your
   least accurate games and says so.
 
 ### Changed
+- **One design:** Tabs, buttons, links, headings and page widths look the same on every screen, in both
+  themes. The coach has more room beside the board in Review and speaks in one card on the summary, with
+  its line about the game first.
+- **After a missed exercise** in Today, "Try again" is the main button.
+- **Faster review and Library:** Stepping through moves, engine progress updates and scrolling a large
+  Library respond faster, and the Stop button keeps keyboard focus while progress updates.
+- **Review opens with what is known:** Opening a game that is still being analysed shows the grades already
+  available at once and adds more as the first pass runs. That pass starts near the move you are viewing.
 - **Coach personalities** now ask different questions first and repeat themselves less over a long game.
 - **Exercises from your games:** In Train, an exercise from a reviewed game starts with what the coach
   said about that move.
@@ -86,8 +111,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Train this position:** A reviewed inaccuracy, mistake, miss or blunder now offers this on the
   coach card, including after a retry, in place of "Add to training" in the More menu. The card says
   whether it was added or already there, and Open exercise goes to it in Train → Puzzles.
-- **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), and
-  secondary labels in the dark theme are brighter.
+- **Easier reading:** text is at least 12px (board coordinates stay at 10px on very small boards), follows
+  the system's larger text setting up to 200%, and secondary labels in the dark theme are brighter.
 - **Library filters:** Search, Platform, Speed, Result, Spoiler-free and Sort stay on the toolbar. The other filters
   and saved filters open with **More filters**, which shows how many of them are active.
 - **Icon buttons** show their name on hover and on keyboard focus. Escape dismisses it.
@@ -121,11 +146,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ask Coach requests** ask the model to stream. Endpoints that refuse are asked again without it.
 - **Ask Coach in Spanish and German:** Ask Coach and its settings are translated, and its errors say what
   to do. It is hidden while you retry or guess a move in Review.
+- **The coach speaks Spanish and German:** Move notes, their questions and answers, the game summary, the
+  Analysis talk, the threat and Why not panels, practice notes, Blunder Shield drills and the
+  difficulty, thinking-time and pattern lines under a note follow the language of the app, also in a
+  game that is already open. No native speaker has reviewed the wording.
+- **Read aloud in your language:** Spanish and German notes are read with a system voice of that language.
+  When there is none, OpenPly says so once instead of using an English voice.
+- **More Spanish and German:** The remaining screens and dialogs are translated, including Saved positions
+  and variation trees, annotated PGN export, the Stockfish installer, line study, the pinned board, the
+  promotion chooser, share and recap cards, date periods and review notices. Insights findings, review
+  tools, step buttons, pause settings, key moments, theme and lesson names, the eight principles and
+  common error messages are translated too; error messages keep paths, codes and other technical details.
+  No native speaker has reviewed the wording.
 - **Training a blunder cause:** "Train this" on a blunder-cause claim in Insights now serves only your
   positions with that cause. When none can be drilled it says so and substitutes no other mistakes.
 - **Insights:** It now opens on up to three things to work on and whether you are improving. Openings,
   Tactics and mistakes, Time and conversion, and Progress have their own views and addresses. Each
   finding appears once, and the details of how it was measured and tested open on request.
+- **Faster Insights:** Insights keeps a cache of per-game facts in a disposable `.insights-cache` file
+  beside the archive, so later visits and unchanged reports open much faster, including after a restart.
+  It shows how many games it has read while it works. Deleted games are dropped from the cache, and an
+  old or damaged cache is rebuilt from scratch.
 
 ### Fixed
 - **Train without scrolling:** Every exercise in Train now fits a 16:9 window, with the board at the same
@@ -135,7 +176,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Going back after an upgrade:** Closing OpenPly now empties the archive's write-ahead log. Before, a
   log left behind could damage the saved copy when it was put in place of the archive.
 - **Upgrade through Ply Link:** The archive is now also copied before the upgrade when the browser starts
-  the link host before OpenPly has been opened.
+  the link host before OpenPly has been opened. If it cannot be copied, the link host leaves the archive
+  closed and OpenPly offers the choice.
+- **Unfinished copies** of the archive are removed at the next start.
+- **Insights after a restore:** Restoring a backup clears the Insights cache of the archive it replaces.
+- **Debian and Ubuntu:** A release candidate can be updated to the final version.
 - **Game summary:** The summary of a balanced game starts with a capital letter.
 - **Open exercise:** Review now finds the exercise in large puzzle collections too.
 - **Ask Coach in Train:** On wide screens the conversation opens beside the board instead of over it.
@@ -146,6 +191,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   separate program this needed was never part of the installers.
 - **Ask Coach answers:** An answer that arrives after you opened another game no longer appears in that
   game.
+- **Questions your model did not answer** stay in view with the reason in Review and on the summary,
+  on narrow screens too.
+- **Review while analysing:** When a game is still being analysed, moves graded from a cloud evaluation,
+  such as the opening, now show the coach's expanded explanation, grade breakdown, played and best lines,
+  continuations, difficulty and Retry controls before the engine finishes the rest of the game. On the
+  Analysis board, moves in the opening book show the opening name and why they are Book.
+- **Coach quotes in your language:** The coach on Insights quotes findings in the reader's language, and
+  its answers no longer look out of date after a language change.
+- **Reduced motion:** The boards in Calculation and Clock respect the setting.
 - **Settings section highlight:** Choosing a section near the end, such as Backup and restore, now keeps
   it highlighted instead of Updates, including after the window is resized.
 - **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
@@ -166,6 +220,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opening explorer or Ask Coach. OpenPly now records the origin in the archive and refuses those
   lookups, and the browser extension is not sent the positions of such games. A game practised from
   a screenshot with an earlier version is recognised only if that screenshot was saved as a study.
+  Exported PGN carries the restriction, so it still holds after the file is imported again.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
@@ -186,6 +241,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Insights refresh:** When a refresh fails, Insights says that the report on screen is the earlier one.
 - **Insights accessibility:** Example games are announced by the text they show, and the "Weakness" tag
   is readable in the light theme.
+- **Dialogs and keyboard focus:** Dialogs and promotion pickers now start with focus inside, keep Tab and
+  Shift+Tab inside, close with Escape and return focus to the control that opened them. Review's More
+  menus announce toggle items correctly, and the portrait move strip has valid list roles.
+- **Small screens and large text:** The page has one main landmark; the German Review "More" button
+  includes its visible text in its name; Spanish and German bottom navigation labels no longer break
+  inside words; the compact 360x560 layout keeps the move arrows clear of the controls; small controls
+  stay at least 24px with larger text; and Library rows keep readable text in the light theme.
 
 ## [0.2.0] - 2026-12-22
 

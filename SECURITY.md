@@ -2,11 +2,12 @@
 
 ## Supported versions
 
-OpenPly is currently in pre-release development (`0.2.x`). Security fixes are applied to the latest state of `main` and the latest tagged release.
+OpenPly is currently in pre-release development (`0.3.x`). Security fixes are applied to the latest state of `main` and the latest tagged release.
 
 | Version | Supported |
 | --- | --- |
-| `0.2.x` / `main` | Yes |
+| `0.3.x` / `main` | Yes |
+| `0.2.x` | Until `0.3.0` is released |
 | Older commits / tags | No |
 
 ## Reporting a vulnerability
