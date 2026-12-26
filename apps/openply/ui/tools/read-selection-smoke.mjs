@@ -103,6 +103,32 @@ async function run(width, height) {
   assert.equal(await menu.count(), 0, 'no voice could read Klingon');
   assert.equal(await page.evaluate(() => window.native), true);
 
+  // A missing voice must still be reported above a modal, even with another dialog underneath.
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) {
+      const dialog = document.createElement('dialog');
+      dialog.innerHTML = '<p lang="es">hola</p>';
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+  });
+  const top = page.locator('dialog[open]').last();
+  await top.locator('p').dblclick();
+  await top.locator('p').click({ button: 'right', position: { x: 8, y: 8 } });
+  await menu.waitFor();
+  await page.keyboard.press('Enter');
+  assert.equal(await top.locator('#toast.is-visible').count(), 1, 'the active modal contains the message');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  const language = page.locator('#voiceLanguage');
+  await language.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('[data-panel="kokoro"]', { state: 'detached' });
+  assert.ok(await language.evaluate(el => el === document.activeElement), 'the language picker keeps keyboard focus');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await language.inputValue(), 'de');
+
   assert.deepEqual(errors, []);
   await page.close();
 }

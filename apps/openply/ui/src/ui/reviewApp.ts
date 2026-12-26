@@ -545,6 +545,10 @@ export class ReviewApp {
   }
 
   private renderToast(s: AppState): void {
+    // A modal covers the body and makes its live regions inert.
+    const modal = s.toast && document.activeElement?.closest('dialog:modal');
+    const host = modal || document.body;
+    if (this.toast.parentElement !== host) host.append(this.toast);
     this.toast.textContent = s.toast ?? '';
     this.toast.classList.toggle('is-visible', !!s.toast);
   }
