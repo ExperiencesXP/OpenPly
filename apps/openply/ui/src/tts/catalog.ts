@@ -8,6 +8,7 @@
  * Files are stored by `path`, which several models can share: the three Kokoro precisions use one
  * tokenizer and one set of voice styles, so switching precision downloads only the new weights.
  */
+import type { MessageKey } from '../i18n';
 import type { SpeechLanguage } from '../logic/speechLanguage';
 import raw from './catalog.json';
 
@@ -93,17 +94,17 @@ export function weightsFile(model: VoiceModel): ModelFile {
   return model.files.find((f) => f.path.endsWith('.onnx')) as ModelFile;
 }
 
-export const ENGINE_INFO: Record<TtsEngine, { name: string; summary: string }> = {
+export const ENGINE_INFO: Record<TtsEngine, { name: string; summary: MessageKey }> = {
   kokoro: {
     name: 'Kokoro 82M',
-    summary: 'The most natural open voice model of its size: 28 English voices, American and British. The best choice when you have the disk space.',
+    summary: 'voiceSettings.kokoroSummary',
   },
   kitten: {
     name: 'Kitten TTS',
-    summary: 'Very small expressive models with eight voices. Downloads in seconds and runs comfortably on any CPU.',
+    summary: 'voiceSettings.kittenSummary',
   },
   piper: {
     name: 'Piper',
-    summary: 'Fast, steady single-speaker voices, each its own download. Good on older computers; the high-quality voices are the clearest.',
+    summary: 'voiceSettings.piperSummary',
   },
 };
