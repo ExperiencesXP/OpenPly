@@ -179,6 +179,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the link host before OpenPly has been opened. If it cannot be copied, the link host leaves the archive
   closed and OpenPly offers the choice.
 - **Unfinished copies** of the archive are removed at the next start.
+- **Insights after a restore:** Restoring a backup clears the Insights cache of the archive it replaces.
 - **Debian and Ubuntu:** A release candidate can be updated to the final version.
 - **Game summary:** The summary of a balanced game starts with a capital letter.
 - **Open exercise:** Review now finds the exercise in large puzzle collections too.
@@ -219,6 +220,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opening explorer or Ask Coach. OpenPly now records the origin in the archive and refuses those
   lookups, and the browser extension is not sent the positions of such games. A game practised from
   a screenshot with an earlier version is recognised only if that screenshot was saved as a study.
+  Exported PGN carries the restriction, so it still holds after the file is imported again.
 - **Long coach answers:** In game review, a long answer pushed the question box and the move
   controls off the window with no way to scroll. The panel now scrolls, the controls stay in place,
   and a new answer opens at its first line.
