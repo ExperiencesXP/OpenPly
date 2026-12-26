@@ -96,6 +96,12 @@ describe('what Ask Coach is about in Review', () => {
     ctl.tellCoach(reviewCoachView(store.state, false).builtIn!.replies[0]!);
     expect(currentTalk(store.state).messages).toHaveLength(2);
     const bundle = store.state.bundle!;
+    const analysis = bundle.analysis;
+    const plies = analysis.plies.map((p) => p.ply === ply ? { ...p, best_uci: 'a1a8' } : p);
+    store.set({ bundle: { ...bundle, analysis: { ...analysis, plies } } });
+    expect(currentTalk(store.state).messages).toEqual([]);
+    store.set({ bundle: { ...bundle, coach: bundle.coach.map((n) => n.ply === ply ? { ...n, replies: [] } : n) } });
+    expect(currentTalk(store.state).messages).toEqual([]);
     store.set({ bundle: { ...bundle, coach: bundle.coach.map((n) => (n.ply === ply ? { ...n, class: 'forced' as const } : n)) } });
     expect(currentTalk(store.state).messages).toEqual([]);
   });

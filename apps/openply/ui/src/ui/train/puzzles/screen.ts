@@ -124,12 +124,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     catch { /* The trainer remains usable while stats are unavailable. */ }
   }
 
-  async function refreshStats(): Promise<void> {
+  async function refreshStats(reportError = false): Promise<void> {
     try {
       [stats, history, themeRates, counts] = await Promise.all([
         deps.source.puzzleStats(), deps.source.puzzleHistory(100), deps.source.puzzleThemeRates(), deps.source.puzzleCounts(),
       ]);
-    } catch { /* Keep the last good stats while the current puzzle remains playable. */ }
+    } catch (error) {
+      // Keep the last good stats while solving, but surface database operation failures.
+      if (reportError) throw error;
+    }
   }
 
   async function initialize(): Promise<void> {
@@ -287,36 +290,42 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   function watchDownload(): void {
     if (!['downloading', 'importing'].includes(downloadStatus.phase) || downloadPoll !== null) return;
-    downloadPoll = startPoll(async () => {
+    const poll = startPoll(async () => {
       const status = await deps.source.puzzleDownloadStatus();
-      if (disposed) return false;
+      if (disposed || poll.stopped) return false;
       downloadStatus = status;
       paint();
       if (['downloading', 'importing'].includes(downloadStatus.phase)) return true;
+      await refreshStats(true);
       stopDownloadPoll();
-      await refreshStats();
       if (!disposed) paint();
       return false;
     }, 500, (error) => {
+      stopDownloadPoll();
       if (disposed) return;
       notice = tr('training.puzzles.couldNotReadTheDownloadProgress', { value: error instanceof Error ? error.message : String(error) });
       paint();
     });
+    downloadPoll = poll;
   }
 
   async function startDownload(): Promise<void> {
+    notice = '';
     downloadStatus = { ...downloadStatus, phase: 'downloading', error: null };
     watchDownload();
     paint();
     try {
       await deps.source.downloadPuzzleDatabase();
+      stopDownloadPoll();
+      downloadStatus = await deps.source.puzzleDownloadStatus();
+      await refreshStats(true);
     } catch (error) {
-      notice = error instanceof Error ? error.message : String(error);
+      if (['downloading', 'importing'].includes(downloadStatus.phase)) downloadStatus = { ...downloadStatus, phase: 'failed' };
+      throw error;
+    } finally {
+      stopDownloadPoll();
+      if (!disposed) paint();
     }
-    downloadStatus = await deps.source.puzzleDownloadStatus();
-    await refreshStats();
-    stopDownloadPoll();
-    if (!disposed) paint();
   }
 
   async function removeDownload(): Promise<void> {
@@ -329,7 +338,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (!confirmed || disposed) return;
     const removed = await deps.source.removePuzzleDatabase();
     downloadStatus = await deps.source.puzzleDownloadStatus();
-    await refreshStats();
+    await refreshStats(true);
+    if (disposed) return;
     notice = tr('training.puzzles.removedDownloadedPuzzlesTheStarterSet', { value: removed });
     paint();
   }
@@ -592,6 +602,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     const action = focused?.dataset['action'];
     const typing = focused?.matches('.puzzle-entry input');
     side.innerHTML = sideMarkup();
+    // Database mode hides the board column, including its live status region.
+    if (mode === 'database') side.prepend(noticeEl);
+    else if (!noticeEl.isConnected) app.querySelector('.puzzle-board-column')?.append(noticeEl);
     if (typing && replying) {
       // A replacement disabled input cannot take focus. Restore after the reply.
       side.tabIndex = -1;
@@ -665,7 +678,11 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       case 'theme': await chooseTheme(target.dataset['theme'] ?? selectedTheme); break;
       case 'generate': await generateMistakes(); break;
       case 'download-start': await startDownload(); break;
-      case 'download-cancel': await deps.source.cancelPuzzleDownload(); downloadStatus = await deps.source.puzzleDownloadStatus(); paint(); break;
+      case 'download-cancel':
+        await deps.source.cancelPuzzleDownload();
+        downloadStatus = await deps.source.puzzleDownloadStatus();
+        if (!disposed) paint();
+        break;
       case 'download-remove': await removeDownload(); break;
       case 'rush-start': startRush(); break;
       case 'rush-skip': if (transition === undefined) skipRush(); break;
@@ -690,7 +707,14 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   // Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this screen.
   const listeners = new AbortController();
   const signal = listeners.signal;
-  host.addEventListener('click', (event) => { if (!disposed) void onClick(event as MouseEvent); }, { signal });
+  host.addEventListener('click', (event) => {
+    if (disposed) return;
+    void onClick(event as MouseEvent).catch((error: unknown) => {
+      if (disposed) return;
+      notice = error instanceof Error ? error.message : String(error);
+      paint();
+    });
+  }, { signal });
   host.addEventListener('submit', event => {
     event.preventDefault();
     if (!solve || checking || busy || replying || solve.status !== 'active') return;

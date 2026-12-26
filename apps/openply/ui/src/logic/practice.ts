@@ -156,8 +156,8 @@ export class PracticeSession {
 
   async start(): Promise<void> {
     this.awaitingOpponent = this.chess.turn() !== this.userColor;
-    if (this.clock) {
-      this.clock.start(this.chess.turn() === 'b' ? 'b' : 'w');
+    if (this.clock && !this.awaitingOpponent) {
+      this.clock.start(this.userColor);
     }
     if (this.exactRequested) {
       try {
@@ -283,7 +283,8 @@ export class PracticeSession {
     let clockMs: number | null = null;
     let thinkMs: number | null = null;
     if (this.clock) {
-      const committed = this.clock.commitMove(this.userColor);
+      // Engine analysis and reply latency are machine overhead, not opponent think time.
+      const committed = this.clock.commitMove(this.userColor, true);
       clockMs = committed.remainingMs;
       thinkMs = committed.thinkMs;
       if (committed.flagged) {
@@ -504,9 +505,7 @@ export class PracticeSession {
     if (!played) throw new Error(tr('training.practice.theOpponentReturnedAnIllegalMove', { value: uci }));
     this.chess = played.chess;
     this.record(uci, played.move.san, true, clockMs, thinkMs);
-    if (this.isGameOver && this.clock) {
-      this.clock.pause();
-    }
+    if (!this.isGameOver) this.clock?.start(this.userColor);
     this.awaitingOpponent = false;
     const actor = this.judging === 'exact'
       ? tr('training.practice.longestTablebaseDefence')
@@ -572,12 +571,18 @@ export class PracticeSession {
     this.orientation = this.orientation === 'w' ? 'b' : 'w';
   }
 
+  private finishing: Promise<PracticeMiniReview> | null = null;
+
   async finish(): Promise<PracticeMiniReview> {
     if (this.review) return this.review;
-    this.clock?.pause();
+    return this.finishing ??= this.saveReview().finally(() => { this.finishing = null; });
+  }
+
+  private async saveReview(): Promise<PracticeMiniReview> {
     if (this.moves.length === 0 && !this.flaggedColor) {
       throw new Error(tr('training.practice.playAtLeastOneMoveBefore'));
     }
+    this.clock?.pause();
     const opponentName = this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
       ? `Maia-2 ${this.rating ?? 1500}`
       : this.rating != null

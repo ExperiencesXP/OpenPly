@@ -210,6 +210,7 @@ export interface InsightsTrends {
 }
 
 export interface GameBrief {
+  platform?: string;
   id: string;
   opponent: string;
   opponent_rating: number | null;

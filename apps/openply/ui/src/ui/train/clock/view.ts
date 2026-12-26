@@ -65,6 +65,7 @@ export class ClockTrainerView {
   private activeDrillId: string | null = null;
   private selectedMoveUci: string | null = null;
   private selectedBudgetMs = 10_000;
+  private scoreVersion = 0;
   private scoring = false;
   private report: ClockAttemptReport | null = null;
   private paintKey = '';
@@ -145,6 +146,8 @@ export class ClockTrainerView {
 
   private resetSelectionFor(drill: ClockDrill): void {
     this.selectedMoveUci = null;
+    this.scoreVersion++;
+    this.scoring = false;
     this.report = null;
     const presets = budgetPresetsForDrill(drill);
     this.selectedBudgetMs = presets[1]?.ms ?? Math.min(10_000, Math.max(1_000, Math.floor(drill.userClockBeforeMs / 2)));
@@ -170,6 +173,8 @@ export class ClockTrainerView {
     const drill = this.activeDrill();
     if (!drill || !this.selectedMoveUci || this.scoring) return;
 
+    const version = ++this.scoreVersion;
+    const current = () => !this.disposed && version === this.scoreVersion && drill === this.activeDrill();
     this.scoring = true;
     this.render();
 
@@ -179,7 +184,7 @@ export class ClockTrainerView {
             this.deps.source.analysePosition!(fen, depth).catch(() => null)
         : undefined;
       const report = await scoreClockDecision(drill, this.selectedMoveUci, this.selectedBudgetMs, evalFn);
-      if (this.disposed) return;
+      if (!current()) return;
       this.report = report;
       const result = clockResult(drill, report);
       this.stats = addResult(this.stats, result);
@@ -189,10 +194,12 @@ export class ClockTrainerView {
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      this.deps.toast(msg);
+      if (current()) this.deps.toast(msg);
     } finally {
-      this.scoring = false;
-      if (!this.disposed) this.render();
+      if (current()) {
+        this.scoring = false;
+        this.render();
+      }
     }
   }
 

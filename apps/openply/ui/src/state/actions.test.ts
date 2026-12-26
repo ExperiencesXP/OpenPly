@@ -46,6 +46,14 @@ describe('Controller navigation scheduling', () => {
     ctl = new Controller(store, source, live);
   });
 
+  it('unsubscribes a queue listener that resolves after disposal', async () => {
+    const off = vi.fn();
+    const transient = new Controller(store, { ...source, onAnalysisQueue: async () => off }, live);
+    transient.dispose();
+    await Promise.resolve();
+    expect(off).toHaveBeenCalledOnce();
+  });
+
   afterEach(() => {
     ctl.dispose();
     live.dispose();
@@ -1003,6 +1011,15 @@ describe('PR 2 instant game review hydration, streaming, and prioritization', ()
       };
     };
 
+    const cdb = makeState('cdb');
+    cdb.settings = { ...cdb.settings, cloud_cdb_evals: true };
+    expect(cloudGradeAt(cdb, 1)?.source).toBe('cdb');
+    expect(previewAt(cdb, 0)?.label).toBe('chessdb.cn');
+    expect(cloudPlyPosition(cdb, 1)?.source).toBe('cdb');
+    expect(renderCoach(cdb, true, true, false).html).not.toContain('Lichess cloud');
+    cdb.settings = { ...cdb.settings, cloud_evals: true, cloud_cdb_evals: false };
+    expect(previewAt(cdb, 0)).toBeNull();
+
     for (const visibleSource of ['desktop', 'cloud'] as const) {
       const s = makeState(visibleSource);
       expect(cloudGradeAt(s, 1)).not.toBeNull();
@@ -1314,6 +1331,14 @@ describe('PR 2 instant game review hydration, streaming, and prioritization', ()
     await Promise.resolve();
 
     // Desktop Pass-0 grade & position MUST now be visible!
+    expect(cloudGradeAt(store.state, 1)?.source).toBe('desktop');
+    expect(previewAt(store.state, 0)?.evaluation.depth).toBe(12);
+
+    desktopSeed.sources = { 0: 'lichess', 1: 'lichess' };
+    desktopSeed.positions[0] = { ...desktopSeed.positions[0]!, depth: 60 };
+    emitPartial({ game_id: game.id, evaluated: 3, total: game.moves.length + 1 });
+    await vi.waitFor(() => expect(source.getReviewSeed).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
     expect(cloudGradeAt(store.state, 1)?.source).toBe('desktop');
     expect(previewAt(store.state, 0)?.evaluation.depth).toBe(12);
 

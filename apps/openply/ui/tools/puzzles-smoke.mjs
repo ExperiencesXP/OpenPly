@@ -111,8 +111,37 @@ try {
   assert.match(await coach.innerText(), /Puzzle solved/);
   await mode('stats');
   await app.getByText('Rating history').waitFor();
+  await page.evaluate(() => {
+    const source = window.openply.source;
+    const counts = source.puzzleCounts.bind(source);
+    source.puzzleCounts = async () => ({ ...await counts(), downloaded: 1 });
+    source.removePuzzleDatabase = async () => { throw new Error('Removal failed'); };
+  });
   await mode('database');
   await app.getByText('Lichess puzzle database', { exact: true }).waitFor();
+  await click('download-remove');
+  await page.locator('#mdOk').click();
+  await app.getByText('Removal failed', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    const source = window.openply.source;
+    window.statusReads = 0;
+    source.downloadPuzzleDatabase = async () => {};
+    source.puzzleDownloadStatus = async () => {
+      window.statusReads++;
+      throw new Error('Status failed');
+    };
+  });
+  await click('download-start');
+  await app.getByText('Status failed', { exact: true }).waitFor();
+  await page.waitForTimeout(650);
+  assert.equal(await page.evaluate(() => window.statusReads), 1);
+  await page.evaluate(() => {
+    const source = window.openply.source;
+    source.puzzleDownloadStatus = async () => ({ phase: 'complete' });
+    source.puzzleStats = async () => { throw new Error('Stats failed'); };
+  });
+  await click('download-start');
+  await app.getByText('Stats failed', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Puzzle hints, board feedback, retry, line review, responsive layouts and all seven modes passed.');
 } catch (error) {

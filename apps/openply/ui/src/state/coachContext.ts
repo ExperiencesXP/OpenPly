@@ -107,7 +107,16 @@ function builtIn(s: AppState, target: CoachTarget): CoachChatView['builtIn'] {
  */
 export function currentTalk(s: AppState): CoachChatState {
   const chat = s.coachChat;
-  const messages = chat.messages.filter((m) => !m.builtIn || !m.about?.ply || shownNote(s, m.about.ply)?.class === m.builtIn.cls);
+  const facts = (reply: BuiltInReply) => JSON.stringify([reply.question, reply.basis, reply.about, reply.answer]);
+  const matches = (choices: BuiltInReply[], saved: string): boolean =>
+    choices.some((reply) => facts(reply) === saved || matches(reply.next ?? [], saved));
+  const messages = chat.messages.filter(({ builtIn, about }) => {
+    if (!builtIn || !about?.ply) return true;
+    const note = shownNote(s, about.ply);
+    if (!s.bundle || note?.class !== builtIn.cls) return false;
+    if (builtIn.bestUci !== effectivePlyAnalysis(s, about.ply)?.best_uci) return false;
+    return matches(note.replies ?? [], facts(builtIn.reply));
+  });
   return messages.length === chat.messages.length ? chat : { ...chat, messages };
 }
 
