@@ -53,7 +53,7 @@ export interface CoachChatMessage {
   model?: string;
   about?: CoachAbout | null;
   /** The built-in coach's part: an offered question, or its answer from the stored analysis. */
-  builtIn?: { reply: BuiltInReply; cls: MoveClass };
+  builtIn?: { reply: BuiltInReply; cls: MoveClass; bestUci?: string | null };
   /** Games an archive answer names (assistant only). */
   games?: { id: string; label: string }[];
   /** Why a built-in answer no longer holds. It stays readable, but nothing builds on it. */
@@ -239,10 +239,10 @@ export function builtInOffers(messages: CoachChatMessage[], replies: BuiltInRepl
  * Add an offered question and its stored answer. A typed question the model is still working on
  * stays last, so its answer follows it.
  */
-export function tellBuiltIn(state: CoachChatState, reply: BuiltInReply, answer: string, cls: MoveClass, about: CoachAbout): CoachChatState {
+export function tellBuiltIn(state: CoachChatState, reply: BuiltInReply, answer: string, cls: MoveClass, about: CoachAbout, bestUci?: string | null): CoachChatState {
   const question = builtInQuestion(reply);
   if (!question) return state;
-  const builtIn = { reply, cls };
+  const builtIn = { reply, cls, bestUci };
   const pending = state.busy ? state.messages.slice(-1) : [];
   const before = state.busy ? state.messages.slice(0, -1) : state.messages;
   return {
@@ -291,7 +291,7 @@ export function retell(state: CoachChatState, now: (about: CoachAbout) => BuiltI
     const reply = same.find((r) => facts(r.answer) === facts(old.answer)) ?? same[0];
     if (!reply) return m;
     const text = m.role === 'user' ? builtInQuestion(reply) ?? m.text : say(reply.answer, cls);
-    return { ...m, text, builtIn: { reply, cls } };
+    return { ...m, text, builtIn: { ...m.builtIn, reply, cls } };
   });
   return { ...state, messages };
 }

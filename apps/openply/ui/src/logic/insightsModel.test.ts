@@ -269,6 +269,15 @@ describe('games behind a chart', () => {
   ].map((g) => [g.id, g])) as unknown as InsightsReport['games'];
   const r = { games, filter: {} };
 
+  it('distinguishes imported games sharing the PGN prefix', () => {
+    const imported = { filter: {}, games: {
+      a: { ...games['chesscom:1']!, id: 'pgn:a', platform: 'over the board' },
+      b: { ...games['chesscom:1']!, id: 'pgn:b', platform: 'other sources' },
+    } };
+    expect(splitGames(imported, 'platform', 'over the board')).toEqual(['pgn:a']);
+    expect(splitGames(imported, 'platform', 'other sources')).toEqual(['pgn:b']);
+  });
+
   it('lists the decided games of a slice, losses first', () => {
     expect(splitGames(r, 'color', 'w')).toEqual(['chesscom:2', 'chesscom:1']);
     expect(splitGames(r, 'speed', 'rapid')).toEqual(['lichess:3']);

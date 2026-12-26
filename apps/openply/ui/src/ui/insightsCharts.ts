@@ -86,7 +86,7 @@ export function timeTicks(t0: number, t1: number, maxTicks: number): { t: number
     const step = Math.max(1, Math.ceil(spanDays / Math.max(2, maxTicks - 1)));
     const d = new Date(t0);
     d.setHours(0, 0, 0, 0);
-    for (let t = d.getTime() + 86_400_000; t < t1; t += step * 86_400_000) {
+    for (let t = d.setDate(d.getDate() + 1); t < t1; t = d.setDate(d.getDate() + step)) {
       out.push({ t, label: formatDayMonth(t) });
     }
   } else {

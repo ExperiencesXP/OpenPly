@@ -1,7 +1,7 @@
 import type { PlyAnalysis } from '../data/types';
 import { documentLanguage, t } from '../i18n';
 import { formatDelta, formatThink, hasClockData, paceDelta } from '../logic/clock';
-import { cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, trickyAt, reviewTargets } from '../state/selectors';
+import { previewSourceLabel, cloudGradeAt, cloudGradesRev, displayPlies, isGraded, isSpoilerHidden, moveRows, trickyAt, reviewTargets } from '../state/selectors';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import type { AppState } from '../state/store';
 import { analysisRev } from '../logic/refine';
@@ -49,7 +49,7 @@ export function moveLabel(s: AppState, p: PlyAnalysis, opts: { graded: boolean; 
   if (opts.graded) {
     details.push(classLabel(s.settings, p.class));
     if (p.best_class === 'great') details.push(missedTitle(s));
-    if (opts.cloud) details.push(t('boardView.analysis.lichessCloud'));
+    if (opts.cloud) details.push(previewSourceLabel(s.cloudGrades?.[p.ply]?.source));
     if (tricky) details.push(t('boardView.moves.tricky'));
   }
   return [shown, ...details].join(', ');
@@ -88,7 +88,7 @@ function cell(s: AppState, p: PlyAnalysis | null, stops: Set<number>): string {
   const tp = engine && s.settings.turning_point_layer && p.turning_point ? `<span class="ml-tp" title="${escapeHtml(t('reviewMoves.turningPoint'))}"></span>` : '';
   const rk = engine ? trickyMark(s, p, 16) : '';
   const label = `${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '...'} ${moveLabel(s, p, { graded, cloud, delta: true })}`;
-  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ` title="${escapeHtml(t('reviewMoves.cloudTitle'))}"` : ''}>
+  return `<button class="ml-cell${hl}${graded ? '' : ' is-ungraded'}${cloud ? ' is-cloud' : ''}" data-action="goto" data-ply="${p.ply}"${graded ? ` style="--cls:var(--c-${p.class})"` : ''} aria-label="${escapeHtml(label)}"${cloud ? ` title="${escapeHtml(t('reviewMoves.cloudTitle', { source: previewSourceLabel(s.cloudGrades?.[p.ply]?.source) }))}"` : ''}>
     ${graded ? classBadge(p.class, 16) : ''}<span class="ml-san">${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${graded ? missedCell(s, p) : ''}${tp}${rk} ${timeCell(s, p)}</button>`;
 }
 
