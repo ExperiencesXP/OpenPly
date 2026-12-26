@@ -99,6 +99,11 @@ staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --dee
 before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
 for the macOS job when it runs and goes ahead without it when it is skipped.
 
+The release also runs **Installed desktop** as a required reusable workflow against the exact resolved tag commit;
+a version tag does not start a second, independent installer-test run. A failed, timed-out or cancelled installer
+test blocks publishing. After fixing or confirming a transient failure, use **Re-run failed jobs** on the release run;
+the publish job remains blocked until the installer tests succeed.
+
 Both workflows pin every action to a full commit SHA, with the release tag in a trailing comment; Dependabot's
 `github-actions` updates move the SHA and the comment together. Release jobs restore no cache (no `rust-cache`, no npm
 cache), so a cache entry written by another run can never end up in a published or signed installer. Cold builds are
