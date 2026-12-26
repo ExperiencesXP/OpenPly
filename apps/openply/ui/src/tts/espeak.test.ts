@@ -35,7 +35,8 @@ describe('pronunciation', () => {
     }
     expect((await phonemize('le cavalier prend', 'fr')).join(' ')).toBe('lə- kavaljˈe pʁˈɑ̃');
     await expect(phonemize('at alır', 'tr')).rejects.toThrow('no pronunciation data');
-  });
+    // Starts eSpeak ten times.
+  }, 30_000);
 
   it('spells German, Italian and Portuguese the way their voices learned it', () => {
     expect(piperPhonemes('ʃpɾˈɪŋɜ fɛɾlˈiːɾt', 'de')).toBe('ʃprˈɪŋɜ fɛɾlˈiːɾt');
