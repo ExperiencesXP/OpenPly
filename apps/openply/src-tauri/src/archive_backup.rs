@@ -288,6 +288,13 @@ impl CopyFailure {
         use rusqlite::ErrorCode::{CannotOpen, DiskFull, PermissionDenied, ReadOnly};
         let code = match error {
             CoreError::Db(error) => error.sqlite_error_code(),
+            CoreError::BackupIo(error) => match error.kind() {
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
+                    Some(PermissionDenied)
+                }
+                std::io::ErrorKind::StorageFull => Some(DiskFull),
+                _ => None,
+            },
             _ => None,
         };
         let too_small = free.is_some_and(|free| free < archive_bytes);
@@ -481,6 +488,23 @@ mod tests {
         let read_only = failed(rusqlite::ffi::SQLITE_CANTOPEN, Some(900 * MB));
         assert_eq!(read_only.reason, CopyFailureReason::NotWritable);
         assert_eq!(read_only.missing_bytes, None);
+        for (kind, expected) in [
+            (
+                std::io::ErrorKind::PermissionDenied,
+                CopyFailureReason::NotWritable,
+            ),
+            (
+                std::io::ErrorKind::ReadOnlyFilesystem,
+                CopyFailureReason::NotWritable,
+            ),
+            (std::io::ErrorKind::StorageFull, CopyFailureReason::DiskFull),
+        ] {
+            let error = CoreError::BackupIo(kind.into());
+            assert_eq!(
+                CopyFailure::with_space(Path::new("/data"), &error, MB, None).reason,
+                expected
+            );
+        }
         let damaged = failed(rusqlite::ffi::SQLITE_CORRUPT, None);
         assert_eq!(damaged.reason, CopyFailureReason::Other);
     }

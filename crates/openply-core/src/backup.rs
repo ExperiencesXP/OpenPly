@@ -148,7 +148,7 @@ fn temporary_copy(source: &Path, dest: &Path) -> Result<tempfile::TempPath> {
         .prefix(".openply-copy-")
         .suffix(PARTIAL)
         .tempfile_in(directory)
-        .map_err(|error| CoreError::Invalid(format!("could not start backup: {error}")))?
+        .map_err(CoreError::BackupIo)?
         .into_temp_path();
     copy_database(source, &partial)?;
     Ok(partial)
@@ -158,7 +158,7 @@ fn temporary_copy(source: &Path, dest: &Path) -> Result<tempfile::TempPath> {
 pub fn copy_replacing(source: &Path, dest: &Path) -> Result<()> {
     temporary_copy(source, dest)?
         .persist(dest)
-        .map_err(|error| CoreError::Invalid(format!("could not keep {}: {error}", dest.display())))
+        .map_err(|error| CoreError::BackupIo(error.error))
 }
 
 /// Copy the archive to a free variant of `name` next to it. It is written under another name
@@ -176,12 +176,7 @@ fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
             {
                 partial = error.path;
             }
-            Err(error) => {
-                return Err(CoreError::Invalid(format!(
-                    "could not keep {}: {error}",
-                    path.display()
-                )));
-            }
+            Err(error) => return Err(CoreError::BackupIo(error.error)),
         }
     }
 }
