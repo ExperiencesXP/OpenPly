@@ -97,6 +97,8 @@ pub const KEY_COACH_AI_PINNED: &str = "coach_ai.pinned";
 pub const KEY_COACH_AI_REWRITE_NOTES: &str = "coach_ai.rewrite_notes";
 /// Whether Ask Coach stays apart from the built-in coach while a model is configured.
 pub const KEY_COACH_AI_SEPARATE: &str = "coach_ai.separate";
+/// How long the model may think before it answers.
+pub const KEY_COACH_AI_REASONING: &str = "coach_ai.reasoning";
 /// Whether the Analysis board offers to translate Wikibooks excerpts with the coach's model.
 pub const KEY_COACH_AI_TRANSLATE_OPENINGS: &str = "coach_ai.translate_openings";
 /// The model that translates; unset means the coach's own.
@@ -472,6 +474,9 @@ pub struct Settings {
     /// so both are one conversation.
     #[serde(default)]
     pub coach_ai_separate: Option<bool>,
+    /// Reasoning level for Ask Coach questions. By default nothing is sent and the model decides.
+    #[serde(default)]
+    pub coach_ai_reasoning: Option<crate::coach_ai::CoachReasoning>,
     /// Offer to translate Wikibooks opening excerpts with the coach's provider. Off by default.
     #[serde(default)]
     pub coach_ai_translate_openings: Option<bool>,
@@ -544,6 +549,7 @@ impl Default for Settings {
             coach_ai_pinned: Some(Vec::new()),
             coach_ai_rewrite_notes: Some(false),
             coach_ai_separate: Some(false),
+            coach_ai_reasoning: Some(crate::coach_ai::CoachReasoning::Default),
             coach_ai_translate_openings: Some(false),
             coach_ai_translate_model: None,
             coach_ai_translate_language: None,
@@ -611,6 +617,7 @@ impl std::fmt::Debug for Settings {
             .field("coach_ai_pinned", &self.coach_ai_pinned)
             .field("coach_ai_rewrite_notes", &self.coach_ai_rewrite_notes)
             .field("coach_ai_separate", &self.coach_ai_separate)
+            .field("coach_ai_reasoning", &self.coach_ai_reasoning)
             .field(
                 "coach_ai_translate_openings",
                 &self.coach_ai_translate_openings,
@@ -736,6 +743,8 @@ impl Settings {
         settings.coach_ai_rewrite_notes =
             Some(read(archive, KEY_COACH_AI_REWRITE_NOTES).unwrap_or_default());
         settings.coach_ai_separate = Some(read(archive, KEY_COACH_AI_SEPARATE).unwrap_or_default());
+        settings.coach_ai_reasoning =
+            Some(read(archive, KEY_COACH_AI_REASONING).unwrap_or_default());
         settings.coach_ai_translate_openings =
             Some(read(archive, KEY_COACH_AI_TRANSLATE_OPENINGS).unwrap_or_default());
         settings.coach_ai_translate_model = non_empty(read(archive, KEY_COACH_AI_TRANSLATE_MODEL));
@@ -922,6 +931,10 @@ impl Settings {
             (
                 KEY_COACH_AI_SEPARATE,
                 serde_json::to_value(self.coach_ai_separate.unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_REASONING,
+                serde_json::to_value(self.coach_ai_reasoning.unwrap_or_default())?,
             ),
             (
                 KEY_COACH_AI_TRANSLATE_OPENINGS,
@@ -1351,6 +1364,7 @@ mod tests {
             turning_point_layer: true,
             risky_layer: Some(true),
             coach_ai_separate: Some(true),
+            coach_ai_reasoning: Some(crate::coach_ai::CoachReasoning::High),
             ..Settings::default()
         };
         settings

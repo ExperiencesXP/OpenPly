@@ -1,5 +1,5 @@
 import type { AppSource, CoachConnectionTest } from '../data/appTypes';
-import type { ReviewSettings } from '../data/types';
+import type { CoachReasoning, ReviewSettings } from '../data/types';
 import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import { coachAiConfigured, coachAiDefaultModel, coachAiModelChoices, coachAiPinned, coachErrorText, DEFAULT_LOCAL_MODEL, resolveCoachModel } from '../logic/coachChat';
 import { SPEECH_LANGUAGES, speechLanguageName } from '../logic/speechLanguage';
@@ -117,9 +117,9 @@ function testBlock(st: ReviewSettings, setup: CoachSetupState | null, desktop: b
   let status = '';
   if (test?.error) status = `<p class="set-hint is-wrong" role="status">${escapeHtml(coachErrorText(test.error))}</p>`;
   else if (test?.result) {
-    const { model, elapsed_ms, on_this_computer } = test.result;
+    const { model, elapsed_ms, on_this_computer, reasoning_refused } = test.result;
     const text = `${tr('coachAi.testOk', { model, seconds: formatDecimal(elapsed_ms / 1000, 1) })} ${tr(on_this_computer ? 'coachAi.testLocal' : 'coachAi.testRemote')}`;
-    status = `<p class="set-hint is-ok" role="status">${escapeHtml(text)}</p>`;
+    status = `<p class="set-hint is-ok" role="status">${escapeHtml(text)}</p>${reasoning_refused ? `<p class="set-hint is-wrong">${escapeHtml(tr('coachAi.reasoning.refused'))}</p>` : ''}`;
   }
   return `<div class="set-row is-stack" data-coach-test>
     <div class="ca-models-actions"><button class="chip-btn" type="button" data-action="testCoachAi"${ready ? '' : ' disabled'}>${escapeHtml(tr(test?.loading ? 'coachAi.testing' : 'coachAi.test'))}</button></div>
@@ -234,6 +234,16 @@ function modelsBlock(st: ReviewSettings, provider: CoachAiServer, models: CoachM
   </div>`;
 }
 
+const REASONING: CoachReasoning[] = ['default', 'off', 'low', 'medium', 'high', 'max'];
+
+/** Values are fixed identifiers, so an unknown stored one shows as the default. */
+function reasoningBlock(st: ReviewSettings): string {
+  const label = tr('coachAi.reasoning');
+  const picked = REASONING.find((level) => level === st.coach_ai_reasoning) ?? 'default';
+  const options = REASONING.map((level) => `<option value="${level}"${level === picked ? ' selected' : ''}>${escapeHtml(tr(`coachAi.reasoning.${level}`))}</option>`).join('');
+  return row(label, `<label class="sel"><select data-coach-reasoning aria-label="${escapeHtml(label)}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`, tr('coachAi.reasoningHint'));
+}
+
 /** Only suggestions: any language can be typed. */
 const LANGUAGE_SUGGESTIONS = SPEECH_LANGUAGES.filter((code) => code !== 'en').map(speechLanguageName);
 
@@ -326,6 +336,7 @@ export function coachAiSection(
     ${status}
     ${provider === 'openai' ? '' : findBlock(st, setup, desktop)}
     ${fields}
+    ${on && coachAiConfigured(st) ? reasoningBlock(st) : ''}
     ${on ? testBlock(st, setup, desktop) : ''}
     ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_rewrite_notes', tr('coachAi.rewrite'), tr('coachAi.rewriteHint')) : ''}
     ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_separate', tr('oneCoach.separate'), tr('oneCoach.separateHint')) : ''}

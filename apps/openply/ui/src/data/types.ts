@@ -370,6 +370,9 @@ export type ThemeName = 'dark' | 'light';
 export type UpdateChannel = 'stable' | 'prerelease';
 export type UpdateMode = 'releases' | 'branch';
 
+/** How long the model may think before it answers. */
+export type CoachReasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'max';
+
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
   arrows: ArrowMode;
@@ -474,6 +477,8 @@ export interface ReviewSettings {
   coach_ai_rewrite_notes?: boolean | null;
   /** Keep Ask Coach apart from the built-in coach. Off by default: both are one conversation. */
   coach_ai_separate?: boolean | null;
+  /** Reasoning level for Ask Coach questions; `default` sends nothing. */
+  coach_ai_reasoning?: CoachReasoning | null;
   /** Offer to translate Wikibooks opening texts with the coach's provider. Off by default. */
   coach_ai_translate_openings?: boolean | null;
   /** Model for those translations; empty means the coach's own. */

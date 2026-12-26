@@ -28,6 +28,12 @@ describe('Settings → Coach AI', () => {
     expect(coachAiSection({ ...on, coach_ai_translate_model: 'gone' }, null, true)).toContain('<option value="" selected>');
   });
 
+  it('offers reasoning levels once a model is set, starting from the model’s own', () => {
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true)).not.toContain('data-coach-reasoning');
+    expect(coachAiSection(remote, null, true)).toContain('<option value="default" selected>Model default</option><option value="off">');
+    expect(coachAiSection({ ...local, coach_ai_reasoning: 'high' }, null, true)).toContain('<option value="high" selected>High</option>');
+  });
+
   it('takes a language to translate into, and asks for one in English', () => {
     const on: ReviewSettings = { ...remote, coach_ai_translate_openings: true };
     expect(coachAiSection(remote, null, true)).not.toContain('caTranslateInto');
@@ -120,9 +126,10 @@ describe('Settings → Coach AI', () => {
   });
 
   it('reports a connection test for the provider it was run against', async () => {
-    const setup = new CoachAiSetup({ coachTestConnection: async () => ({ model: 'small:4b', elapsed_ms: 1240, on_this_computer: true }) }, () => {});
+    const setup = new CoachAiSetup({ coachTestConnection: async () => ({ model: 'small:4b', elapsed_ms: 1240, on_this_computer: true, reasoning_refused: true }) }, () => {});
     await setup.test('ollama', '', '');
     expect(coachAiSection(local, null, true, null, setup.state)).toContain('small:4b answered in 1.2 s. Prompts stay on this computer.');
+    expect(coachAiSection(local, null, true, null, setup.state)).toContain('does not accept a reasoning level');
     expect(coachAiSection(remote, null, true, null, setup.state)).not.toContain('answered in');
     setup.forget();
     expect(coachAiSection(local, null, true, null, setup.state)).not.toContain('answered in');

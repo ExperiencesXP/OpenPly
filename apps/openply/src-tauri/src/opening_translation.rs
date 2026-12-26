@@ -130,6 +130,7 @@ fn prepare(backend: &Backend, request: &TranslationRequest) -> Result<Option<Pre
     let Some(mut config) = CoachAiConfig::from_settings(&settings)? else {
         return Ok(None);
     };
+    config = config.quick();
     if let Some(model) = settings.translation_model() {
         config.model = model;
     }
