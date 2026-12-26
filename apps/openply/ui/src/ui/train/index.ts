@@ -64,7 +64,7 @@ export class TrainView {
   }
 
   focusTitle(): void {
-    if (this.host.querySelector('.train-tabs')?.contains(document.activeElement)) return;
+    if (this.host.querySelector('.train-tabs :focus')) return;
     this.host.querySelector<HTMLElement>('#trainTitle')?.focus({ preventScroll: true });
   }
 
@@ -92,7 +92,7 @@ export class TrainView {
 
   private paintTabs(): void {
     const tabs = this.host.querySelector<HTMLElement>('.train-tabs') as HTMLElement;
-    const hadFocus = tabs.contains(document.activeElement);
+    const hadFocus = tabs.querySelector(':focus');
     tabs.innerHTML = trainSections
       .map((section) => {
         const selected = section.id === this.activeId;
