@@ -1198,7 +1198,7 @@ de "{n} Sekunden sind viel Zeit für diese Entscheidung."
 
 en "it took {m} {n} seconds to settle on this."
 es "{m:te|le} llevó {m:a} {n} segundos decidirse por esto."
-de "es dauerte {n} Sekunden, bis {m} sich dafür {m:entschiedst|entschied}."
+de "es dauerte {n} Sekunden, bis {m} {m:dich|sich} dafür {m:entschiedst|entschied}."
 
 en "{m} {m:find|finds} the move after {n} seconds, a high price in a comfortable position."
 es "{m} {m:encuentras|encuentra} la jugada tras {n} segundos, un precio alto en una posición cómoda."
@@ -1802,7 +1802,7 @@ de "Eine schwierige Stellung wird noch schwieriger."
 
 en "{M} {m:have|has} even less to hold on to now."
 es "{m:a} {m:te|le} queda aún menos a lo que agarrarse."
-de "{m} {m:hast|hat} jetzt noch weniger, woran {m} sich halten {m:kannst|kann}."
+de "{m} {m:hast|hat} jetzt noch weniger, woran {m} {m:dich|sich} halten {m:kannst|kann}."
 
 en "The hole gets a little deeper for {m}."
 es "El agujero se hace un poco más hondo para {m:obj}."
@@ -1905,7 +1905,7 @@ es "{mp:la ventaja} pasa a ser {o:tuya|{o:de}|{o:de}}."
 de "{mp:der Vorteil} geht an {o:acc} über."
 
 en "It hands {o} the upper hand."
-es "Le entrega la iniciativa {o:a}."
+es "{o:Te|Le} entrega la iniciativa {o:a}."
 de "Der Zug gibt {o:dat} die Oberhand."
 
 en "The position swings against {m}."
@@ -2310,7 +2310,7 @@ de "In einer schweren Stellung ist es der Zug, der die Partie offen hält."
 
 en "It makes {o} work for every step."
 es "{o:te|le} obliga {o:a} a trabajar cada paso."
-de "{o} {o:musst|muss} sich danach jeden Schritt erarbeiten."
+de "{o} {o:musst|muss} {o:dir|sich} danach jeden Schritt erarbeiten."
 
 en "{M} {m:stay|stays} in the game with it."
 es "{m} {m:sigues|sigue} en la partida con ella."
@@ -2322,7 +2322,7 @@ de "Deswegen gibt es noch etwas, wofür sich das Spielen lohnt."
 
 en "{O} still {o:have|has} work to do."
 es "{o:a} todavía {o:te|le} queda trabajo por hacer."
-de "{o} {o:hast|hat} noch Arbeit vor sich."
+de "{o} {o:hast|hat} noch Arbeit vor {o:dir|sich}."
 
 en "The position is worse, but it is not over."
 es "La posición es peor, pero no se ha acabado."

@@ -434,7 +434,7 @@ de "{piece} auf {sq} ist hier schwer zu ersetzen: Die anderen Züge geben viel m
 
 en "it is worth asking why only the {piece} to {sq} does the job."
 es "vale la pena preguntarse por qué solo sirve {piece} a {sq}."
-de "es lohnt sich zu fragen, warum nur {piece} nach {sq} seinen Zweck erfüllt."
+de "es lohnt sich zu fragen, warum nur {piece} nach {sq} {piece:seinen|ihren} Zweck erfüllt."
 
 en "{m} {m:find|finds} the {piece} to {sq}, when the other moves were clearly worse."
 es "{m} {m:encuentras|encuentra} {piece:el} a {sq}, cuando las demás jugadas eran claramente peores."
@@ -853,7 +853,7 @@ es "La ventaja no ha desaparecido, solo se ha hecho más pequeña."
 de "Der Vorteil ist nicht verschwunden, er ist nur kleiner geworden."
 
 en "{O} {o:get|gets} a little closer, and {m} {m:are|is} still better."
-es "{o} se {o:acercas|acerca} un poco, y {m} {m:sigues|sigue} mejor."
+es "{o} {o:te|se} {o:acercas|acerca} un poco, y {m} {m:sigues|sigue} mejor."
 de "{o} {o:kommst|kommt} etwas näher heran, und {m} {m:stehst|steht} weiter besser."
 
 en "There is less to work with now, but it is still an advantage."
@@ -2197,7 +2197,7 @@ es "¡{m} {m:tenías|tenía} la mejor partida, y ahora hay empate en el tablero!
 de "{m} {m:hattest|hatte} die bessere Partie, und jetzt ist alles wieder gleich!"
 
 en "{O} {o:wriggle|wriggles} free, and it is level!"
-es "¡{o} se {o:escabulles|escabulle}, y está igualado!"
+es "¡{o} {o:te|se} {o:escabulles|escabulle}, y está igualado!"
 de "{o} {o:windest dich|windet sich} heraus, und es ist ausgeglichen!"
 
 en "Start over: the game is even!"
@@ -2477,7 +2477,7 @@ es "¡Por debajo, pero ni mucho menos fuera!"
 de "Unten, aber längst nicht raus!"
 
 en "{M} {m:refuse|refuses} to go away!"
-es "¡{m} no se {m:rindes|rinde}!"
+es "¡{m} no {m:te|se} {m:rindes|rinde}!"
 de "{m} {m:lässt dich|lässt sich} nicht abschütteln!"
 
 en "Worse, but full of fight!"
@@ -4129,7 +4129,7 @@ es "{piece} a {sq} deja {op:el error} sin cobrar."
 de "{piece} nach {sq} lässt {op:den Fehler} unbezahlt."
 
 en "{o} {o:get|gets} away with one here."
-es "{o} se {o:libras|libra} aquí de una."
+es "{o} {o:te|se} {o:libras|libra} aquí de una."
 de "{o} {o:kommst|kommt} hier ungeschoren davon."
 
 en "{op} slip is only worth points when someone uses it."
@@ -4597,7 +4597,7 @@ es "Por delante hace una jugada, por detrás ahora."
 de "Vor einem Zug vorn, jetzt hinten."
 
 en "{O} {o:take|takes} the lead."
-es "{o} se {o:pones|pone} por delante."
+es "{o} {o:te|se} {o:pones|pone} por delante."
 de "{o} {o:gehst|geht} in Führung."
 
 en "{M} {m:go|goes} from ahead to behind."
@@ -4609,7 +4609,7 @@ es "La ventaja cruza el tablero hacia {o:obj}."
 de "Der Vorsprung wandert über das Brett zu {o:dat}."
 
 en "{O} {o:come|comes} from behind and {o:go|goes} in front."
-es "{o} {o:remontas|remonta} y se {o:pones|pone} por delante."
+es "{o} {o:remontas|remonta} y {o:te|se} {o:pones|pone} por delante."
 de "{o} {o:kommst|kommt} von hinten und {o:gehst|geht} in Führung."
 
 en "From the better odds to the worse ones."
@@ -4649,7 +4649,7 @@ es "No hay jugada más cara que la que convierte una victoria en derrota."
 de "Kein Zug ist teurer als einer, der Gewinn in Verlust verwandelt."
 
 en "{O} {o:go|goes} ahead."
-es "{o} se {o:adelantas|adelanta}."
+es "{o} {o:te|se} {o:adelantas|adelanta}."
 de "{o} {o:übernimmst|übernimmt} die Führung."
 
 en "Level before, behind after."
@@ -4677,7 +4677,7 @@ es "Todo igualado antes de esto, y ahora {o} {o:vas|va} por delante."
 de "Vorher war alles gleich, und jetzt {o:liegst|liegt} {o} vorn."
 
 en "{M} {m:slip|slips} behind."
-es "{m} se {m:quedas|queda} atrás."
+es "{m} {m:te|se} {m:quedas|queda} atrás."
 de "{m} {m:gerätst|gerät} in Rückstand."
 
 en "From even to losing: a very expensive move."

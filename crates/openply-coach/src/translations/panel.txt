@@ -109,7 +109,7 @@ en "{best} was the engine's choice, keeping {eval}."
 es "{best} era la elección del motor y mantenía {eval}."
 de "{best} war die Wahl der Engine und hätte {eval} gehalten."
 
-en "{best} was the engine's choice, keeping ."
+en "{best} was the engine's choice."
 es "{best} era la elección del motor."
 de "{best} war die Wahl der Engine."
 
