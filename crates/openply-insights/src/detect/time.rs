@@ -274,7 +274,8 @@ pub fn profile(ctx: &Ctx<'_>) -> TimeProfile {
                 }
             }
         }
-        if any {
+        // Pressure can be known even when the previous clock reading is missing.
+        if any || a.plies.iter().any(|p| p.pressure.is_some()) {
             with_clock += 1;
         }
         if a.plies.iter().filter(|p| scrambled(p)).count() >= SCRAMBLE_MOVES {

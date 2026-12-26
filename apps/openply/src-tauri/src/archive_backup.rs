@@ -78,13 +78,7 @@ pub fn write_backup(archive: &Path, dest: &Path) -> Result<BackupSaved, AppError
             "choose a different file: that is the archive OpenPly is using".to_string(),
         ));
     }
-    let partial = with_suffix(dest, ".partial");
-    let _ = std::fs::remove_file(&partial);
-    if let Err(error) = backup::copy_database(archive, &partial) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(backup_error(error));
-    }
-    std::fs::rename(&partial, dest)?;
+    backup::copy_replacing(archive, dest).map_err(backup_error)?;
     Ok(BackupSaved {
         path: dest.display().to_string(),
         bytes: std::fs::metadata(dest)?.len(),
@@ -100,13 +94,7 @@ pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppErr
     }
     let info = backup::inspect_backup(source).map_err(backup_error)?;
     let staged = staged_path(archive);
-    let partial = with_suffix(&staged, ".partial");
-    let _ = std::fs::remove_file(&partial);
-    if let Err(error) = backup::copy_database(source, &partial) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(backup_error(error));
-    }
-    std::fs::rename(&partial, &staged)?;
+    backup::copy_replacing(source, &staged).map_err(backup_error)?;
     Ok(info)
 }
 
@@ -173,14 +161,36 @@ pub fn dismiss_result(archive: &Path) -> Result<(), AppError> {
 /// Restore a staged backup. Runs at startup before anything opens the archive and never stops the
 /// start: a failed restore leaves the archive as it was and is reported in Settings.
 pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult> {
+    restore_with_cleanup(archive, now_ms, |path| std::fs::remove_file(path))
+}
+
+fn restore_with_cleanup(
+    archive: &Path,
+    now_ms: i64,
+    cleanup: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Option<RestoreResult> {
     let staged = staged_path(archive);
     if !staged.is_file() {
         return None;
     }
     let mut safety_copy = None;
-    let outcome = apply(archive, &staged, now_ms, &mut safety_copy);
+    // Consume the startup trigger before committing. A crash or failed cleanup after
+    // restore must never replay the backup over subsequent work.
+    let applying = with_suffix(archive, ".restore-applying");
+    let outcome = std::fs::rename(&staged, &applying)
+        .map_err(AppError::from)
+        .and_then(|()| {
+            let result = apply(archive, &applying, now_ms, &mut safety_copy);
+            if result.is_err() {
+                let _ = std::fs::rename(&applying, with_suffix(archive, ".restore-failed"));
+            }
+            result
+        });
     let result = match outcome {
         Ok(info) => {
+            if let Err(error) = cleanup(&applying) {
+                tracing::warn!(%error, "could not remove the consumed backup");
+            }
             tracing::info!(games = info.games, "restored the archive from a backup");
             RestoreResult {
                 ok: true,
@@ -192,8 +202,6 @@ pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult
         }
         Err(error) => {
             tracing::error!(%error, "could not restore the archive from a backup");
-            // Never retry a failed restore on every start.
-            let _ = std::fs::rename(&staged, with_suffix(archive, ".restore-failed"));
             RestoreResult {
                 ok: false,
                 at_ms: now_ms,
@@ -229,9 +237,7 @@ fn apply(
             _ => {}
         }
     }
-    let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
-    std::fs::remove_file(staged)?;
-    Ok(info)
+    backup::restore_backup(archive, staged).map_err(backup_error)
 }
 
 /// Remove what an interrupted copy left behind (see [`backup::remove_partial_copies`]).
@@ -505,6 +511,24 @@ mod tests {
         cancel_restore(&archive).unwrap();
         cancel_restore(&archive).unwrap();
         assert_eq!(apply_staged_restore(&archive, 0), None);
+    }
+
+    #[test]
+    fn cleanup_failure_cannot_replay_a_successful_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        archive_with(&staged_path(&archive), 2);
+        let result = restore_with_cleanup(&archive, 1, |_| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+        .unwrap();
+        assert!(result.ok);
+        assert_eq!(marker(&archive), Some(json!(2)));
+        assert!(with_suffix(&archive, ".restore-applying").exists());
+        archive_with(&archive, 3);
+        assert_eq!(apply_staged_restore(&archive, 2), None);
+        assert_eq!(marker(&archive), Some(json!(3)));
     }
 
     #[test]

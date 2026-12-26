@@ -140,23 +140,50 @@ pub fn copy_before_restore(archive: &Path, now_ms: i64) -> Result<PathBuf> {
     copy_beside(archive, &safety_copy_name(now_ms))
 }
 
+/// Write to a uniquely owned file in the destination directory. VACUUM INTO
+/// accepts an existing empty file. Only the owner cleans up a failed copy.
+fn temporary_copy(source: &Path, dest: &Path) -> Result<tempfile::TempPath> {
+    let directory = dest.parent().unwrap_or_else(|| Path::new("."));
+    let partial = tempfile::Builder::new()
+        .prefix(".openply-copy-")
+        .suffix(PARTIAL)
+        .tempfile_in(directory)
+        .map_err(|error| CoreError::Invalid(format!("could not start backup: {error}")))?
+        .into_temp_path();
+    copy_database(source, &partial)?;
+    Ok(partial)
+}
+
+/// Replace a chosen destination only after a successful copy.
+pub fn copy_replacing(source: &Path, dest: &Path) -> Result<()> {
+    temporary_copy(source, dest)?
+        .persist(dest)
+        .map_err(|error| CoreError::Invalid(format!("could not keep {}: {error}", dest.display())))
+}
+
 /// Copy the archive to a free variant of `name` next to it. It is written under another name
 /// first, so an interrupted copy never looks like a good one.
 fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
-    let path = free_path(archive, name);
-    let mut partial = path.clone().into_os_string();
-    partial.push(PARTIAL);
-    let partial = PathBuf::from(partial);
-    let copied = copy_database(archive, &partial).and_then(|()| {
-        std::fs::rename(&partial, &path).map_err(|error| {
-            CoreError::Invalid(format!("could not keep {}: {error}", path.display()))
-        })
-    });
-    if let Err(error) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(error);
+    let mut partial = temporary_copy(archive, archive)?;
+    // Another process may publish the same name between free_path and persist.
+    // Retry just publication, keeping our completed copy and never replacing theirs.
+    loop {
+        let path = free_path(archive, name);
+        match partial.persist_noclobber(&path) {
+            Ok(()) => return Ok(path),
+            Err(error)
+                if error.error.kind() == std::io::ErrorKind::AlreadyExists && path.exists() =>
+            {
+                partial = error.path;
+            }
+            Err(error) => {
+                return Err(CoreError::Invalid(format!(
+                    "could not keep {}: {error}",
+                    path.display()
+                )));
+            }
+        }
     }
-    Ok(path)
 }
 
 /// A copy that was kept before an upgrade.
@@ -383,6 +410,34 @@ mod tests {
             .set_setting("test.marker", &json!(marker))
             .unwrap();
         path
+    }
+
+    #[test]
+    fn concurrent_upgrades_preserve_each_copy_and_foreign_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 16)
+            .unwrap();
+        let foreign = dir
+            .path()
+            .join(format!("{}.partial", upgrade_copy_name(16, 0)));
+        std::fs::write(&foreign, b"another writer").unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let (one, two) = std::thread::scope(|scope| {
+            let copy = || {
+                barrier.wait();
+                copy_before_upgrade(&path, 0).unwrap().unwrap()
+            };
+            let other = scope.spawn(copy);
+            (copy(), other.join().unwrap())
+        });
+        assert_ne!(one, two);
+        for p in [one, two] {
+            assert_eq!(inspect_backup(&p).unwrap().schema_version, 16);
+        }
+        assert_eq!(std::fs::read(foreign).unwrap(), b"another writer");
     }
 
     #[test]

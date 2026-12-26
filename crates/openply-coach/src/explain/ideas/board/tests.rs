@@ -151,6 +151,12 @@ const GOOD: &[Case] = &[
         ("3qk3/p7/8/8/8/8/P2Q4/3QK3 w - - 0 1", "Qxd8+"),
     ),
     case(
+        "queens off",
+        ("3qk3/p7/8/8/8/8/P7/3QK3 w - - 0 1", "Qxd8+"),
+        &["d8", "queen"],
+        ("6k1/8/8/8/8/8/1p1Q4/2q4K w - - 0 1", "Qxc1"),
+    ),
+    case(
         "trade ahead",
         ("3rk3/p7/8/8/8/8/PPP5/3RK3 w - - 0 1", "Rxd8+"),
         &["2 points", "d8"],
