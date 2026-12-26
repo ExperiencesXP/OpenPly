@@ -771,18 +771,16 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
     }
     let many_replies = f64::from(facts.legal_moves) >= t.great_check_min_legal_moves;
     let decided = facts.ep_before >= t.great_max_ep - EDGE_EPS;
-    if decided {
-        // Stepping aside in a won position with next to no choice: 11 of 27 are Great, against 6 of
-        // 7 such evasions by another piece and 10 of 16 king moves with more to choose from.
-        return facts.king_move && !many_replies;
-    }
-    // A long list of legal blocks can disguise a single obvious king escape.
-    // Only lift the routine-evasion veto when there is a real king alternative.
+    // Even in a won position with few replies, choosing the wrong king square can
+    // throw the win away. Require the same evidence as for a save among many blocks.
     let critical = facts.engine_choice
         && facts.other_king_reply
         && facts
             .ep_second_best
             .is_some_and(|second| facts.ep_before - second > t.great_check_save_gap_ep + EDGE_EPS);
+    if decided {
+        return facts.king_move && !many_replies && !critical;
+    }
     many_replies && !critical && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
@@ -1418,7 +1416,7 @@ mod tests {
     }
 
     #[test]
-    fn a_king_step_out_of_check_in_a_won_position_is_not_great() {
+    fn a_king_step_in_a_won_position_needs_a_real_choice_with_few_replies() {
         let mut f = facts(0.91, 0.91);
         f.is_engine_best = true;
         f.engine_choice = true;
@@ -1428,6 +1426,15 @@ mod tests {
         assert_eq!(classify(&f).class, MoveClass::Great);
         f.king_move = true;
         assert_eq!(classify(&f).class, MoveClass::Best);
+        f.other_king_reply = true;
+        assert_eq!(classify(&f).class, MoveClass::Great);
+        f.ep_second_best = Some(0.71);
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        f.ep_second_best = Some(0.50);
+        f.engine_choice = false;
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        f.engine_choice = true;
+        f.other_king_reply = false;
         f.legal_moves = 4;
         assert_eq!(classify(&f).class, MoveClass::Great);
         // With the game still open the same step can be critical.
