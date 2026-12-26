@@ -81,7 +81,7 @@ it('tells the desktop backend that a coach question is about a local-only positi
 });
 
 it('tests a Coach AI server under the desktop argument names', async () => {
-  vi.mocked(invoke).mockResolvedValueOnce({ model: 'm', elapsed_ms: 5, on_this_computer: true });
+  vi.mocked(invoke).mockResolvedValueOnce({ model: 'm', elapsed_ms: 5, on_this_computer: true, reasoning_refused: false });
   await new TauriSource().coachTestConnection({ provider: 'ollama', url: 'http://localhost:1' });
   expect(invoke).toHaveBeenLastCalledWith('coach_ai_test_connection', {
     request: { provider: 'ollama', url: 'http://localhost:1', api_key: null, model: null },

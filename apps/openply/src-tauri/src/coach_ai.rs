@@ -32,6 +32,8 @@ use crate::settings::{CoachAiProvider, DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_URL,
 
 /// How long one model answer may take (local models on a laptop can be slow).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+/// The same when the user asked for long reasoning.
+const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 /// Characters of a model reply kept; anything longer is cut.
 const MAX_REPLY_CHARS: usize = 8_000;
 /// How often the latest reasoning goes to the page while the model thinks.
@@ -82,6 +84,66 @@ pub struct CoachAiConfig {
     pub endpoint: String,
     pub model: String,
     pub api_key: Option<String>,
+    pub reasoning: CoachReasoning,
+}
+
+/// How long the model may think before it answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoachReasoning {
+    /// Nothing is sent: the model's own default.
+    #[default]
+    Default,
+    Off,
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+/// One way to say a reasoning level to a server.
+#[derive(Debug, PartialEq, Eq)]
+enum Level {
+    Off,
+    Named(&'static str),
+}
+
+impl Level {
+    /// Ollama's `think` (`/api/chat`), or `reasoning_effort` of OpenAI-compatible servers.
+    fn field(&self, provider: CoachAiProvider) -> (&'static str, serde_json::Value) {
+        match (provider, self) {
+            (CoachAiProvider::Ollama, Level::Off) => ("think", false.into()),
+            (CoachAiProvider::Ollama, Level::Named(name)) => ("think", (*name).into()),
+            (_, Level::Off) => ("reasoning_effort", "none".into()),
+            (_, Level::Named(name)) => ("reasoning_effort", (*name).into()),
+        }
+    }
+}
+
+impl CoachReasoning {
+    /// The level as the provider names it, then the nearest ones for models that lack it.
+    fn wire(self, provider: CoachAiProvider) -> &'static [Level] {
+        use Level::{Named, Off};
+        match (self, provider) {
+            (CoachReasoning::Default, _) => &[],
+            // Ollama uses the lowest level of a model that cannot stop thinking.
+            (CoachReasoning::Off, CoachAiProvider::Ollama) => &[Off],
+            (CoachReasoning::Off, _) => &[Off, Named("minimal"), Named("low")],
+            (CoachReasoning::Low, _) => &[Named("low")],
+            (CoachReasoning::Medium, _) => &[Named("medium")],
+            (CoachReasoning::High, _) => &[Named("high")],
+            (CoachReasoning::Max, CoachAiProvider::Ollama) => &[Named("max"), Named("high")],
+            (CoachReasoning::Max, _) => &[Named("max"), Named("xhigh"), Named("high")],
+        }
+    }
+
+    /// For rewording and translating, which need no long thought: never above low.
+    fn quick(self) -> Self {
+        match self {
+            CoachReasoning::Default | CoachReasoning::Off => self,
+            _ => CoachReasoning::Low,
+        }
+    }
 }
 
 impl std::fmt::Debug for CoachAiConfig {
@@ -91,11 +153,18 @@ impl std::fmt::Debug for CoachAiConfig {
             .field("endpoint", &self.endpoint)
             .field("model", &self.model)
             .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
+            .field("reasoning", &self.reasoning)
             .finish()
     }
 }
 
 impl CoachAiConfig {
+    /// The same model for a small task, see [`CoachReasoning::quick`].
+    pub(crate) fn quick(mut self) -> Self {
+        self.reasoning = self.reasoning.quick();
+        self
+    }
+
     /// Whether a prompt sent here is answered on this computer: a loopback endpoint and a model
     /// that Ollama does not relay to its cloud.
     fn answers_on_this_computer(&self) -> bool {
@@ -120,6 +189,7 @@ impl CoachAiConfig {
                 .filter(|v| !v.is_empty())
                 .map(str::to_string)
         };
+        let reasoning = settings.coach_ai_reasoning.unwrap_or_default();
         match settings.coach_ai_provider() {
             CoachAiProvider::Off => Ok(None),
             CoachAiProvider::Ollama => {
@@ -132,6 +202,7 @@ impl CoachAiConfig {
                     model: trimmed(&settings.coach_ai_ollama_model)
                         .unwrap_or_else(|| DEFAULT_OLLAMA_MODEL.to_string()),
                     api_key: None,
+                    reasoning,
                 }))
             }
             CoachAiProvider::Openai => {
@@ -163,6 +234,7 @@ impl CoachAiConfig {
                     endpoint,
                     model,
                     api_key,
+                    reasoning,
                 }))
             }
         }
@@ -284,6 +356,7 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
         .coach_ai_rewrite_notes
         .or(current.coach_ai_rewrite_notes);
     next.coach_ai_separate = next.coach_ai_separate.or(current.coach_ai_separate);
+    next.coach_ai_reasoning = next.coach_ai_reasoning.or(current.coach_ai_reasoning);
     next.coach_ai_translate_openings = next
         .coach_ai_translate_openings
         .or(current.coach_ai_translate_openings);
@@ -326,8 +399,12 @@ fn scrub(text: &str, key: Option<&str>) -> String {
     text.chars().take(300).collect()
 }
 
-fn client_for(endpoint: &str) -> Result<reqwest::Client, AppError> {
-    let mut builder = reqwest::Client::builder().timeout(REQUEST_TIMEOUT);
+fn client_for(endpoint: &str, reasoning: CoachReasoning) -> Result<reqwest::Client, AppError> {
+    let timeout = match reasoning {
+        CoachReasoning::High | CoachReasoning::Max => LONG_REQUEST_TIMEOUT,
+        _ => REQUEST_TIMEOUT,
+    };
+    let mut builder = reqwest::Client::builder().timeout(timeout);
     // A local model must never be routed through a system proxy, or redirected off this computer.
     if reqwest::Url::parse(endpoint).is_ok_and(|url| is_loopback(&url)) {
         builder = builder
@@ -492,24 +569,18 @@ pub async fn complete(
     messages: &[ChatMessage],
     report: impl FnMut(CoachProgress) + Send,
 ) -> Result<String, AppError> {
-    let client = client_for(&config.endpoint)?;
+    Ok(complete_noting_reasoning(config, messages, report).await?.0)
+}
+
+/// [`complete`], and whether the server refused every form of the chosen reasoning level.
+async fn complete_noting_reasoning(
+    config: &CoachAiConfig,
+    messages: &[ChatMessage],
+    report: impl FnMut(CoachProgress) + Send,
+) -> Result<(String, bool), AppError> {
+    let client = client_for(&config.endpoint, config.reasoning)?;
     let key = config.api_key.as_deref();
-    let mut response = send(&client, config, messages, true).await?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let text = body_text(response).await?;
-        // Some endpoints and models only answer in one piece.
-        let refuses_streams =
-            matches!(status.as_u16(), 400 | 422) && text.to_ascii_lowercase().contains("stream");
-        if !refuses_streams {
-            return Err(status_error(status, &text, key));
-        }
-        response = send(&client, config, messages, false).await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            return Err(status_error(status, &body_text(response).await?, key));
-        }
-    }
+    let (mut response, reasoning_refused) = respond(&client, config, messages).await?;
 
     let failed = |why: String| AppError::CoachAi(format!("the model failed: {}", scrub(&why, key)));
     let mut output = ModelOutput::default();
@@ -542,7 +613,49 @@ pub async fn complete(
             "the model's answer had no message".to_string(),
         ));
     }
-    Ok(answer.chars().take(MAX_REPLY_CHARS).collect())
+    Ok((
+        answer.chars().take(MAX_REPLY_CHARS).collect(),
+        reasoning_refused,
+    ))
+}
+
+/// The first successful response, and whether it had to do without the chosen reasoning level.
+///
+/// Servers and models differ in what they take. One that refuses streaming, a reasoning level or a
+/// temperature by name is asked again without it; any other error is the answer.
+async fn respond(
+    client: &reqwest::Client,
+    config: &CoachAiConfig,
+    messages: &[ChatMessage],
+) -> Result<(reqwest::Response, bool), AppError> {
+    let mut levels = config.reasoning.wire(config.provider).iter();
+    let mut level = levels.next();
+    let mut reasoning_refused = false;
+    let mut stream = true;
+    // OpenAI's reasoning models take no temperature of their own.
+    let mut temperature = true;
+    loop {
+        let response = send(client, config, messages, stream, temperature, level).await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok((response, reasoning_refused));
+        }
+        let text = body_text(response).await?;
+        let why = text.to_ascii_lowercase();
+        let names = |words: &[&str]| words.iter().any(|word| why.contains(word));
+        if !matches!(status.as_u16(), 400 | 422) {
+            return Err(status_error(status, &text, config.api_key.as_deref()));
+        } else if temperature && names(&["temperature"]) {
+            temperature = false;
+        } else if level.is_some() && names(&["reasoning", "think"]) {
+            level = levels.next();
+            reasoning_refused = level.is_none();
+        } else if stream && names(&["stream"]) {
+            stream = false;
+        } else {
+            return Err(status_error(status, &text, config.api_key.as_deref()));
+        }
+    }
 }
 
 async fn send(
@@ -550,21 +663,31 @@ async fn send(
     config: &CoachAiConfig,
     messages: &[ChatMessage],
     stream: bool,
+    temperature: bool,
+    level: Option<&Level>,
 ) -> Result<reqwest::Response, AppError> {
-    let body = match config.provider {
+    let mut body = match config.provider {
         CoachAiProvider::Ollama => serde_json::json!({
             "model": config.model,
             "messages": messages,
             "stream": stream,
-            "options": { "temperature": 0 },
         }),
         _ => serde_json::json!({
             "model": config.model,
             "messages": messages,
-            "temperature": 0,
             "stream": stream,
         }),
     };
+    if temperature {
+        match config.provider {
+            CoachAiProvider::Ollama => body["options"] = serde_json::json!({ "temperature": 0 }),
+            _ => body["temperature"] = 0.into(),
+        }
+    }
+    if let Some(level) = level {
+        let (field, value) = level.field(config.provider);
+        body[field] = value;
+    }
     let mut request = client.post(&config.endpoint).json(&body);
     if let Some(key) = config.api_key.as_deref() {
         request = request.bearer_auth(key);
@@ -1329,6 +1452,7 @@ pub async fn chat(
         }
     };
     if rewrite {
+        let config = config.quick();
         let reply = rewritten_note(
             &config,
             &context,
@@ -1413,6 +1537,8 @@ pub struct ConnectionTest {
     pub elapsed_ms: u64,
     /// Whether prompts stay on this computer with this server and model.
     pub on_this_computer: bool,
+    /// The model answered, but only without the chosen reasoning level.
+    pub reasoning_refused: bool,
 }
 
 /// Ask the model for one word. It gets no chess data, so this is safe before the user decides.
@@ -1450,12 +1576,16 @@ pub async fn test_connection(
         content: "This is a connection test. Reply with the single word: ready".to_string(),
     }];
     let started = Instant::now();
-    tokio::time::timeout(TEST_TIMEOUT, complete(&config, &messages, |_| {}))
-        .await
-        .map_err(|_| AppError::CoachAi(NO_ANSWER_IN_TIME.to_string()))??;
+    let (_, reasoning_refused) = tokio::time::timeout(
+        TEST_TIMEOUT,
+        complete_noting_reasoning(&config, &messages, |_| {}),
+    )
+    .await
+    .map_err(|_| AppError::CoachAi(NO_ANSWER_IN_TIME.to_string()))??;
     Ok(ConnectionTest {
         elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         on_this_computer: config.answers_on_this_computer(),
+        reasoning_refused,
         model: config.model,
     })
 }
@@ -1845,6 +1975,7 @@ pub(crate) mod tests {
             endpoint: format!("{url}/v1/chat/completions"),
             model: "m".into(),
             api_key: Some("sk-test-key".into()),
+            reasoning: CoachReasoning::Default,
         };
         assert_eq!(
             complete(&config, &messages(), |_| {}).await.unwrap(),
@@ -1879,6 +2010,7 @@ pub(crate) mod tests {
     ) -> (Result<String, AppError>, Vec<CoachProgress>) {
         let (url, _server) = mock_endpoint(200, body.to_string()).await;
         let config = CoachAiConfig {
+            reasoning: CoachReasoning::Default,
             provider,
             endpoint: format!("{url}/chat"),
             model: "m".into(),
@@ -1971,10 +2103,139 @@ pub(crate) mod tests {
             endpoint: format!("http://{addr}/v1/chat/completions"),
             model: "m".into(),
             api_key: None,
+            reasoning: CoachReasoning::Default,
         };
         let answer = complete(&config, &messages(), |_| {}).await.unwrap();
         assert_eq!(answer, "Nf3.");
         assert_eq!(server.await.unwrap(), [true, false]);
+    }
+
+    /// Answers each connection with the next of `replies`; returns the JSON bodies it was sent.
+    async fn scripted(
+        replies: Vec<(u16, &'static str)>,
+    ) -> (String, tokio::task::JoinHandle<Vec<serde_json::Value>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut bodies = Vec::new();
+            for (status, reply) in replies {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 8192];
+                let body = loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    raw.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&raw);
+                    if let Some((_, body)) = text.split_once("\r\n\r\n")
+                        && let Ok(json) = serde_json::from_str(body)
+                    {
+                        break json;
+                    }
+                };
+                bodies.push(body);
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+            bodies
+        });
+        (url, server)
+    }
+
+    const OK_OLLAMA: &str = r#"{"message":{"content":"Nf3."}}"#;
+    const OK_OPENAI: &str = r#"{"choices":[{"message":{"content":"Nf3."}}]}"#;
+
+    fn openai_config(url: &str, reasoning: CoachReasoning) -> CoachAiConfig {
+        CoachAiConfig {
+            provider: CoachAiProvider::Openai,
+            endpoint: format!("{url}/v1/chat/completions"),
+            model: "m".into(),
+            api_key: None,
+            reasoning,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_reasoning_level_is_sent_the_way_each_server_names_it() {
+        use serde_json::{Value, json};
+        for (level, think, effort) in [
+            (CoachReasoning::Default, Value::Null, Value::Null),
+            (CoachReasoning::Off, json!(false), json!("none")),
+            (CoachReasoning::Low, json!("low"), json!("low")),
+            (CoachReasoning::High, json!("high"), json!("high")),
+            (CoachReasoning::Max, json!("max"), json!("max")),
+        ] {
+            let (url, server) = scripted(vec![(200, OK_OLLAMA)]).await;
+            let settings = Settings {
+                coach_ai_reasoning: Some(level),
+                ..ollama_settings(&url)
+            };
+            let config = CoachAiConfig::from_settings(&settings).unwrap().unwrap();
+            complete(&config, &messages(), |_| {}).await.unwrap();
+            let sent = server.await.unwrap();
+            assert_eq!(sent[0]["think"], think, "{level:?}");
+            assert_eq!(sent[0].get("think").is_none(), think.is_null());
+
+            let (url, server) = scripted(vec![(200, OK_OPENAI)]).await;
+            complete(&openai_config(&url, level), &messages(), |_| {})
+                .await
+                .unwrap();
+            let sent = server.await.unwrap();
+            assert_eq!(sent[0]["reasoning_effort"], effort, "{level:?}");
+            assert_eq!(sent[0].get("reasoning_effort").is_none(), effort.is_null());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_level_or_temperature_is_left_out_and_the_question_still_answered() {
+        let (url, server) = scripted(vec![
+            (400, r#"{"error":{"message":"Unsupported value: 'reasoning_effort' does not support 'max'"}}"#),
+            (400, r#"{"error":{"message":"Unsupported value: 'temperature' does not support 0 with this model."}}"#),
+            (400, r#"{"error":{"message":"Unsupported value: 'reasoning_effort' does not support 'xhigh'"}}"#),
+            (200, OK_OPENAI),
+        ])
+        .await;
+        let config = openai_config(&url, CoachReasoning::Max);
+        let (answer, refused) = complete_noting_reasoning(&config, &messages(), |_| {})
+            .await
+            .unwrap();
+        assert_eq!((answer.as_str(), refused), ("Nf3.", false));
+        let sent = server.await.unwrap();
+        let last = sent.last().unwrap();
+        assert_eq!(last["reasoning_effort"], "high");
+        assert!(last.get("temperature").is_none());
+
+        // Ollama's words for a model that cannot think at all.
+        let (url, server) = scripted(vec![
+            (400, r#"{"error":"\"tiny\" does not support thinking"}"#),
+            (200, OK_OLLAMA),
+        ])
+        .await;
+        let settings = Settings {
+            coach_ai_reasoning: Some(CoachReasoning::Medium),
+            ..ollama_settings(&url)
+        };
+        let request = serde_json::from_value(serde_json::json!({ "provider": "ollama" })).unwrap();
+        let test = test_connection(&settings, request).await.unwrap();
+        assert!(test.reasoning_refused);
+        assert!(server.await.unwrap()[1].get("think").is_none());
+
+        // Another complaint is an error at once, not a reason to try variations.
+        let (url, server) = scripted(vec![(400, r#"{"error":"the context is too long"}"#)]).await;
+        let config = openai_config(&url, CoachReasoning::High);
+        assert!(complete(&config, &messages(), |_| {}).await.is_err());
+        assert_eq!(server.await.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn small_tasks_never_think_long() {
+        use CoachReasoning::{Default, High, Low, Max, Off};
+        assert_eq!(
+            [Default, Off, Low, High, Max].map(CoachReasoning::quick),
+            [Default, Off, Low, Low, Low]
+        );
     }
 
     #[test]
@@ -2151,6 +2412,7 @@ pub(crate) mod tests {
                 endpoint: endpoint.into(),
                 model: model.into(),
                 api_key: None,
+                reasoning: CoachReasoning::Default,
             }
             .answers_on_this_computer()
         };
