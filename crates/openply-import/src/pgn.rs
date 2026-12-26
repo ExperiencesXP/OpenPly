@@ -285,9 +285,8 @@ impl GameSplitter {
                 (true, _) => {}
             }
         }
-        if self.comment {
-            return;
-        }
+        // A trailing comment can close on a later line. Remember a result before
+        // its opening brace so the next headerless game still starts a new block.
         if let Some(last) = text.split_whitespace().last() {
             self.ended = matches!(last, "1-0" | "0-1" | "1/2-1/2" | "*");
         }
