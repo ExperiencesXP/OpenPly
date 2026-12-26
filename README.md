@@ -72,6 +72,7 @@ Seven integrated training sections under **Train**:
 
 ### Analysis Board
 - Branching variation tree, multi-line preview (up to three candidate lines), infinite position analysis, and local saved studies.
+- **Collapsible opening panel** that follows the board, freezes on the last known opening once play leaves theory, uses OpenPly's own offline descriptions, and can optionally fetch English notes from Wikibooks ("Chess Opening Theory", CC BY-SA 4.0) under **Settings → Cloud** (off by default).
 - **Multi-Engine Compare** to evaluate the same position side by side with two UCI engines.
 - **Depth Stability** to track how evaluation, best move, and grade evolve across configured passes.
 - **Board editor with screenshot / paste-image recognition** using the bundled `board.onnx` model via ONNX Runtime Web (with local piece-template fallback; image pixels never leave memory).

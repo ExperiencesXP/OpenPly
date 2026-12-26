@@ -1381,6 +1381,18 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return buildPreviewInsights(facts, filter, Date.now(), mode, this.games.length, unattributed, method);
   }
 
+  async lookupOpenings(fens: readonly string[]): Promise<(import('./types').Opening | null)[]> {
+    return fens.map((fen) => previewOpeningAt(fen));
+  }
+
+  async wikibooksOpeningDescription(
+    moves: readonly string[],
+  ): Promise<import('./appTypes').WikibooksExcerpt | null> {
+    if (!(await this.getSettings()).opening_wikibooks || moves.length === 0) return null;
+    // The browser preview never contacts live Wikibooks or bundles CC BY-SA text.
+    return null;
+  }
+
   async archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
     await this.ready;
     await this.listAccounts();

@@ -424,6 +424,8 @@ export interface ReviewSettings {
   cloud_cdb_evals?: boolean | null;
   /** Desktop shell only, off by default: keep Lichess's own analysis for imported Lichess games. */
   cloud_import_evals?: boolean | null;
+  /** Desktop shell only, off by default: fetch English opening descriptions from Wikibooks on the Analysis board. */
+  opening_wikibooks?: boolean | null;
   /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
   lichess_explorer_token?: string | null;
   /**
@@ -537,6 +539,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,
+  opening_wikibooks: false,
   update_mode: 'releases',
   update_channel: 'stable',
   update_branch: 'main',

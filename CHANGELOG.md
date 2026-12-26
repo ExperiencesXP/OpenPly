@@ -10,6 +10,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [0.3.0-1] - 2026-12-26
 
 ### Added
+- **Opening panel on the Analysis board:** A collapsible panel below the moves shows the name, ECO code
+  and a short description of the opening on the board. It follows every step and variation, and keeps the
+  line's last opening once play leaves the book. OpenPly's own descriptions cover many more openings and
+  work offline. Settings → Cloud has a new switch, off by default, that shows English text from Wikibooks
+  ("Chess Opening Theory", CC BY-SA 4.0) instead. It sends Wikibooks the opening moves on the board and
+  nothing else, and never sends boards set up from a FEN or a screenshot.
 - **A coach with more to say:** What the coach notices on the board, such as a developing move, a capture,
   a check or a new weakness, is now put in at least four different ways, and every personality has about
   twice as many phrases. Notes repeat themselves far less within a game, and two games with the same

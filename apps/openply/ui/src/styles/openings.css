@@ -40,6 +40,92 @@
   font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
 }
+/* Collapsible opening panel on the Analysis board. */
+.an-opening-host {
+  min-width: 0;
+  flex: none;
+}
+.an-card.an-opening {
+  padding: 0;
+  overflow: hidden;
+}
+.an-opening-heading {
+  margin: 0;
+}
+.an-opening-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-4);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+  text-align: left;
+}
+.an-opening-toggle:hover {
+  background: var(--surface-hover);
+}
+.an-opening-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.an-opening-toggle .opening-eco[hidden] {
+  display: none;
+}
+/* One line, so a long variation name does not move what is below. */
+.an-opening-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.an-opening[data-named='false'] .an-opening-name {
+  color: var(--text-muted);
+}
+.an-opening-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
+.an-opening-toggle[aria-expanded='true'] .an-opening-chevron {
+  transform: rotate(180deg);
+}
+/* Fixed heights: descriptions differ in length and the panel changes on nearly every move. */
+.an-opening-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  height: 132px;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.an-opening[data-online='true'] .an-opening-body {
+  height: 212px;
+}
+.an-opening-body[hidden] {
+  display: none;
+}
+.an-opening-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.an-opening-text > p {
+  margin: 0;
+}
+.an-opening-text > .an-opening-source {
+  margin-top: var(--sp-1);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.an-opening-body .opening-card-meta {
+  flex: none;
+}
 .opening-description {
   margin: var(--sp-2) 0;
   color: var(--text-muted);

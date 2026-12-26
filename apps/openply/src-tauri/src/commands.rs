@@ -567,6 +567,7 @@ pub struct Backend {
     pub(crate) database_path: PathBuf,
     pub(crate) puzzle_download: Arc<DownloadControl>,
     explorer: crate::openings::OpeningExplorerClient,
+    wikibooks: crate::wikibooks::WikibooksClient,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -647,6 +648,7 @@ impl Backend {
             database_path: path.to_path_buf(),
             puzzle_download: Arc::new(DownloadControl::default()),
             explorer: crate::openings::OpeningExplorerClient::default(),
+            wikibooks: crate::wikibooks::WikibooksClient::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -990,6 +992,39 @@ impl Backend {
         let mut result = crate::openings::archive_opening_explorer(&lock(&self.archive), fen)?;
         result.cached_lichess = self.explorer.cached_lichess(&result.fen);
         Ok(result)
+    }
+
+    pub fn lookup_openings(&self, fens: &[String]) -> Vec<Option<Opening>> {
+        crate::openings::lookup_openings(fens)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_wikibooks(mut self, client: crate::wikibooks::WikibooksClient) -> Self {
+        self.wikibooks = client;
+        self
+    }
+
+    /// Opt-in English opening note from Wikibooks ("Chess Opening Theory"). Returns `None` when
+    /// disabled, for custom FEN / non-book lines, or on network errors; refuses screenshot /
+    /// local-only positions so they never leave the computer.
+    pub async fn wikibooks_opening_description(
+        &self,
+        moves: &[String],
+        fen: &str,
+        game_id: Option<&str>,
+    ) -> Result<Option<crate::wikibooks::WikibooksExcerpt>, AppError> {
+        if !self.settings.get().opening_wikibooks_enabled() {
+            return Ok(None);
+        }
+        if moves.is_empty() || moves.len() > crate::wikibooks::MAX_MOVES {
+            return Ok(None);
+        }
+        self.refuse_local_only(game_id, fen)?;
+        let Some(final_fen) = crate::wikibooks::verify_standard_book_line(moves) else {
+            return Ok(None);
+        };
+        self.refuse_local_only(game_id, &final_fen)?;
+        Ok(self.wikibooks.lookup(&self.archive, moves).await)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1535,6 +1570,7 @@ impl Backend {
         next.cloud_evals = next.cloud_evals.or(current.cloud_evals);
         next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
+        next.opening_wikibooks = next.opening_wikibooks.or(current.opening_wikibooks);
         // Same for the boundary margin; a value is kept inside the range the grader accepts.
         next.boundary_margin_pct = next
             .boundary_margin_pct

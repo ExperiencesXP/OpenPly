@@ -447,6 +447,26 @@ export class TauriSource implements AppSource {
     return call<InsightsReport>('get_insights', { filter, progress });
   }
 
+  lookupOpenings(fens: readonly string[]): Promise<(import('./types').Opening | null)[]> {
+    return call<(import('./types').Opening | null)[]>('lookup_openings', { fens });
+  }
+
+  wikibooksOpeningDescription(
+    moves: readonly string[],
+    fen: string,
+    gameId: string | null = null,
+  ): Promise<import('./appTypes').WikibooksExcerpt | null> {
+    return call<import('./appTypes').WikibooksExcerpt | null>('wikibooks_opening_description', {
+      moves,
+      fen,
+      game_id: gameId,
+    });
+  }
+
+  openWikibooksLink(url: string): Promise<void> {
+    return call<void>('open_wikibooks_link', { url });
+  }
+
   archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
     return call<ArchiveExplorer>('archive_opening_explorer', { fen });
   }
