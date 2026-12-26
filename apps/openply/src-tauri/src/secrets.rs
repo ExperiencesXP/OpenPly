@@ -289,11 +289,14 @@ impl SecretVault {
             match clean(field(settings, key)) {
                 Some(value) => match store.set(key, &value) {
                     Ok(()) => moved.push(key),
-                    Err(error) => tracing::warn!(
-                        %error,
-                        "could not move {} into the system keychain; it stays in the archive",
-                        label(key)
-                    ),
+                    Err(error) => {
+                        settings.archived_secrets.push(key);
+                        tracing::warn!(
+                            %error,
+                            "could not move {} into the system keychain; it stays in the archive",
+                            label(key)
+                        );
+                    }
                 },
                 None => match store.get(key) {
                     Ok(value) => *field_mut(settings, key) = clean(&value),
@@ -322,8 +325,8 @@ impl SecretVault {
     }
 
     /// Write the secrets that changed between `previous` and `next` to the keychain, and return the
-    /// settings to store in the archive: `next` itself without a keychain, else `next` without
-    /// its secrets.
+    /// settings to store in the archive: `next` itself without a keychain, else `next` with only
+    /// secrets that could not be migrated.
     pub fn persist(&self, previous: &Settings, next: &Settings) -> Result<Settings, AppError> {
         let mut for_archive = next.clone();
         let Some(store) = &self.store else {
@@ -342,6 +345,8 @@ impl SecretVault {
                         label(key)
                     ))
                 })?;
+            } else if previous.archived_secrets.contains(&key) {
+                continue;
             }
             *field_mut(&mut for_archive, key) = None;
         }
@@ -353,6 +358,9 @@ impl SecretVault {
     pub fn restore(&self, mut stored: Settings, written: &Settings) -> Settings {
         if self.store.is_some() {
             for key in SECRET_KEYS {
+                if field(&stored, key).is_some() {
+                    stored.archived_secrets.push(key);
+                }
                 *field_mut(&mut stored, key) = clean(field(written, key));
             }
         }
@@ -391,6 +399,30 @@ mod tests {
             raw.update_github_token,
             raw.lichess_explorer_token,
         ]
+    }
+
+    #[test]
+    fn unrelated_save_after_failed_migration_keeps_all_secrets() {
+        let (_dir, archive) = archive();
+        with_secrets().save(&archive).unwrap();
+        let (vault, store) = memory();
+        store.fail_with(Some("locked"));
+        let mut settings = Settings::load(&archive);
+        vault.hydrate(&archive, &mut settings);
+        let mut next = settings.clone();
+        next.engine_threads = Some(3);
+        vault
+            .persist(&settings, &next)
+            .unwrap()
+            .save(&archive)
+            .unwrap();
+        let again = vault.restore(Settings::load(&archive), &next);
+        vault
+            .persist(&again, &next)
+            .unwrap()
+            .save(&archive)
+            .unwrap();
+        assert!(archive_secrets(&archive).iter().all(Option::is_some));
     }
 
     #[test]
