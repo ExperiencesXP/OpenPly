@@ -16,8 +16,8 @@ describe('Library row links', () => {
   ] as const)('names the game and player actions apart in %s', (language, open, player) => {
     setLanguage(language);
     const game = gameLink('game-1', 'Won, against rival');
-    expect(text(game)).toBe(open);
-    // The accessible name starts with the visible text (WCAG 2.5.3, label in name).
+    // The link covers the row and shows no text, so its name has to say what it does.
+    expect(text(game)).toBe('');
     expect(attr(game, 'aria-label')).toBe(`${open}: Won, against rival`);
     expect(attr(game, 'href')).toBe('#/review/game-1');
 
@@ -36,7 +36,6 @@ describe('Library row links', () => {
   it('opens the replay without spoilers while the Library is spoiler-free', () => {
     const hidden = gameLink('game-1', 'result hidden, against rival', true);
     expect(attr(hidden, 'href')).toBe('#/review/game-1?spoiler-free=1');
-    expect(text(hidden)).toBe('Open game');
     expect(attr(hidden, 'aria-label')).toBe('Open game: result hidden, against rival');
   });
 
@@ -48,7 +47,7 @@ describe('Library row links', () => {
 
   it('keeps the checkbox gutter out of the game link', () => {
     const css = (file: string) => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
-    expect(css('library.css')).toMatch(/\.lr-main::after \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);
+    expect(css('library.css')).toMatch(/\.lr-main \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);
     expect(css('batch.css').match(/--lr-gutter: \d+px;\s+padding-left: var\(--lr-gutter\);/g)).toHaveLength(2);
   });
 });

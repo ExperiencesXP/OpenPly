@@ -192,7 +192,7 @@ uses the same board size and fits common 16:9 windows without scrolling.
   for large archives. Search, platform, speed, result, spoiler-free and sort stay on the toolbar; the other filters wait
   behind **More filters** (under 760px, the three selects do too). Sort by date, accuracy, or rating, and use the star to save favourites.
   Keyboard: one tab stop, arrows / Home / End / PageUp / PageDown move, `Enter` opens, `F` toggles the favourite.
-  **Open game** is the row's game link and also covers the row body; player and opening names link to their own pages,
+  The row body is one link that opens the game; player and opening names link to their own pages,
   and the checkbox gutter only selects.
   **Spoiler-free** hides results and accuracy in the rows and opens games as a replay without spoilers;
   the choice is kept in browser storage (`openply.library.spoilerFree`).
