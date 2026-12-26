@@ -121,6 +121,28 @@ would mean nothing.
 A move never costs less when it gets worse. Each phase uses the same penalties, so the whole game is the
 average of its phases weighted by moves, except where the floor at 0 cuts in.
 
+## Depth and date
+
+Both were checked after the held-out score and changed nothing. Mean error / mean absolute error:
+
+| Search | Games | This search | 250,000 nodes, same games |
+| --- | ---: | ---: | ---: |
+| Depth 18, the standard pass of the app | 23 | -0.5 / 2.1 | -1.4 / 2.6 |
+| 60,000 nodes | 108 | +0.5 / 3.0 | +0.7 / 2.5 |
+
+The number moves by 1.1 points on average between depth 18 and 250,000 nodes, so a quick pass gives a
+usable accuracy.
+
+| Games from | Players | Before | After |
+| --- | ---: | ---: | ---: |
+| December 2023 | 28 | +17.4 / 17.4 | +1.8 / 3.9 |
+| January 2025 | 22 | +18.5 / 18.5 | +2.9 / 5.0 |
+| December 2025 | 30 | +13.4 / 13.4 | +0.3 / 2.8 |
+
+On Chess.com's own evaluations the mean error is steady from November 2025 to November 2026 (between +0.9 and
++1.9 in every month). Older games fit less well. The samples are small, but it suggests that Chess.com
+changed its engine or formula during 2025. The formula describes current reviews.
+
 ## What changes for users
 
 - Nearly every Chess.com-style number drops, in the held-out games by 12.5 points at the median and by 32 in
@@ -168,6 +190,7 @@ Both conditions held.
 - Below 65 the new number is still about 1.5 points too high, and near perfect games 1 to 2 points too low in
   development.
 - Chess.com also charges a little for slower mates. The formula does not, because our mate distances differ.
+- Accuracies Chess.com gave before late 2025 can differ more.
 - Daily games, variants and games from a set position were not tested.
 
 ## Reproduction
