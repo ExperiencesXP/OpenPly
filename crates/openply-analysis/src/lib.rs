@@ -965,6 +965,19 @@ fn build_ply_analysis(
     turning_points: &[u16],
     mut observe: impl FnMut(&grade::MoveFacts),
 ) -> PlyAnalysis {
+    // A lone pawn falling later in a quiet continuation is weak evidence
+    // that the move dropped material. Keep the full window for bigger losses.
+    let material_lost = if item.material_lost == Some(PAWN_VALUE)
+        && item.class_ep_loss > tuning.mistake_max_ep + grade::EDGE_EPS
+        && item.mate_change == grade::MateChange::None
+        && let Some(reply) = after_eval.best()
+        && reply.pv.first() == Some(&reply.uci)
+        && material::quiet_reply_and_answer(after, &reply.pv)
+    {
+        Some(0)
+    } else {
+        item.material_lost
+    };
     let facts = grade::MoveFacts {
         legal_moves: item.legal_moves,
         in_check: item.in_check,
@@ -989,7 +1002,7 @@ fn build_ply_analysis(
         opponent_prev_loss: item.opponent_prev_loss,
         missed_forced_win: item.missed_forced_win,
         search_loss: Some(item.class_ep_loss),
-        material_lost: item.material_lost,
+        material_lost,
         cp_lost: Some(item.cp_lost),
         rating: match item.color {
             Color::White => context.white_rating,
@@ -1735,6 +1748,38 @@ mod tests {
         );
         // One quiet reply is enough to see that nothing hangs.
         assert_eq!(grade("Kf1", "e1f1", &["d8f6"]).0, MoveClass::Mistake);
+    }
+
+    #[test]
+    fn a_late_pawn_loss_needs_a_forcing_continuation_for_blunder() {
+        let mut game = game(&[("h3", "h2h3")]);
+        game.initial_fen = "r7/4k3/8/8/8/8/P6P/6K1 w - - 0 1".into();
+        let grade = |pv: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (18, vec![line("a2a3", 0, &["a2a3"], 18)]),
+                    (18, vec![line(pv[0], 300, pv, 18)]),
+                ],
+            );
+            let full = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
+            let positions: Vec<_> = saved.positions.into_iter().map(Some).collect();
+            let partial =
+                grade_available_plies(&game, &positions, &context(), &options(), 0).unwrap();
+            assert_eq!(partial.plies[&1], full.plies[0]);
+            (full.plies[0].class, full.plies[0].overridden_band)
+        };
+        assert_eq!(
+            grade(&["e7f8", "g1f1", "a8a2", "f1e1"]),
+            (MoveClass::Mistake, Some(MoveClass::Blunder))
+        );
+        let blunder = (MoveClass::Blunder, None);
+        assert_eq!(grade(&["a8a2", "g1f1"]), blunder, "immediate capture");
+        assert_eq!(
+            grade(&["a8g8", "g1f1", "g8g3", "f1e1", "g3h3", "e1d2"]),
+            blunder,
+            "check first"
+        );
     }
 
     #[test]

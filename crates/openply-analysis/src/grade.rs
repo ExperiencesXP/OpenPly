@@ -341,7 +341,8 @@ pub struct MoveFacts {
     /// the search that ranked the moves (`crate::graded_loss`). `None` uses the difference.
     pub search_loss: Option<f64>,
     /// Net pawn units the mover is down after the engine's best reply and their own answer to it
-    /// ([`crate::material::shed`]). For the extra Mistake penalty in lost positions, zero when
+    /// ([`crate::material::shed`]). Discount a lone late pawn after a quiet reply and answer
+    /// in the Blunder band. For the extra Mistake penalty in lost positions, zero when
     /// the best line also loses at least that much. With no reply line (`None`), a large
     /// loss is a Blunder on its evaluation alone.
     pub material_lost: Option<u32>,
