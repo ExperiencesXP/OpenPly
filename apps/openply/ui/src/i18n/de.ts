@@ -253,7 +253,7 @@ export const de = {
   'coach.journalPrompt': "Halbzug {plyNum} ({side} am Zug). Notiere Bewertung, Kandidatenzug, Sicherheit und Begründung, bevor du die Engine einblendest.{picked}",
   'coach.keyMomentToLookAt': {"one": "{count} Schlüsselmoment. Drücke", "other": "{count} Schlüsselmomente. Drücke"},
   'coach.less': "Weniger",
-  'coach.lichessCloudLocalAnalysisPending': "Lichess-Cloud · lokale Analyse ausstehend",
+  'coach.localAnalysisPending': "{source} · lokale Analyse ausstehend",
   'coach.line': "Variante {label}",
   'coach.missedIt': "{opp} verpasste die Antwort.",
   'coach.more': "Mehr",
@@ -4046,7 +4046,7 @@ export const de = {
 
   // Review moves, selectors, coach tricky & placeholders
   'reviewMoves.againstPace': "Im Vergleich zum gleichmäßigen Tempo",
-  'reviewMoves.cloudTitle': "Aus der Lichess-Cloud bewertet; die lokale Analyse bestätigt es",
+  'reviewMoves.cloudTitle': "Bewertung mit {source}. Die lokale Analyse bestätigt das Ergebnis.",
   'reviewMoves.moves': "Züge",
   'reviewMoves.nextMove': "Nächster Zug",
   'reviewMoves.previousMove': "Voriger Zug",
@@ -4069,6 +4069,7 @@ export const de = {
   'coach.think.topThree': "Einer der drei Züge, an denen {side} am längsten überlegt hat.",
   'coach.trickyLine': "nur {san} {held}.{outcome} Die zweitbeste Antwort kostete {gap} Prozentpunkte erwarteter Punkte.{evidence}",
   'coach.trickyMissed': " {side} verpasste ihn.",
+  'selector.chessDb': "chessdb.cn",
   'selector.lichessCloud': "Lichess-Cloud",
   'selector.localEngine': "Lokale Engine",
   'selector.reviewAnalysis': "Review-Analyse",

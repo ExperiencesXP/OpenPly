@@ -253,7 +253,7 @@ export const en = {
   'coach.journalPrompt': "Ply {plyNum} ({side} to move). Record your evaluation, candidate move, confidence, and reasoning below before revealing the engine.{picked}",
   'coach.keyMomentToLookAt': {"one": "{count} key moment to look at. Press", "other": "{count} key moments to look at. Press"},
   'coach.less': "Less",
-  'coach.lichessCloudLocalAnalysisPending': "Lichess cloud · local analysis pending",
+  'coach.localAnalysisPending': "{source} · local analysis pending",
   'coach.line': "{label} line",
   'coach.missedIt': "{opp} missed it.",
   'coach.more': "More",
@@ -4046,7 +4046,7 @@ export const en = {
 
   // Review moves, selectors, coach tricky & placeholders
   'reviewMoves.againstPace': "Against the even-pace budget",
-  'reviewMoves.cloudTitle': "Graded from the Lichess cloud; the local analysis will confirm it",
+  'reviewMoves.cloudTitle': "Graded using {source}. Local analysis will confirm the result.",
   'reviewMoves.moves': "Moves",
   'reviewMoves.nextMove': "Next move",
   'reviewMoves.previousMove': "Previous move",
@@ -4069,6 +4069,7 @@ export const en = {
   'coach.think.topThree': "One of {side}’s three longest thinks.",
   'coach.trickyLine': "only {san} {held}.{outcome} The next-best reply cost {gap} percentage points of expected score.{evidence}",
   'coach.trickyMissed': " {side} missed it.",
+  'selector.chessDb': "chessdb.cn",
   'selector.lichessCloud': "Lichess cloud",
   'selector.localEngine': "Local engine",
   'selector.reviewAnalysis': "Review analysis",

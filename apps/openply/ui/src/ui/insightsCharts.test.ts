@@ -25,6 +25,12 @@ describe('niceTicks', () => {
 });
 
 describe('timeTicks', () => {
+  it('keeps daily ticks at local midnight across autumn clock changes', () => {
+    const ticks = timeTicks(+new Date(2026, 9, 23), +new Date(2026, 10, 4), 16);
+    expect(ticks.every(({ t }) => new Date(t).getHours() === 0)).toBe(true);
+    expect(new Set(ticks.map(({ label }) => label)).size).toBe(ticks.length);
+  });
+
   it('labels months across a year and the year on January', () => {
     const ticks = timeTicks(T0 + 20 * DAY, T0 + 400 * DAY, 6);
     expect(ticks.length).toBeGreaterThan(1);

@@ -55,6 +55,7 @@ export class CalculationView {
   private categoryFilter: CategoryFilter = 'all';
   private activeDrillId: string | null = null;
   private rawInput = '';
+  private scoreVersion = 0;
   private scoring = false;
   private report: CalculationScoreReport | null = null;
   private replayMode: ReplayMode = 'engine_replay';
@@ -141,6 +142,8 @@ export class CalculationView {
     this.stopAutoplay();
     this.activeDrillId = id;
     this.rawInput = '';
+    this.scoreVersion++;
+    this.scoring = false;
     this.report = null;
     this.replayMode = 'engine_replay';
     this.replayIndex = 0;
@@ -201,6 +204,8 @@ export class CalculationView {
       return;
     }
 
+    const version = ++this.scoreVersion;
+    const current = () => !this.disposed && version === this.scoreVersion && drill === this.activeDrill();
     this.scoring = true;
     this.stopAutoplay();
     this.render();
@@ -211,7 +216,7 @@ export class CalculationView {
             this.deps.source.analysePosition!(fen, depth).catch(() => null)
         : undefined;
       const report = await scoreCalculationVariation(drill, this.rawInput, evalFn);
-      if (this.disposed) return;
+      if (!current()) return;
       this.report = report;
       this.replayMode = report.engineReplay.length > 0 ? 'engine_replay' : 'user_line';
       this.replayIndex = 0;
@@ -223,10 +228,12 @@ export class CalculationView {
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      this.deps.toast(msg);
+      if (current()) this.deps.toast(msg);
     } finally {
-      this.scoring = false;
-      if (!this.disposed) this.render();
+      if (current()) {
+        this.scoring = false;
+        this.render();
+      }
     }
   }
 
@@ -626,6 +633,8 @@ export class CalculationView {
     switch (action) {
       case 'source':
         this.sourceFilter = (button.dataset['value'] as SourceFilter) ?? 'all';
+        this.scoreVersion++;
+        this.scoring = false;
         this.report = null;
         this.rawInput = '';
         this.stopAutoplay();
@@ -634,6 +643,8 @@ export class CalculationView {
         return;
       case 'category':
         this.categoryFilter = (button.dataset['value'] as CategoryFilter) ?? 'all';
+        this.scoreVersion++;
+        this.scoring = false;
         this.report = null;
         this.rawInput = '';
         this.stopAutoplay();
@@ -652,6 +663,8 @@ export class CalculationView {
         return;
       case 'retry':
         this.stopAutoplay();
+        this.scoreVersion++;
+        this.scoring = false;
         this.report = null;
         this.replayIndex = 0;
         this.render();

@@ -51,6 +51,7 @@ import {
   effectivePlyNote,
   effectivePlyPosition,
   isCloudOnlySource,
+  isHiddenCloud,
   isSpoilerHidden,
   previewAt,
   visiblePreview,
@@ -207,7 +208,8 @@ export class Controller {
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
-        this.unqueue = off;
+        if (this.stopCloudPreview) this.unqueue = off;
+        else off();
       });
     }
     if (typeof source.onAnalysisPartial === 'function') {
@@ -855,8 +857,7 @@ export class Controller {
     }
     if (hasEngineAnalysis(bundle)) return;
 
-    const isHiddenCloud = (src?: EvaluationSource | null): boolean =>
-      !this.s.settings.cloud_evals && (src == null || isCloudOnlySource(src));
+    const hidden = (src?: EvaluationSource | null) => isHiddenCloud(this.s, src);
 
     const nextCloudPreview: AppState['cloudPreview'] = { ...this.s.cloudPreview };
     const nextCloudPreviewSources: Record<number, EvaluationSource> = { ...(this.s.cloudPreviewSources ?? {}) };
@@ -864,15 +865,16 @@ export class Controller {
       const idx = Number(key);
       if (!Number.isInteger(idx) || idx < 0) continue;
       const existing = nextCloudPreview[idx];
-      const existingHidden = isHiddenCloud(nextCloudPreviewSources[idx]);
-      const incomingHidden = isHiddenCloud(seed.sources?.[idx]);
+      const existingHidden = hidden(nextCloudPreviewSources[idx]);
+      const incomingHidden = hidden(seed.sources?.[idx]);
+      if (existing?.lines.length && !existingHidden && incomingHidden) continue;
       const forceVisibleReplace = !!existing?.lines.length && existingHidden && !!ev?.lines.length && !incomingHidden;
       if (!forceVisibleReplace && existing?.lines.length && (!ev?.lines.length || ev.depth < existing.depth)) continue;
       if (ev) {
         nextCloudPreview[idx] = ev;
         const src = seed.sources?.[idx];
         if (src != null) nextCloudPreviewSources[idx] = src;
-        else if (forceVisibleReplace) delete nextCloudPreviewSources[idx];
+        else delete nextCloudPreviewSources[idx];
       }
     }
 
@@ -913,7 +915,8 @@ export class Controller {
         : isCloudOnlySource(srcAfter)
           ? srcAfter
           : srcBefore ?? srcAfter ?? existing?.source;
-      const forceVisibleGradeReplace = !!existing?.confirmed && isHiddenCloud(existing.source) && !isHiddenCloud(source);
+      if (existing && !hidden(existing.source) && hidden(source)) continue;
+      const forceVisibleGradeReplace = !!existing?.confirmed && hidden(existing.source) && !hidden(source);
       if (existing?.confirmed && !forceVisibleGradeReplace) {
         if (incomingDepth < prevDepth) continue;
         if (existing.note && !enriched.note && incomingDepth <= prevDepth) continue;
@@ -2282,7 +2285,8 @@ export class Controller {
     const view = reviewCoachView(this.s, false);
     if (!view.about || !view.builtIn) return;
     const { cls } = view.builtIn;
-    this.store.set({ coachChat: tellBuiltIn(this.s.coachChat, reply, spansToPlain(reply.answer, cls, this.s.settings), cls, view.about) });
+    const best = view.about.ply ? effectivePlyAnalysis(this.s, view.about.ply)?.best_uci : undefined;
+    this.store.set({ coachChat: tellBuiltIn(this.s.coachChat, reply, spansToPlain(reply.answer, cls, this.s.settings), cls, view.about, best) });
   }
 
   /**

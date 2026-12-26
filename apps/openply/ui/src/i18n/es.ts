@@ -253,7 +253,7 @@ export const es = {
   'coach.journalPrompt': "Media jugada {plyNum} (juegan {side}). Anota tu evaluación, jugada candidata, confianza y razonamiento antes de ver el motor.{picked}",
   'coach.keyMomentToLookAt': {"one": "{count} momento clave. Pulsa", "other": "{count} momentos clave. Pulsa"},
   'coach.less': "Menos",
-  'coach.lichessCloudLocalAnalysisPending': "Nube de Lichess · análisis local pendiente",
+  'coach.localAnalysisPending': "{source} · análisis local pendiente",
   'coach.line': "Variante {label}",
   'coach.missedIt': "{opp} no la encontró.",
   'coach.more': "Más",
@@ -4046,7 +4046,7 @@ export const es = {
 
   // Review moves, selectors, coach tricky & placeholders
   'reviewMoves.againstPace': "Respecto al ritmo uniforme",
-  'reviewMoves.cloudTitle': "Calificada con la nube de Lichess; el análisis local lo confirmará",
+  'reviewMoves.cloudTitle': "Calificación con {source}. El análisis local confirmará el resultado.",
   'reviewMoves.moves': "Jugadas",
   'reviewMoves.nextMove': "Jugada siguiente",
   'reviewMoves.previousMove': "Jugada anterior",
@@ -4069,6 +4069,7 @@ export const es = {
   'coach.think.topThree': "Una de las tres jugadas que más pensaron las {side}.",
   'coach.trickyLine': "solo {san} {held}.{outcome} La siguiente mejor respuesta costaba {gap} puntos porcentuales de puntuación esperada.{evidence}",
   'coach.trickyMissed': " {side} la pasó por alto.",
+  'selector.chessDb': "chessdb.cn",
   'selector.lichessCloud': "Nube de Lichess",
   'selector.localEngine': "Motor local",
   'selector.reviewAnalysis': "Análisis de revisión",

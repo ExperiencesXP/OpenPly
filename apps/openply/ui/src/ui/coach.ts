@@ -28,7 +28,7 @@ import { formatRoute } from '../logic/router';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { cloudGradeAt, trickyAt, reviewTargets } from '../state/selectors';
+import { previewSourceLabel, cloudGradeAt, trickyAt, reviewTargets } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
@@ -254,8 +254,8 @@ export function renderCoach(s: AppState, canAnalyse = true, canLookupCloud = tru
     const p = cloudGrade.analysis;
     return shell(s, p.class,
       `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${tr('coach.classification', { san: escapeHtml(p.san), value: escapeHtml(classLabel(s.settings, p.class).toLowerCase()) })}</h2>`,
-      `<p class="variation-label"><span class="tag">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`,
-      btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'), evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}`);
+      `<p class="variation-label"><span class="tag">${tr('coach.localAnalysisPending', { source: previewSourceLabel(cloudGrade.source) })}</span></p>`,
+      btn('startExplore', icons.explore(14), tr('coach.explore'), '', 'E'), evalChip(s), `cloud|${s.ply}|${p.class}|${cloudGrade.confirmed}|${cloudGrade.source}`);
   }
   if (!hasEngineAnalysis(s.bundle) && !s.explore) {
     const playable = destsFor(fenAtPly(s, s.ply)).size > 0;
@@ -368,7 +368,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
 
   const parts: string[] = [repertoireCallout(s, canAnalyse)];
   if (cloud) {
-    parts.push(`<p class="variation-label"><span class="tag" title="${escapeHtml(tr('reviewMoves.cloudTitle'))}">${tr('coach.lichessCloudLocalAnalysisPending')}</span></p>`);
+    parts.push(`<p class="variation-label"><span class="tag" title="${escapeHtml(tr('reviewMoves.cloudTitle', { source: previewSourceLabel(cloud.source) }))}">${tr('coach.localAnalysisPending', { source: previewSourceLabel(cloud.source) })}</span></p>`);
   }
   const tricky = local ? trickyAt(s, p) : null;
   if (tricky) {
@@ -464,7 +464,7 @@ function renderNote(s: AppState, p: PlyAnalysis, note: CoachNote, cloud: CloudGr
 
   // The principle the move broke sits at the top of the card, above the coach's own words.
   const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);
-  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}` : ''}`, principle);
+  return shell(s, p.class, head, parts.join(''), acts.join(''), chip, `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`, principle);
 }
 
 /** The conversation the card takes in. The card only gives it room; the drawer runs it. */
