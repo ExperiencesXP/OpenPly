@@ -171,25 +171,28 @@ export class PracticeView {
       }
       const snap = this.session.tickClock();
       this.paintClocks();
-      if (snap?.flagged) {
+      if (snap?.flagged && !this.busy) {
         this.stopClockLoop();
-        void this.autoFinishConversion();
+        void this.finishSession();
       }
     }, 100);
   }
 
-  private async autoFinishConversion(): Promise<void> {
+  private async finishSession(): Promise<void> {
     const session = this.session;
-    if (!session || session.review) return;
+    if (!session || this.busy || session.review) return;
     this.busy = true;
     this.paintSession();
     try {
       await session.finish();
+      if (this.session === session) this.stopClockLoop();
     } catch (error) {
       session.feedback = error instanceof Error ? error.message : String(error);
     } finally {
-      this.busy = false;
-      this.paintSession();
+      if (!this.disposed && this.session === session) {
+        this.busy = false;
+        this.paintSession();
+      }
     }
   }
 
@@ -263,11 +266,13 @@ export class PracticeView {
   }
 
   private renderHome(): void {
+    if (this.disposed) return;
     this.deps.coach?.hide();
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     this.board?.dispose();
     this.board = null;
+    this.busy = false;
     this.session = null;
     this.drill = null;
     this.lastSpokenNudgePly = null;
@@ -406,6 +411,7 @@ export class PracticeView {
     if (!lesson) throw new Error(tr('training.practice.unknownLesson', { value: id }));
     this.stopClockLoop();
     this.deps.stopSpeech?.();
+    this.busy = false;
     this.session = new PracticeSession(this.deps.source, {
       lesson,
       exact: true,
@@ -415,11 +421,17 @@ export class PracticeView {
     this.drill = null;
     const words = lessonText(lesson);
     this.buildSessionBoard(words.title, tr('training.practice.goal', { value: goal(lesson) }), words.success, words.lesson);
-    await this.session.start();
+    await this.startSession(this.session);
+  }
+
+  private async startSession(session: PracticeSession): Promise<void> {
+    await session.start();
+    if (this.disposed || this.session !== session) return;
     this.paintSession();
-    if (this.session.awaitingOpponent) {
-      await this.session.respond();
-      this.paintSession();
+    this.startClockLoop();
+    if (session.awaitingOpponent) {
+      await session.respond();
+      if (!this.disposed && this.session === session) this.paintSession();
     }
   }
 
@@ -434,6 +446,7 @@ export class PracticeView {
     this.deps.stopSpeech?.();
     this.lastSpokenNudgePly = null;
     const maiaReady = this.useMaia && this.maia.isInstalled(DEFAULT_MAIA_MODEL_ID);
+    this.busy = false;
     this.session = new PracticeSession(this.deps.source, {
       fen,
       userColor,
@@ -455,12 +468,7 @@ export class PracticeView {
       copy,
       tr('training.practice.opponent', { value: ratingLabel(rating, maiaReady) }),
     );
-    await this.session.start();
-    this.paintSession();
-    if (this.session.awaitingOpponent) {
-      await this.session.respond();
-      this.paintSession();
-    }
+    await this.startSession(this.session);
   }
 
   private async startConversionChallenge(challenge: ConversionChallenge): Promise<void> {
@@ -469,6 +477,7 @@ export class PracticeView {
     this.lastSpokenNudgePly = null;
     const maiaReady = this.useMaia && this.maia.isInstalled(DEFAULT_MAIA_MODEL_ID);
     const matchedElo = Math.max(800, Math.min(2200, challenge.opponent_rating ?? 1500));
+    this.busy = false;
     this.session = new PracticeSession(this.deps.source, {
       conversionChallenge: challenge,
       rating: matchedElo,
@@ -483,13 +492,7 @@ export class PracticeView {
       tr('training.practice.originallyThrewAwayWithIn', { value: challenge.eval_before, value2: challenge.eval_after, value3: moveNo, value4: challenge.label }),
       tr('training.practice.opponentIncrement', { value: ratingLabel(matchedElo, maiaReady), value2: fmtIncrement(challenge.increment_ms) }),
     );
-    await this.session.start();
-    this.paintSession();
-    this.startClockLoop();
-    if (this.session.awaitingOpponent) {
-      await this.session.respond();
-      this.paintSession();
-    }
+    await this.startSession(this.session);
   }
 
   private async startFromGame(gameId: string, ply: number): Promise<void> {
@@ -562,6 +565,8 @@ export class PracticeView {
     const session = this.session;
     if (!session || !this.board) return;
     this.paintClocks();
+    const finish = this.host.querySelector<HTMLButtonElement>('[data-action="finish"]');
+    if (finish) finish.disabled = this.busy || !!session.review;
     this.board.update({
       fen: session.fen,
       orientation: session.orientation,
@@ -627,9 +632,11 @@ export class PracticeView {
     this.paintSession();
     try {
       await session.play(uci);
+      if (this.disposed || this.session !== session) return;
       this.paintSession();
       if (session.awaitingOpponent && !session.coachNudge) {
         await session.respond();
+        if (this.disposed || this.session !== session) return;
         this.paintSession();
       }
       if (session.isGameOver) {
@@ -639,8 +646,10 @@ export class PracticeView {
     } catch (error) {
       session.feedback = error instanceof Error ? error.message : String(error);
     } finally {
-      this.busy = false;
-      this.paintSession();
+      if (!this.disposed && this.session === session) {
+        this.busy = false;
+        this.paintSession();
+      }
     }
   }
 
@@ -655,14 +664,17 @@ export class PracticeView {
     try {
       if (session.awaitingOpponent) {
         await session.respond();
+        if (this.disposed || this.session !== session) return;
         this.paintSession();
       }
       if (session.isGameOver) await session.finish();
     } catch (error) {
       session.feedback = error instanceof Error ? error.message : String(error);
     } finally {
-      this.busy = false;
-      this.paintSession();
+      if (!this.disposed && this.session === session) {
+        this.busy = false;
+        this.paintSession();
+      }
     }
   }
 
@@ -675,6 +687,7 @@ export class PracticeView {
     if (drill.awaitingOpponent) await drill.respond();
     if (this.disposed) return;
     this.drill = drill;
+    this.busy = false;
     this.session = null;
     this.board?.dispose();
     this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button></div>
@@ -709,8 +722,10 @@ export class PracticeView {
     } catch (error) {
       drill.feedback = error instanceof Error ? error.message : String(error);
     } finally {
-      this.busy = false;
-      this.paintDrill();
+      if (!this.disposed && this.drill === drill) {
+        this.busy = false;
+        this.paintDrill();
+      }
     }
   }
 
@@ -723,7 +738,9 @@ export class PracticeView {
         this.tab = button.dataset['tab'] as HomeTab;
         this.renderHome();
       } else if (action === 'home') {
+        const { session, drill } = this;
         await this.refreshProgress();
+        if (this.disposed || session !== this.session || drill !== this.drill) return;
         this.tab = this.drill ? 'openings' : this.session?.conversionChallenge ? 'conversions' : 'endgames';
         this.renderHome();
         const route = parseRoute(location.hash);
@@ -735,11 +752,13 @@ export class PracticeView {
         this.session?.takeback();
         this.paintSession();
       } else if (action === 'flip') { this.session?.flip(); this.paintSession(); }
-      else if (action === 'hint') { await this.session?.hint(); this.paintSession(); }
+      else if (action === 'hint') {
+        const session = this.session;
+        await session?.hint();
+        if (!this.disposed && this.session === session) this.paintSession();
+      }
       else if (action === 'finish') {
-        this.stopClockLoop();
-        await this.session?.finish();
-        this.paintSession();
+        await this.finishSession();
       } else if (action === 'coach-retry') {
         this.deps.stopSpeech?.();
         this.lastSpokenNudgePly = null;

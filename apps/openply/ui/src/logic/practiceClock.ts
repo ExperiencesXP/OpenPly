@@ -86,7 +86,7 @@ export class PracticeClock {
    * Commit a move by `mover`: deducts elapsed think time, checks for flag, applies Fischer
    * increment if time remains, and hands the clock to the opponent.
    */
-  commitMove(mover: Color): { remainingMs: number; thinkMs: number; flagged: boolean } {
+  commitMove(mover: Color, pauseNext = false): { remainingMs: number; thinkMs: number; flagged: boolean } {
     const thinkMs = this.running && this.active === mover ? this.settleElapsed() : 0;
     if (this.flagged === mover) {
       return { remainingMs: 0, thinkMs, flagged: true };
@@ -97,6 +97,7 @@ export class PracticeClock {
       this.blackMs += this.incrementMs;
     }
     this.active = mover === 'w' ? 'b' : 'w';
+    if (pauseNext) this.running = false;
     if (this.running) {
       this.turnStartedAt = this.now();
     }

@@ -64,6 +64,17 @@ export function totalPlies(s: AppState): number {
   return s.bundle?.analysis.plies.length || s.bundle?.game.moves.length || 0;
 }
 
+export function isHiddenCloud(s: AppState, src?: EvaluationSource | null): boolean {
+  if (src === 'cdb') return !s.settings.cloud_cdb_evals;
+  return (src == null || src === 'lichess') && !s.settings.cloud_evals;
+}
+
+export function previewSourceLabel(src?: EvaluationSource | null): string {
+  if (src === 'cdb') return tr('selector.chessDb');
+  if (src === 'desktop' || src === 'wasm') return tr('selector.localEngine');
+  return tr('selector.lichessCloud');
+}
+
 export function isCloudOnlySource(src?: EvaluationSource | null): boolean {
   return src === 'lichess' || src === 'cdb';
 }
@@ -90,7 +101,7 @@ export function cloudGradeAt(s: AppState, ply: number) {
   if (!s.bundle || hasEngineAnalysis(s.bundle)) return null;
   const g = s.cloudGrades[ply];
   if (!g) return null;
-  if (!s.settings.cloud_evals && (g.source == null || isCloudOnlySource(g.source))) return null;
+  if (isHiddenCloud(s, g.source)) return null;
   return g;
 }
 
@@ -101,7 +112,7 @@ export function cloudGradesRev(s: AppState): string {
     .flatMap((key) => {
       const ply = Number(key);
       const g = cloudGradeAt(s, ply);
-      return g ? [`${ply}${g.analysis.class[0]}${g.confirmed ? '+' : ''}`] : [];
+      return g ? [`${ply}${g.source ?? ''}${g.analysis.class[0]}${g.confirmed ? '+' : ''}`] : [];
     })
     .join(',');
 }
@@ -134,7 +145,7 @@ function sanLine(fen: string, pv: string[]): string[] {
 export function cloudPlyPosition(s: AppState, ply = s.ply): PlyPosition | null {
   if (!s.bundle || ply < 1 || hasEngineAnalysis(s.bundle)) return null;
   const src = s.cloudPreviewSources?.[ply - 1] ?? s.cloudGrades[ply]?.source ?? null;
-  if (!s.settings.cloud_evals && (src == null || isCloudOnlySource(src))) return null;
+  if (isHiddenCloud(s, src)) return null;
   const ev = s.cloudPreview[ply - 1];
   if (!ev || ev.lines.length === 0) return null;
   const base = plyPosition(s, ply);
@@ -262,10 +273,10 @@ export function previewAt(s: AppState, ply: number) {
   const local = s.positionPreviews[ply];
   if (local?.lines.length) return { evaluation: local, label: tr('selector.localEngine') };
   const src = s.cloudPreviewSources?.[ply] ?? null;
-  if (!s.settings.cloud_evals && (src == null || isCloudOnlySource(src))) return null;
+  if (isHiddenCloud(s, src)) return null;
   const cloud = s.cloudPreview[ply];
   if (!cloud?.lines.length) return null;
-  const label = src === 'desktop' || src === 'wasm' ? tr('selector.localEngine') : tr('selector.lichessCloud');
+  const label = previewSourceLabel(src);
   return { evaluation: cloud, label };
 }
 

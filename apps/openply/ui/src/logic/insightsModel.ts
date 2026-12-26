@@ -296,7 +296,8 @@ export function splitGames(r: Pick<InsightsReport, 'games' | 'filter'>, dimensio
       case 'hour':
         return g.started_at != null && hourKey(g.started_at, r.filter.tz_offset_min ?? 0) === key;
       case 'platform':
-        // The report names a platform (`chess.com`); a game id starts with its code (`chesscom:`).
+        if (g.platform != null) return g.platform === key;
+        // Older reports lack a platform field. The report names a platform (`chess.com`); a game id starts with its code (`chesscom:`).
         return g.id.startsWith(`${key.toLowerCase().replace(/[^a-z]/g, '')}:`);
       default:
         return false;

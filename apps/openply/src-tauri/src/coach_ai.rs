@@ -41,8 +41,8 @@ const THINKING_TAIL_CHARS: usize = 240;
 /// Depth of the engine search when a position has no stored lines.
 const CONTEXT_DEPTH: u16 = 14;
 /// App-specific environment key, preferred over the conventional OpenAI variable.
-const COACH_AI_API_KEY_ENV: &str = "OPENPLY_COACH_AI_API_KEY";
-const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
+pub(crate) const COACH_AI_API_KEY_ENV: &str = "OPENPLY_COACH_AI_API_KEY";
+pub(crate) const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
 
 fn clean_api_key(value: Option<String>) -> Option<String> {
     value
@@ -305,11 +305,14 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
 // ---------------------------------------------------------------------------------------------
 
 fn scrub(text: &str, key: Option<&str>) -> String {
-    let mut out: String = text.chars().take(300).collect();
-    if let Some(key) = key.filter(|k| !k.is_empty()) {
-        out = out.replace(key, "[redacted]");
-    }
-    out
+    let redacted;
+    let text = if let Some(key) = key.filter(|k| !k.is_empty()) {
+        redacted = text.replace(key, "[redacted]");
+        &redacted
+    } else {
+        text
+    };
+    text.chars().take(300).collect()
 }
 
 fn client_for(endpoint: &str) -> Result<reqwest::Client, AppError> {
@@ -1599,6 +1602,15 @@ pub async fn list_models(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrub_redacts_before_cutting_the_error() {
+        let message = format!("{}fake-token-123456", "ø".repeat(293));
+        let result = scrub(&message, Some("fake-token-123456"));
+        assert!(!result.contains("fake"));
+        assert_eq!(result.chars().count(), 300);
+    }
+
     use openply_coach::grounding::{MoveCheck, ReplySegment};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;

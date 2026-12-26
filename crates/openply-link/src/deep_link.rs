@@ -55,6 +55,9 @@ pub fn normalise(raw: &str) -> Result<String, String> {
             ));
         }
     }
+    if host != "import" && query.is_some() {
+        return Err(format!("openply://{host} does not take a query"));
+    }
     let tail = &segments[1..];
     match host {
         "game" => {
@@ -181,6 +184,14 @@ pub fn open(route: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_import_takes_a_query() {
+        for route in ["insights", "game/123", "player/lichess/abc"] {
+            assert!(normalise(&format!("{route}?x=|bad")).is_err());
+            assert!(normalise(&format!("{route}?user=abc")).is_err());
+        }
+    }
 
     #[test]
     fn accepts_the_documented_routes() {

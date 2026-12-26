@@ -583,7 +583,7 @@ pub struct Backend {
     compare_gate: tokio::sync::Semaphore,
     install_gate: tokio::sync::Mutex<()>,
     /// Only the visible board owns an unbounded search.
-    live_search: tokio::sync::watch::Sender<Option<u32>>,
+    live_search: tokio::sync::watch::Sender<Option<Arc<u32>>>,
 }
 
 impl Backend {
@@ -819,6 +819,12 @@ impl Backend {
             });
         }
         let edited = openply_import::pgn::edit_game_pgn(&game, pgn, crate::now_ms())?;
+        // An input edit deletes the analysis rows, including the active profile.
+        let profile = archive
+            .get_analysis(&game.id, None)
+            .ok()
+            .flatten()
+            .map(|analysis| analysis.profile.id);
         let edit = if game.analysis_inputs_match(&edited) {
             archive.save_game_pgn_with_outcome(&game, &edited)?
         } else {
@@ -846,15 +852,9 @@ impl Backend {
         let analysis_regraded = edit.invalidated
             && edit.positions_unchanged
             && match archive.get_game(&game.id) {
-                Ok(Some(saved)) => {
-                    let profile = archive
-                        .get_analysis(&saved.id, None)
-                        .ok()
-                        .flatten()
-                        .map(|analysis| analysis.profile.id);
-                    self.regrade_from_stored_evals(&archive, &saved, profile.as_deref())
-                        .is_some()
-                }
+                Ok(Some(saved)) => self
+                    .regrade_from_stored_evals(&archive, &saved, profile.as_deref())
+                    .is_some(),
                 Ok(None) => false,
                 Err(error) => {
                     tracing::warn!(game = %game.id, %error, "could not reload the edited game");
@@ -1740,7 +1740,7 @@ impl Backend {
 
     pub fn stop_infinite(&self, id: u32) {
         self.live_search.send_if_modified(|active| {
-            if *active != Some(id) {
+            if active.as_deref() != Some(&id) {
                 return false;
             }
             *active = None;
@@ -1759,14 +1759,11 @@ impl Backend {
         let path = self.engine.chosen().ok_or_else(|| {
             AppError::Engine("Choose a local engine in Settings first.".to_string())
         })?;
-        let path = crate::engine_path::checked_launch(path, self.data_dir()).await?;
-        self.live_search.send_replace(Some(id));
-        let mut active = self.live_search.subscribe();
-        if !publish(None) {
-            self.stop_infinite(id);
-            return Ok(());
-        }
         let search = async {
+            if !publish(None) {
+                return Ok(());
+            }
+            let path = crate::engine_path::checked_launch(path, self.data_dir()).await?;
             let engine = Engine::start(EngineConfig {
                 path,
                 threads: resolve_threads(self.settings.get().engine_threads, max_threads()),
@@ -1774,14 +1771,41 @@ impl Backend {
                 options: Vec::new(),
             })
             .await?;
-            engine.analyse_infinite(fen, |ev| publish(Some(ev))).await
+            engine
+                .analyse_infinite(fen, |ev| publish(Some(ev)))
+                .await
+                .map_err(AppError::from)
+        };
+        self.run_live_search(id, search).await
+    }
+
+    async fn run_live_search(
+        &self,
+        id: u32,
+        search: impl Future<Output = Result<(), AppError>>,
+    ) -> Result<(), AppError> {
+        // Register before the first await. A reloaded webview can reuse an id, so
+        // only this allocation may clear the slot when this future unwinds.
+        let token = Arc::new(id);
+        self.live_search.send_replace(Some(token.clone()));
+        let mut active = self.live_search.subscribe();
+        let owns_slot = |slot: &Option<Arc<u32>>| {
+            slot.as_ref()
+                .is_some_and(|owner| Arc::ptr_eq(owner, &token))
         };
         let result = tokio::select! {
-            _ = active.wait_for(|current| *current != Some(id)) => Ok(()),
+            biased;
+            _ = active.wait_for(|current| !owns_slot(current)) => Ok(()),
             result = search => result,
         };
-        self.stop_infinite(id);
-        result.map_err(AppError::from)
+        self.live_search.send_if_modified(|slot| {
+            if !owns_slot(slot) {
+                return false;
+            }
+            *slot = None;
+            true
+        });
+        result
     }
 
     /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
@@ -3173,6 +3197,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
     use crate::engine::PositionAnalyser;
     use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
     use crate::settings::ThemeName;
@@ -3184,6 +3209,23 @@ pub(crate) mod tests {
     use openply_engine::analyze::Progress;
     use openply_link::manifest::{MemoryRegistry, Platform as OsLayout};
     use tokio::sync::{mpsc, watch};
+
+    #[tokio::test]
+    async fn live_search_owns_the_board_before_launch_validation() {
+        let (_dir, backend) = backend();
+        let mut first = std::pin::pin!(backend.run_live_search(1, std::future::pending()));
+        let mut second = std::pin::pin!(backend.run_live_search(2, std::future::pending()));
+        let mut reload = std::pin::pin!(backend.run_live_search(2, std::future::pending()));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(first.as_mut().poll(&mut cx).is_pending());
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        assert!(reload.as_mut().poll(&mut cx).is_pending());
+        first.await.unwrap();
+        second.await.unwrap();
+        assert_eq!(backend.live_search.borrow().as_deref(), Some(&2));
+        backend.stop_infinite(2);
+        reload.await.unwrap();
+    }
 
     /// A runner that never analyses: the command tests do not need an engine.
     struct IdleRunner;
@@ -3482,6 +3524,13 @@ pub(crate) mod tests {
         let initial = backend.get_editable_pgn(id).unwrap();
         let before = backend.get_analysis(id).unwrap();
 
+        let mut deeper = testing::analysed_fixture().1;
+        deeper.profile.id = "other-profile".into();
+        for position in &mut deeper.positions {
+            position.depth = 40;
+        }
+        lock(&backend.archive).put_evals(&deeper).unwrap();
+
         // Same moves, a corrected rating and clock: the evaluations still hold.
         let corrected = initial
             .pgn
@@ -3492,6 +3541,7 @@ pub(crate) mod tests {
         assert!(!saved.analysis_invalidated);
         assert_eq!(saved.preserved_plies, 4);
         let after = backend.get_analysis(id).unwrap();
+        assert_eq!(after.profile.id, before.profile.id);
         assert_eq!(after.grading.black_rating, Some(2222));
         assert_ne!(after.grading.black_rating, before.grading.black_rating);
         assert_eq!(after.plies.len(), before.plies.len());

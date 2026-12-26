@@ -198,7 +198,11 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
             if source != "chesscom" && source != "lichess" {
                 return Err("openply://import needs source=chesscom or source=lichess".to_string());
             }
-            let user = query_value(query, "user").filter(|user| !user.is_empty());
+            let user = query_value(query, "user")
+                .filter(|user| !user.is_empty())
+                .as_deref()
+                .map(identifier)
+                .transpose()?;
             Route::Import { source, user }
         }
         "player" => {
@@ -323,6 +327,20 @@ pub fn percent_decode(raw: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_user_is_a_decoded_identifier() {
+        assert_eq!(
+            parse("import?source=lichess&user=ab%5Fcd").unwrap().route,
+            Route::Import {
+                source: "lichess".into(),
+                user: Some("ab_cd".into())
+            }
+        );
+        for user in ["%", "%00", "%20", "%5C", "%FF"] {
+            assert!(parse(&format!("import?source=lichess&user={user}")).is_err());
+        }
+    }
 
     #[test]
     fn links_wait_for_the_ui_then_flow_as_events() {

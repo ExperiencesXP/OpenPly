@@ -285,6 +285,22 @@ describe('Clock-Restored Conversion Challenge', () => {
       recovered: false,
       origin: { game_id: 'lichess:m1', ply: 44, label: 'Hero vs Rival' },
     };
+    const slow = new PracticeSession(stubSource(), {
+      conversionChallenge: { ...challenge, fen: START },
+      clockNow: () => sessionNow,
+    });
+    await slow.start();
+    const move = slow.play('e2e4');
+    sessionNow += 30_000;
+    expect(slow.tickClock()?.flagged).toBeNull();
+    await move;
+    const reply = slow.respond();
+    sessionNow += 30_000;
+    await reply;
+    expect(slow.moves[1]?.clock_ms).toBe(27_000);
+    sessionNow += 500;
+    expect(slow.tickClock()?.whiteMs).toBe(13_500);
+
     const source = stubSource();
     const session = new PracticeSession(source, {
       conversionChallenge: challenge,
@@ -296,7 +312,8 @@ describe('Clock-Restored Conversion Challenge', () => {
     expect(session.isGameOver).toBe(true);
     expect(session.moves[0]?.clock_ms).toBe(11_500); // 12_000 - 2_500 + 2_000
     expect(session.moves[0]?.think_ms).toBe(2_500);
-    await session.finish();
+    await Promise.all([session.finish(), session.finish()]);
+    expect(source.practiceFinish).toHaveBeenCalledTimes(1);
     expect(session.conversionGrade?.outcome).toBe('converted');
     expect(session.conversionGrade?.converted).toBe(true);
     expect(session.conversionGrade?.timeRemainingMs).toBe(11_500);
