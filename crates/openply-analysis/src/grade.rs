@@ -320,8 +320,8 @@ pub struct MoveFacts {
     /// The move answers a check with the only legal king move. False when unknown, which
     /// `!other_king_reply` cannot tell apart.
     pub only_king_move: bool,
-    /// The mover saved a hanging piece by its only non-losing move under static exchange.
-    /// Only looked for when the move is best, where it decides between Great and Best.
+    /// The move saves a hanging piece by the only move of that piece that loses nothing in a static
+    /// exchange. Only looked for when the move is best, where it decides between Great and Best.
     pub only_safe_escape: bool,
     /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
     pub delivers_mate: bool,
@@ -342,10 +342,10 @@ pub struct MoveFacts {
     /// the search that ranked the moves (`crate::graded_loss`). `None` uses the difference.
     pub search_loss: Option<f64>,
     /// Net pawn units the mover is down after the engine's best reply and their own answer to it
-    /// ([`crate::material::shed`]). Discount a lone late pawn after a quiet reply and answer
-    /// in the Blunder band. For the extra Mistake penalty in lost positions, zero when
-    /// the best line also loses at least that much. With no reply line (`None`), a large
-    /// loss is a Blunder on its evaluation alone.
+    /// ([`crate::material::shed`]). Zero for a lone pawn that falls after a quiet reply and a
+    /// quiet answer when the loss is Blunder-sized. For the extra Mistake penalty in lost
+    /// positions, zero when the best line also loses at least that much. With no reply line
+    /// (`None`), a large loss is a Blunder on its evaluation alone.
     pub material_lost: Option<u32>,
     /// Centipawns the move cost, with forced mates counted as 1,500 and nothing beyond that. For
     /// lost positions, where expected points hardly move. `None` when unknown.
@@ -776,8 +776,8 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
     }
     let many_replies = f64::from(facts.legal_moves) >= t.great_check_min_legal_moves;
     let decided = facts.ep_before >= t.great_max_ep - EDGE_EPS;
-    // Even in a won position with few replies, choosing the wrong king square can
-    // throw the win away. Require the same evidence as for a save among many blocks.
+    // A long list of legal blocks can disguise a single obvious king escape, and in a won position
+    // the wrong king square can throw the win away. Both need a real king alternative.
     let critical = facts.engine_choice
         && facts.other_king_reply
         && facts

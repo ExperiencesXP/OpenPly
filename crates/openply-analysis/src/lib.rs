@@ -100,7 +100,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-17`: a critical check evasion can be Great. The only legal king move and delivered checkmate
 /// cannot. In a lost position the material penalty skips a loss also seen in the best line.
 /// A near-best non-capture can earn Brilliant for ignoring a newly created threat.
-pub const RULES_VERSION: &str = "openply-grading-17";
+/// `-18`: moving a hanging piece to its only safe square is never Great, a critical king step out of
+/// check can be Great in a won position too, and a lone pawn that falls only after a quiet reply and
+/// a quiet answer no longer makes a large loss a Blunder (docs/grading-18.md).
+pub const RULES_VERSION: &str = "openply-grading-18";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -112,6 +115,16 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        18,
+        "openply-grading-18",
+        "Obvious rescues and distant pawns",
+        &[
+            "Moving an attacked piece to the only square where it is safe no longer earns Great. There was nothing else to do with it.",
+            "In a won position, stepping out of check can earn Great when the king had another square and every alternative gives up more than 20 percentage points of expected score.",
+            "A bad move that costs a single pawn, and only later in a quiet line, is now a Mistake or a Miss instead of a Blunder.",
+        ],
+    ),
     (
         17,
         "openply-grading-17",
@@ -965,8 +978,9 @@ fn build_ply_analysis(
     turning_points: &[u16],
     mut observe: impl FnMut(&grade::MoveFacts),
 ) -> PlyAnalysis {
-    // A lone pawn falling later in a quiet continuation is weak evidence
-    // that the move dropped material. Keep the full window for bigger losses.
+    // A lone pawn falling later in a quiet continuation is weak evidence that the move dropped
+    // material. Keep the full window for bigger losses. As a loss without material it also gets
+    // the wider Miss allowance (`miss_overshoot_max_ep`).
     let material_lost = if item.material_lost == Some(PAWN_VALUE)
         && item.class_ep_loss > tuning.mistake_max_ep + grade::EDGE_EPS
         && item.mate_change == grade::MateChange::None
@@ -1682,6 +1696,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-18",
                 "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
@@ -1780,6 +1795,27 @@ mod tests {
             blunder,
             "check first"
         );
+    }
+
+    #[test]
+    fn a_late_pawn_loss_after_a_gift_is_a_miss() {
+        // Black's king move gives something away and h3 gives back a little more than that.
+        let mut game = game(&[("Ke7", "d7e7"), ("h3", "h2h3")]);
+        game.initial_fen = "r7/3k4/8/8/8/8/P6P/6K1 b - - 0 1".into();
+        let class = |pv: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (18, vec![line("d7d6", 0, &["d7d6"], 18)]),
+                    (18, vec![line("a2a3", 200, &["a2a3"], 18)]),
+                    (18, vec![line(pv[0], 150, pv, 18)]),
+                ],
+            );
+            let graded = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
+            graded.plies[1].class
+        };
+        assert_eq!(class(&["e7f8", "g1f1", "a8a2", "f1e1"]), MoveClass::Miss);
+        assert_eq!(class(&["a8a2", "g1f1"]), MoveClass::Blunder);
     }
 
     #[test]

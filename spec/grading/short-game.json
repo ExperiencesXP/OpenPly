@@ -1,6 +1,6 @@
 {
   "contract": "grade_game end-to-end golden case (OpenPly Rust and OpenSkak TypeScript)",
-  "rules_version": "openply-grading-17",
+  "rules_version": "openply-grading-18",
   "about": "A real miniature, the Scholar's Mate trap, with hand-built multi-PV evaluations at depth 18 and synthetic clocks. Expected classes, expected points, accuracy and the blunder cause were computed independently of the Rust implementation.",
   "game": {
     "id": "pgn:scholars-mate",
@@ -360,7 +360,7 @@
   "context": {
     "white_rating": 1500,
     "black_rating": 1600,
-    "rules_version": "openply-grading-17"
+    "rules_version": "openply-grading-18"
   },
   "options": {
     "accuracy_method": "lichess",

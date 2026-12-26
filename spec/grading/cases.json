@@ -1,6 +1,6 @@
 {
   "contract": "grading golden cases shared by OpenPly (Rust) and OpenSkak (TypeScript)",
-  "rules_version": "openply-grading-17",
+  "rules_version": "openply-grading-18",
   "boundary_convention": "Best requires the engine choice or a tie with it (identical score, or within 10 cp in both searches). Loss bands keep the upper bound inclusive. Limits are 0.02 for Excellent, 0.05 for Good, 0.10 for Inaccuracy and 0.20 for Mistake, with 1e-9 slack. Larger losses are Blunders.",
   "precedence": "Forced -> Book -> mate created -> Brilliant -> Great -> Miss -> mate lost/delayed/shortened -> material -> loss bands",
   "sources": {
@@ -1907,6 +1907,70 @@
         "opponent_prev_loss": 0.0,
         "missed_forced_win": false,
         "rating": 1500
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "only_safe_escape_is_best",
+      "rationale": "Saving a hanging piece by its only safe move is forced by the threat, however bad the alternatives are.",
+      "facts": {
+        "legal_moves": 28,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.5,
+        "ep_after": 0.5,
+        "ep_second_best": 0.1,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "only_safe_escape": true
+      },
+      "expected_class": "best",
+      "expected_overridden_band": null
+    },
+    {
+      "name": "great_king_step_in_a_won_position",
+      "rationale": "Another king move was legal and the runner-up throws more than 0.20 away, so the choice of square decided the game.",
+      "facts": {
+        "legal_moves": 3,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.95,
+        "ep_after": 0.95,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "in_check": true,
+        "king_move": true,
+        "other_king_reply": true,
+        "engine_choice": true
+      },
+      "expected_class": "great",
+      "expected_overridden_band": "best"
+    },
+    {
+      "name": "only_king_square_in_a_won_position_is_best",
+      "rationale": "The same step without another legal king move is no choice.",
+      "facts": {
+        "legal_moves": 3,
+        "in_book": false,
+        "is_engine_best": true,
+        "ep_before": 0.95,
+        "ep_after": 0.95,
+        "ep_second_best": 0.5,
+        "sacrificed_material": 0,
+        "opponent_prev_loss": 0.0,
+        "missed_forced_win": false,
+        "rating": 1500,
+        "in_check": true,
+        "king_move": true,
+        "other_king_reply": false,
+        "engine_choice": true,
+        "only_king_move": true
       },
       "expected_class": "best",
       "expected_overridden_band": null
