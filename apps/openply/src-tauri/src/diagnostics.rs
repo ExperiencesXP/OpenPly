@@ -41,6 +41,12 @@ fn log_dir() -> PathBuf {
 
 /// Keep saved keys and tokens out of the logs, whatever they look like.
 pub(crate) fn protect_secrets(settings: &Settings) {
+    use crate::coach_ai::{COACH_AI_API_KEY_ENV, OPENAI_API_KEY_ENV};
+    protect(
+        [COACH_AI_API_KEY_ENV, OPENAI_API_KEY_ENV]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok()),
+    );
     protect(
         [
             &settings.coach_ai_api_key,

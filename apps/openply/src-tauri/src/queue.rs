@@ -1152,6 +1152,24 @@ impl Context {
         self.notify();
     }
 
+    fn finish_after_recheck(&self, id: &str, total: usize, target: AnalysisDepth) {
+        // Cancellation and releasing the slot must be ordered under the same lock.
+        let last = {
+            let mut state = lock(&self.state);
+            let last = match state.status(id) {
+                Some(AnalysisPhase::Cancelled) => AnalysisPhase::Cancelled,
+                Some(AnalysisPhase::Partial) => AnalysisPhase::Partial,
+                _ => AnalysisPhase::Complete,
+            };
+            state.finish(id, last);
+            last
+        };
+        self.notify();
+        if last == AnalysisPhase::Cancelled {
+            self.emit(AnalysisProgress::new(id, 0, total, 0, last).targeted(target));
+        }
+    }
+
     /// Record a status reported while the job is still running (after each pass). Must not
     /// finish the job: that would drop the cancel sender, which the engine reads as a
     /// cancellation, so every deeper pass would stop. A pass can already be `Complete` (every
@@ -1477,6 +1495,10 @@ async fn run_job(
             settings,
         )
         .await;
+        if *job.cancel.borrow() {
+            report_cancelled(context, &id, total, target);
+            return false;
+        }
         let mut merged = crate::cloud::merge_seed(stored, cloud);
 
         let initial_slots = seed_slots(&fens, &merged);
@@ -1505,9 +1527,16 @@ async fn run_job(
                 .unwrap_or(0)
         };
         let min_multipv = ladder.iter().map(|pass| pass.multipv).max().unwrap_or(1);
-        if min_depth > 0
-            && let Some(profile_key) = runner.profile_key(engine_path.as_deref()).await
-        {
+        let profile_key = if min_depth > 0 {
+            runner.profile_key(engine_path.as_deref()).await
+        } else {
+            None
+        };
+        if *job.cancel.borrow() {
+            report_cancelled(context, &id, total, target);
+            return false;
+        }
+        if let Some(profile_key) = profile_key {
             context
                 .local_cache
                 .set_profile_key(engine_path.as_deref(), profile_key.clone());
@@ -1746,13 +1775,7 @@ async fn run_job(
                 }
                 // Each pass already announced its status (`mark`); now free the slot with the
                 // last one so the queue moves on.
-                let last = lock(&context.state)
-                    .status(&id)
-                    .filter(|status| {
-                        matches!(status, AnalysisPhase::Partial | AnalysisPhase::Complete)
-                    })
-                    .unwrap_or(AnalysisPhase::Complete);
-                context.status(&id, last);
+                context.finish_after_recheck(&id, total, target);
             }
             tracing::info!(game = %id, passes = plan.len(), ?target, "analysis finished");
         }
@@ -2259,6 +2282,7 @@ mod tests {
     /// What the fake runner was asked to do, one entry per game it ran.
     #[derive(Default)]
     struct RunLog {
+        before_profile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         before_pass_done: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         calls: AtomicUsize,
         in_flight: AtomicUsize,
@@ -2313,7 +2337,12 @@ mod tests {
             _engine_path: Option<&'a Path>,
         ) -> BoxFuture<'a, Option<String>> {
             let key = self.profile_key.clone();
-            Box::pin(async move { key })
+            Box::pin(async move {
+                if let Some(hook) = lock(&self.log.before_profile).take() {
+                    hook();
+                }
+                key
+            })
         }
 
         fn analyse<'a>(
@@ -3041,6 +3070,64 @@ mod tests {
             .filter(|status| !matches!(status, AnalysisPhase::Queued | AnalysisPhase::Running))
             .collect();
         assert_eq!(ends, vec![AnalysisPhase::Failed]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_the_recheck_keeps_the_stored_pass_and_cancelled_status() {
+        let harness = harness_analysed(Settings::default(), None);
+        let id = harness.id();
+        let context = Context {
+            archive: harness.archive.clone(),
+            events: harness.sink.clone(),
+            settings: Arc::new(FixedSettings(Settings::default())),
+            state: harness.state.clone(),
+            engine: harness.engine.clone(),
+            local_cache: lock(&harness.state).local_cache.clone(),
+        };
+        lock(&harness.state).begin(&id);
+        context.mark(&id, AnalysisPhase::Complete);
+        assert!(harness.queue.cancel(&id));
+        context.finish_after_recheck(&id, 5, Maximum);
+        assert_eq!(
+            lock(&harness.state).status(&id),
+            Some(AnalysisPhase::Cancelled)
+        );
+        assert_eq!(
+            harness.sink.events().last().unwrap().status,
+            AnalysisPhase::Cancelled
+        );
+        assert!(!lock(&harness.state).is_active(&id));
+        assert!(
+            lock(&harness.archive)
+                .get_analysis(&harness.game.id, None)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_during_profile_lookup_never_starts_the_engine() {
+        let harness = harness(Settings::default(), None);
+        let id = harness.id();
+        let queue = AnalysisQueue {
+            jobs: harness.queue.jobs.clone(),
+            state: harness.state.clone(),
+            events: harness.sink.clone(),
+        };
+        let cancelled = id.clone();
+        *lock(&harness.log.before_profile) =
+            Some(Box::new(move || assert!(queue.cancel(&cancelled))));
+        harness.queue.request(&id, Maximum);
+        wait_for_n(AnalysisPhase::Cancelled, 2, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 0);
+        assert!(
+            harness
+                .sink
+                .events()
+                .iter()
+                .all(|e| e.status != AnalysisPhase::Running)
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

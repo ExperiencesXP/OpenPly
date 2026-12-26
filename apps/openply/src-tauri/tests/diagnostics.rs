@@ -40,6 +40,8 @@ impl EventSink for Silent {
 const CHILD: &str = "OPENPLY_TEST_DIAGNOSTICS_CHILD";
 
 const API_KEY: &str = "plainlookingkey";
+const COACH_ENV: &str = "plantedcoachenv";
+const OPENAI_ENV: &str = "plantedopenaienv";
 const TOKEN: &str = "lip_plantedToken123";
 const ACCOUNT: &str = "Quuxmeister";
 const WHITE: &str = "Anna Plantedwhite";
@@ -84,6 +86,8 @@ async fn planted_run() {
     for secret in [
         API_KEY,
         TOKEN,
+        COACH_ENV,
+        OPENAI_ENV,
         ACCOUNT,
         FEN,
         PGN,
@@ -126,6 +130,8 @@ fn run_planted(data: &Path) -> Output {
     Command::new(std::env::current_exe().unwrap())
         .args(["planted_run", "--exact", "--nocapture"])
         .env(CHILD, "1")
+        .env("OPENPLY_COACH_AI_API_KEY", COACH_ENV)
+        .env("OPENAI_API_KEY", OPENAI_ENV)
         .env("OPENPLY_DATA_DIR", data)
         .env("OPENPLY_NO_KEYCHAIN", "1")
         .env("OPENPLY_LOG", "trace")
@@ -140,6 +146,8 @@ fn assert_private(text: &str) {
     for secret in [
         API_KEY,
         TOKEN,
+        COACH_ENV,
+        OPENAI_ENV,
         ACCOUNT,
         "plantedwhite",
         "plantedblack",

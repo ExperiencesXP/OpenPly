@@ -71,6 +71,7 @@ minisign-verify = "0.3"
 
 # Windows version and build for the diagnostics text (already used by Tauri).
 windows-version = "0.1"
+winreg = "0.56"
 
 tauri = { version = "2", features = [] }
 tauri-build = { version = "2", features = [] }
