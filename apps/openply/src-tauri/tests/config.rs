@@ -26,7 +26,7 @@ fn the_bundle_identifies_openply() {
     let config = config();
     assert_eq!(config["identifier"], "org.openply.app");
     assert_eq!(config["productName"], "OpenPly");
-    assert_eq!(config["version"], "0.2.0");
+    assert_eq!(config["version"], "0.3.0-1");
     assert_eq!(config["bundle"]["active"], true);
 }
 
