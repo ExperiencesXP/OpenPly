@@ -128,6 +128,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   finding appears once, and the details of how it was measured and tested open on request.
 
 ### Fixed
+- **Train without scrolling:** Every exercise in Train now fits a 16:9 window, with the board at the same
+  size in every section. Headings, filters and controls sit in one column beside it.
 - **Board editor alignment:** The amber markers on uncertain squares after a screenshot import now sit exactly
   on their squares, the pale strip around the board is gone, and the coordinates have the right size.
 - **Going back after an upgrade:** Closing OpenPly now empties the archive's write-ahead log. Before, a

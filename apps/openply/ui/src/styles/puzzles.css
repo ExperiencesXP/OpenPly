@@ -29,8 +29,7 @@
   position: relative;
   flex: none;
   container-type: inline-size;
-  width: min(100%, calc(100dvh - 220px));
-  max-width: 680px;
+  width: 100%;
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 3px;
@@ -210,13 +209,12 @@
 @media (min-width: 701px) and (max-aspect-ratio: 4/5) {
   .puzzle-stage { display: flex; flex-direction: column; align-items: center; max-width: 960px; gap: 14px; overflow-y: auto; }
   .puzzle-board-column { width: 100%; flex: none; }
-  .puzzle-board-box { width: min(100%, calc(100dvh - 520px)); max-width: 900px; }
   .puzzle-side { width: 100%; max-width: 900px; flex: 1 0 auto; min-height: 260px; }
 }
 @media (max-width: 700px) {
   .puzzles-app { height: auto; min-height: 100%; }
   .puzzle-stage { display: flex; align-items: center; flex-direction: column; gap: 10px; padding: 8px 10px 18px; overflow: visible; }
-  .puzzle-board-column, .puzzle-board-box { width: 100%; max-width: 520px; }
+  .puzzle-board-column { width: 100%; }
   .puzzle-notice:empty { display: none; }
   .puzzle-side { width: 100%; max-width: 520px; overflow: visible; }
   .puzzle-panel { padding: 16px; }
