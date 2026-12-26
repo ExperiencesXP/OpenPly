@@ -95,6 +95,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Games behind the charts:** The phase, blunder cause, clock, colour, speed and hour charts in
   Insights now open games. Where the report does not say which games a chart counted, it offers your
   least accurate games and says so.
+- **Openings in your language:** The Wikibooks text in the opening panel can be translated into any language
+  with your own Ask Coach model. It is off by default, and only the Translate button sends the text.
+- **Read selected text aloud:** Select text on any screen, right-click and choose Read aloud. It uses the
+  voice for that language from Settings → Voice, says chess moves in words, and has a Stop button.
+- **Voices for nine more languages:** Settings → Voice offers downloadable voices for Spanish, German, French,
+  Italian, Brazilian Portuguese, Dutch, Polish, Russian and Ukrainian. Each language keeps its own voice.
+- **Reasoning level for the coach model:** Settings → Coach AI has a Reasoning setting for how long your
+  model may think before it answers.
 
 ### Changed
 - **One design:** Tabs, buttons, links, headings and page widths look the same on every screen, in both
@@ -165,8 +173,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Analysis talk, the threat and Why not panels, practice notes, Blunder Shield drills and the
   difficulty, thinking-time and pattern lines under a note follow the language of the app, also in a
   game that is already open. No native speaker has reviewed the wording.
-- **Read aloud in your language:** Spanish and German notes are read with a system voice of that language.
-  When there is none, OpenPly says so once instead of using an English voice.
+- **Read aloud in your language:** Spanish and German notes are read with a voice of that language, from
+  your system or downloaded. If there is none, OpenPly says so instead of using an English voice.
 - **More Spanish and German:** The remaining screens and dialogs are translated, including Saved positions
   and variation trees, annotated PGN export, the Stockfish installer, line study, the pinned board, the
   promotion chooser, share and recap cards, date periods and review notices. Insights findings, review
@@ -186,6 +194,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Train without scrolling:** Every exercise in Train now fits a 16:9 window, with the board at the same
   size in every section. Headings, filters and controls sit in one column beside it.
+- **Messages on every screen:** Short messages, such as why an action failed, now also show outside Review.
+- **Voice downloads:** The HFC male and Alan voices can be downloaded again.
 - **Board editor alignment:** The amber markers on uncertain squares after a screenshot import now sit exactly
   on their squares, the pale strip around the board is gone, and the coordinates have the right size.
 - **Going back after an upgrade:** Closing OpenPly now empties the archive's write-ahead log. Before, a
