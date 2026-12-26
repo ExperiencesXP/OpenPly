@@ -145,7 +145,14 @@
   color: var(--text-muted);
   font-size: var(--fs-xs);
 }
-/* One line, whatever the model is called. */
+/* One line, whatever the model or the language is called. */
+.an-opening-translation > .chip-btn {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .an-opening-translation > span {
   min-width: 0;
   overflow: hidden;

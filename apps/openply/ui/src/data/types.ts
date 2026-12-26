@@ -478,6 +478,8 @@ export interface ReviewSettings {
   coach_ai_translate_openings?: boolean | null;
   /** Model for those translations; empty means the coach's own. */
   coach_ai_translate_model?: string | null;
+  /** Language to translate into, as typed; empty means the interface language. */
+  coach_ai_translate_language?: string | null;
   /** API key for the OpenAI-compatible endpoint; write-only (the shell never sends it back). */
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */

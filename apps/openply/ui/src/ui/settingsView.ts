@@ -137,7 +137,7 @@ export class SettingsView {
     this.sections = [
       { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals, st().opening_wikibooks]), html: () => cloudSection(st()) },
-      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_translate_openings, st().coach_ai_translate_model, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
+      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_translate_openings, st().coach_ai_translate_model, st().coach_ai_translate_language, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) + queueSection(st()) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
@@ -732,6 +732,16 @@ export class SettingsView {
           return;
         }
         void this.saveCoachAi(check.patch, tr('coachAi.saved'));
+      } else if (form.dataset['form'] === 'translateLanguage') {
+        const typed = String(data.get('language') ?? '').trim();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        void this.saveCoachAi({ coach_ai_translate_language: typed }, tr('openingTranslation.languageSaved')).then(() => {
+          // The repaint put the saved value back: a refused one stays to be corrected.
+          const input = this.host.querySelector<HTMLInputElement>('#caTranslateInto');
+          if (!input) return;
+          if (!this.coachAiMsg?.ok) input.value = typed;
+          if (document.activeElement === document.body) input.focus({ preventScroll: true });
+        });
       } else if (form.dataset['form'] === 'updateBranch') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const check = validateBranchName(String(data.get('branch') ?? ''));

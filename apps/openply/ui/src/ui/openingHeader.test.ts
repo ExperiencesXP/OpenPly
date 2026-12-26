@@ -169,7 +169,7 @@ describe('the analysis opening panel', () => {
       license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
     };
     const named = { ...NAMED, wikibooks };
-    const idle: TranslationView = { model: 'tiny', busy: false, error: null, translation: null, original: false };
+    const idle: TranslationView = { target: { model: 'tiny', language: 'Deutsch', typed: false }, busy: false, error: null, translation: null, original: false };
     const translation = { text: 'Erfundener <img src=x onerror=y> Text.', model: '<b>tiny</b>', source: wikibooks.text };
     const actions = (html: string) => [...html.matchAll(/data-translation="(\w+)"/g)].map((m) => m[1]);
 
@@ -185,7 +185,7 @@ describe('the analysis opening panel', () => {
         setLanguage(language);
         const html = analysisOpeningBody(named, { ...idle, translation });
         expect(html).toContain(`${label} &lt;b&gt;tiny&lt;/b&gt;`);
-        expect(html).toContain('<p class="opening-description">Erfundener &lt;img src=x onerror=y&gt; Text.</p>');
+        expect(html).toContain('<p class="opening-description" dir="auto">Erfundener &lt;img src=x onerror=y&gt; Text.</p>');
         expect(html).toContain(wikibooks.page_url);
         expect(html).toContain(wikibooks.license_url);
         expect(actions(html)).toEqual(['toggle', 'translate']);
@@ -193,6 +193,15 @@ describe('the analysis opening panel', () => {
       const back = analysisOpeningBody(named, { ...idle, translation, original: true });
       expect(back).toContain('lang="en">Invented English text.');
       expect(back).not.toContain('Maschinell');
+    });
+
+    it('names the target language, and does not pass a typed one off as the interface language', () => {
+      setLanguage('en');
+      const target = { model: 'tiny', language: '<i>العربية', typed: true };
+      expect(analysisOpeningBody(named, { ...idle, target })).toContain('>Translate into \u2068&lt;i&gt;العربية\u2069</button>');
+      expect(analysisOpeningBody(named, { ...idle, target, translation })).toContain('<p class="opening-description" lang="" dir="auto">');
+      setLanguage('de');
+      expect(analysisOpeningBody(named, idle)).toContain('>Übersetzen (\u2068Deutsch\u2069)</button>');
     });
 
     it('keeps the English text beside an error', () => {

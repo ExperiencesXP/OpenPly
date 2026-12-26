@@ -291,6 +291,10 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
         Some(model) => clean_model(&model),
         None => current.coach_ai_translate_model.clone(),
     };
+    next.coach_ai_translate_language = match next.coach_ai_translate_language.take() {
+        Some(language) => crate::opening_translation::clean_language(&language)?,
+        None => current.coach_ai_translate_language.clone(),
+    };
     next.coach_ai_api_key = match next.coach_ai_api_key.take() {
         Some(key) => clean(Some(key)),
         None => current.coach_ai_api_key.clone(),

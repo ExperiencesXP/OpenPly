@@ -480,6 +480,7 @@ export interface OpeningTranslationRequest {
   /** The board itself, only used to refuse screenshot positions. */
   fen: string;
   game_id: string | null;
+  /** The interface language. Rust uses the one typed in Settings instead, if there is one. */
   language: string;
 }
 

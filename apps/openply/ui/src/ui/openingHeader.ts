@@ -1,7 +1,7 @@
 import { t as tr } from '../i18n';
 import type { GameOrigin, Opening } from '../data/types';
 import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
-import type { TranslationAction, TranslationView } from '../logic/openingTranslator';
+import type { TranslationAction, TranslationTarget, TranslationView } from '../logic/openingTranslator';
 import { openingAtPly, openingDescription } from '../logic/opening';
 import { formatRoute } from '../logic/router';
 import { escapeHtml, icons } from './icons';
@@ -62,16 +62,24 @@ function analysisOpeningTitle({ opening, standardStart, currentPly, pending }: A
   return { eco: null, name: tr('boardView.analysis.noNamedOpening') };
 }
 
-function translationRow({ model, busy, translation, original }: TranslationView): string {
+function translationRow({ target, busy, translation, original }: TranslationView): string {
   const button = (action: TranslationAction, text: string, title = '') =>
     `<button type="button" class="chip-btn" data-translation="${action}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</button>`;
-  const sends = tr('openingTranslation.sends', { model });
+  const { model } = target;
+  // Isolated, so that a right-to-left name does not reorder the words around it.
+  const language = `\u2068${target.language}\u2069`;
+  const sends = tr('openingTranslation.sends', { model, language });
   const content = busy
     ? `${button('cancel', tr('openingTranslation.cancel'))}<span role="status">${escapeHtml(tr('openingTranslation.busy', { model }))}</span>`
     : translation
       ? `${button('toggle', tr(original ? 'openingTranslation.showTranslation' : 'openingTranslation.showOriginal'))}${button('translate', tr('openingTranslation.again'), sends)}`
-      : button('translate', tr('openingTranslation.translate'), sends);
+      : button('translate', tr('openingTranslation.translate', { language }), sends);
   return `<div class="an-opening-translation">${content}</div>`;
+}
+
+/** `lang=""` is "unknown": better than passing a typed language off as the interface's. */
+function translatedAttributes({ typed }: TranslationTarget): string {
+  return typed ? ' lang="" dir="auto"' : ' dir="auto"';
 }
 
 /** The panel's content below its title. */
@@ -96,7 +104,7 @@ export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot, translati
     ? `<p class="an-opening-error" role="alert">${escapeHtml(translation.error)}</p>`
     : '';
   const text = excerpt
-    ? `${error}<p class="opening-description"${translated ? '' : ' lang="en"'}>${escapeHtml(translated?.text ?? wikibooks.text)}</p>`
+    ? `${error}<p class="opening-description"${translated ? translatedAttributes(translation!.target) : ' lang="en"'}>${escapeHtml(translated?.text ?? wikibooks.text)}</p>`
     : `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>`;
   // Outside the part that scrolls, so the source and licence stay in view.
   const source = excerpt

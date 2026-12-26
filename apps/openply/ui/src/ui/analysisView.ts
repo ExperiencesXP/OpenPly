@@ -6,7 +6,7 @@ import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
 import { AnalysisOpeningTracker } from '../logic/analysisOpening';
-import { OpeningTranslator, translationModel } from '../logic/openingTranslator';
+import { OpeningTranslator, translationTarget } from '../logic/openingTranslator';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
@@ -1333,17 +1333,17 @@ export class AnalysisView {
     const { snapshot } = this.openingTracker;
     const online = this.settings().opening_wikibooks === true && !this.localOnly && snapshot.standardStart;
     const language = documentLanguage();
-    const model = online ? translationModel(this.settings(), language, this.deps.source) : null;
-    this.openingTranslator.sync(model && snapshot.wikibooks ? {
+    const target = online ? translationTarget(this.settings(), language, this.deps.source) : null;
+    this.openingTranslator.sync(target && snapshot.wikibooks ? {
       request: { moves: snapshot.moves, fen: this.tree.current.fen, game_id: this.sourceGame?.gameId ?? null, language },
       source: snapshot.wikibooks.text,
-      model,
+      target,
     } : null);
     this.openingPanel.update({
       snapshot,
       collapsed: this.openingCollapsed,
       online,
-      translatable: model !== null,
+      translatable: target !== null,
       translation: this.openingTranslator.view,
     });
   }

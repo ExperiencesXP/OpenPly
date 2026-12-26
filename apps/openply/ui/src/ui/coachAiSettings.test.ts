@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../i18n';
 import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
 import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, isCloudModel, pinPatch, useOllamaPatch } from './coachAiSettings';
 
@@ -25,6 +26,19 @@ describe('Settings → Coach AI', () => {
     expect(coachAiSection(on, null, true)).toContain('<option value="" selected>m (coach’s model)</option><option value="other">other</option>');
     expect(coachAiSection({ ...on, coach_ai_translate_model: 'other' }, null, true)).toContain('<option value="other" selected>');
     expect(coachAiSection({ ...on, coach_ai_translate_model: 'gone' }, null, true)).toContain('<option value="" selected>');
+  });
+
+  it('takes a language to translate into, and asks for one in English', () => {
+    const on: ReviewSettings = { ...remote, coach_ai_translate_openings: true };
+    expect(coachAiSection(remote, null, true)).not.toContain('caTranslateInto');
+    setLanguage('en');
+    expect(coachAiSection(on, null, true)).toContain('enter a language to get the Translate button.</span>');
+    const typed = coachAiSection({ ...on, coach_ai_translate_language: '"Français' }, null, true);
+    expect(typed).toContain('value="&quot;Français"');
+    expect(typed).toContain('Leave it empty to use the language of OpenPly.');
+    setLanguage('de');
+    expect(coachAiSection(on, null, true)).toContain('Leer lassen');
+    setLanguage('auto');
   });
 
   it('validates URLs', () => {

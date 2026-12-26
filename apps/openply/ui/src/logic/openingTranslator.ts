@@ -1,6 +1,6 @@
 import type { AppSource, OpeningTranslation, OpeningTranslationRequest } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
-import { t as tr } from '../i18n';
+import { languages, t as tr, type Language } from '../i18n';
 import { coachAiConfigured, coachErrorText, resolveCoachModel } from './coachChat';
 
 type TranslationSource = Pick<AppSource, 'cachedOpeningTranslation' | 'translateOpening' | 'cancelOpeningTranslation'>;
@@ -11,11 +11,20 @@ export interface TranslationContext {
   request: OpeningTranslationRequest;
   /** The text shown. A translation of any other text is dropped. */
   source: string;
+  target: TranslationTarget;
+}
+
+/** What a translation would be made with, and into which language. */
+export interface TranslationTarget {
   model: string;
+  /** The language as the reader typed it, or the name of the interface language. */
+  language: string;
+  /** Typed in Settings, so its language code is not known. */
+  typed: boolean;
 }
 
 export interface TranslationView {
-  model: string;
+  target: TranslationTarget;
   busy: boolean;
   error: string | null;
   translation: OpeningTranslation | null;
@@ -25,10 +34,13 @@ export interface TranslationView {
 
 export type TranslationAction = 'translate' | 'cancel' | 'toggle';
 
-/** The model that translates, or null while the feature is off, not set up or not needed. */
-export function translationModel(settings: ReviewSettings, language: string, source: TranslationSource): string | null {
-  if (!source.translateOpening || !settings.coach_ai_translate_openings || language === 'en' || !coachAiConfigured(settings)) return null;
-  return resolveCoachModel(settings, settings.coach_ai_translate_model);
+/** Null while the feature is off or not set up, or in English without another language typed. */
+export function translationTarget(settings: ReviewSettings, language: Language, source: TranslationSource): TranslationTarget | null {
+  if (!source.translateOpening || !settings.coach_ai_translate_openings || !coachAiConfigured(settings)) return null;
+  const model = resolveCoachModel(settings, settings.coach_ai_translate_model);
+  const typed = settings.coach_ai_translate_language?.trim();
+  if (typed) return { model, language: typed, typed: true };
+  return language === 'en' ? null : { model, language: languages[language], typed: false };
 }
 
 function errorText(raw: string): string {
@@ -58,12 +70,12 @@ export class OpeningTranslator {
   get view(): TranslationView | null {
     if (!this.context) return null;
     const { translation, original, error } = this;
-    return { model: this.context.model, busy: this.running !== 0, error, translation, original };
+    return { target: this.context.target, busy: this.running !== 0, error, translation, original };
   }
 
   /** Follow the text on screen. Another text, language or model drops what was on its way. */
   sync(context: TranslationContext | null): void {
-    const key = context ? JSON.stringify([context.source, context.model, context.request.language, context.request.moves]) : '';
+    const key = context ? JSON.stringify([context.source, context.target, context.request.language, context.request.moves]) : '';
     this.context = context;
     if (key === this.key) return;
     this.stop();

@@ -41,3 +41,10 @@ it('leaves English and unknown errors untouched', () => {
   expect(localizeError('Some custom error detail')).toBe('Some custom error detail');
   expect(localizeError('')).toBe('');
 });
+
+it('explains a refused translation language', () => {
+  setLanguage('de');
+  const raw = 'settings: the translation language may only have letters, spaces, hyphens, apostrophes and parentheses, up to 40 characters';
+  expect(localizeError(raw)).toContain('höchstens 40 Zeichen');
+  setLanguage('auto');
+});

@@ -1,6 +1,6 @@
 import type { AppSource, CoachConnectionTest } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
-import { formatDecimal, t as tr, tn } from '../i18n';
+import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import { coachAiConfigured, coachAiDefaultModel, coachAiModelChoices, coachAiPinned, coachErrorText, DEFAULT_LOCAL_MODEL, resolveCoachModel } from '../logic/coachChat';
 import { escapeHtml, icons } from './icons';
 import { row, seg, toggle } from './settings';
@@ -233,6 +233,22 @@ function modelsBlock(st: ReviewSettings, provider: CoachAiServer, models: CoachM
   </div>`;
 }
 
+/** Only suggestions: any language can be typed. */
+const LANGUAGE_SUGGESTIONS = ['Español', 'Deutsch', 'Français', 'Italiano', 'Português', 'Nederlands', 'Polski', 'Türkçe', 'Русский', 'Українська', 'العربية', 'हिन्दी', '中文', '日本語', '한국어'];
+
+function translationLanguageForm(st: ReviewSettings): string {
+  const none = !st.coach_ai_translate_language && documentLanguage() === 'en';
+  return `<form class="set-form" data-form="translateLanguage" autocomplete="off">
+      <div class="set-row is-stack">
+        <label class="set-label" for="caTranslateInto">${escapeHtml(tr('openingTranslation.language'))}</label>
+        <input id="caTranslateInto" class="set-input" name="language" type="text" dir="auto" size="32" maxlength="40" spellcheck="false" list="caLanguages" aria-describedby="caTranslateIntoHint" value="${escapeHtml(st.coach_ai_translate_language ?? '')}">
+        <datalist id="caLanguages">${LANGUAGE_SUGGESTIONS.map((l) => `<option value="${escapeHtml(l)}"></option>`).join('')}</datalist>
+        <span class="set-hint" id="caTranslateIntoHint">${escapeHtml(tr(none ? 'openingTranslation.languageNeeded' : 'openingTranslation.languageHint'))}</span>
+      </div>
+      <div class="set-actions"><button class="chip-btn" type="submit" data-primary>${escapeHtml(tr('openingTranslation.saveLanguage'))}</button></div>
+    </form>`;
+}
+
 /** Translating Wikibooks opening texts: the switch, then the model, which is the coach's unless changed. */
 function translationBlock(st: ReviewSettings): string {
   const label = tr('openingTranslation.model');
@@ -241,7 +257,7 @@ function translationBlock(st: ReviewSettings): string {
   const options = coachAiModelChoices(st).map((m) => `<option value="${m === own ? '' : escapeHtml(m)}"${m === picked ? ' selected' : ''}>${escapeHtml(m === own ? tr('openingTranslation.coachModel', { model: m }) : m)}</option>`).join('');
   const select = `<label class="sel"><select data-translate-model aria-label="${escapeHtml(label)}">${options}</select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>`;
   return `${toggle(st, 'coach_ai_translate_openings', tr('openingTranslation.setting'), tr('openingTranslation.settingHint'))}
-    ${st.coach_ai_translate_openings ? row(label, select, tr('openingTranslation.modelHint')) : ''}`;
+    ${st.coach_ai_translate_openings ? row(label, select, tr('openingTranslation.modelHint')) + translationLanguageForm(st) : ''}`;
 }
 
 /** Settings → Coach AI: off by default; only the chosen provider's settings are shown. */

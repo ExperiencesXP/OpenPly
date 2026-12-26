@@ -560,9 +560,10 @@ pub fn sanitize_extract(raw: &str) -> Option<String> {
         .map(|line| truncate_excerpt(&line, MAX_EXCERPT_CHARS))
 }
 
-/// Untrusted text as one plain line, without markup or invisible characters.
+/// Untrusted text in any script as one plain line, without markup or invisible characters. The two
+/// joiners stay: Persian and several Indian languages are misspelt without them.
 pub(crate) fn plain_paragraph(raw: &str) -> String {
-    clean_line(&without_markup(raw))
+    visible_line(&without_markup(raw), |c| JOINERS.contains(&c))
 }
 
 fn without_markup(raw: &str) -> String {
@@ -620,12 +621,20 @@ fn strip_tags(input: &str) -> String {
     out
 }
 
+/// Zero-width non-joiner and joiner.
+pub(crate) const JOINERS: [char; 2] = ['\u{200C}', '\u{200D}'];
+
 /// Collapse whitespace and drop control characters and invisible ones that can reorder text.
 fn clean_line(line: &str) -> String {
+    visible_line(line, |_| false)
+}
+
+fn visible_line(line: &str, keep: fn(char) -> bool) -> String {
     let visible: String = line
         .chars()
         .filter(|c| {
             c.is_whitespace()
+                || keep(*c)
                 || !(c.is_control()
                     || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'))
         })

@@ -101,6 +101,8 @@ pub const KEY_COACH_AI_SEPARATE: &str = "coach_ai.separate";
 pub const KEY_COACH_AI_TRANSLATE_OPENINGS: &str = "coach_ai.translate_openings";
 /// The model that translates; unset means the coach's own.
 pub const KEY_COACH_AI_TRANSLATE_MODEL: &str = "coach_ai.translate_model";
+/// The language to translate into, as typed; unset means the interface language.
+pub const KEY_COACH_AI_TRANSLATE_LANGUAGE: &str = "coach_ai.translate_language";
 pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -465,6 +467,10 @@ pub struct Settings {
     /// string in an incoming payload goes back to the coach's own model.
     #[serde(default)]
     pub coach_ai_translate_model: Option<String>,
+    /// Language for those translations, as typed. An empty string in an incoming payload goes back
+    /// to the interface language.
+    #[serde(default)]
+    pub coach_ai_translate_language: Option<String>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
@@ -528,6 +534,7 @@ impl Default for Settings {
             coach_ai_separate: Some(false),
             coach_ai_translate_openings: Some(false),
             coach_ai_translate_model: None,
+            coach_ai_translate_language: None,
             coach_ai_api_key: None,
         }
     }
@@ -597,6 +604,10 @@ impl std::fmt::Debug for Settings {
                 &self.coach_ai_translate_openings,
             )
             .field("coach_ai_translate_model", &self.coach_ai_translate_model)
+            .field(
+                "coach_ai_translate_language",
+                &self.coach_ai_translate_language,
+            )
             .field(
                 "coach_ai_api_key",
                 &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
@@ -716,6 +727,8 @@ impl Settings {
         settings.coach_ai_translate_openings =
             Some(read(archive, KEY_COACH_AI_TRANSLATE_OPENINGS).unwrap_or_default());
         settings.coach_ai_translate_model = non_empty(read(archive, KEY_COACH_AI_TRANSLATE_MODEL));
+        settings.coach_ai_translate_language =
+            non_empty(read(archive, KEY_COACH_AI_TRANSLATE_LANGUAGE));
         settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
@@ -905,6 +918,10 @@ impl Settings {
             (
                 KEY_COACH_AI_TRANSLATE_MODEL,
                 serde_json::to_value(&self.coach_ai_translate_model)?,
+            ),
+            (
+                KEY_COACH_AI_TRANSLATE_LANGUAGE,
+                serde_json::to_value(&self.coach_ai_translate_language)?,
             ),
             (
                 KEY_COACH_AI_API_KEY,

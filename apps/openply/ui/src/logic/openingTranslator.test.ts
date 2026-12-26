@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpeningTranslation, OpeningTranslationRequest } from '../data/appTypes';
 import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
 import { setLanguage } from '../i18n';
-import { OpeningTranslator, translationModel, type TranslationContext } from './openingTranslator';
+import { OpeningTranslator, translationTarget, type TranslationContext } from './openingTranslator';
 
 const context = (over: Partial<TranslationContext> = {}, language = 'de', moves = ['e4', 'c5']): TranslationContext => ({
   request: { moves, fen: 'f', game_id: null, language },
   source: 'Invented text.',
-  model: 'tiny',
+  target: { model: 'tiny', language: 'Deutsch', typed: false },
   ...over,
 });
 const made = (text: string, source = 'Invented text.'): OpeningTranslation => ({ text, model: 'tiny', source });
@@ -27,23 +27,31 @@ function setup(stored: OpeningTranslation | null = null) {
 
 afterEach(() => setLanguage('auto'));
 
-describe('translationModel', () => {
+describe('translationTarget', () => {
   const on: ReviewSettings = { ...DEFAULT_SETTINGS, coach_ai_provider: 'ollama', coach_ai_ollama_model: 'tiny', coach_ai_ollama_pinned: ['other'], coach_ai_translate_openings: true };
   const { source } = setup();
 
   it('is null while off, not set up, in English or without the desktop shell', () => {
-    expect(translationModel(on, 'de', source)).toBe('tiny');
-    expect(translationModel(DEFAULT_SETTINGS, 'de', source)).toBeNull();
-    expect(translationModel({ ...on, coach_ai_translate_openings: false }, 'de', source)).toBeNull();
-    expect(translationModel({ ...on, coach_ai_provider: 'off' }, 'de', source)).toBeNull();
-    expect(translationModel({ ...on, coach_ai_provider: 'openai' }, 'de', source)).toBeNull();
-    expect(translationModel(on, 'en', source)).toBeNull();
-    expect(translationModel(on, 'de', {})).toBeNull();
+    expect(translationTarget(on, 'de', source)).toEqual({ model: 'tiny', language: 'Deutsch', typed: false });
+    expect(translationTarget(DEFAULT_SETTINGS, 'de', source)).toBeNull();
+    expect(translationTarget({ ...on, coach_ai_translate_openings: false }, 'de', source)).toBeNull();
+    expect(translationTarget({ ...on, coach_ai_provider: 'off' }, 'de', source)).toBeNull();
+    expect(translationTarget({ ...on, coach_ai_provider: 'openai' }, 'de', source)).toBeNull();
+    expect(translationTarget(on, 'en', source)).toBeNull();
+    expect(translationTarget(on, 'de', {})).toBeNull();
+  });
+
+  it('takes any typed language, in the English interface too', () => {
+    const typed = { ...on, coach_ai_translate_language: ' 日本語 ' };
+    for (const language of ['en', 'de'] as const) {
+      expect(translationTarget(typed, language, source)).toEqual({ model: 'tiny', language: '日本語', typed: true });
+    }
+    expect(translationTarget({ ...on, coach_ai_translate_language: ' ' }, 'en', source)).toBeNull();
   });
 
   it('uses the picked model while it is still offered', () => {
-    expect(translationModel({ ...on, coach_ai_translate_model: 'other' }, 'es', source)).toBe('other');
-    expect(translationModel({ ...on, coach_ai_translate_model: 'gone' }, 'es', source)).toBe('tiny');
+    expect(translationTarget({ ...on, coach_ai_translate_model: 'other' }, 'es', source)?.model).toBe('other');
+    expect(translationTarget({ ...on, coach_ai_translate_model: 'gone' }, 'es', source)?.model).toBe('tiny');
   });
 });
 
@@ -51,11 +59,11 @@ describe('OpeningTranslator', () => {
   it('asks the model only when told to, whatever the board does', async () => {
     const { source, translator } = setup();
     translator.sync(null);
-    for (const c of [context(), context(), context({ source: 'Other.' }), context({ model: 'other' }), context({}, 'es'), context({}, 'de', ['d4'])]) {
+    for (const c of [context(), context(), context({ source: 'Other.' }), context({ target: { model: 'other', language: 'Deutsch', typed: false } }), context({ target: { model: 'tiny', language: 'Français', typed: true } }), context({}, 'es'), context({}, 'de', ['d4'])]) {
       translator.sync(c);
       await settle();
     }
-    expect(source.cachedOpeningTranslation).toHaveBeenCalledTimes(5);
+    expect(source.cachedOpeningTranslation).toHaveBeenCalledTimes(6);
     expect(source.translateOpening).not.toHaveBeenCalled();
     translator.act('translate');
     translator.act('translate');
