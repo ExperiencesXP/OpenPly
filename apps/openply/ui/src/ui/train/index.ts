@@ -64,6 +64,7 @@ export class TrainView {
   }
 
   focusTitle(): void {
+    if (this.host.querySelector('.train-tabs')?.contains(document.activeElement)) return;
     this.host.querySelector<HTMLElement>('#trainTitle')?.focus({ preventScroll: true });
   }
 
@@ -91,6 +92,7 @@ export class TrainView {
 
   private paintTabs(): void {
     const tabs = this.host.querySelector<HTMLElement>('.train-tabs') as HTMLElement;
+    const hadFocus = tabs.contains(document.activeElement);
     tabs.innerHTML = trainSections
       .map((section) => {
         const selected = section.id === this.activeId;
@@ -98,12 +100,13 @@ export class TrainView {
         return `<a id="train-tab-${section.id}" class="tab" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
       })
       .join('');
+    if (hadFocus) tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
     keepTabInView(tabs);
   }
 
   private onTabKey(event: KeyboardEvent): void {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const tabs = Array.from(this.host.querySelectorAll<HTMLAnchorElement>('.tab'));
+    const tabs = Array.from(this.host.querySelectorAll<HTMLAnchorElement>('.train-tabs .tab'));
     if (tabs.length === 0) return;
     event.preventDefault();
     const current = Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'));
