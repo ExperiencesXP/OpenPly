@@ -954,3 +954,46 @@ button.fchip:hover {
 .icon-tip[hidden] {
   display: none;
 }
+
+/* ---- Selected text: right-click menu, and the bar while it is read ---- */
+.read-menu,
+.read-bar {
+  position: fixed;
+  inset: auto;
+  z-index: 100;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2, var(--surface));
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.read-menu {
+  min-width: 168px;
+  max-width: calc(100vw - 8px);
+  padding: 4px;
+}
+.read-menu .tm-item {
+  align-items: center;
+}
+.read-menu .tm-ico {
+  display: flex;
+  margin: 0;
+}
+.read-bar {
+  bottom: max(var(--sp-4), env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100vw - 16px);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  transform: translateX(-50%);
+  font-size: var(--fs-sm);
+}
+/* Above the navigation along the bottom. */
+@media (max-width: 719.98px) {
+  .read-bar {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}

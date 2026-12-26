@@ -72,6 +72,7 @@ export const icons = {
   chevronUp: (s = 18) => S('<path d="M6 14.5l6-6 6 6"/>', s),
   chevronLeft: (s = 18) => S('<path d="M14.5 6l-6 6 6 6"/>', s),
   chevronRight: (s = 18) => S('<path d="M9.5 6l6 6-6 6"/>', s),
+  copy: (s = 18) => S('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>', s),
   close: (s = 18) => S('<path d="M6 6l12 12M18 6 6 18"/>', s),
   check: (s = 16) => S('<path d="M5 12.8l4.3 4.3L19 7.4" stroke-width="2.6"/>', s),
   info: (s = 16) => S('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.7" r=".6" fill="currentColor"/>', s),

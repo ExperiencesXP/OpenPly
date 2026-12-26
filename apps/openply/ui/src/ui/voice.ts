@@ -45,8 +45,8 @@ export interface NeuralMenu {
  *   the coach is never silent.
  * - **System**: the platform's speech synthesis, best voice first.
  *
- * The text is read in the language of the page and only by a voice of that language. The neural
- * voices are English, so Spanish and German always use the system's. Without a voice for the
+ * Text is read in the language of the page unless the caller names another, and only by a voice of
+ * that language. The neural voices are English, so Spanish and German always use the system's. Without a voice for the
  * language nothing is read, and `onSilent` says so.
  *
  * Moves and scores are spelled out for both ("knight takes e5, check").
@@ -55,6 +55,10 @@ export class Voice {
   private idleCallbacks: (() => void)[] = [];
   private listeners: (() => void)[] = [];
   private speaking = false;
+  /** Told once when the current speech ends, is stopped or is replaced. */
+  private ended: (() => void) | null = null;
+  /** The neural model the current speech uses. */
+  private speakingModel: string | null = null;
   /** Bumped on every new speech or cancel, so callbacks of an older utterance do nothing. */
   private generation = 0;
   private cache: SpeechSynthesisVoice[] = [];
@@ -223,15 +227,26 @@ export class Voice {
 
   /* ---------------------------------------------------------------- speech */
 
-  /** The system voice that will speak with these options. */
-  resolvedVoice(options: VoiceOptions | null | undefined): SpeechSynthesisVoice | null {
-    if (!this.supported) return null;
-    return pickVoice(this.cache.length ? this.cache : window.speechSynthesis.getVoices(), options?.name ?? null, preferredLang(), documentLanguage());
+  /** Something is being read, or about to be. */
+  get busy(): boolean {
+    return this.speaking;
   }
 
-  /** Whether text in the page's language can be read aloud with these options. */
-  canSpeak(options: VoiceOptions | null | undefined): boolean {
-    return documentLanguage() === NEURAL_LANGUAGE ? this.supported : !!this.resolvedVoice(options);
+  /** The current speech still waits for its neural model to load. */
+  get loading(): boolean {
+    return this.speakingModel !== null && this.neural.info?.model !== this.speakingModel;
+  }
+
+  /** The system voice that will speak with these options. */
+  resolvedVoice(options: VoiceOptions | null | undefined, language: Language = documentLanguage()): SpeechSynthesisVoice | null {
+    if (!this.supported) return null;
+    return pickVoice(this.cache.length ? this.cache : window.speechSynthesis.getVoices(), options?.name ?? null, preferredLang(), language);
+  }
+
+  /** Whether text in `language` can be read aloud with these options. */
+  canSpeak(options: VoiceOptions | null | undefined, language: Language = documentLanguage()): boolean {
+    if (language === NEURAL_LANGUAGE && this.activeModel(options)) return true;
+    return defaultVoiceSpeaks(language) ? this.supported : !!this.resolvedVoice(options, language);
   }
 
   speakNote(note: CoachNote, settings: ReviewSettings): void {
@@ -245,14 +260,17 @@ export class Voice {
     this.speak(SAMPLE[documentLanguage()], options);
   }
 
-  speak(text: string, options?: VoiceOptions | null): void {
+  /** `onEnd` runs once: when the text has been read, was stopped, or gave way to another. */
+  speak(text: string, options?: VoiceOptions | null, language: Language = documentLanguage(), onEnd: (() => void) | null = null): void {
     this.stopAll();
     const gen = ++this.generation;
+    this.end();
+    this.ended = onEnd;
     if (!text) return this.flushIdle();
-    const language = documentLanguage();
     const model = language === NEURAL_LANGUAGE ? this.activeModel(options) : null;
     if (model && this.store) {
       this.speaking = true;
+      this.speakingModel = model;
       const m = findModel(model)!;
       const voice = options?.neural_voice && m.voices.some((v) => v.id === options.neural_voice) ? options.neural_voice : m.defaultVoice;
       this.neural
@@ -267,16 +285,17 @@ export class Voice {
           if (gen !== this.generation) return;
           // Never leave the coach silent: say it with the system voice and report why.
           this.neuralError = errorText(e);
+          this.speakingModel = null;
           this.emit();
-          this.speakSystem(text, options, gen);
+          this.speakSystem(text, options, gen, language);
         });
       return;
     }
-    this.speakSystem(text, options, gen);
+    this.speakSystem(text, options, gen, language);
   }
 
-  private speakSystem(text: string, options: VoiceOptions | null | undefined, gen: number): void {
-    if (!this.supported && documentLanguage() === NEURAL_LANGUAGE) {
+  private speakSystem(text: string, options: VoiceOptions | null | undefined, gen: number, language: Language): void {
+    if (!this.supported && defaultVoiceSpeaks(language)) {
       this.speaking = false;
       return this.flushIdle();
     }
@@ -284,11 +303,10 @@ export class Voice {
     synth?.cancel();
     const chunks = chunkForSpeech(text);
     if (!chunks.length) return this.flushIdle();
-    const voice = this.resolvedVoice(options);
+    const voice = this.resolvedVoice(options, language);
     // The platform's default voice would read Spanish or German as if it were English.
-    if (!voice && documentLanguage() !== NEURAL_LANGUAGE) {
+    if (!voice && !defaultVoiceSpeaks(language)) {
       this.speaking = false;
-      const language = documentLanguage();
       if (!this.silentIn.has(language)) {
         this.silentIn.add(language);
         this.onSilent?.(language);
@@ -338,13 +356,27 @@ export class Voice {
     this.stopAll();
     this.speaking = false;
     this.idleCallbacks = [];
+    this.end();
+  }
+
+  private end(): void {
+    const { ended } = this;
+    this.ended = null;
+    this.speakingModel = null;
+    ended?.();
   }
 
   private flushIdle(): void {
+    this.end();
     const cbs = this.idleCallbacks;
     this.idleCallbacks = [];
     for (const cb of cbs) cb();
   }
+}
+
+/** English on an English page may use the platform's default voice, also before its list has loaded. */
+function defaultVoiceSpeaks(language: Language): boolean {
+  return language === NEURAL_LANGUAGE && documentLanguage() === NEURAL_LANGUAGE;
 }
 
 function errorText(e: unknown): string {

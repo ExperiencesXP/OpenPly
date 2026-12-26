@@ -8,6 +8,7 @@ import {
   joinSentences,
   pickVoice,
   rankVoices,
+  proseToSpeech,
   sanToSpeech,
   spansToSpeech,
   voiceQuality,
@@ -85,6 +86,19 @@ describe('spansToSpeech', () => {
   it('uses custom class names', () => {
     const s = { ...DEFAULT_SETTINGS, class_labels: { blunder: 'Clown' } };
     expect(spansToSpeech([{ kind: 'move', san: 'Qd1', uci: 'd8d1' }, { kind: 'text', text: ' is {a:class}' }], 'blunder', s)).toBe('queen d1 is a Clown');
+  });
+});
+
+describe('proseToSpeech', () => {
+  it.each([
+    ['After 1. e4 c5 2. Nf3 Black plays 2...Nc6.', 'en', 'After 1 e4 c5 2 knight f3 Black plays 2 knight c6.'],
+    ['Better was Nxe5+ (+1.20).\nMate follows: #3', 'en', 'Better was knight takes e5, check (plus 1 point 2). Mate follows: mate in 3.'],
+    ['Opening\n\nSicilian Defence\n', 'en', 'Opening. Sicilian Defence.'],
+    ['It was played in 2020. The 3 pawns stay.', 'en', 'It was played in 2020. The 3 pawns stay.'],
+    ['Sf3 ist kein Zug, Nf3 schon: −0,50', 'de', 'Sf3 ist kein Zug, Springer f3 schon: minus 0 Komma 5.'],
+    ['Juega 12. O-O', 'es', 'Juega 12 enroque corto.'],
+  ] as const)('reads %j in %s', (text, language, spoken) => {
+    expect(proseToSpeech(text, language)).toBe(spoken);
   });
 });
 
