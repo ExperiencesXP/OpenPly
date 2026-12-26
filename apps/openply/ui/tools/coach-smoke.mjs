@@ -251,7 +251,11 @@ async function check([width, height]) {
       await reach(page);
       await page.waitForTimeout(150);
       assert.equal(await page.locator('.cc-input:visible, [data-cc-own]:visible, [data-action=guideAskCoach]').count(), 0, `${name}: no typed questions without a model`);
-      if (name === 'review') await talk(page);
+      if (name === 'review') {
+        const height = await page.locator('.coach-body').evaluate(el => el.clientHeight);
+        assert.ok(height >= 48, `Review at ${width}: only ${height}px for the explanation`);
+        await talk(page);
+      }
       if (name === 'insights') await insightsTalk(page);
       if (name === 'analysis') await analysisTalk(page);
       assert.deepEqual(await page.evaluate(() => window.asked), [], `${name}: nothing asked without a model`);
