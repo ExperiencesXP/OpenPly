@@ -999,22 +999,7 @@ fn build_ply_analysis(
         recapture: item.recapture,
         capture_gain: item.capture_gain,
         decoy: item.decoy,
-        // A newly dropped piece or pawn is an error of the mover's own.
-        // Suppress only the opportunity for this ply, never the recorded loss.
-        opponent_prev_loss: if !item.is_engine_best
-            && item.mate_change == grade::MateChange::None
-            && item.opponent_prev_loss >= tuning.miss_min_opponent_loss_ep - grade::EDGE_EPS
-            && item.class_ep_loss > tuning.miss_min_loss_ep + grade::EDGE_EPS
-            && item.material_lost.is_some_and(|lost| lost > 0)
-            && item.best_pv.first() == item.best_uci.as_ref()
-            && let Some(reply) = after_eval.best()
-            && reply.pv.first() == Some(&reply.uci)
-            && material::new_deficit(before, after, &item.best_pv, &reply.pv)
-        {
-            0.0
-        } else {
-            item.opponent_prev_loss
-        },
+        opponent_prev_loss: item.opponent_prev_loss,
         missed_forced_win: item.missed_forced_win,
         search_loss: Some(item.class_ep_loss),
         material_lost,
@@ -1827,40 +1812,6 @@ mod tests {
         assert_eq!(grade(&[], 680), penalty, "no best continuation");
         // The pawns were lost anyway: the score hardly moves.
         assert_eq!(grade(&best[..5], 640), (MoveClass::Excellent, None));
-    }
-
-    #[test]
-    fn a_new_deficit_against_a_level_line_is_not_a_miss() {
-        let mut game = game(&[("Ke8", "f8e8"), ("Nxd5", "c3d5")]);
-        game.initial_fen = "3q1k2/8/4p3/3p4/8/2N5/8/3QK3 b - - 0 1".into();
-        let grade = |best: &[&str], reply: &[&str]| {
-            let saved = evals(
-                &game,
-                vec![
-                    (18, vec![line("f8g8", 0, &["f8g8"], 18)]),
-                    (18, vec![line(best[0], 300, best, 18)]),
-                    (18, vec![line("e6d5", 0, reply, 18)]),
-                ],
-            );
-            let full = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
-            let positions: Vec<_> = saved.positions.into_iter().map(Some).collect();
-            let partial =
-                grade_available_plies(&game, &positions, &context(), &options(), 0).unwrap();
-            assert_eq!(partial.plies[&2], full.plies[1]);
-            (full.plies[1].class, full.plies[1].overridden_band)
-        };
-        let level = ["d1d2", "d8d6", "e1f1"];
-        let cost = ["e6d5", "e1e2"];
-        assert_eq!(grade(&level, &cost), (MoveClass::Blunder, None));
-        let miss = (MoveClass::Miss, Some(MoveClass::Blunder));
-        assert_eq!(
-            grade(&["d1h5", "e8d7", "h5d5"], &cost),
-            miss,
-            "best wins a pawn"
-        );
-        assert_eq!(grade(&level[..2], &cost), miss, "short best line");
-        assert_eq!(grade(&level, &cost[..1]), miss, "no answer");
-        assert_eq!(grade(&level, &["e6d5", "a1a1"]), miss, "illegal answer");
     }
 
     #[test]

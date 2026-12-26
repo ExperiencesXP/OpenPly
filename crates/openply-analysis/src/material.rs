@@ -73,29 +73,6 @@ pub fn shed(before: &Chess, pv: &[String]) -> Option<u32> {
     Some(u32::try_from(-worst).unwrap_or(0))
 }
 
-/// Compare both continuations after the mover's first answer. A deficit
-/// against a level alternative is fresh damage. If best play wins material
-/// instead, the opponent may have offered a concrete chance to miss.
-pub(crate) fn new_deficit(
-    before: &Chess,
-    after: &Chess,
-    best: &[String],
-    reply: &[String],
-) -> bool {
-    let mover = before.turn();
-    let start = balance(before, mover);
-    let settled = |board: &Chess, line: &[String], plies| {
-        let mut position = board.clone();
-        for uci in line.get(..plies)? {
-            let mv = uci.parse::<UciMove>().ok()?.to_move(&position).ok()?;
-            position.play_unchecked(mv);
-        }
-        Some(balance(&position, mover))
-    };
-    settled(after, reply, 2).is_some_and(|value| value < start)
-        && settled(before, best, 3) == Some(start)
-}
-
 /// Material balance in pawn units from `side`'s point of view (kings count nothing).
 pub(crate) fn balance(position: &Chess, side: Color) -> i32 {
     position
