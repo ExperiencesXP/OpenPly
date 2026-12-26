@@ -225,9 +225,9 @@ uses the same board size and fits common 16:9 windows without scrolling.
   localStorage are copied once per section as an undated baseline (`import_training_baseline`) and left where they are,
   so an archive restored from an older backup can take them again. Without the commands, results stay in localStorage.
 - **Read-aloud voices** (`src/tts/`, `ui/voice.ts`, `ui/voiceSettings.ts`): the coach is read by the system voice
-  or by a neural voice model the user downloads once from Settings → Voice. Three engines offer 33 downloads across ten languages.
+  or by a neural voice model the user downloads once from Settings → Voice. Three engines offer 63 voices in 33 downloads across ten languages.
   - Kokoro 82M: 28 English voices; full precision (340 MB) or 8-bit (107 MB).
-  - Kitten TTS 0.8: 8 English voices; nano, micro and mini, 28 to 82 MB.
+  - Kitten TTS 0.8: 8 English voices; nano (8-bit or full precision), micro and mini, 28 to 82 MB.
   - 27 Piper voices, 63 to 121 MB each. Ten are English, one is Ukrainian, and two each are Spanish, German,
     French, Italian, Portuguese, Dutch, Polish and Russian.
 
@@ -241,13 +241,14 @@ uses the same board size and fits common 16:9 windows without scrolling.
   JavaScriptCore needs minutes to compile it. Multi-threaded when the page is cross-origin isolated: the shell sends
   COOP and `COEP: credentialless`, which WebView2 honours.
 
-  Text becomes espeak-ng phonemes (`phonemizer`, WebAssembly). Each engine's tokenizer and inputs are in
+  English text becomes eSpeak NG phonemes through `phonemizer`. The first voice in another language loads
+  `@echogarden/espeak-ng-emscripten` and its language data. Each engine's tokenizer and inputs are in
   `tts/engines.ts`. Speech is synthesised sentence by sentence and queued on Web Audio, so it starts after the first
   sentence. If a neural voice fails (including NaN or silent output), the system voice reads the card and Settings
   shows why.
 
-  `npx tsx tools/tts-smoke.ts <voices dir> <out dir>` writes a WAV per installed model. The Piper voices in the
-  catalogue are the English ones Whisper transcribed correctly from such a run. fp16 Kokoro is left out because it
+  `npx tsx tools/tts-smoke.ts <voices dir> <out dir>` writes a WAV per installed model. The English Piper voices
+  were selected using Whisper transcriptions of those recordings. fp16 Kokoro is left out because it
   overflows to NaN on the CPU.
 
 ## Accessibility and localization
