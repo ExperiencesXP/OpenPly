@@ -91,6 +91,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $TAG from $SHA"
 
+  # Test the resolved tag commit in this run instead of racing an independent tag-triggered run.
+  installed:
+    needs: verify
+    uses: ./.github/workflows/installed.yml
+    with:
+      sha: ${{ needs.verify.outputs.sha }}
+
   build-windows:
     needs: verify
     runs-on: windows-latest
@@ -319,8 +326,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [verify, build-windows, build-linux, build-macos]
+    needs: [verify, installed, build-windows, build-linux, build-macos]
     # build-macos is skipped unless OPENPLY_MACOS is on; a skipped job must not hold back a release.
+    # A failed or cancelled installer test must block publishing.
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
