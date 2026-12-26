@@ -13,8 +13,19 @@ import json, re, hashlib, urllib.request, sys
 SP = sys.argv[1]; OUT = sys.argv[2]
 HF = 'https://huggingface.co'
 
+# Repositories replace files in place (Piper retrains voices under the same name), which would no longer
+# match the pinned checksum. So every file is read and downloaded from one fixed commit.
+REVISIONS = {
+    'onnx-community/Kokoro-82M-v1.0-ONNX': '1939ad2a8e416c0acfeecc08a694d14ef25f2231',
+    'KittenML/kitten-tts-nano-0.8-fp32': 'e73cfb095bd949c786ccdcf3b8ab04eb36c47442',
+    'KittenML/kitten-tts-mini-0.8': 'c02725660cea441db4c383af69f1f26f5cd00947',
+    'KittenML/kitten-tts-nano-0.8-int8': '84781d74e29ee25217551556398b42f80593a813',
+    'KittenML/kitten-tts-micro-0.8': '1ccf72b2c2048fd17efac7de2fab32d10e225084',
+    'rhasspy/piper-voices': 'e9c8a39444359388adaa94255becb37a5a2b8e51',
+}
+
 def api_tree(repo, path=''):
-    url = f'{HF}/api/models/{repo}/tree/main/{path}'.rstrip('/')
+    url = f'{HF}/api/models/{repo}/tree/{REVISIONS[repo]}/{path}'.rstrip('/')
     return json.load(urllib.request.urlopen(url, timeout=60))
 
 def fetch(url):
@@ -22,7 +33,7 @@ def fetch(url):
 
 def file_entry(repo, path, store, tree_index):
     f = tree_index[path]
-    url = f'{HF}/{repo}/resolve/main/{path}'
+    url = f'{HF}/{repo}/resolve/{REVISIONS[repo]}/{path}'
     if f.get('lfs'):
         sha = f['lfs']['oid']; size = f['lfs']['size']
     else:
@@ -68,7 +79,7 @@ for vid, repo, label, blurb in [
     ('kitten-mini', 'KittenML/kitten-tts-mini-0.8', 'Mini', '80M parameters: the most expressive Kitten voice.'),
 ]:
     idx = index(repo)
-    cfg = json.loads(fetch(f'{HF}/{repo}/resolve/main/config.json'))
+    cfg = json.loads(fetch(f'{HF}/{repo}/resolve/{REVISIONS[repo]}/config.json'))
     base = repo.split('/')[1]
     files = [file_entry(repo, 'config.json', f'{base}/config.json', idx),
              file_entry(repo, cfg['model_file'], f'{base}/{cfg["model_file"]}', idx),
@@ -101,8 +112,8 @@ for key, name, gender, accent, lic in PIPER:
     d = onnx.rsplit('/', 1)[0]
     idx = index(PREPO, d)
     files = [file_entry(PREPO, onnx, f'piper/{key}.onnx', idx), file_entry(PREPO, js, f'piper/{key}.onnx.json', idx)]
-    cfg = json.loads(fetch(f'{HF}/{PREPO}/resolve/main/{js}'))
-    card_text = fetch(f'{HF}/{PREPO}/resolve/main/{card}').decode('utf-8', 'replace')
+    cfg = json.loads(fetch(f'{HF}/{PREPO}/resolve/{REVISIONS[PREPO]}/{js}'))
+    card_text = fetch(f'{HF}/{PREPO}/resolve/{REVISIONS[PREPO]}/{card}').decode('utf-8', 'replace')
     m = re.search(r'License:\s*(.+)', card_text)
     lic = m.group(1).strip() if m else 'see model card'
     if lic.startswith('http') or lic.lower().startswith('see'): lic = 'see model card'

@@ -34,6 +34,12 @@ describe('catalogue', () => {
     }
   });
 
+  it('downloads from fixed commits, so a voice replaced upstream still matches its checksum', () => {
+    for (const f of CATALOG.models.flatMap((m) => m.files)) {
+      expect(f.url).toMatch(/^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\//);
+    }
+  });
+
   it('describes a shared path identically wherever it appears', () => {
     const seen = new Map<string, string>();
     for (const m of CATALOG.models)
