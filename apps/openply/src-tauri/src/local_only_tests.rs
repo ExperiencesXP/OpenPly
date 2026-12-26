@@ -297,3 +297,149 @@ async fn puzzles_from_a_screenshot_game_stay_local_after_the_game_is_deleted() {
         }
     }
 }
+
+#[tokio::test]
+async fn wikibooks_honors_opt_in_local_only_book_bounds_and_settings_migration() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_clone = hits.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            hits_clone.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let body = serde_json::json!({
+                "query": {
+                    "pages": [{
+                        "pageid": 42,
+                        "extract": "Invented backend test note about 1.e4 c5 control.",
+                        "canonicalurl": "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5"
+                    }]
+                }
+            })
+            .to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let backend = test_backend(dir.path())
+        .with_wikibooks(crate::wikibooks::WikibooksClient::with_base_url(&format!("http://{addr}")));
+    let sicilian_fen = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    let sicilian_moves = vec!["e4".to_string(), "c5".to_string()];
+
+    // 1. Default off -> zero requests.
+    assert!(!backend.get_settings().opening_wikibooks_enabled());
+    assert!(
+        backend
+            .wikibooks_opening_description(&sicilian_moves, sicilian_fen, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // 2. Older settings payload missing `opening_wikibooks` must not switch it on.
+    let mut legacy_off = backend.get_settings();
+    legacy_off.opening_wikibooks = None;
+    let saved_off = backend.set_settings(legacy_off, None).unwrap();
+    assert!(!saved_off.opening_wikibooks_enabled());
+
+    // 3. Turn it on, then save an older payload missing `opening_wikibooks` -> must not lose it!
+    let mut enabled = backend.get_settings();
+    enabled.opening_wikibooks = Some(true);
+    let saved_on = backend.set_settings(enabled, None).unwrap();
+    assert!(saved_on.opening_wikibooks_enabled());
+    let mut legacy_keep = backend.get_settings();
+    legacy_keep.opening_wikibooks = None;
+    let preserved = backend.set_settings(legacy_keep, None).unwrap();
+    assert!(preserved.opening_wikibooks_enabled());
+
+    // 4. Screenshot / local-only game or marked position -> refused, zero requests.
+    let shot = synthetic("You", true);
+    store(&backend, &shot);
+    assert_refused(
+        backend
+            .wikibooks_opening_description(&sicilian_moves, sicilian_fen, Some(shot.id.as_str()))
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // 5. Custom FEN (empty moves) or off-book line -> None, zero requests.
+    assert!(
+        backend
+            .wikibooks_opening_description(&[], SCREEN, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        backend
+            .wikibooks_opening_description(
+                &[
+                    "a3".into(),
+                    "h6".into(),
+                    "h3".into(),
+                    "a6".into(),
+                    "a4".into(),
+                    "h5".into(),
+                ],
+                "rnbqkbnr/1pppppp1/p7/7p/P7/7P/1PPPPPP1/RNBQKBNR w KQkq - 0 4",
+                None,
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // 6. Valid book line -> fetches once and caches.
+    let excerpt = backend
+        .wikibooks_opening_description(&sicilian_moves, sicilian_fen, None)
+        .await
+        .unwrap()
+        .expect("expected Wikibooks excerpt");
+    assert_eq!(
+        excerpt.text,
+        "Invented backend test note about 1.e4 c5 control."
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Second call uses archive cache without another HTTP hit.
+    let cached = backend
+        .wikibooks_opening_description(&sicilian_moves, sicilian_fen, None)
+        .await
+        .unwrap()
+        .expect("cached excerpt");
+    assert_eq!(cached, excerpt);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // 7. Turning it off again immediately stops serving and makes zero requests.
+    let mut off_again = backend.get_settings();
+    off_again.opening_wikibooks = Some(false);
+    backend.set_settings(off_again, None).unwrap();
+    assert!(
+        backend
+            .wikibooks_opening_description(&["d4".into()], "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1", None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    server.abort();
+}

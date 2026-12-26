@@ -1038,6 +1038,29 @@ pub async fn get_insights(
 // ---- Opening explorer ---------------------------------------------------------------------
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn lookup_openings(
+    state: Shared<'_>,
+    fens: Vec<String>,
+) -> Result<Vec<Option<openply_core::Opening>>, AppError> {
+    blocking(state.inner(), move |backend| {
+        Ok(backend.lookup_openings(&fens))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn wikibooks_opening_description(
+    state: Shared<'_>,
+    moves: Vec<String>,
+    fen: String,
+    game_id: Option<String>,
+) -> Result<Option<crate::wikibooks::WikibooksExcerpt>, AppError> {
+    state
+        .wikibooks_opening_description(&moves, &fen, game_id.as_deref())
+        .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn archive_opening_explorer(
     state: Shared<'_>,
     fen: String,

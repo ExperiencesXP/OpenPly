@@ -50,6 +50,7 @@ mod testing;
 pub mod updater;
 pub mod voice_models;
 mod watched_pgn;
+pub mod wikibooks;
 
 #[cfg(test)]
 mod local_only_tests;
@@ -443,6 +444,8 @@ pub fn run() {
             ipc::link_host_status,
             ipc::check_link_host,
             ipc::get_insights,
+            ipc::lookup_openings,
+            ipc::wikibooks_opening_description,
             ipc::archive_opening_explorer,
             ipc::opening_explorer,
             ipc::practice_lessons,

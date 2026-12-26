@@ -2,8 +2,10 @@ import { bindLabels, label } from '../i18n/labels';
 import { documentLanguage, onLocaleChange, t as tr } from '../i18n';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
+import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../data/analysisPrefs';
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
+import { AnalysisOpeningTracker } from '../logic/analysisOpening';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
@@ -21,6 +23,7 @@ import { BoardEditor } from './boardEditor';
 import { classLabel, spansToHtml, spansToPlain } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
+import { AnalysisOpeningPanel } from './openingHeader';
 import { downloadPgnFile } from './pgnEditDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
@@ -118,6 +121,9 @@ export class AnalysisView {
   private tree = new AnalysisTree();
   private board!: AnalysisBoard;
   private explorer!: OpeningExplorer;
+  private openingPanel: AnalysisOpeningPanel | null = null;
+  private readonly openingTracker: AnalysisOpeningTracker;
+  private openingCollapsed = readAnalysisOpeningCollapsed();
   private comparePanel!: EngineComparePanel;
   private orientation: Color = 'w';
   private reviewMode = false;
@@ -155,6 +161,15 @@ export class AnalysisView {
     private readonly deps: AnalysisDeps,
   ) {
     this.studyStore = analysisStudies(deps.source);
+    this.openingTracker = new AnalysisOpeningTracker(
+      deps.source.lookupOpenings ? (fens) => deps.source.lookupOpenings!(fens) : null,
+      () => this.renderOpening(),
+      {
+        fetchWikibooks: deps.source.wikibooksOpeningDescription
+          ? (moves, fen, gameId) => deps.source.wikibooksOpeningDescription!(moves, fen, gameId)
+          : null,
+      },
+    );
     this.chat = new CoachConversation(deps.source, () => this.paintChat());
     let language = documentLanguage();
     onLocaleChange(() => {
@@ -248,6 +263,7 @@ export class AnalysisView {
             <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" ${label('boardView.analysis.moves', 'aria-label')}></section>
+            <div class="an-opening-host" id="anOpening"></div>
             <section class="an-card an-stability" id="anStability" hidden></section>
             <section class="an-card an-study" aria-labelledby="anStudyHeading">
               <header class="an-card-head"><h2 id="anStudyHeading" ${label('boardView.analysis.studies')}></h2></header>
@@ -281,6 +297,7 @@ export class AnalysisView {
       if (this.active) this.render(false);
     });
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
+    this.openingPanel = new AnalysisOpeningPanel(this.$('anOpening'), () => this.toggleOpeningPanel());
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
     this.stabilityPanel = new DepthStabilityPanel(this.$('anStability'), {
       source: this.deps.source,
@@ -357,6 +374,7 @@ export class AnalysisView {
     if (!active) {
       this.editor?.close();
       this.live.stop();
+      this.openingTracker.cancelPending();
       return;
     }
     if (!this.built) this.build();
@@ -430,6 +448,7 @@ export class AnalysisView {
     }
     this.localOnly = localOnly;
     this.tree = tree;
+    this.openingTracker.reset(tree);
     this.lastRoutePosition = '';
     this.studyId = null;
     this.sourceGame = null;
@@ -1145,6 +1164,11 @@ export class AnalysisView {
     this.renderEngine();
     this.renderCoach();
     this.renderMoves();
+    this.openingTracker.sync(this.tree, {
+      wikibooksEnabled: this.settings().opening_wikibooks === true,
+      localOnly: this.localOnly,
+      gameId: this.sourceGame?.gameId ?? null,
+    });
     this.renderStudy();
     this.renderTablebase();
     this.stabilityPanel?.refresh();
@@ -1285,6 +1309,20 @@ export class AnalysisView {
       : '';
     el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`;
     el.querySelector<HTMLElement>('.is-current')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private toggleOpeningPanel(): void {
+    this.openingCollapsed = !this.openingCollapsed;
+    writeAnalysisOpeningCollapsed(this.openingCollapsed);
+    this.renderOpening();
+  }
+
+  private renderOpening(): void {
+    if (!this.active || !this.built || !this.openingPanel) return;
+    this.openingPanel.update({
+      snapshot: this.openingTracker.snapshot,
+      collapsed: this.openingCollapsed,
+    });
   }
 
   private renderTablebase(): void {

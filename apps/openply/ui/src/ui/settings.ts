@@ -157,14 +157,21 @@ export function queueSection(st: ReviewSettings): string {
 export function cloudSection(st: ReviewSettings): string {
   const lichessOn = st.cloud_evals === true;
   const cdbOn = st.cloud_cdb_evals === true;
-  const anyOn = lichessOn || cdbOn;
+  const wikiOn = st.opening_wikibooks === true;
+  const anyEvalOn = lichessOn || cdbOn;
+  const privacy = anyEvalOn
+    ? tr('settings.cloudPrivacy', { value: lichessOn ? tr('settings.toLichessOrg') : '', value2: lichessOn && cdbOn ? tr('settings.and') : '', value3: cdbOn ? tr('settings.toChessdbCn') : '' })
+    : wikiOn
+      ? tr('settings.wikibooksOnlyPrivacy')
+      : tr('settings.offNothingAboutYourGames');
   return `<section>
     <h3>${tr('settings.cloudEvaluations')}</h3>
     <p class="set-hint pad">${tr('settings.lichessAndChessdbCnKeep')}</p>
     ${toggle(st, 'cloud_evals', tr('settings.useLichessCloudEvaluations'), tr('settings.lichessCloudHelp'))}
     ${toggle(st, 'cloud_cdb_evals', tr('settings.useChessdbCnEvaluations'), tr('settings.cdbHelp'))}
     ${toggle(st, 'cloud_import_evals', tr('settings.keepLichessSOwnAnalysis'), tr('settings.offByDefaultLichessExports'))}
-    <p class="set-hint pad">${anyOn ? tr('settings.cloudPrivacy', { value: lichessOn ? tr('settings.toLichessOrg') : '', value2: lichessOn && cdbOn ? tr('settings.and') : '', value3: cdbOn ? tr('settings.toChessdbCn') : '' }) : tr('settings.offNothingAboutYourGames')}</p>
+    ${toggle(st, 'opening_wikibooks', tr('settings.useWikibooksOpeningDescriptions'), tr('settings.wikibooksOpeningHelp'))}
+    <p class="set-hint pad">${privacy}</p>
   </section>`;
 }
 

@@ -11,14 +11,17 @@ function switchState(html: string, key: string): string | undefined {
 }
 
 describe('cloud evaluations settings', () => {
-  it('renders three switches, all off by default', () => {
+  it('renders four switches, all off by default', () => {
     const html = cloudSection(DEFAULT_SETTINGS);
     expect(switchState(html, 'cloud_evals')).toBe('false');
     expect(switchState(html, 'cloud_cdb_evals')).toBe('false');
     expect(switchState(html, 'cloud_import_evals')).toBe('false');
+    expect(switchState(html, 'opening_wikibooks')).toBe('false');
     expect(html).toContain('Use Lichess cloud evaluations');
     expect(html).toContain('Use chessdb.cn evaluations');
     expect(html).toContain('when importing Lichess games');
+    expect(html).toContain('Fetch opening descriptions from Wikibooks');
+    expect(html).toContain('Only the opening moves on the board are sent to Wikibooks');
   });
 
   it('says what the lookup is and that it mainly helps openings', () => {
@@ -36,6 +39,11 @@ describe('cloud evaluations settings', () => {
     expect(on).toContain('the FEN of each position');
     expect(on).toContain('nothing else');
     expect(on).not.toContain('Nothing about your games leaves this computer');
+
+    const wikiOnly = cloudSection({ ...DEFAULT_SETTINGS, opening_wikibooks: true });
+    expect(switchState(wikiOnly, 'opening_wikibooks')).toBe('true');
+    expect(wikiOnly).toContain('en.wikibooks.org');
+    expect(wikiOnly).not.toContain('Nothing about your games leaves this computer');
   });
 
   it('keeps the import switch independent of the lookup switch', () => {
