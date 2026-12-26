@@ -2851,22 +2851,33 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     // Moves are only ever taken from a copy that is recognisably the same game: an id match alone
     // comes from untrusted `[Link]`/`[Site]` headers or envelope ids.
     let same_game = same_game_frame(stored, incoming);
-    let extends = stored.moves.len() < incoming.moves.len()
+    let covers_stored = stored.moves.len() <= incoming.moves.len()
         && incoming
             .moves
             .iter()
             .take(stored.moves.len())
             .zip(stored.moves.iter())
             .all(|(new, old)| new.san == old.san);
-    if same_game && extends {
+    if same_game
+        && covers_stored
+        && stored.result == GameResult::Unknown
+        && incoming.result != GameResult::Unknown
+    {
+        // A resignation or timeout can finish the game without adding a move.
+        stored.result = incoming.result;
+        changed = true;
+    }
+    if same_game && covers_stored && stored.moves.len() < incoming.moves.len() {
         // A truncated (or empty) copy gains the rest of the game; clocks come with the moves, and
         // so do the PGN text and the result, so the record stays self-consistent.
-        stored.moves = incoming.moves.clone();
+        let mut moves = incoming.moves.clone();
+        for (new, old) in moves.iter_mut().zip(&stored.moves) {
+            new.clock_ms = new.clock_ms.or(old.clock_ms);
+            new.think_ms = new.think_ms.or(old.think_ms);
+        }
+        stored.moves = moves;
         if !incoming.pgn.trim().is_empty() {
             stored.pgn = incoming.pgn.clone();
-        }
-        if stored.result == GameResult::Unknown {
-            stored.result = incoming.result;
         }
         changed = true;
     } else if !same_game {
@@ -2877,7 +2888,8 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
                 continue;
             };
             if new.san != old.san {
-                continue;
+                // Later moves can have the same SAN in different positions.
+                break;
             }
             if old.clock_ms.is_none() && new.clock_ms.is_some() {
                 old.clock_ms = new.clock_ms;

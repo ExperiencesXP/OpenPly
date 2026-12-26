@@ -151,6 +151,67 @@ fn completing_a_truncated_copy_drops_the_stale_analysis_and_refreshes_the_pgn() 
 }
 
 #[test]
+fn a_result_can_arrive_without_another_move() {
+    let (_dir, _path, archive) = open_temp();
+    let mut full = game("chesscom:45");
+    full.pgn = "[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0".into();
+    let mut live = full.clone();
+    live.result = GameResult::Unknown;
+    live.termination = None;
+    live.pgn = "[Result \"*\"]\n\n1. e4 e5 2. Nf3 {my note} Nc6 *".into();
+    archive.upsert_game(&live).unwrap();
+    archive.upsert_game(&full).unwrap();
+    let stored = archive.get_game(&full.id).unwrap().unwrap();
+    assert_eq!(stored.result, GameResult::WhiteWins);
+    assert_eq!(stored.pgn, live.pgn, "preserve the annotated source");
+    assert_eq!(
+        archive.upsert_game(&full).unwrap().outcome,
+        UpsertOutcome::Duplicate
+    );
+}
+
+#[test]
+fn completing_a_game_preserves_clocks_missing_from_the_longer_copy() {
+    let (_dir, _path, archive) = open_temp();
+    let mut live = game("chesscom:46");
+    live.moves.truncate(2);
+    let mut full = game("chesscom:46");
+    full.moves[0].clock_ms = None;
+    full.moves[0].think_ms = None;
+    archive.upsert_game(&live).unwrap();
+    archive.upsert_game(&full).unwrap();
+    let stored = archive.get_game(&full.id).unwrap().unwrap();
+    assert_eq!(stored.moves.len(), full.moves.len());
+    assert_eq!(stored.moves[0], live.moves[0]);
+}
+
+#[test]
+fn matching_san_after_a_divergence_does_not_transfer_clocks_or_result() {
+    let (_dir, _path, archive) = open_temp();
+    let mut live = game("chesscom:47");
+    live.moves.truncate(2);
+    live.moves[1].clock_ms = None;
+    live.result = GameResult::Unknown;
+    let mut other = game("chesscom:47");
+    other.moves.truncate(2);
+    other.moves[0].san = "d4".into();
+    other.moves[0].uci = "d2d4".into();
+    other.moves[0].fen_after = other.moves[0]
+        .fen_after
+        .replace("4P3", "3P4")
+        .replace("PPPP1PPP", "PPP1PPPP");
+    other.moves[1].fen_after = other.moves[1]
+        .fen_after
+        .replace("4P3", "3P4")
+        .replace("PPPP1PPP", "PPP1PPPP");
+    archive.upsert_game(&live).unwrap();
+    archive.upsert_game(&other).unwrap();
+    let stored = archive.get_game(&live.id).unwrap().unwrap();
+    assert_eq!(stored.moves[1].clock_ms, None);
+    assert_eq!(stored.result, GameResult::Unknown);
+}
+
+#[test]
 fn filling_in_clocks_or_ratings_drops_the_analysis_but_keeps_the_evals() {
     let (_dir, _path, archive) = open_temp();
     let full = game("chesscom:43");

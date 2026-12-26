@@ -92,6 +92,11 @@ pub async fn review_position(archive: &Arc<Mutex<Archive>>, fen: &str) -> Option
     cache.get(fen)?.seed(fen, width, 0)
 }
 
+#[cfg(test)]
+pub(crate) async fn hold_cdb_seeder() -> tokio::sync::MutexGuard<'static, CloudSeeder> {
+    cdb_seeder().lock().await
+}
+
 fn cdb_seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
     static SEEDER: OnceLock<tokio::sync::Mutex<CloudSeeder>> = OnceLock::new();
     SEEDER.get_or_init(|| {

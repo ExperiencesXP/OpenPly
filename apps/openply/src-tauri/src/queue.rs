@@ -1420,7 +1420,7 @@ async fn handle_job(
 async fn run_job(
     context: &Context,
     runner: &dyn Runner,
-    job: Job,
+    mut job: Job,
     settings: &Settings,
     target: AnalysisDepth,
     progressive: bool,
@@ -1487,14 +1487,20 @@ async fn run_job(
             Vec::new()
         };
         let stored = crate::cloud::merge_seed(stored, server);
-        let cloud = crate::cloud::seed_for_game_with_positions(
-            &context.archive,
-            &game,
-            &fens,
-            &stored,
-            settings,
-        )
-        .await;
+        let cloud = tokio::select! {
+            biased;
+            _ = job.cancel.wait_for(|cancelled| *cancelled) => {
+                report_cancelled(context, &id, total, target);
+                return false;
+            }
+            seeds = crate::cloud::seed_for_game_with_positions(
+                &context.archive,
+                &game,
+                &fens,
+                &stored,
+                settings,
+            ) => seeds,
+        };
         if *job.cancel.borrow() {
             report_cancelled(context, &id, total, target);
             return false;
@@ -3103,6 +3109,36 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+
+    #[tokio::test]
+    async fn cancelling_while_waiting_for_cloud_frees_the_worker() {
+        // Keep the seeder busy for the entire test. No network request can start.
+        let _busy = crate::cloud::hold_cdb_seeder().await;
+        let harness = harness(
+            Settings {
+                cloud_cdb_evals: Some(true),
+                ..Settings::default()
+            },
+            None,
+        );
+        let id = harness.id();
+        harness.queue.request(&id, Maximum);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !lock(&harness.state).is_active(&id) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("worker starts");
+        tokio::task::yield_now().await;
+        assert!(harness.queue.cancel(&id));
+        harness.idle().await;
+        assert_eq!(
+            lock(&harness.state).status(&id),
+            Some(AnalysisPhase::Cancelled)
+        );
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
