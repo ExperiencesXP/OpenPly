@@ -143,6 +143,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   king had another square and the engine's next choice costs more than 0.20 expected points. A bad move
   that costs a single pawn, and only later in a quiet line, is a Mistake or a Miss instead of a Blunder.
   See the [report](docs/grading-18.md). Existing games can be regraded from saved evaluations.
+- **Chess.com-style accuracy (`openply-grading-19`)** — It now follows the accuracies Chess.com shows for
+  reviewed games. It used to read about 15 points too high, so most numbers drop, weaker games the most.
+  Move grades and Lichess accuracy, the default, stay the same. It remains an approximation. See the
+  [report](docs/accuracy-chesscom.md). Existing games can be regraded from saved evaluations.
 - **Archive format (schema 18):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots and to store training results. 0.2.0 and earlier refuse to open an
   upgraded archive. OpenPly first saves a copy next to it, named like
