@@ -145,6 +145,7 @@ function onlyReviewIndicators(s: AppState, prev: AppState): boolean {
 export class ReviewApp {
   readonly store: Store;
   readonly ctl: Controller;
+  private toast!: HTMLElement;
   private root!: HTMLElement;
   private board!: BoardView;
   private evalbar!: EvalBar;
@@ -224,6 +225,9 @@ export class ReviewApp {
   start(): void {
     this.host.innerHTML = SHELL;
     this.root = this.$('appRoot');
+    // Other screens show messages too, while this one is hidden.
+    this.toast = this.$('toast');
+    document.body.append(this.toast);
     const ctl = this.ctl;
     // The platform loads its voices late; rebuild an open settings drawer when they arrive.
     ctl.voice.onVoicesChanged(() => this.renderSettings(this.store.state));
@@ -541,9 +545,8 @@ export class ReviewApp {
   }
 
   private renderToast(s: AppState): void {
-    const toast = this.$('toast');
-    toast.textContent = s.toast ?? '';
-    toast.classList.toggle('is-visible', !!s.toast);
+    this.toast.textContent = s.toast ?? '';
+    this.toast.classList.toggle('is-visible', !!s.toast);
   }
 
   private renderPanel(s: AppState): void {
