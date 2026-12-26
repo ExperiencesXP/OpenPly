@@ -51,7 +51,7 @@ import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/deci
 import type { ReviewStatus } from '../logic/reviewProgress';
 
 export const ROW_HEIGHT = 76;
-export const ROW_HEIGHT_COMPACT = 124;
+export const ROW_HEIGHT_COMPACT = 108;
 const CONCURRENCY = 3;
 
 /** What `get_game` / `get_analysis` add to a list row until `list_games` returns it directly. */
@@ -88,11 +88,11 @@ function selectHtml(f: LibraryFilters, s: (typeof SELECTS)[number]): string {
 }
 
 /**
- * Opens the game, as a replay without spoilers when asked. Its hit area also covers the row body
- * (`.lr-main::after`), so a row has one game link.
+ * Opens the game, as a replay without spoilers when asked. It has no visible text: it lies over the
+ * row body (`.lr-main`), so a row has one game link and the names keep their room.
  */
 export function gameLink(gameId: string, facts: string, spoilerFree = false): string {
-  return `<a class="lr-main" href="${formatRoute({ name: 'review', gameId, ...(spoilerFree ? { spoilerFree: true } : {}) })}" aria-label="${tr('libraryView.library.openGameFor', { value: escapeHtml(facts) })}">${tr('engine.openGame')}</a>`;
+  return `<a class="lr-main" href="${formatRoute({ name: 'review', gameId, ...(spoilerFree ? { spoilerFree: true } : {}) })}" aria-label="${tr('libraryView.library.openGameFor', { value: escapeHtml(facts) })}"></a>`;
 }
 
 /** Opens the player's page, or plain text for a source without player pages. */
