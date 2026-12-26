@@ -1024,6 +1024,26 @@ fn build_ply_analysis(
             Color::Black => context.black_rating,
         },
     };
+    // Outside a missed chance, a capture in both continuations need not
+    // turn a large positional error into a material Blunder.
+    let facts = if !item.is_engine_best
+        && item.mate_change == grade::MateChange::None
+        && item.class_ep_loss > tuning.mistake_max_ep + grade::EDGE_EPS
+        && item.opponent_prev_loss < tuning.miss_min_opponent_loss_ep - grade::EDGE_EPS
+        && let Some(lost) = facts.material_lost
+        && lost > 0
+        && item.best_pv.first() == item.best_uci.as_ref()
+        && let Some(reply) = after_eval.best()
+        && reply.pv.first() == Some(&reply.uci)
+        && material::shared_capture_loss(before, after, &item.best_pv, &reply.pv, lost)
+    {
+        grade::MoveFacts {
+            material_lost: Some(0),
+            ..facts
+        }
+    } else {
+        facts
+    };
     observe(&facts);
     let classification = grade::classify_with_root(&facts, tuning, root, &item.uci);
     let boundary =
@@ -2100,6 +2120,47 @@ mod tests {
         let evals = evals(&game, vec![(20, vec![line("e2e4", 20, &["e2e4"], 20)])]);
         let error = grade_game(&game, &evals, &context(), &options(), 0).unwrap_err();
         assert_eq!(error, GradeError::LengthMismatch { got: 1, want: 2 });
+    }
+
+    #[test]
+    fn both_knight_moves_concede_the_b_pawn() {
+        let mut game = game(&[("Nf3", "g5f3")]);
+        game.initial_fen = "8/pp4p1/2p3k1/2P3N1/2B5/8/PP1r2PK/8 w - - 1 35".into();
+        let grade = |best: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (18, vec![line("g5e4", 1, best, 18)]),
+                    (
+                        18,
+                        vec![line(
+                            "d2b2",
+                            122,
+                            &["d2b2", "c4b3", "g6f6", "h2g1", "f6f5", "f3d4"],
+                            18,
+                        )],
+                    ),
+                ],
+            );
+            let mut context = context();
+            context.white_rating = None;
+            let full = grade_game(&game, &saved, &context, &options(), 0).unwrap();
+            let positions: Vec<_> = saved.positions.into_iter().map(Some).collect();
+            let partial =
+                grade_available_plies(&game, &positions, &context, &options(), 0).unwrap();
+            assert_eq!(partial.plies[&1], full.plies[0]);
+            (full.plies[0].class, full.plies[0].overridden_band)
+        };
+        let best = ["g5e4", "d2b2", "c4b3", "b7b5", "c5b6", "a7b6", "h2g3"];
+        assert_eq!(grade(&best), (MoveClass::Mistake, Some(MoveClass::Blunder)));
+        let blunder = (MoveClass::Blunder, None);
+        assert_eq!(grade(&best[..2]), blunder, "no answer to the capture");
+        assert_eq!(
+            grade(&["g5e4", "g6f5", "c4b3", "d2b2", "h2g1"]),
+            blunder,
+            "later capture"
+        );
+        assert_eq!(grade(&["g5e4", "d2b2", "a1a1"]), blunder, "illegal answer");
     }
 
     #[test]
