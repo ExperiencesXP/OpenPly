@@ -1,4 +1,5 @@
 import { t as tr, tn } from '../../../i18n';
+import { parsePuzzleInput } from '../../../logic/puzzles';
 import { Chess } from 'chess.js';
 import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
 import { describeTimeControl, formatClock, formatThink } from '../../../logic/clock';
@@ -84,6 +85,21 @@ export class ClockTrainerView {
     const signal = this.listeners.signal;
     host.addEventListener('click', (event) => { if (!this.disposed) void this.onClick(event); }, { signal });
     host.addEventListener('input', (event) => { if (!this.disposed) this.onInput(event); }, { signal });
+    host.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = this.host.querySelector<HTMLInputElement>('.puzzle-entry input');
+      const drill = this.activeDrill();
+      if (!input || !drill || this.report || this.scoring) return;
+      const move = parsePuzzleInput(drill.fen, input.value);
+      if (!move) {
+        this.host.querySelector('[role="alert"].puzzle-notice')!.textContent = tr('training.puzzles.enterALegalMoveInChess');
+        input.select();
+        return;
+      }
+      this.selectedMoveUci = move;
+      this.render();
+      this.host.querySelector<HTMLElement>('[data-action="clear-move"]')?.focus();
+    }, { signal });
     host.addEventListener('change', (event) => { if (!this.disposed) this.onChange(event); }, { signal });
   }
 
@@ -381,6 +397,10 @@ export class ClockTrainerView {
                    <button type="button" class="btn chip-btn" data-action="clear-move">${tr('training.clock.change')}</button>`
                 : `<span class="clock-move-placeholder">${tr('training.clock.dragOrClickAPieceOn')}</span>`}
           </div>
+          ${selectedSan ? '' : `<form class="puzzle-entry">
+            <input autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${tr('training.puzzles.enterAMoveInSANOr')}" placeholder="${tr('training.puzzles.typeAMoveEGNf3')}">
+            <button>${tr('training.puzzles.play')}</button>
+          </form><div class="puzzle-notice is-error" role="alert"></div>`}
         </div>
 
         <div class="clock-step">
@@ -534,12 +554,14 @@ export class ClockTrainerView {
       case 'clear-move':
         this.selectedMoveUci = null;
         this.render();
+        this.host.querySelector<HTMLInputElement>('.puzzle-entry input')?.focus();
         return;
       case 'preset': {
         const ms = Number(button.dataset['ms'] ?? 0);
         if (Number.isFinite(ms) && ms > 0) {
           this.selectedBudgetMs = ms;
           this.render();
+          this.host.querySelector<HTMLElement>('.clock-preset[aria-pressed="true"]')?.focus();
         }
         return;
       }
