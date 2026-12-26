@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum CoreError {
+    #[error("backup file error: {0}")]
+    BackupIo(#[source] std::io::Error),
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
     #[error("serialization error: {0}")]

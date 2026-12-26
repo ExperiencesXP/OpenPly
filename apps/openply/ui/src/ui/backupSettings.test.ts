@@ -61,6 +61,19 @@ describe('backupSection', () => {
     expect(failed).not.toContain('<b>disk full</b>');
   });
 
+  it('does not claim that an interrupted restore left the archive unchanged', () => {
+    const html = backupSection({
+      ...emptyBackupState(),
+      status: {
+        restore_pending: null,
+        last_restore: { ok: false, at_ms: 1, games: null, safety_copy: null, error: null },
+        ...noCopies,
+      },
+    }, true, true);
+    expect(html).toContain('The backup may already have been applied.');
+    expect(html).not.toContain('your archive was not changed');
+  });
+
   it('disables every action while one runs', () => {
     const html = backupSection({ ...emptyBackupState(), busy: 'backup' }, true, true);
     expect(html).toMatch(/data-action="backupArchive" disabled/);

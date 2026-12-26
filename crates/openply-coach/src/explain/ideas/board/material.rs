@@ -215,7 +215,14 @@ fn queens_off(c: &PositionChange<'_>, swap: &Swap) -> Option<Candidate> {
         )?;
         return Some(Candidate::new("queens off", swap.rank(58), spans));
     }
-    if c.moved.role != Role::Queen || swap.is_settled() || queens.count() != 1 {
+    if c.moved.role != Role::Queen
+        || swap.is_settled()
+        || queens.count() != 1
+        || c.after
+            .capture_moves()
+            .iter()
+            .any(|mv| mv.to() == c.to && mv.promotion() == Some(Role::Queen))
+    {
         return None;
     }
     let spans = say(

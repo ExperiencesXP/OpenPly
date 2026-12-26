@@ -28,7 +28,9 @@ export function backupSection(state: BackupSectionState, available: boolean, sec
   if (last) {
     const text = last.ok
       ? `${tn('backup.restored', last.games ?? 0)}${last.safety_copy ? ` ${tr('backup.safetyCopy', { path: esc(last.safety_copy) })}` : ''}`
-      : tr('backup.restoreFailed', { error: esc(last.error ?? '') });
+      : last.error === null
+        ? tr('backup.restoreInterrupted')
+        : tr('backup.restoreFailed', { error: esc(last.error) });
     lastHtml = `<div class="set-msg ${last.ok ? 'is-ok' : 'is-warn'}" role="status">${last.ok ? icons.check(15) : icons.warn(15)}<span>${text} <button class="link" type="button" data-action="dismissRestoreResult">${tr('backup.dismiss')}</button></span></div>`;
   }
 

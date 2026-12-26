@@ -158,6 +158,7 @@ export const de = {
   'backup.pending': {"one": "Eine Sicherung mit {count} Partie wird beim nächsten Start von OpenPly wiederhergestellt.", "other": "Eine Sicherung mit {count} Partien wird beim nächsten Start von OpenPly wiederhergestellt."},
   'backup.restartNow': "Jetzt neu starten",
   'backup.restore': "Aus Sicherung wiederherstellen…",
+  'backup.restoreInterrupted': "OpenPly wurde während der Wiederherstellung beendet. Die Sicherung wurde möglicherweise bereits eingespielt. Prüfe dein Archiv, bevor du es erneut versuchst. OpenPly wiederholt den Vorgang nicht automatisch.",
   'backup.restoreFailed': "Die Sicherung konnte nicht wiederhergestellt werden, dein Archiv ist unverändert: {error}",
   'backup.restored': {"one": "Sicherung mit {count} Partie wiederhergestellt.", "other": "Sicherung mit {count} Partien wiederhergestellt."},
   'backup.safetyCopy': "Das Archiv von vor der Wiederherstellung ist als {path} gespeichert.",
