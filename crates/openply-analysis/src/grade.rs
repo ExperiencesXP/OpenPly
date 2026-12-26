@@ -363,7 +363,8 @@ pub struct MoveFacts {
     pub capture_gain: i32,
     /// The offered piece draws a sole defender away. This never waives the evaluation gates.
     pub decoy: bool,
-    /// EP the opponent lost with their previous move (0 if none / first move).
+    /// EP gift available to punish. Can carry through one exchange or be
+    /// cancelled for a fresh material deficit against a level alternative.
     pub opponent_prev_loss: f64,
     /// A forced mate or decisive win was available and not played.
     pub missed_forced_win: bool,
