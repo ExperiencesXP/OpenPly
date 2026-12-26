@@ -40,42 +40,30 @@
   font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
 }
-.opening-eco.is-placeholder {
-  background: var(--surface-3);
-  color: var(--text-muted);
-}
 /* Collapsible opening panel on the Analysis board. */
 .an-opening-host {
   min-width: 0;
+  flex: none;
 }
-.an-opening {
+.an-card.an-opening {
   padding: 0;
-  background: var(--surface);
-  box-shadow: none;
   overflow: hidden;
 }
 .an-opening-heading {
   margin: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-tight);
 }
 .an-opening-toggle {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   width: 100%;
-  min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: var(--sp-2) var(--sp-4);
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
   color: var(--text);
-  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
   text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-fast);
 }
 .an-opening-toggle:hover {
   background: var(--surface-hover);
@@ -84,64 +72,59 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+.an-opening-toggle .opening-eco[hidden] {
+  display: none;
+}
+/* One line, so a long variation name does not move what is below. */
 .an-opening-name {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .an-opening[data-named='false'] .an-opening-name {
   color: var(--text-muted);
-  font-weight: var(--fw-medium);
 }
 .an-opening-chevron {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex: none;
   color: var(--text-faint);
 }
+.an-opening-toggle[aria-expanded='true'] .an-opening-chevron {
+  transform: rotate(180deg);
+}
+/* Fixed heights: descriptions differ in length and the panel changes on nearly every move. */
 .an-opening-body {
-  padding: 0 var(--sp-4) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  height: 132px;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
   border-top: 1px solid var(--border);
+}
+.an-opening[data-online='true'] .an-opening-body {
+  height: 212px;
 }
 .an-opening-body[hidden] {
   display: none;
 }
-.an-opening-body .opening-description {
-  margin: var(--sp-2) 0 0;
+.an-opening-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
-.an-opening-body .opening-description[hidden] {
-  display: none;
+.an-opening-text > p {
+  margin: 0;
 }
-.an-opening-source {
-  margin: var(--sp-2) 0 0;
-  color: var(--text-faint);
-  font-size: var(--fs-2xs);
-  line-height: var(--lh-body);
-}
-.an-opening-source[hidden] {
-  display: none;
-}
-.an-opening-source a {
+.an-opening-text > .an-opening-source {
+  margin-top: var(--sp-1);
   color: var(--text-muted);
-  font-weight: var(--fw-medium);
-}
-.an-opening-source a:hover {
-  color: var(--text);
-}
-.an-opening-meta {
-  flex-wrap: wrap;
-  margin-top: var(--sp-2);
-}
-.an-opening-meta[hidden] {
-  display: none;
-}
-.an-opening-link {
   font-size: var(--fs-xs);
-  white-space: nowrap;
 }
-.an-opening-link[hidden] {
-  display: none;
+.an-opening-body .opening-card-meta {
+  flex: none;
 }
 .opening-description {
   margin: var(--sp-2) 0;

@@ -75,7 +75,6 @@ const DESCRIPTIONS: Readonly<Partial<Record<string, MessageKey>>> = {
   'Latvian Gambit Accepted': 'boardView.opening.latvianGambit',
   'Elephant Gambit': 'boardView.opening.elephantGambit',
   "Petrov's Defense": 'boardView.opening.petrovSDefenseMirrorsWhiteS',
-  'Russian Game': 'boardView.opening.petrovSDefenseMirrorsWhiteS',
   'Philidor Defense': 'boardView.opening.thePhilidorSupportsE5WithD6',
   'Pirc Defense': 'boardView.opening.thePircAllowsWhiteABroad',
   'Modern Defense': 'boardView.opening.theModernFianchettoesEarlyAndDelays',
@@ -134,6 +133,8 @@ const DESCRIPTIONS: Readonly<Partial<Record<string, MessageKey>>> = {
   'Blumenfeld Countergambit': 'boardView.opening.blumenfeldCountergambit',
   'Blumenfeld Countergambit Accepted': 'boardView.opening.blumenfeldCountergambit',
   'Budapest Gambit': 'boardView.opening.theBudapestSacrificesACentralPawn',
+  'Indian Defense: Budapest Gambit': 'boardView.opening.theBudapestSacrificesACentralPawn',
+  'Indian Defense: Budapest Gambit Accepted': 'boardView.opening.theBudapestSacrificesACentralPawn',
   'Trompowsky Attack': 'boardView.opening.theTrompowskyPinsTheKnightOn',
   'Catalan Opening': 'boardView.opening.theCatalanCombinesAQueensideFianchetto',
   'Pterodactyl Defense': 'boardView.opening.pterodactylDefense',
@@ -141,22 +142,11 @@ const DESCRIPTIONS: Readonly<Partial<Record<string, MessageKey>>> = {
   'Hippopotamus Defense': 'boardView.opening.hippopotamusDefense',
 };
 
-function normaliseOpeningKey(text: string): string {
-  return text.replace(/’/g, "'").trim();
-}
-
-/** Short, licence-clean variation and family copy; unknown families still get a useful fallback. */
+/** Short, licence-clean copy for the variation, else its family; others get a useful fallback. */
 export function openingDescription(opening: Opening): string {
   const family = openingFamily(opening);
-  const fullName = normaliseOpeningKey(opening.name);
-  const primaryLine = normaliseOpeningKey(opening.name.split(',')[0] ?? '');
-  const normFamily = normaliseOpeningKey(family);
-  const baseFamily = normaliseOpeningKey(family.split(',')[0] ?? '');
-  const key =
-    DESCRIPTIONS[fullName]
-    ?? DESCRIPTIONS[primaryLine]
-    ?? DESCRIPTIONS[normFamily]
-    ?? DESCRIPTIONS[baseFamily];
+  const names = [opening.name, opening.name.split(',')[0]!, family, family.split(',')[0]!];
+  const key = names.map((name) => DESCRIPTIONS[name.trim()]).find(Boolean);
   return key ? tr(key) : tr('boardView.opening.thisIsALineInThe', { value: family });
 }
 

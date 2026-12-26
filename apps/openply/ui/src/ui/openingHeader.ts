@@ -1,22 +1,13 @@
 import { t as tr } from '../i18n';
-import type { WikibooksExcerpt } from '../data/appTypes';
 import type { GameOrigin, Opening } from '../data/types';
 import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
 import { openingAtPly, openingDescription } from '../logic/opening';
 import { formatRoute } from '../logic/router';
 import { escapeHtml, icons } from './icons';
 
-const WIKIBOOKS_URL_PREFIX = 'https://en.wikibooks.org/wiki/';
-const CC_BY_SA_PREFIX = 'https://creativecommons.org/licenses/by-sa/';
-const DEFAULT_LICENSE_URL = 'https://creativecommons.org/licenses/by-sa/4.0/';
-
-/** Allowlist check so untrusted external URLs can never become clickable links. */
-function safeWikibooksUrl(raw: string): string | null {
-  return raw.startsWith(WIKIBOOKS_URL_PREFIX) && !/[\s<>"'`]/.test(raw) ? raw : null;
-}
-
-function safeLicenseUrl(raw: string): string {
-  return raw.startsWith(CC_BY_SA_PREFIX) && !/[\s<>"'`]/.test(raw) ? raw : DEFAULT_LICENSE_URL;
+/** Links from fetched text are checked again here, though Rust already did. */
+function safeLink(raw: string, prefix: string): string | null {
+  return raw.startsWith(prefix) && !/[\s<>"'`]/.test(raw) ? raw : null;
 }
 
 export interface OpeningHeaderState {
@@ -30,6 +21,8 @@ export interface OpeningHeaderState {
 export interface AnalysisOpeningPanelState {
   snapshot: AnalysisOpeningSnapshot;
   collapsed: boolean;
+  /** Wikibooks may answer on this board: leave room for its longer text from the start. */
+  online: boolean;
 }
 
 /** Shared ECO badge label for both Review and Analysis opening cards. */
@@ -42,7 +35,7 @@ export function openingBookStatus(
   opening: Opening | null,
   exact: boolean,
   ply: number | null,
-  standardStart = true,
+  standardStart: boolean,
 ): string {
   if (!opening) return tr('boardView.openingHeader.noNamedBookPositionHasBeen');
   if (exact) return tr('boardView.openingHeader.inOpeningBook');
@@ -52,66 +45,38 @@ export function openingBookStatus(
   return tr('boardView.analysis.leftOpeningBook');
 }
 
-interface AnalysisOpeningCopy {
-  eco: string;
-  hasEco: boolean;
-  title: string;
-  description: string;
-  meta: string;
-  opening: Opening | null;
-  wikibooks: (WikibooksExcerpt & { safePageUrl: string; safeLicenseUrl: string }) | null;
+interface AnalysisOpeningTitle {
+  /** ECO code, or null while no opening is named. */
+  eco: string | null;
+  name: string;
 }
 
-function analysisOpeningCopy(snapshot: AnalysisOpeningSnapshot): AnalysisOpeningCopy {
+function analysisOpeningTitle({ opening, standardStart, currentPly, pending }: AnalysisOpeningSnapshot): AnalysisOpeningTitle {
+  if (opening) return { eco: openingEcoText(opening), name: opening.name };
+  if (standardStart && currentPly === 0) return { eco: null, name: tr('boardView.analysis.startingPosition') };
+  if (pending) return { eco: null, name: tr('boardView.openingHeader.openingNotIdentifiedYet') };
+  return { eco: null, name: tr('boardView.analysis.noNamedOpening') };
+}
+
+/** The panel's content below its title. */
+export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot): string {
   const { opening, exact, ply, standardStart, currentPly, pending, wikibooks } = snapshot;
-  if (opening) {
-    const safePageUrl = wikibooks?.text.trim() ? safeWikibooksUrl(wikibooks.page_url) : null;
-    const verifiedWiki = wikibooks && safePageUrl
-      ? { ...wikibooks, safePageUrl, safeLicenseUrl: safeLicenseUrl(wikibooks.license_url) }
-      : null;
-    return {
-      eco: openingEcoText(opening),
-      hasEco: Boolean(opening.eco),
-      title: opening.name,
-      description: verifiedWiki ? verifiedWiki.text : openingDescription(opening),
-      meta: openingBookStatus(opening, exact, ply, standardStart),
-      opening,
-      wikibooks: verifiedWiki,
-    };
+  if (!opening) {
+    const hint = standardStart && currentPly === 0
+      ? tr('boardView.analysis.playAMoveToIdentifyTheOpening')
+      : pending
+        ? ''
+        : tr(standardStart ? 'boardView.analysis.lineOutsideLocalOpeningBook' : 'boardView.analysis.positionOutsideLocalOpeningBook');
+    return `<div class="an-opening-text"><p class="opening-description">${escapeHtml(hint)}</p></div>`;
   }
-  if (standardStart && currentPly === 0) {
-    return {
-      eco: tr('boardView.opening.book'),
-      hasEco: false,
-      title: tr('boardView.analysis.startingPosition'),
-      description: tr('boardView.analysis.playAMoveToIdentifyTheOpening'),
-      meta: '',
-      opening: null,
-      wikibooks: null,
-    };
-  }
-  if (pending) {
-    return {
-      eco: tr('boardView.opening.book'),
-      hasEco: false,
-      title: tr('boardView.openingHeader.openingNotIdentifiedYet'),
-      description: '',
-      meta: '',
-      opening: null,
-      wikibooks: null,
-    };
-  }
-  return {
-    eco: tr('boardView.opening.book'),
-    hasEco: false,
-    title: tr('boardView.analysis.noNamedOpening'),
-    description: standardStart
-      ? tr('boardView.analysis.lineOutsideLocalOpeningBook')
-      : tr('boardView.analysis.positionOutsideLocalOpeningBook'),
-    meta: '',
-    opening: null,
-    wikibooks: null,
-  };
+  const page = wikibooks?.text ? safeLink(wikibooks.page_url, 'https://en.wikibooks.org/wiki/') : null;
+  const licence = wikibooks ? safeLink(wikibooks.license_url, 'https://creativecommons.org/licenses/') : null;
+  const text = wikibooks && page && licence
+    ? `<p class="opening-description" lang="en">${escapeHtml(wikibooks.text)}</p>
+      <p class="an-opening-source">${escapeHtml(tr('boardView.analysis.wikibooksExcerptFrom'))} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">Wikibooks: Chess Opening Theory</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
+    : `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>`;
+  return `<div class="an-opening-text">${text}</div>
+    <div class="opening-card-meta"><span>${escapeHtml(openingBookStatus(opening, exact, ply, standardStart))}</span><a class="link" href="${formatRoute({ name: 'opening', opening: opening.name })}" title="${escapeHtml(tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn'))}">${escapeHtml(tr('boardView.analysis.yourGamesInThisOpening'))}</a></div>`;
 }
 
 /** The opening card above review coaching. All markup is derived from the stepped-to position. */
@@ -141,33 +106,6 @@ export function renderOpeningHeader(state: OpeningHeaderState): string {
   </section>`;
 }
 
-/** Pure markup for the Analysis board's collapsible opening panel. No `aria-live` to stay quiet while stepping. */
-export function renderAnalysisOpeningPanel(state: AnalysisOpeningPanelState): string {
-  const copy = analysisOpeningCopy(state.snapshot);
-  const expanded = !state.collapsed;
-  const descLang = copy.wikibooks ? ' lang="en"' : '';
-  const desc = copy.description ? `<p class="opening-description"${descLang}>${escapeHtml(copy.description)}</p>` : '';
-  const sourceRow = copy.wikibooks
-    ? `<p class="an-opening-source"><span>${escapeHtml(tr('boardView.analysis.sourceWikibooksPrefix'))}</span> <a class="link" href="${escapeHtml(copy.wikibooks.safePageUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a><span aria-hidden="true"> · </span><a class="link" href="${escapeHtml(copy.wikibooks.safeLicenseUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(copy.wikibooks.license)}</a></p>`
-    : '';
-  const link = copy.opening
-    ? `<a class="link an-opening-link" href="${formatRoute({ name: 'opening', opening: copy.opening.name })}" title="${escapeHtml(tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn'))}">${escapeHtml(tr('boardView.analysis.yourGamesInThisOpening'))}</a>`
-    : '';
-  const metaRow = copy.meta || link
-    ? `<div class="opening-card-meta an-opening-meta"><span>${escapeHtml(copy.meta)}</span>${link}</div>`
-    : '';
-  return `<section class="an-card opening-card an-opening" aria-label="${escapeHtml(tr('boardView.analysis.openingPanel'))}" data-exact="${state.snapshot.exact}" data-collapsed="${state.collapsed}" data-named="${Boolean(copy.opening)}">
-    <h2 class="an-opening-heading">
-      <button type="button" class="an-opening-toggle" data-action="toggleAnalysisOpening" aria-expanded="${expanded}" aria-controls="anOpeningBody">
-        <span class="opening-eco${copy.hasEco ? '' : ' is-placeholder'}">${escapeHtml(copy.eco)}</span>
-        <span class="an-opening-name">${escapeHtml(copy.title)}</span>
-        <span class="an-opening-chevron" aria-hidden="true">${expanded ? icons.chevronUp(16) : icons.chevronDown(16)}</span>
-      </button>
-    </h2>
-    <div class="an-opening-body" id="anOpeningBody"${state.collapsed ? ' hidden' : ''}>${desc}${sourceRow}${metaRow}</div>
-  </section>`;
-}
-
 export class OpeningHeader {
   private last = '';
 
@@ -187,116 +125,50 @@ export class OpeningHeader {
   }
 }
 
+/** The Analysis panel's fixed frame; {@link AnalysisOpeningPanel} fills it in. */
+export function analysisOpeningFrame(): string {
+  return `<section class="an-card opening-card an-opening">
+    <h2 class="an-opening-heading"><button type="button" class="an-opening-toggle" aria-controls="anOpeningBody"><span class="opening-eco"></span><span class="an-opening-name"></span><span class="an-opening-chevron" aria-hidden="true">${icons.chevronDown(16)}</span></button></h2>
+    <div class="an-opening-body" id="anOpeningBody"></div>
+  </section>`;
+}
+
 /**
- * Collapsible opening panel for the Analysis board. Updates text and attributes in place so
- * keyboard focus on the disclosure button survives rapid stepping and toggles.
+ * Collapsible opening panel for the Analysis board. The title button is updated in place, so it
+ * keeps the keyboard focus while the board moves. Nothing here is a live region: the panel changes
+ * on nearly every move.
  */
 export class AnalysisOpeningPanel {
-  private readonly section: HTMLElement;
-  private readonly toggleBtn: HTMLButtonElement;
-  private readonly ecoEl: HTMLElement;
-  private readonly nameEl: HTMLElement;
-  private readonly chevronEl: HTMLElement;
-  private readonly bodyEl: HTMLElement;
-  private readonly descEl: HTMLElement;
-  private readonly sourceEl: HTMLElement;
-  private readonly sourcePrefixEl: HTMLElement;
-  private readonly sourcePageLinkEl: HTMLAnchorElement;
-  private readonly sourceLicenseLinkEl: HTMLAnchorElement;
-  private readonly metaEl: HTMLElement;
-  private readonly metaTextEl: HTMLElement;
-  private readonly linkEl: HTMLAnchorElement;
-  private lastCollapsed: boolean | null = null;
+  private readonly el: <T extends HTMLElement>(selector: string) => T;
+  private lastBody = '';
 
-  constructor(
-    host: HTMLElement,
-    onToggle: () => void,
-  ) {
-    host.innerHTML = `<section class="an-card opening-card an-opening" data-exact="false" data-collapsed="false" data-named="false">
-      <h2 class="an-opening-heading">
-        <button type="button" class="an-opening-toggle" data-action="toggleAnalysisOpening" aria-expanded="true" aria-controls="anOpeningBody">
-          <span class="opening-eco is-placeholder"></span>
-          <span class="an-opening-name"></span>
-          <span class="an-opening-chevron" aria-hidden="true">${icons.chevronUp(16)}</span>
-        </button>
-      </h2>
-      <div class="an-opening-body" id="anOpeningBody">
-        <p class="opening-description"></p>
-        <p class="an-opening-source" hidden>
-          <span class="an-opening-source-prefix"></span>
-          <a class="link an-opening-source-page" target="_blank" rel="noopener noreferrer"></a>
-          <span aria-hidden="true"> · </span>
-          <a class="link an-opening-source-license" target="_blank" rel="noopener noreferrer"></a>
-        </p>
-        <div class="opening-card-meta an-opening-meta" hidden>
-          <span></span>
-          <a class="link an-opening-link" hidden></a>
-        </div>
-      </div>
-    </section>`;
-    this.section = host.querySelector('.an-opening') as HTMLElement;
-    this.toggleBtn = host.querySelector('.an-opening-toggle') as HTMLButtonElement;
-    this.ecoEl = host.querySelector('.opening-eco') as HTMLElement;
-    this.nameEl = host.querySelector('.an-opening-name') as HTMLElement;
-    this.chevronEl = host.querySelector('.an-opening-chevron') as HTMLElement;
-    this.bodyEl = host.querySelector('#anOpeningBody') as HTMLElement;
-    this.descEl = host.querySelector('.opening-description') as HTMLElement;
-    this.sourceEl = host.querySelector('.an-opening-source') as HTMLElement;
-    this.sourcePrefixEl = host.querySelector('.an-opening-source-prefix') as HTMLElement;
-    this.sourcePageLinkEl = host.querySelector('.an-opening-source-page') as HTMLAnchorElement;
-    this.sourceLicenseLinkEl = host.querySelector('.an-opening-source-license') as HTMLAnchorElement;
-    this.metaEl = host.querySelector('.an-opening-meta') as HTMLElement;
-    this.metaTextEl = this.metaEl.querySelector('span') as HTMLElement;
-    this.linkEl = this.metaEl.querySelector('a') as HTMLAnchorElement;
-    this.toggleBtn.addEventListener('click', () => onToggle());
+  constructor(host: HTMLElement, onToggle: () => void, openLink?: (url: string) => void) {
+    host.innerHTML = analysisOpeningFrame();
+    this.el = (selector) => host.querySelector(selector)!;
+    this.el('.an-opening-toggle').addEventListener('click', onToggle);
+    if (!openLink) return;
+    this.el('.an-opening-body').addEventListener('click', (event) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-opening-link]');
+      if (!link) return;
+      event.preventDefault();
+      openLink(link.href);
+    });
   }
 
-  update(state: AnalysisOpeningPanelState): void {
-    const copy = analysisOpeningCopy(state.snapshot);
-    const expanded = !state.collapsed;
-    this.section.setAttribute('aria-label', tr('boardView.analysis.openingPanel'));
-    this.section.dataset['exact'] = String(state.snapshot.exact);
-    this.section.dataset['collapsed'] = String(state.collapsed);
-    this.section.dataset['named'] = String(Boolean(copy.opening));
-
-    this.toggleBtn.setAttribute('aria-expanded', String(expanded));
-    this.ecoEl.textContent = copy.eco;
-    this.ecoEl.classList.toggle('is-placeholder', !copy.hasEco);
-    this.nameEl.textContent = copy.title;
-    if (this.lastCollapsed !== state.collapsed) {
-      this.lastCollapsed = state.collapsed;
-      this.chevronEl.innerHTML = expanded ? icons.chevronUp(16) : icons.chevronDown(16);
-    }
-
-    this.bodyEl.hidden = state.collapsed;
-    this.descEl.textContent = copy.description;
-    this.descEl.hidden = !copy.description;
-    if (copy.wikibooks) this.descEl.setAttribute('lang', 'en');
-    else this.descEl.removeAttribute('lang');
-
-    if (copy.wikibooks) {
-      this.sourceEl.hidden = false;
-      this.sourcePrefixEl.textContent = tr('boardView.analysis.sourceWikibooksPrefix');
-      this.sourcePageLinkEl.href = copy.wikibooks.safePageUrl;
-      this.sourcePageLinkEl.textContent = tr('boardView.analysis.wikibooksBookName');
-      this.sourceLicenseLinkEl.href = copy.wikibooks.safeLicenseUrl;
-      this.sourceLicenseLinkEl.textContent = copy.wikibooks.license;
-    } else {
-      this.sourceEl.hidden = true;
-      this.sourcePageLinkEl.removeAttribute('href');
-      this.sourceLicenseLinkEl.removeAttribute('href');
-    }
-
-    this.metaTextEl.textContent = copy.meta;
-    if (copy.opening) {
-      this.linkEl.hidden = false;
-      this.linkEl.href = formatRoute({ name: 'opening', opening: copy.opening.name });
-      this.linkEl.title = tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn');
-      this.linkEl.textContent = tr('boardView.analysis.yourGamesInThisOpening');
-    } else {
-      this.linkEl.hidden = true;
-      this.linkEl.removeAttribute('href');
-    }
-    this.metaEl.hidden = !copy.meta && !copy.opening;
+  update({ snapshot, collapsed, online }: AnalysisOpeningPanelState): void {
+    const title = analysisOpeningTitle(snapshot);
+    this.el('.an-opening').setAttribute('aria-label', tr('boardView.analysis.openingPanel'));
+    this.el('.an-opening').dataset['named'] = String(title.eco !== null);
+    this.el('.an-opening').dataset['online'] = String(online);
+    this.el('.an-opening-toggle').setAttribute('aria-expanded', String(!collapsed));
+    this.el('.opening-eco').hidden = title.eco === null;
+    this.el('.opening-eco').textContent = title.eco;
+    this.el('.an-opening-name').textContent = title.name;
+    const body = this.el('.an-opening-body');
+    body.hidden = collapsed;
+    const html = analysisOpeningBody(snapshot);
+    if (html === this.lastBody) return;
+    this.lastBody = html;
+    body.innerHTML = html;
   }
 }

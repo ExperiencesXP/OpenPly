@@ -169,8 +169,10 @@ export class AnalysisOpeningTracker {
     const seq = ++this.lookupSeq;
     const epoch = this.boardEpoch;
     this.inFlightKey = pathKey;
-    const interim = this.compute(path, standardStart, currentPly, true, options);
-    this.emit(interim);
+    // Whether this position is in the book is not known yet: keep what was shown, so that a step
+    // inside the opening does not flash "left the book".
+    const { exact } = this.current;
+    this.emit({ ...this.compute(path, standardStart, currentPly, true, options), exact });
 
     void this.lookup(missing)
       .then((results) => {
@@ -243,21 +245,16 @@ export class AnalysisOpeningTracker {
       return;
     }
     const moves = this.matchedMoves(path, snapshot.ply);
-    const matchedNode = snapshot.ply != null ? path[snapshot.ply] : null;
-    if (!moves || !matchedNode) {
+    if (!moves) {
       this.cancelPending();
       return;
     }
     const key = moves.join(' ');
-    // Already cached (hit or known miss): no outbound request needed, including when leaving book.
+    // Asked already, with or without an answer. Moves past the opening share its key and end here.
     if (this.wikibooksCache.has(key)) {
       this.cancelPending();
       return;
     }
-    // Never request for off-book moves when stepping past an opening whose own position wasn't fetched
-    // — EXCEPT when the matched opening itself (ply <= currentPly) is in the known opening and hasn't
-    // been queried yet (e.g. jumping into a PGN). Even then, only the matched opening's moves are sent,
-    // and never any later move, and subsequent off-book moves hit the cache and send zero requests.
     if (this.wikibooksActiveKey === key) {
       return;
     }
@@ -266,12 +263,13 @@ export class AnalysisOpeningTracker {
     const wbSeq = ++this.wikibooksSeq;
     const epoch = this.boardEpoch;
     const gameId = options.gameId ?? null;
+    const boardFen = path[path.length - 1]!.fen;
     const fetcher = this.fetchWikibooks!;
 
     const run = (): void => {
       this.wikibooksTimer = null;
       if (epoch !== this.boardEpoch || wbSeq !== this.wikibooksSeq) return;
-      void fetcher(moves, matchedNode.fen, gameId)
+      void fetcher(moves, boardFen, gameId)
         .then((excerpt) => {
           if (epoch !== this.boardEpoch) return;
           this.wikibooksCache.set(key, excerpt ?? null);
@@ -283,8 +281,10 @@ export class AnalysisOpeningTracker {
         })
         .catch(() => {
           // Silent fallback to OpenPly's own description without error noise.
-          if (epoch !== this.boardEpoch || wbSeq !== this.wikibooksSeq) return;
-          this.wikibooksActiveKey = '';
+          // Not asked again on this board, or every repaint would repeat a refused request.
+          if (epoch !== this.boardEpoch) return;
+          this.wikibooksCache.set(key, null);
+          if (wbSeq === this.wikibooksSeq) this.wikibooksActiveKey = '';
         });
     };
 

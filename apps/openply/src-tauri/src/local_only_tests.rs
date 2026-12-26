@@ -336,8 +336,9 @@ async fn wikibooks_honors_opt_in_local_only_book_bounds_and_settings_migration()
     });
 
     let dir = tempfile::tempdir().unwrap();
-    let backend = test_backend(dir.path())
-        .with_wikibooks(crate::wikibooks::WikibooksClient::with_base_url(&format!("http://{addr}")));
+    let backend = test_backend(dir.path()).with_wikibooks(
+        crate::wikibooks::WikibooksClient::with_base_url(&format!("http://{addr}")),
+    );
     let sicilian_fen = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
     let sicilian_moves = vec!["e4".to_string(), "c5".to_string()];
 
@@ -434,7 +435,11 @@ async fn wikibooks_honors_opt_in_local_only_book_bounds_and_settings_migration()
     backend.set_settings(off_again, None).unwrap();
     assert!(
         backend
-            .wikibooks_opening_description(&["d4".into()], "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1", None)
+            .wikibooks_opening_description(
+                &["d4".into()],
+                "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+                None
+            )
             .await
             .unwrap()
             .is_none()

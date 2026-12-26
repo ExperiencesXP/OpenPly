@@ -297,7 +297,13 @@ export class AnalysisView {
       if (this.active) this.render(false);
     });
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
-    this.openingPanel = new AnalysisOpeningPanel(this.$('anOpening'), () => this.toggleOpeningPanel());
+    this.openingPanel = new AnalysisOpeningPanel(
+      this.$('anOpening'),
+      () => this.toggleOpeningPanel(),
+      this.deps.source.openWikibooksLink
+        ? (url) => void this.deps.source.openWikibooksLink!(url).catch(() => this.deps.toast(tr('boardView.analysis.couldNotOpenTheBrowser')))
+        : undefined,
+    );
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
     this.stabilityPanel = new DepthStabilityPanel(this.$('anStability'), {
       source: this.deps.source,
@@ -1319,9 +1325,11 @@ export class AnalysisView {
 
   private renderOpening(): void {
     if (!this.active || !this.built || !this.openingPanel) return;
+    const { snapshot } = this.openingTracker;
     this.openingPanel.update({
-      snapshot: this.openingTracker.snapshot,
+      snapshot,
       collapsed: this.openingCollapsed,
+      online: this.settings().opening_wikibooks === true && !this.localOnly && snapshot.standardStart,
     });
   }
 

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Opening } from '../data/types';
+import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
 import { setLanguage } from '../i18n';
 import { openingAtPly, openingDescription } from '../logic/opening';
-import { renderAnalysisOpeningPanel, renderOpeningHeader } from './openingHeader';
+import { analysisOpeningBody, analysisOpeningFrame, renderOpeningHeader } from './openingHeader';
 
 afterEach(() => setLanguage('auto'));
 
@@ -108,99 +109,54 @@ describe('the opening review header', () => {
   });
 });
 
-describe('the collapsible analysis opening panel', () => {
-  it('renders ECO, name, description, aria-expanded and keeps the name visible when collapsed without aria-live', () => {
-    const snapshot = {
-      opening: NAJDORF,
-      ply: 10,
-      exact: true,
-      standardStart: true,
-      currentPly: 10,
-      pending: false,
-      wikibooks: null,
-    };
-    const expanded = renderAnalysisOpeningPanel({ snapshot, collapsed: false });
-    expect(expanded).toContain('B90');
-    expect(expanded).toContain('Sicilian Defense: Najdorf Variation');
-    expect(expanded).toContain('aria-expanded="true"');
-    expect(expanded).toContain('aria-controls="anOpeningBody"');
-    expect(expanded).not.toContain('aria-live');
-    expect(expanded).toContain('In opening book');
-    expect(expanded).not.toContain('id="anOpeningBody" hidden');
+describe('the analysis opening panel', () => {
+  const NAMED: AnalysisOpeningSnapshot = {
+    opening: NAJDORF, ply: 10, exact: true, standardStart: true, currentPly: 10, pending: false, wikibooks: null,
+  };
+  const UNNAMED: AnalysisOpeningSnapshot = { ...NAMED, opening: null, ply: null, exact: false };
 
-    const collapsed = renderAnalysisOpeningPanel({ snapshot, collapsed: true });
-    expect(collapsed).toContain('B90');
-    expect(collapsed).toContain('Sicilian Defense: Najdorf Variation');
-    expect(collapsed).toContain('aria-expanded="false"');
-    expect(collapsed).toContain('id="anOpeningBody" hidden');
+  it('keeps the name in the disclosure button, outside the part that collapses', () => {
+    const frame = analysisOpeningFrame();
+    const button = /<button.*?<\/button>/s.exec(frame)![0];
+    expect(button).toContain('an-opening-name');
+    expect(button).toContain('aria-controls="anOpeningBody"');
+    expect(frame).not.toContain('aria-live');
   });
 
-  it('renders clean neutral copy for starting position, custom FEN miss, and left book from FEN', () => {
-    const start = renderAnalysisOpeningPanel({
-      snapshot: { opening: null, ply: null, exact: false, standardStart: true, currentPly: 0, pending: false, wikibooks: null },
-      collapsed: false,
-    });
-    expect(start).toContain('Starting position');
-    expect(start).toContain('Play a move or load a line to identify the opening.');
-
-    const fenMiss = renderAnalysisOpeningPanel({
-      snapshot: { opening: null, ply: null, exact: false, standardStart: false, currentPly: 0, pending: false, wikibooks: null },
-      collapsed: false,
-    });
-    expect(fenMiss).toContain('No named opening');
-    expect(fenMiss).toContain('does not match a named opening');
-
-    const fenLeft = renderAnalysisOpeningPanel({
-      snapshot: { opening: BARNES, ply: 0, exact: false, standardStart: false, currentPly: 2, pending: false, wikibooks: null },
-      collapsed: false,
-    });
-    expect(fenLeft).toContain('Left the opening book');
-    expect(fenLeft).not.toContain('ply 0');
+  it('describes the opening and says when the line has left the book', () => {
+    expect(analysisOpeningBody(NAMED)).toContain('Najdorf');
+    expect(analysisOpeningBody(NAMED)).toContain('In opening book');
+    expect(analysisOpeningBody({ ...NAMED, exact: false, currentPly: 14 })).toContain('Book ended after ply 10');
+    const fromFen = analysisOpeningBody({ ...NAMED, ply: 0, exact: false, standardStart: false });
+    expect(fromFen).toContain('Left the opening book');
+    expect(fromFen).not.toContain('ply 0');
   });
 
-  it('marks Wikibooks excerpts as English with attribution, translates surrounding labels, and rejects unsafe URLs', () => {
-    const baseSnapshot = {
-      opening: NAJDORF,
-      ply: 10,
-      exact: true,
-      standardStart: true,
-      currentPly: 10,
-      pending: false,
-      wikibooks: {
-        text: 'Invented English fixture excerpt about 5...a6.',
-        page_url: 'https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5',
-        license: 'CC BY-SA 4.0',
-        license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
-      },
+  it('has a neutral text for the start, a FEN without an opening and an unknown line', () => {
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 0 })).toContain('Play a move or load a line');
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 0, standardStart: false })).toContain('This position does not match');
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 2 })).toContain('No named opening matches this line');
+  });
+
+  it('credits a Wikibooks excerpt, marks it as English and escapes it', () => {
+    const wikibooks = {
+      text: 'Invented <b>fixture</b> excerpt.',
+      page_url: 'https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5',
+      license: 'CC BY-SA 4.0',
+      license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
     };
-
-    setLanguage('de');
-    const deHtml = renderAnalysisOpeningPanel({ snapshot: baseSnapshot, collapsed: false });
-    expect(deHtml).toContain('lang="en"');
-    expect(deHtml).toContain('Invented English fixture excerpt about 5...a6.');
-    expect(deHtml).toContain('Quelle (Englisch):');
-    expect(deHtml).toContain('CC BY-SA 4.0');
-    expect(deHtml).toContain('target="_blank" rel="noopener noreferrer"');
-
-    setLanguage('es');
-    const esHtml = renderAnalysisOpeningPanel({ snapshot: baseSnapshot, collapsed: false });
-    expect(esHtml).toContain('lang="en"');
-    expect(esHtml).toContain('Fuente (inglés):');
-
-    // Hostile URL is rejected and falls back cleanly to OpenPly's own description
+    for (const [language, label] of [['en', 'Excerpt from'], ['es', 'Extracto en inglés de'], ['de', 'Englischer Auszug aus']] as const) {
+      setLanguage(language);
+      const html = analysisOpeningBody({ ...NAMED, wikibooks });
+      expect(html).toContain('<p class="opening-description" lang="en">Invented &lt;b&gt;fixture&lt;/b&gt; excerpt.</p>');
+      expect(html).toContain(label);
+      expect(html).toContain(`href="${wikibooks.page_url}"`);
+      expect(html).toContain(`href="${wikibooks.license_url}"`);
+    }
     setLanguage('en');
-    const unsafeHtml = renderAnalysisOpeningPanel({
-      snapshot: {
-        ...baseSnapshot,
-        wikibooks: {
-          ...baseSnapshot.wikibooks,
-          page_url: 'javascript:alert(1)',
-        },
-      },
-      collapsed: false,
-    });
-    expect(unsafeHtml).not.toContain('javascript:');
-    expect(unsafeHtml).not.toContain('an-opening-source');
-    expect(unsafeHtml).toContain('Najdorf');
+    const hostile = analysisOpeningBody({ ...NAMED, wikibooks: { ...wikibooks, page_url: 'javascript:alert(1)' } });
+    expect(hostile).not.toContain('javascript:');
+    expect(hostile).not.toContain('Invented');
+    expect(hostile).toContain('Najdorf');
   });
 });

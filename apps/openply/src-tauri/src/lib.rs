@@ -446,6 +446,7 @@ pub fn run() {
             ipc::get_insights,
             ipc::lookup_openings,
             ipc::wikibooks_opening_description,
+            wikibooks::open_wikibooks_link,
             ipc::archive_opening_explorer,
             ipc::opening_explorer,
             ipc::practice_lessons,

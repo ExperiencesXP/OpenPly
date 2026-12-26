@@ -463,6 +463,10 @@ export class TauriSource implements AppSource {
     });
   }
 
+  openWikibooksLink(url: string): Promise<void> {
+    return call<void>('open_wikibooks_link', { url });
+  }
+
   archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
     return call<ArchiveExplorer>('archive_opening_explorer', { fen });
   }

@@ -360,6 +360,22 @@ describe('AnalysisOpeningTracker', () => {
       await flush();
       expect(tracker.snapshot.opening?.name).toBe('Sicilian Defense');
       expect(tracker.snapshot.wikibooks).toBeNull();
+      // A repaint of the same position does not repeat the failed request.
+      tracker.sync(tree, { wikibooksEnabled: true, localOnly: false, gameId: null });
+      await flush();
+      expect(fetchWikibooks).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('does not claim the book was left while a step inside it is still being looked up', async () => {
+    const seen: AnalysisOpeningSnapshot[] = [];
+    const tracker = new AnalysisOpeningTracker(previewLookup, (s) => seen.push(s));
+    const tree = new AnalysisTree();
+    for (const san of ['e4', 'c5']) {
+      tree.playSan(san);
+      tracker.sync(tree);
+      await flush();
+    }
+    expect(seen.filter((s) => s.opening && !s.exact)).toEqual([]);
   });
 });

@@ -549,11 +549,14 @@ export interface AppSource extends ReviewSource {
   /** Offline bundled-book opening lookup for one or more positions (same order as `fens`). */
   lookupOpenings?(fens: readonly string[]): Promise<(Opening | null)[]>;
   /** Opt-in English opening description from Wikibooks ("Chess Opening Theory"). */
+  /** `moves` lead to the opening; `fen` is the board itself, only used to refuse screenshot positions. */
   wikibooksOpeningDescription?(
     moves: readonly string[],
     fen: string,
     gameId?: string | null,
   ): Promise<WikibooksExcerpt | null>;
+  /** Open an excerpt's source or licence page in the browser: the desktop webview blocks new windows. */
+  openWikibooksLink?(url: string): Promise<void>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
   /** `gameId` names the archived game on screen: it decides whether `fen` may be sent. */

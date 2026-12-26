@@ -513,7 +513,9 @@ mod tests {
             Some("King's Pawn Game")
         );
         assert_eq!(
-            results[2].as_ref().map(|o| (o.eco.as_deref(), o.name.as_str())),
+            results[2]
+                .as_ref()
+                .map(|o| (o.eco.as_deref(), o.name.as_str())),
             Some((Some("B20"), "Sicilian Defense"))
         );
         assert!(
@@ -524,7 +526,9 @@ mod tests {
             results[3]
         );
         assert_eq!(
-            results[4].as_ref().map(|o| (o.eco.as_deref(), o.name.as_str())),
+            results[4]
+                .as_ref()
+                .map(|o| (o.eco.as_deref(), o.name.as_str())),
             Some((Some("C70"), "Ruy Lopez: Morphy Defense"))
         );
         assert!(results[5].is_none());

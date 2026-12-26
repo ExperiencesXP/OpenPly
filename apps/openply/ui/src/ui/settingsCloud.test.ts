@@ -21,7 +21,7 @@ describe('cloud evaluations settings', () => {
     expect(html).toContain('Use chessdb.cn evaluations');
     expect(html).toContain('when importing Lichess games');
     expect(html).toContain('Fetch opening descriptions from Wikibooks');
-    expect(html).toContain('Only the opening moves on the board are sent to Wikibooks');
+    expect(html).toContain('The opening moves on the board are sent to Wikibooks');
   });
 
   it('says what the lookup is and that it mainly helps openings', () => {
@@ -44,6 +44,10 @@ describe('cloud evaluations settings', () => {
     expect(switchState(wikiOnly, 'opening_wikibooks')).toBe('true');
     expect(wikiOnly).toContain('en.wikibooks.org');
     expect(wikiOnly).not.toContain('Nothing about your games leaves this computer');
+    // With both on, each says what it sends.
+    const both = cloudSection({ ...DEFAULT_SETTINGS, cloud_evals: true, opening_wikibooks: true });
+    expect(both).toContain('the FEN of each position');
+    expect(both).toContain('en.wikibooks.org');
   });
 
   it('keeps the import switch independent of the lookup switch', () => {

@@ -54,13 +54,18 @@ const DEFAULT_MIN_INTERVAL_MS: i64 = 500;
 /// Base and maximum pause after HTTP 429 / 503 rate limiting.
 const DEFAULT_BACKOFF_MS: i64 = 60_000;
 const MAX_BACKOFF_MS: i64 = 600_000;
+/// Longest `Retry-After` that is honoured, so a broken header cannot switch the feature off for good.
+const MAX_RETRY_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Cached hits refresh after 14 days; cached misses ("no page") expire after 7 days.
 pub const HIT_TTL_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 pub const MISS_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
+/// Shortest line taken for prose rather than an epigraph or a caption.
+const MIN_PROSE_CHARS: usize = 40;
+
 /// Maximum displayed excerpt length in Unicode scalar values.
-const MAX_EXCERPT_CHARS: usize = 420;
+const MAX_EXCERPT_CHARS: usize = 320;
 
 /// Sanitized Wikibooks opening excerpt returned to the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +144,8 @@ impl WikibooksClient {
     ) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            // The API answers directly. A redirect would send the moves somewhere else.
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT.min(timeout))
             .timeout(timeout)
             .build()
@@ -254,8 +261,8 @@ impl WikibooksClient {
             .saturating_mul(1i64 << exp)
             .min(MAX_BACKOFF_MS);
         let pause = retry_after_ms
-            .map(|ra| ra.clamp(self.base_backoff_ms, MAX_BACKOFF_MS))
-            .unwrap_or(backoff)
+            .unwrap_or(0)
+            .min(MAX_RETRY_AFTER_MS)
             .max(backoff);
         rate.paused_until_ms = now_ms.saturating_add(pause);
     }
@@ -315,14 +322,22 @@ impl WikibooksClient {
             tracing::debug!("wikibooks response exceeded size limit or failed to read");
             return FetchOutcome::Transient;
         };
-        self.record_success();
-
         let Ok(payload) = serde_json::from_str::<WikiApiResponse>(&body) else {
             tracing::debug!("wikibooks response was not valid JSON");
             return FetchOutcome::Transient;
         };
+        // The API reports its own errors, rate limiting included, with status 200.
+        if let Some(error) = payload.error {
+            tracing::debug!(code = %error.code, "wikibooks returned an API error");
+            if error.code == "ratelimited" {
+                self.record_rate_limit(self.clock.now_ms(), None);
+            }
+            return FetchOutcome::Transient;
+        }
+        self.record_success();
+        // Only a page marked missing is "no page"; any other shape is not worth remembering.
         let Some(page) = payload.query.and_then(|q| q.pages.into_iter().next()) else {
-            return FetchOutcome::Miss;
+            return FetchOutcome::Transient;
         };
         if page.missing {
             return FetchOutcome::Miss;
@@ -352,6 +367,13 @@ enum FetchOutcome {
 #[derive(Deserialize)]
 struct WikiApiResponse {
     query: Option<WikiQuery>,
+    error: Option<WikiError>,
+}
+
+#[derive(Deserialize)]
+struct WikiError {
+    #[serde(default)]
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -461,158 +483,138 @@ pub fn moves_to_title(moves: &[String]) -> Option<String> {
 /// Validate that a URL returned by the API is an `https://en.wikibooks.org/wiki/...` URL.
 /// Falls back to a safely built URL for `fallback_title` if the response URL is missing or untrusted.
 pub fn verified_page_url(candidate: Option<&str>, fallback_title: &str) -> String {
-    if let Some(raw) = candidate
-        && !raw.chars().any(char::is_control)
-        && let Ok(url) = reqwest::Url::parse(raw)
-        && url.scheme() == "https"
+    if let Some(url) = candidate.and_then(external_page)
         && url.host_str() == Some("en.wikibooks.org")
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.path().starts_with("/wiki/")
     {
         return url.to_string();
     }
     format!("https://en.wikibooks.org/wiki/{fallback_title}")
 }
 
-/// Strip untrusted HTML, scripts, styles, comments, and MediaWiki section/table noise from an
-/// extract, returning a clean plain-text lead excerpt bounded to [`MAX_EXCERPT_CHARS`].
+/// Whether `raw` is a page this module links to: an English Wikibooks page or a Creative Commons
+/// licence. Returns the parsed form, which holds no quotes, spaces or control characters.
+fn external_page(raw: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let page = matches!(
+        (url.host_str(), url.path()),
+        (Some("en.wikibooks.org"), path) if path.starts_with("/wiki/")
+    ) || matches!(
+        (url.host_str(), url.path()),
+        (Some("creativecommons.org"), path) if path.starts_with("/licenses/")
+    );
+    (page
+        && url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && !url.as_str().contains(['"', '\'']))
+    .then_some(url)
+}
+
+/// Open the source or licence page of an excerpt in the user's browser. The webview blocks new
+/// windows, so a plain link would do nothing there.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn open_wikibooks_link(url: String) -> Result<(), crate::commands::AppError> {
+    let page = external_page(&url)
+        .ok_or_else(|| crate::commands::AppError::Invalid("not a Wikibooks link".into()))?;
+    crate::diagnostics::open_with_os(page.as_str()).map_err(|error| {
+        crate::commands::AppError::Invalid(format!("could not open the browser: {error}"))
+    })
+}
+
+/// First real paragraph of an untrusted extract as plain text of at most [`MAX_EXCERPT_CHARS`].
+///
+/// The API is asked for plain text, in which every line is a paragraph, but nothing relies on that:
+/// markup is dropped here, and the UI only ever inserts the result as text.
 pub fn sanitize_extract(raw: &str) -> Option<String> {
-    let without_blocks = strip_tag_block(raw, "script");
-    let without_blocks = strip_tag_block(&without_blocks, "style");
-    let without_comments = strip_delimited(&without_blocks, "<!--", "-->");
-    let plain = strip_html_tags(&without_comments);
-
-    let mut paragraphs = Vec::new();
-    let mut current = String::new();
-    for line in plain.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            if !current.is_empty() {
-                paragraphs.push(std::mem::take(&mut current));
-            }
-            continue;
-        }
-        // Skip MediaWiki headings (`== ... ==`), table/template syntax, and boilerplate notices.
-        if (trimmed.starts_with("==") && trimmed.ends_with("=="))
-            || trimmed.starts_with("{|")
-            || trimmed.starts_with("|}")
-            || trimmed.starts_with("|-")
-            || trimmed.starts_with('|')
-            || trimmed.starts_with('!')
-            || trimmed.starts_with("[[Category:")
-            || trimmed
-                .to_ascii_lowercase()
-                .starts_with("for explanation of theory tables")
-            || trimmed
-                .to_ascii_lowercase()
-                .starts_with("when contributing to this wikibook")
-        {
-            if !current.is_empty() {
-                paragraphs.push(std::mem::take(&mut current));
-            }
-            continue;
-        }
-        let cleaned = clean_inline_whitespace(trimmed);
-        if cleaned.is_empty() {
-            continue;
-        }
-        if !current.is_empty() {
-            current.push(' ');
-        }
-        current.push_str(&cleaned);
+    let mut text = raw.to_string();
+    for (open, close) in [
+        ("<script", "</script>"),
+        ("<style", "</style>"),
+        ("<!--", "-->"),
+    ] {
+        text = strip_blocks(&text, open, close);
     }
-    if !current.is_empty() {
-        paragraphs.push(current);
-    }
-
-    let first = paragraphs.into_iter().find(|p| p.chars().count() >= 20)?;
-    let trimmed = truncate_excerpt(&first, MAX_EXCERPT_CHARS);
-    (!trimmed.is_empty()).then_some(trimmed)
+    strip_tags(&text)
+        .lines()
+        .map(clean_line)
+        .find(|line| is_prose(line))
+        .map(|line| truncate_excerpt(&line, MAX_EXCERPT_CHARS))
 }
 
-fn strip_tag_block(input: &str, tag: &str) -> String {
+/// Headings, table rows, epigraphs and other short lines are not an opening description.
+fn is_prose(line: &str) -> bool {
+    line.chars().count() >= MIN_PROSE_CHARS && !line.starts_with(['=', '|', '!', '{', '['])
+}
+
+/// Drop everything from `open` to `close`, or to the end when it is never closed.
+fn strip_blocks(input: &str, open: &str, close: &str) -> String {
+    // ASCII lowercasing keeps byte offsets valid for `input`.
     let lower = input.to_ascii_lowercase();
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0;
-    while let Some(rel_start) = lower[cursor..].find(&open) {
-        let start = cursor + rel_start;
+    while let Some(start) = lower[cursor..].find(open).map(|at| cursor + at) {
         out.push_str(&input[cursor..start]);
-        if let Some(rel_end) = lower[start..].find(&close) {
-            cursor = start + rel_end + close.len();
-        } else {
-            return out;
+        match lower[start..].find(close) {
+            Some(end) => cursor = start + end + close.len(),
+            None => return out,
         }
     }
     out.push_str(&input[cursor..]);
     out
 }
 
-fn strip_delimited(input: &str, open: &str, close: &str) -> String {
+/// Remove tags. A `<` that does not begin one, as in "a < b", is kept.
+fn strip_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    let mut cursor = 0;
-    while let Some(rel_start) = input[cursor..].find(open) {
-        let start = cursor + rel_start;
-        out.push_str(&input[cursor..start]);
-        if let Some(rel_end) = input[start + open.len()..].find(close) {
-            cursor = start + open.len() + rel_end + close.len();
+    let mut rest = input;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let is_tag = rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/');
+        if !is_tag {
+            out.push('<');
+            rest = &rest[1..];
+        } else if let Some(end) = rest.find('>') {
+            rest = &rest[end + 1..];
         } else {
             return out;
         }
     }
-    out.push_str(&input[cursor..]);
+    out.push_str(rest);
     out
 }
 
-fn strip_html_tags(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut in_tag = false;
-    for ch in input.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn clean_inline_whitespace(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut prev_space = true;
-    for ch in input.chars() {
-        if ch.is_control() || ch.is_whitespace() {
-            if !prev_space {
-                out.push(' ');
-                prev_space = true;
-            }
-        } else {
-            out.push(ch);
-            prev_space = false;
-        }
-    }
-    out.trim().to_string()
+/// Collapse whitespace and drop control characters and invisible ones that can reorder text.
+fn clean_line(line: &str) -> String {
+    let visible: String = line
+        .chars()
+        .filter(|c| {
+            c.is_whitespace()
+                || !(c.is_control()
+                    || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'))
+        })
+        .collect();
+    visible.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn truncate_excerpt(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
+    let Some((cut, _)) = text.char_indices().nth(max_chars) else {
         return text.to_string();
-    }
-    let slice: String = text.chars().take(max_chars).collect();
-    // Prefer ending cleanly on a sentence boundary when past half the budget.
-    if let Some(end) = slice.rfind(['.', '!', '?'])
+    };
+    let slice = &text[..cut];
+    // Prefer a sentence end past half the budget. The dot of a move number ("3. d4") is not one.
+    let sentence_end = slice.rmatch_indices(['.', '!', '?']).find(|(at, _)| {
+        let word = slice[..*at].rsplit(' ').next().unwrap_or_default();
+        text[at + 1..].starts_with(' ') && !word.bytes().all(|b| b.is_ascii_digit())
+    });
+    if let Some((end, _)) = sentence_end
         && end >= slice.len() / 2
     {
-        return slice[..=end].trim().to_string();
+        return slice[..=end].to_string();
     }
-    let word_cut = slice
-        .rfind(' ')
-        .map(|idx| slice[..idx].trim_end_matches([',', ';', ':']))
-        .unwrap_or(slice.as_str());
-    format!("{word_cut}…")
+    let words = slice.rfind(' ').map_or(slice, |at| &slice[..at]);
+    format!("{}…", words.trim_end_matches([',', ';', ':']))
 }
 
 #[cfg(test)]
@@ -740,6 +742,43 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_extract_takes_the_first_paragraph_after_an_epigraph() {
+        let raw = "\n== 1. e4 · Test ==\nInvented motto.\nNobody Inparticular\nAn invented first paragraph about the king's pawn.\nA second invented paragraph that must not be joined on.";
+        assert_eq!(
+            sanitize_extract(raw).as_deref(),
+            Some("An invented first paragraph about the king's pawn.")
+        );
+        assert_eq!(sanitize_extract("== Only a heading ==\nToo short."), None);
+    }
+
+    #[test]
+    fn sanitize_extract_keeps_comparisons_and_drops_invisible_and_unclosed_markup() {
+        assert_eq!(
+            sanitize_extract("Invented note:\u{202E} material 3 < 5 favours the\u{7} side with\tmore pawns.<img src=x")
+                .as_deref(),
+            Some("Invented note: material 3 < 5 favours the side with more pawns.")
+        );
+        assert_eq!(
+            sanitize_extract("<SCRIPT>never closed, long enough to look like real prose"),
+            None
+        );
+    }
+
+    #[test]
+    fn long_excerpts_never_end_at_a_move_number() {
+        let sentence = "Invented filler words about the centre and quick development. ";
+        let raw = format!(
+            "{}White then continues with 3. d4 cxd4 4. Nxd4 and more invented words follow here, on and on",
+            sentence.repeat(4)
+        );
+        let short = sanitize_extract(&raw).unwrap();
+        assert!(short.chars().count() <= MAX_EXCERPT_CHARS);
+        assert!(short.ends_with("development."), "{short}");
+        let unbroken = sanitize_extract(&"word ".repeat(200)).unwrap();
+        assert!(unbroken.ends_with("word…"), "{unbroken}");
+    }
+
+    #[test]
     fn verified_page_url_rejects_javascript_and_foreign_hosts() {
         let fallback = "Chess_Opening_Theory/1._e4/1...c5";
         assert_eq!(
@@ -761,6 +800,28 @@ mod tests {
             ),
             "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5"
         );
+    }
+
+    #[test]
+    fn only_wikibooks_and_licence_pages_open_in_the_browser() {
+        for good in [
+            "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5",
+            LICENSE_URL,
+        ] {
+            assert_eq!(external_page(good).unwrap().as_str(), good);
+        }
+        for bad in [
+            "http://en.wikibooks.org/wiki/X",
+            "https://en.wikibooks.org/w/api.php",
+            "https://en.wikibooks.org.evil.example/wiki/X",
+            "https://user@en.wikibooks.org/wiki/X",
+            "https://en.wikibooks.org:8443/wiki/X",
+            "https://en.wikibooks.org/wiki/X' & calc",
+            "file:///C:/Windows/System32/calc.exe",
+            "calc.exe",
+        ] {
+            assert!(external_page(bad).is_none(), "{bad}");
+        }
     }
 
     #[tokio::test]
@@ -862,13 +923,8 @@ mod tests {
         assert!(offline.lookup(&archive, &sample_moves()).await.is_none());
 
         // 2. Timeout -> None.
-        let (slow_base, _, slow_handle) = serve_responses(vec![(
-            200,
-            vec![],
-            "{}".into(),
-            Duration::from_millis(600),
-        )])
-        .await;
+        let (slow_base, _, slow_handle) =
+            serve_responses(vec![(200, vec![], "{}".into(), Duration::from_millis(600))]).await;
         let timeout_client = WikibooksClient::build(
             &slow_base,
             Duration::from_millis(120),
@@ -980,5 +1036,65 @@ mod tests {
             "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._c4"
         );
         evil_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn api_errors_and_redirects_are_not_remembered_as_missing_pages() {
+        let (_dir, archive) = temp_archive();
+        let clock = Arc::new(ManualClock::new(100_000));
+        let limited = r#"{"error":{"code":"ratelimited","info":"invented"}}"#.to_string();
+        let (base, hits, handle) = serve_responses(vec![
+            (
+                302,
+                vec![("Location".into(), "/elsewhere".into())],
+                String::new(),
+                Duration::ZERO,
+            ),
+            (200, vec![], limited, Duration::ZERO),
+            (
+                200,
+                vec![],
+                r#"{"query":{"pages":[{"missing":true}]}}"#.into(),
+                Duration::ZERO,
+            ),
+        ])
+        .await;
+        let client = WikibooksClient::build(
+            &base,
+            Duration::from_secs(2),
+            MAX_BODY_BYTES,
+            0,
+            1_000,
+            clock.clone(),
+        );
+        // The redirect is not followed and not cached.
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        // Rate limited inside a 200 response: not cached, and the client pauses.
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        clock.advance(1_001);
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        handle.abort();
+    }
+
+    /// `cargo test -p openply live_wikibooks -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "contacts the live Wikibooks service"]
+    async fn live_wikibooks_lookup() {
+        let (_dir, archive) = temp_archive();
+        let client = WikibooksClient::default();
+        for line in [
+            "e4",
+            "e4 c5",
+            "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+            "h4 a5 h5",
+        ] {
+            let moves: Vec<String> = line.split(' ').map(String::from).collect();
+            println!("{line}: {:#?}", client.lookup(&archive, &moves).await);
+        }
     }
 }
