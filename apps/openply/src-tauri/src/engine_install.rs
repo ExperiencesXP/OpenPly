@@ -313,14 +313,16 @@ fn discovered(listing: &[GithubRelease], ids: &[&str]) -> Vec<Release> {
 
 static DISCOVERED: Mutex<Option<(Instant, Vec<Release>)>> = Mutex::new(None);
 
-fn cached_releases() -> Vec<Release> {
+// Hide stale discoveries on the next list, but keep the last explicit check's
+// digests available to install a build still displayed in an open Settings page.
+fn cached_releases(for_install: bool) -> Vec<Release> {
     DISCOVERED
         .lock()
         .ok()
         .and_then(|cache| {
             cache
                 .as_ref()
-                .filter(|(expires, _)| *expires > Instant::now())
+                .filter(|(expires, _)| for_install || *expires > Instant::now())
                 .map(|(_, releases)| releases.clone())
         })
         .unwrap_or_default()
@@ -455,7 +457,7 @@ pub async fn releases(data: &Path, check: bool) -> Result<Vec<Release>, AppError
         }
         found
     } else {
-        cached_releases()
+        cached_releases(false)
     };
     if let Some(managed) = &managed {
         for offline in receipt_releases(managed, &ids) {
@@ -590,7 +592,7 @@ fn find(data: &Path, version: &str, id: &str) -> Result<Build, AppError> {
             .canonicalize()
             .map(|data| receipt_releases(&data.join(DIRECTORY), &ids))
             .unwrap_or_default();
-        releases.extend(cached_releases());
+        releases.extend(cached_releases(true));
         releases
     };
     releases
@@ -889,6 +891,9 @@ mod tests {
         DISCOVERED.lock().unwrap().as_mut().unwrap().0 = Instant::now();
         assert_eq!(listed[0].version, "19.1");
         assert_eq!(found.unwrap().archive_sha256, digest);
+        assert!(cached_releases(false).is_empty());
+        assert_eq!(find(data, "19.1", id).unwrap().archive_sha256, digest);
+        *DISCOVERED.lock().unwrap() = None;
         assert!(find(data, "19.1", id).is_err());
     }
 
