@@ -3280,7 +3280,7 @@ export const es = {
   'settings.branches': "ramas",
   'settings.branchesEmpty': "El repositorio remoto no devolvió ramas.",
   'settings.buildFolderSaved': "Carpeta de compilación guardada: {dir}.",
-  'settings.builtOnExpectedPointsChess': "Basado en puntos esperados. Es una aproximación documentada porque chess.com no publica su fórmula.",
+  'settings.builtOnExpectedPointsChess': "Ajustado a las precisiones que chess.com muestra en partidas revisadas. Es una aproximación porque chess.com no publica su fórmula.",
   'settings.cdbHelp': "Desactivado por defecto. Segunda caché tras Lichess. Solo se inicia el análisis con resultados de querypv de profundidad conocida. No se asigna profundidad ficticia a queryall. Las consultas usan learn=0 y nunca ponen tus posiciones en la cola de análisis público.",
   'settings.classLayers': "Capas de clasificación",
   'settings.classNames': "Nombres de categorías",

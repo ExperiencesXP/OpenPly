@@ -5,7 +5,7 @@
  */
 import {
   aggregateAccuracy,
-  expectedPointsMoveAccuracy,
+  chesscomAccuracy,
   lichessMoveAccuracy,
   volatilityWeights,
   type MoveAcc,
@@ -214,10 +214,14 @@ export function accuracyReports(plies: PlyAnalysis[]): { lichess: AccuracyReport
       phase: p.phase,
     }));
   const lm = build((p) => p.move_accuracy);
-  const em = build((p) => (p.class === 'book' ? 100 : expectedPointsMoveAccuracy(p.ep_loss)));
+  const chesscom = (color: Color): SideAccuracy => {
+    const mine = plies.filter((p) => p.color === color);
+    const by = (ph: Phase) => chesscomAccuracy(mine.filter((p) => p.phase === ph));
+    return { overall: chesscomAccuracy(mine), opening: by('opening'), middlegame: by('middlegame'), endgame: by('endgame') };
+  };
   return {
     lichess: { method: 'lichess', white: sideAccuracy(lm, 'w'), black: sideAccuracy(lm, 'b') },
-    ep: { method: 'chess_com_style', white: sideAccuracy(em, 'w'), black: sideAccuracy(em, 'b') },
+    ep: { method: 'chess_com_style', white: chesscom('w'), black: chesscom('b') },
   };
 }
 

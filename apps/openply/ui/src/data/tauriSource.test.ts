@@ -305,7 +305,7 @@ describe('gradeBranchMove', () => {
       game,
       analysis: {
         game_id: game.id,
-        grading: { white_rating: 1800, black_rating: 1800, rules_version: 'openply-grading-18' },
+        grading: { white_rating: 1800, black_rating: 1800, rules_version: 'openply-grading-19' },
         status: 'complete',
         depth: 18,
         plies: [makePlyAnalysis(1, 'e4', 'e2e4', 'book'), makePlyAnalysis(2, 'd5', 'd7d5', 'book'), makePlyAnalysis(3, 'exd5', 'e4d5', 'book')],

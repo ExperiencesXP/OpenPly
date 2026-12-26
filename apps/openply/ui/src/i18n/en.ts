@@ -3280,7 +3280,7 @@ export const en = {
   'settings.branches': "branches",
   'settings.branchesEmpty': "No branches were returned from the remote repository.",
   'settings.buildFolderSaved': "Build folder saved: {dir}.",
-  'settings.builtOnExpectedPointsChess': "Built on expected points. chess.com does not publish its maths, so this is a documented approximation.",
+  'settings.builtOnExpectedPointsChess': "Fitted to the accuracies chess.com shows for reviewed games. chess.com does not publish its formula, so this is an approximation.",
   'settings.cdbHelp': "Off by default. A second cache after Lichess. Only querypv results with a real reported depth seed analysis; queryall is never given an invented depth. Lookups use learn=0 and never queue your positions for public analysis.",
   'settings.classLayers': "Class layers",
   'settings.classNames': "Class names",

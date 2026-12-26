@@ -103,7 +103,11 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-18`: moving a hanging piece to its only safe square is never Great, a critical king step out of
 /// check can be Great in a won position too, and a lone pawn that falls only after a quiet reply and
 /// a quiet answer no longer makes a large loss a Blunder (docs/grading-18.md).
-pub const RULES_VERSION: &str = "openply-grading-18";
+/// `-19`: no move class changes. Chess.com-style accuracy follows real Chess.com accuracies: a
+/// logistic win curve and a penalty per move instead of fixed scores per loss band
+/// (docs/accuracy-chesscom.md). The version is new because stored accuracies are only recomputed
+/// when it changes, and builds of `main` already stored games under `-18`.
+pub const RULES_VERSION: &str = "openply-grading-19";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -115,6 +119,15 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        19,
+        "openply-grading-19",
+        "Chess.com-style accuracy closer to Chess.com",
+        &[
+            "Chess.com-style accuracy now follows the accuracies Chess.com shows for reviewed games. It used to be far too generous, so most numbers drop, weaker games the most.",
+            "It is still an approximation, because Chess.com does not publish its formula. Move grades and Lichess accuracy stay the same.",
+        ],
+    ),
     (
         18,
         "openply-grading-18",
@@ -1696,6 +1709,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-19",
                 "openply-grading-18",
                 "openply-grading-17",
                 "openply-grading-16",

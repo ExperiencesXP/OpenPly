@@ -72,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-18` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-19` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -89,6 +89,12 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
   shows an Insights banner.
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
+
+### Chess.com-style accuracy in `openply-grading-19`
+
+No move class changes. Only the Chess.com-style accuracy is computed differently. The version is new
+because stored accuracies are recomputed only when it changes. See the
+[report](../../docs/accuracy-chesscom.md).
 
 ### Only safe escape, king steps and late pawns in `openply-grading-18`
 

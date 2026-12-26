@@ -10,19 +10,18 @@
 //! (`harmonicMean`, `weightedMean`, `standardDeviation` — population variance). The code these
 //! constants come from is quoted in R3 §3.3.
 //!
-//! **chess.com-style option.** chess.com does not publish CAPS2 (R3 §2). What it does publish:
-//! each move falls into one of five buckets that "has its own score", "book moves are always
-//! scored as 'best'", it then "mostly averages everything", it smooths by "reducing the penalty for
-//! multiple blunders", and "the majority of scores now fall mostly between 50 and 95". The
-//! approximation below implements exactly that shape — bucket scores, arithmetic mean, book as
-//! best, forced excluded, a harmonic-series discount for repeated blunders — and is labelled an
-//! approximation wherever it surfaces.
+//! **chess.com-style option.** chess.com does not publish CAPS2 (R3 §2), but its public game archive
+//! lists the accuracy of every reviewed game. Together with the evaluations its reviews show, those
+//! numbers follow a short formula closely (`docs/accuracy-chesscom.md`): a logistic win curve, a
+//! penalty per move that grows with the win chance lost, and a plain average. Book, Best, Great and
+//! Brilliant moves cost nothing and forced moves are left out. It stays an approximation and is
+//! labelled as one wherever it surfaces.
 
 use openply_core::{
-    AccuracyMethod, AccuracyReport, Color, MoveClass, Phase, PlyAnalysis, SideAccuracy,
+    AccuracyMethod, AccuracyReport, Color, MoveClass, Phase, PlyAnalysis, Score, SideAccuracy,
 };
 
-use crate::grade::loss_band;
+use crate::chesscom;
 
 /// `AccuracyPercent.fromWinPercents`: amplitude of the fitted exponential.
 pub const LICHESS_ACCURACY_A: f64 = 103.1668100711649;
@@ -42,14 +41,15 @@ const WINDOW_MAX: usize = 8;
 const VOLATILITY_MIN: f64 = 0.5;
 const VOLATILITY_MAX: f64 = 12.0;
 
-/// chess.com-style bucket scores (0..100 per move). Unpublished on chess.com; our stand-in, chosen
-/// so a typical game lands inside chess.com's published 50..95 band (R3 §2).
-pub const CHESSCOM_BEST_SCORE: f64 = 100.0;
-pub const CHESSCOM_EXCELLENT_SCORE: f64 = 95.0;
-pub const CHESSCOM_GOOD_SCORE: f64 = 88.0;
-pub const CHESSCOM_INACCURACY_SCORE: f64 = 75.0;
-pub const CHESSCOM_MISTAKE_SCORE: f64 = 55.0;
-pub const CHESSCOM_BLUNDER_SCORE: f64 = 25.0;
+/// Steepness of the win curve chess.com's accuracy follows, per centipawn as chess.com shows them.
+/// It is not the curve its move classes follow ([`chesscom::expected_points`]): that one saturates
+/// near +6, this one still tells +6 from +10.
+pub const CHESSCOM_WIN_K: f64 = 0.003;
+/// How fast a move's penalty grows with the win chance it loses (0..1).
+pub const CHESSCOM_PENALTY_DECAY: f64 = 5.0;
+/// The penalty a move approaches when it throws everything away. More than 100, so one collapse also
+/// costs what other moves earned, as it does on chess.com.
+pub const CHESSCOM_MAX_PENALTY: f64 = 200.0;
 
 /// Lichess per-move accuracy from the mover's win% before and after (0..100).
 pub fn lichess_move_accuracy(win_before: f64, win_after: f64) -> f64 {
@@ -61,19 +61,28 @@ pub fn lichess_move_accuracy(win_before: f64, win_after: f64) -> f64 {
     (raw + LICHESS_UNCERTAINTY_BONUS).clamp(0.0, 100.0)
 }
 
-/// chess.com-style score for one move, from its loss band. Book moves are scored as best, as
-/// chess.com states.
-pub fn chesscom_move_score(ep_loss: f64, is_engine_best: bool, is_book: bool) -> f64 {
-    if is_book {
-        return CHESSCOM_BEST_SCORE;
+/// chess.com-style accuracy points one move costs, 0 to [`CHESSCOM_MAX_PENALTY`], from the mover's
+/// scores before and after it. Book moves and the engine's choices are free: chess.com scores Book as
+/// best, and a later search that dislikes the engine's own move is not the player's error.
+pub fn chesscom_move_penalty(before: Score, after: Score, class: MoveClass) -> f64 {
+    if matches!(
+        class,
+        MoveClass::Book | MoveClass::Best | MoveClass::Great | MoveClass::Brilliant
+    ) {
+        return 0.0;
     }
-    match loss_band(ep_loss, is_engine_best) {
-        MoveClass::Best => CHESSCOM_BEST_SCORE,
-        MoveClass::Excellent => CHESSCOM_EXCELLENT_SCORE,
-        MoveClass::Good => CHESSCOM_GOOD_SCORE,
-        MoveClass::Inaccuracy => CHESSCOM_INACCURACY_SCORE,
-        MoveClass::Mistake => CHESSCOM_MISTAKE_SCORE,
-        _ => CHESSCOM_BLUNDER_SCORE,
+    let lost = (chesscom_win_chance(before) - chesscom_win_chance(after)).max(0.0);
+    CHESSCOM_MAX_PENALTY * (1.0 - (-CHESSCOM_PENALTY_DECAY * lost).exp())
+}
+
+/// Win chance (0..1) on the curve of chess.com's accuracy. A forced mate is won or lost.
+fn chesscom_win_chance(score: Score) -> f64 {
+    match score {
+        Score::Cp(cp) => {
+            1.0 / (1.0 + (-CHESSCOM_WIN_K * chesscom::centipawns(f64::from(cp))).exp())
+        }
+        // `Mate(0)` means the side to move is mated.
+        Score::Mate(mate) => f64::from(u8::from(mate > 0)),
     }
 }
 
@@ -150,10 +159,8 @@ struct Sample {
     color: Color,
     /// Lichess per-move accuracy.
     lichess: f64,
-    ep_loss: f64,
-    is_engine_best: bool,
-    is_book: bool,
-    class: MoveClass,
+    /// chess.com-style penalty.
+    penalty: f64,
     /// Lichess volatility weight for this move (0 when the window was unavailable).
     weight: f64,
 }
@@ -191,26 +198,11 @@ fn range_samples(
         samples.push(Sample {
             color: ply.color,
             lichess: lichess_move_accuracy(before, after),
-            // The stored classification loss (rules `openply-grading-8`), not the subtraction of
-            // the two Lichess display values: docs/review-spec.md section 3.3.
-            ep_loss: ply.ep_loss.max(0.0),
-            is_engine_best: scores_as_engine_move(ply.class),
-            is_book: ply.class == MoveClass::Book,
-            class: ply.class,
+            penalty: chesscom_move_penalty(ply.score_before, ply.score_after, ply.class),
             weight: weights.get(offset).copied().unwrap_or(0.0),
         });
     }
     samples
-}
-
-/// Classes that are the engine's move or better for the chess.com-style buckets: a Brilliant or
-/// Great move is at least as good as Best, so it scores as Best rather than falling through to the
-/// loss bands (where a non-engine move tops out at Excellent).
-fn scores_as_engine_move(class: MoveClass) -> bool {
-    matches!(
-        class,
-        MoveClass::Best | MoveClass::Brilliant | MoveClass::Great
-    )
 }
 
 /// Win percentages from the mover's point of view. `white_pov_win_percents` are White's, so Black's
@@ -304,28 +296,15 @@ fn lichess_side_accuracy(samples: &[Sample], color: Color) -> Option<f64> {
     Some((weighted_mean + harmonic) / 2.0)
 }
 
-/// chess.com-style: arithmetic ("mostly average everything") over the colour's non-forced moves,
-/// with the n-th blunder discounted to `100 - (100 - base) / n` so the total penalty grows like the
-/// harmonic series instead of linearly.
+/// chess.com-style: 100 minus the mean penalty over the colour's non-forced moves, never below 0.
 fn chesscom_side_accuracy(samples: &[Sample], color: Color) -> Option<f64> {
     let mut total = 0.0;
     let mut count = 0u32;
-    let mut blunders = 0u32;
     for sample in samples.iter().filter(|sample| sample.color == color) {
-        if sample.class == MoveClass::Forced {
-            continue;
-        }
-        let base = chesscom_move_score(sample.ep_loss, sample.is_engine_best, sample.is_book);
-        let score = if base == CHESSCOM_BLUNDER_SCORE {
-            blunders += 1;
-            CHESSCOM_BEST_SCORE - (CHESSCOM_BEST_SCORE - base) / f64::from(blunders)
-        } else {
-            base
-        };
-        total += score;
+        total += sample.penalty;
         count += 1;
     }
-    (count > 0).then(|| total / f64::from(count))
+    (count > 0).then(|| (100.0 - total / f64::from(count)).max(0.0))
 }
 
 /// Phase a ply belongs to, from the phase starts (1-based plies, `[middlegame, endgame]`).
@@ -563,110 +542,104 @@ mod tests {
         assert!(report.black.endgame.is_none());
     }
 
-    #[test]
-    fn chesscom_style_scores_buckets_with_book_as_best() {
-        approx(chesscom_move_score(0.5, false, true), CHESSCOM_BEST_SCORE);
-        approx(chesscom_move_score(0.0, true, false), CHESSCOM_BEST_SCORE);
-        // Not the engine's move: Excellent at best since grading-3, even at zero measured loss.
-        approx(
-            chesscom_move_score(0.0, false, false),
-            CHESSCOM_EXCELLENT_SCORE,
-        );
-        approx(
-            chesscom_move_score(0.01, false, false),
-            CHESSCOM_EXCELLENT_SCORE,
-        );
-        approx(chesscom_move_score(0.03, false, false), CHESSCOM_GOOD_SCORE);
-        approx(
-            chesscom_move_score(0.07, false, false),
-            CHESSCOM_INACCURACY_SCORE,
-        );
-        approx(
-            chesscom_move_score(0.15, false, false),
-            CHESSCOM_MISTAKE_SCORE,
-        );
-        approx(
-            chesscom_move_score(0.50, false, false),
-            CHESSCOM_BLUNDER_SCORE,
-        );
+    fn penalty(before: i32, after: i32) -> f64 {
+        chesscom_move_penalty(Score::Cp(before), Score::Cp(after), MoveClass::Good)
     }
 
     #[test]
-    fn chesscom_style_is_the_mean_of_the_bucket_scores() {
-        // White: Best (100) and Excellent (95).
-        let mut plies = four_plies([
-            MoveClass::Best,
-            MoveClass::Best,
-            MoveClass::Excellent,
-            MoveClass::Best,
-        ]);
-        plies[2].ep_loss = 0.01; // stored class loss -> Excellent bucket
-        let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
+    fn chesscom_style_penalties_match_a_separate_calculation() {
+        // Python, from the constants and the unit table: 100 cp is 104 on chess.com's scale.
+        let win = |cp: f64| 1.0 / (1.0 + (-0.003 * cp).exp());
         approx(
-            report.white.overall.unwrap(),
-            (CHESSCOM_BEST_SCORE + CHESSCOM_EXCELLENT_SCORE) / 2.0,
+            penalty(0, -100),
+            200.0 * (1.0 - (-5.0 * (0.5 - win(-104.0))).exp()),
         );
+        assert!((penalty(0, -100) - 64.1637).abs() < 0.001);
+        assert!((penalty(0, -25) - 13.7506).abs() < 0.001);
+        // The same pawn costs little once the game is decided.
+        assert!(penalty(800, 700) < 5.0);
+        approx(penalty(20, 40), 0.0);
     }
 
     #[test]
-    fn repeated_blunders_are_discounted() {
-        // One blunder counts 25; a second blunder counts 100 - 75/2 = 62.5.
-        let mut plies = four_plies([MoveClass::Blunder; 4]);
-        plies[0].ep_loss = 0.50; // blunder bucket
-        plies[2].ep_loss = 0.45; // blunder bucket
-        let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
-        let second = CHESSCOM_BEST_SCORE - (CHESSCOM_BEST_SCORE - CHESSCOM_BLUNDER_SCORE) / 2.0;
-        approx(
-            report.white.overall.unwrap(),
-            (CHESSCOM_BLUNDER_SCORE + second) / 2.0,
-        );
-
-        // The first blunder alone takes the full penalty.
-        let mut single = four_plies([
-            MoveClass::Blunder,
-            MoveClass::Best,
-            MoveClass::Best,
-            MoveClass::Best,
-        ]);
-        single[0].ep_loss = 0.50;
-        let report = accuracy_report(&single, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
-        approx(
-            report.white.overall.unwrap(),
-            (CHESSCOM_BLUNDER_SCORE + CHESSCOM_BEST_SCORE) / 2.0,
-        );
-    }
-
-    /// docs/review-spec.md section 3.3: the chess.com-style buckets read the stored classification
-    /// loss (`PlyAnalysis::ep_loss`), not the subtraction of the two Lichess display values.
-    #[test]
-    fn chesscom_style_buckets_read_the_stored_classification_loss() {
-        let mut plies = four_plies([
-            MoveClass::Good,
-            MoveClass::Best,
-            MoveClass::Best,
-            MoveClass::Best,
-        ]);
-        // Display values say 0.25 lost (Blunder bucket); the class loss that graded it Good is 0.04.
-        plies[0].ep_before = 0.75;
-        plies[0].ep_after = 0.50;
-        plies[0].ep_loss = 0.04;
-        let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
-        approx(
-            report.white.overall.unwrap(),
-            (CHESSCOM_GOOD_SCORE + CHESSCOM_BEST_SCORE) / 2.0,
-        );
-    }
-
-    #[test]
-    fn brilliant_and_great_moves_score_as_best_in_the_chesscom_style() {
-        for class in [MoveClass::Brilliant, MoveClass::Great] {
-            let mut plies = four_plies([class, MoveClass::Best, MoveClass::Best, MoveClass::Best]);
-            plies[0].ep_loss = 0.0;
-            plies[2].ep_loss = 0.0;
-            let report =
-                accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
-            approx(report.white.overall.unwrap(), CHESSCOM_BEST_SCORE);
+    fn a_worse_move_never_costs_less_in_the_chesscom_style() {
+        for before in [-900, -300, -40, 0, 40, 300, 900, 3000] {
+            let mut last = 0.0;
+            for after in (-4000..=before).rev().step_by(7) {
+                let cost = penalty(before, after);
+                assert!(
+                    (last..=CHESSCOM_MAX_PENALTY).contains(&cost),
+                    "{before} {after}"
+                );
+                last = cost;
+            }
+            let mated =
+                chesscom_move_penalty(Score::Cp(before), Score::Mate(-3), MoveClass::Blunder);
+            assert!((last..=CHESSCOM_MAX_PENALTY).contains(&mated));
         }
+    }
+
+    #[test]
+    fn book_and_engine_choices_are_free_in_the_chesscom_style() {
+        for class in [
+            MoveClass::Book,
+            MoveClass::Best,
+            MoveClass::Great,
+            MoveClass::Brilliant,
+        ] {
+            approx(
+                chesscom_move_penalty(Score::Cp(50), Score::Cp(-200), class),
+                0.0,
+            );
+        }
+        // A slower mate still wins, and being mated a move sooner loses nothing more.
+        for (before, after) in [(2, 9), (-9, -2)] {
+            approx(
+                chesscom_move_penalty(Score::Mate(before), Score::Mate(after), MoveClass::Good),
+                0.0,
+            );
+        }
+    }
+
+    /// The label does not set the price: a Miss and a Blunder with the same scores cost the same, and
+    /// neither the rating-conditioned class loss nor the display values matter.
+    #[test]
+    fn chesscom_style_reads_the_scores_not_the_label() {
+        let game = |class| {
+            let mut plies = four_plies([class, MoveClass::Best, MoveClass::Best, MoveClass::Best]);
+            plies[0].score_after = Score::Cp(-300);
+            plies[0].ep_loss = if class == MoveClass::Miss { 0.11 } else { 0.4 };
+            accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle)
+                .white
+                .overall
+                .unwrap()
+        };
+        approx(game(MoveClass::Miss), 100.0 - penalty(0, -300) / 2.0);
+        approx(game(MoveClass::Miss), game(MoveClass::Blunder));
+    }
+
+    #[test]
+    fn chesscom_style_stays_at_zero_when_every_move_loses_the_game() {
+        let mut plies = four_plies([MoveClass::Blunder; 4]);
+        for ply in &mut plies {
+            ply.score_before = Score::Mate(1);
+            ply.score_after = Score::Mate(-1);
+        }
+        let report = accuracy_report(&plies, &CURVE, [None, None], AccuracyMethod::ChessComStyle);
+        assert_eq!(report.white.overall, Some(0.0));
+    }
+
+    #[test]
+    fn chesscom_style_phases_average_to_the_whole_game() {
+        let mut plies = four_plies([MoveClass::Good; 4]);
+        plies[0].score_after = Score::Cp(-60);
+        plies[2].score_after = Score::Cp(-20);
+        let starts = [Some(3), None];
+        let white = accuracy_report(&plies, &CURVE, starts, AccuracyMethod::ChessComStyle).white;
+        approx(
+            white.overall.unwrap(),
+            (white.opening.unwrap() + white.middlegame.unwrap()) / 2.0,
+        );
     }
 
     #[test]
