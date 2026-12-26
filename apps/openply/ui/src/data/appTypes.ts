@@ -1040,6 +1040,8 @@ export interface CoachConnectionTest {
   elapsed_ms: number;
   /** Whether prompts stay on this computer with this server and model. */
   on_this_computer: boolean;
+  /** It answered, but only without the chosen reasoning level. */
+  reasoning_refused: boolean;
 }
 
 export interface CoachChatReply {
