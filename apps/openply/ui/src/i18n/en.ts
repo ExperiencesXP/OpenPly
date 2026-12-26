@@ -164,7 +164,7 @@ export const en = {
   'backup.safetyCopy': "The archive from before the restore is saved as {path}.",
   'backup.saved': "Saved {size} to {path}.",
   'backup.secretsInArchive': "No system keychain is available, so saved keys and tokens are part of a backup. Keep backups somewhere private.",
-  'backup.secretsInKeychain': "Saved keys and tokens stay in your system keychain and are not part of a backup.",
+  'backup.secretsInKeychain': "Keys and tokens in the system keychain are excluded from backups. Copies made before an upgrade may contain keys and tokens stored in the archive. Keep these copies private.",
   'class.best': "Best",
   'class.blunder': "Blunder",
   'class.book': "Book",

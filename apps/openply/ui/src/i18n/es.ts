@@ -164,7 +164,7 @@ export const es = {
   'backup.safetyCopy': "El archivo de antes de la restauración se guardó como {path}.",
   'backup.saved': "Se guardaron {size} en {path}.",
   'backup.secretsInArchive': "No hay un llavero del sistema disponible, así que las claves y tokens guardados forman parte de la copia. Guarda las copias en un lugar privado.",
-  'backup.secretsInKeychain': "Las claves y tokens guardados permanecen en el llavero del sistema y no forman parte de la copia.",
+  'backup.secretsInKeychain': "Las copias de seguridad excluyen las claves y los tokens del llavero del sistema. Las copias previas a una actualización pueden contener claves y tokens guardados en el archivo. Protege esas copias.",
   'class.best': "Mejor",
   'class.blunder': "Error grave",
   'class.book': "De libro",

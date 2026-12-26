@@ -164,7 +164,7 @@ export const de = {
   'backup.safetyCopy': "Das Archiv von vor der Wiederherstellung ist als {path} gespeichert.",
   'backup.saved': "{size} in {path} gespeichert.",
   'backup.secretsInArchive': "Es ist kein System-Schlüsselbund verfügbar, daher sind gespeicherte Schlüssel und Tokens Teil einer Sicherung. Bewahre Sicherungen an einem privaten Ort auf.",
-  'backup.secretsInKeychain': "Gespeicherte Schlüssel und Tokens bleiben im System-Schlüsselbund und sind nicht Teil einer Sicherung.",
+  'backup.secretsInKeychain': "Schlüssel und Tokens im System-Schlüsselbund werden nicht mitgesichert. Vor einem Upgrade erstellte Kopien können im Archiv gespeicherte Schlüssel und Tokens enthalten. Bewahre diese Kopien sicher auf.",
   'class.best': "Bester Zug",
   'class.blunder': "Grober Fehler",
   'class.book': "Buchzug",
