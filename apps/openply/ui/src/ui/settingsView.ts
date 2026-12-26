@@ -312,7 +312,9 @@ export class SettingsView {
       if (sec.el.contains(document.activeElement) && document.activeElement?.matches('input:not([type="checkbox"])')) continue;
       this.keys.set(sec.id, key);
       const focused = sec.el.querySelector<HTMLInputElement>('[data-action="pauseType"]:focus')?.value;
+      const voicePicker = sec.el.querySelector('select[data-voice]:focus')?.id;
       sec.el.innerHTML = sec.html();
+      if (voicePicker) sec.el.querySelector<HTMLElement>(`#${voicePicker}`)?.focus({ preventScroll: true });
       if (focused) sec.el.querySelector<HTMLElement>(`[data-action="pauseType"][value="${focused}"]`)?.focus({ preventScroll: true });
       sec.after?.();
     }
