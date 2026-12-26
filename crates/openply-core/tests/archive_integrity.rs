@@ -316,6 +316,29 @@ fn a_matching_id_from_a_different_game_does_not_replace_the_moves() {
 }
 
 #[test]
+fn sync_ratings_invalidate_an_in_flight_grade() {
+    let (_dir, _path, archive) = open_temp();
+    let mut sparse = game("chesscom:45");
+    sparse.white.rating = None;
+    archive.upsert_game(&sparse).unwrap();
+    let mut rated = sparse.clone();
+    rated.white.rating = Some(1800);
+    archive.upsert_game(&rated).unwrap();
+    assert_eq!(
+        archive.get_game(&rated.id).unwrap().unwrap().white.rating,
+        Some(1800)
+    );
+    let stale = analysis(rated.id.as_str(), AnalysisStatus::Complete, 18, None, None);
+    assert!(
+        !archive
+            .put_game_analysis(&sparse, &game_evals(&sparse, "sf", 18), Some(&stale))
+            .unwrap()
+    );
+    assert!(archive.get_analysis(&rated.id, None).unwrap().is_none());
+    assert!(archive.get_evals(&rated.id, Some("sf")).unwrap().is_some());
+}
+
+#[test]
 fn an_analysis_of_a_truncated_copy_is_not_stored_on_the_completed_game() {
     let (_dir, _path, archive) = open_temp();
     let full = game("chesscom:44");
