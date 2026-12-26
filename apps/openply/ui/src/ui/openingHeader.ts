@@ -73,7 +73,7 @@ export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot): string {
   const licence = wikibooks ? safeLink(wikibooks.license_url, 'https://creativecommons.org/licenses/') : null;
   const text = wikibooks && page && licence
     ? `<p class="opening-description" lang="en">${escapeHtml(wikibooks.text)}</p>
-      <p class="an-opening-source">${escapeHtml(tr('boardView.analysis.wikibooksExcerptFrom'))} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">Wikibooks: Chess Opening Theory</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
+      <p class="an-opening-source">${escapeHtml(tr('boardView.analysis.wikibooksExcerptFrom'))} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
     : `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>`;
   return `<div class="an-opening-text">${text}</div>
     <div class="opening-card-meta"><span>${escapeHtml(openingBookStatus(opening, exact, ply, standardStart))}</span><a class="link" href="${formatRoute({ name: 'opening', opening: opening.name })}" title="${escapeHtml(tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn'))}">${escapeHtml(tr('boardView.analysis.yourGamesInThisOpening'))}</a></div>`;

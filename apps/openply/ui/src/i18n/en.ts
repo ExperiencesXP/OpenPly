@@ -1976,6 +1976,7 @@ export const en = {
   'boardView.analysis.openingPanel': "Opening",
   'boardView.analysis.yourGamesInThisOpening': "Your record in this opening",
   'boardView.analysis.wikibooksExcerptFrom': "Excerpt from",
+  'boardView.analysis.wikibooksBookName': "Wikibooks: Chess Opening Theory",
   'boardView.analysis.couldNotOpenTheBrowser': "Could not open the browser.",
   'boardView.session.blunders': "Blunders",
   'boardView.session.last': "last {value}",

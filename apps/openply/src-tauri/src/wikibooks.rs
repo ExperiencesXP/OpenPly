@@ -19,7 +19,9 @@ use reqwest::header::{ACCEPT, RETRY_AFTER};
 use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
 use shakmaty::san::San;
-use shakmaty::{CastlingMode, Chess, EnPassantMode, Position};
+use shakmaty::{Chess, EnPassantMode, Position};
+
+use crate::error::AppError;
 
 /// Default Wikimedia API root for English Wikibooks.
 pub const DEFAULT_BASE_URL: &str = "https://en.wikibooks.org";
@@ -514,12 +516,11 @@ fn external_page(raw: &str) -> Option<reqwest::Url> {
 /// Open the source or licence page of an excerpt in the user's browser. The webview blocks new
 /// windows, so a plain link would do nothing there.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn open_wikibooks_link(url: String) -> Result<(), crate::commands::AppError> {
-    let page = external_page(&url)
-        .ok_or_else(|| crate::commands::AppError::Invalid("not a Wikibooks link".into()))?;
-    crate::diagnostics::open_with_os(page.as_str()).map_err(|error| {
-        crate::commands::AppError::Invalid(format!("could not open the browser: {error}"))
-    })
+pub async fn open_wikibooks_link(url: String) -> Result<(), AppError> {
+    let page =
+        external_page(&url).ok_or_else(|| AppError::Invalid("not a Wikibooks link".into()))?;
+    crate::diagnostics::open_with_os(page.as_str())
+        .map_err(|error| AppError::Invalid(format!("could not open the browser: {error}")))
 }
 
 /// First real paragraph of an untrusted extract as plain text of at most [`MAX_EXCERPT_CHARS`].
@@ -625,8 +626,11 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    /// Status, extra headers, body and delay.
+    type Reply = (u16, Vec<(String, String)>, String, Duration);
+
     async fn serve_responses(
-        responses: Vec<(u16, Vec<(String, String)>, String, Duration)>,
+        responses: Vec<Reply>,
     ) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
