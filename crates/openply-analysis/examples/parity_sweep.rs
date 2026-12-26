@@ -357,6 +357,7 @@ fn facts_row(case: &GameCase, i: usize, f: &MoveFacts) -> serde_json::Value {
         "ep_before": f.ep_before, "ep_after": f.ep_after, "loss": f.loss(),
         "second": f.ep_second_best, "shed": f.material_lost, "sacrifice": f.sacrificed_material,
         "refuted": f.refuted_sacrifice, "decoy": f.decoy, "recapture": f.recapture,
+        "only_safe_escape": f.only_safe_escape,
         "gain": f.capture_gain, "gift": f.opponent_prev_loss,
     })
 }
@@ -614,6 +615,7 @@ fn facts_of(row: &MoveFactsInput, tuning: &GradeTuning) -> MoveFacts {
         in_check: false,
         other_king_reply: false,
         only_king_move: false,
+        only_safe_escape: false,
         delivers_mate: false,
         king_move: false,
         in_book: false,

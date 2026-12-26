@@ -320,6 +320,8 @@ pub struct MoveFacts {
     /// The move answers a check with the only legal king move. False when unknown, which
     /// `!other_king_reply` cannot tell apart.
     pub only_king_move: bool,
+    /// The mover saved a hanging piece by its only non-losing move under static exchange.
+    pub only_safe_escape: bool,
     /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
     pub delivers_mate: bool,
     pub in_book: bool,
@@ -722,6 +724,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     let eligible = facts.is_engine_best
         && !facts.delivers_mate
         && !facts.only_king_move
+        && !facts.only_safe_escape
         && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
@@ -852,6 +855,7 @@ mod tests {
             king_move: false,
             other_king_reply: false,
             only_king_move: false,
+            only_safe_escape: false,
             delivers_mate: false,
             in_book: false,
             is_engine_best: false,
@@ -873,6 +877,17 @@ mod tests {
             missed_forced_win: false,
             rating: Some(1500),
         }
+    }
+
+    #[test]
+    fn saving_a_hanging_piece_by_its_only_safe_move_is_routine() {
+        let mut f = facts(0.5, 0.5);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.1);
+        assert_eq!(classify(&f).class, MoveClass::Great);
+        f.only_safe_escape = true;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]

@@ -239,22 +239,41 @@ pub fn is_trapped(position: &Chess, square: Square) -> bool {
     if !board.attacks_to(square, opponent, board.occupied()).any() {
         return false;
     }
-    for mv in position.legal_moves() {
+    safe_exits(position, square).next().is_none()
+}
+
+/// The played move is the only way to move a hanging piece (including a pawn)
+/// without losing material on the destination square. In check we cannot pass
+/// the turn to establish that the piece hangs, so leave evasions to their own rule.
+pub(crate) fn only_safe_escape(position: &Chess, played: Move) -> bool {
+    let Some(from) = played.from() else {
+        return false;
+    };
+    let board = position.board();
+    let opponent = position.turn().other();
+    if played.role() == Role::King
+        || !board.attacks_to(from, opponent, board.occupied()).any()
+        || !with_turn(position, opponent)
+            .is_some_and(|passed| best_gain_on(&passed, position.turn(), from) > 0)
+    {
+        return false;
+    }
+    let mut exits = safe_exits(position, from);
+    exits.next() == Some(played) && exits.next().is_none()
+}
+
+/// Count a trade as an escape when the capture covers the cost of the recapture.
+fn safe_exits(position: &Chess, square: Square) -> impl Iterator<Item = Move> + '_ {
+    position.legal_moves().into_iter().filter(move |&mv| {
         if mv.from() != Some(square) {
-            continue;
+            return false;
         }
         let Ok(after) = position.clone().play(mv) else {
-            continue;
+            return false;
         };
-        if after.is_game_over() {
-            return false;
-        }
         let credit = mv.capture().map(role_value).unwrap_or(0) + promotion_gain(mv);
-        if best_gain_on(&after, piece.color, mv.to()) <= credit {
-            return false;
-        }
-    }
-    true
+        after.is_game_over() || best_gain_on(&after, position.turn(), mv.to()) <= credit
+    })
 }
 
 /// The opponent's best static gain on `square` in `after`, where the side to move is the opponent.
@@ -285,6 +304,21 @@ mod tests {
     fn mv(position: &Chess, uci: &str) -> Move {
         let uci = UciMove::from_ascii(uci.as_bytes()).expect("test move parses");
         uci.to_move(position).expect("test move is legal")
+    }
+
+    #[test]
+    fn a_hanging_knight_can_have_one_escape_including_an_equal_trade() {
+        let only = pos("7k/8/8/8/8/r7/8/N3K3 w - - 0 1");
+        assert!(only_safe_escape(&only, mv(&only, "a1c2")));
+        assert!(!only_safe_escape(&only, mv(&only, "a1b3")));
+        let trade = pos("7k/8/8/8/8/r2b4/2b5/N3K3 w - - 0 1");
+        assert!(only_safe_escape(&trade, mv(&trade, "a1c2")));
+        // A pawn attacks the knight but leaves both destinations safe.
+        let two = pos("7k/8/8/8/8/8/1p6/N3K3 w - - 0 1");
+        assert!(!only_safe_escape(&two, mv(&two, "a1c2")));
+        // The rook covers b3 but the knight is no longer attacked.
+        let safe = pos("7k/8/8/8/8/1r6/8/N3K3 w - - 0 1");
+        assert!(!only_safe_escape(&safe, mv(&safe, "a1c2")));
     }
 
     #[test]
