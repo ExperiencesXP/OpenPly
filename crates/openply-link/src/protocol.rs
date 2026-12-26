@@ -1355,9 +1355,9 @@ pub fn parse_live_end(map: &Map<String, Value>) -> Result<(String, String, Strin
     let live_id = required_str(map, "liveId", 128)?.to_string();
     let game_id = required_str(map, "gameId", 256)?.to_string();
     let result = required_str(map, "result", 7)?.to_string();
-    if !matches!(result.as_str(), "1-0" | "0-1" | "1/2-1/2" | "*") {
+    if !matches!(result.as_str(), "1-0" | "0-1" | "1/2-1/2") {
         return Err(RequestError::invalid(
-            "result must be one of \"1-0\", \"0-1\", \"1/2-1/2\", \"*\"",
+            "result must be one of \"1-0\", \"0-1\", \"1/2-1/2\"",
         ));
     }
     Ok((live_id, game_id, result))
@@ -1674,6 +1674,13 @@ mod tests {
         assert_eq!(ply.ply, 3);
         assert_eq!(ply.uci, None);
         assert_eq!(ply.clock_ms, Some(179_000));
+    }
+
+    #[test]
+    fn live_end_refuses_unfinished_games() {
+        let frame =
+            json!({"type":"live.end","liveId":"live","gameId":"chesscom:1234","result":"*"});
+        assert!(parse_live_end(frame.as_object().unwrap()).is_err());
     }
 
     #[test]

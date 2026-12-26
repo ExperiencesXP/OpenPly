@@ -1,3 +1,4 @@
+import { localClock } from '../logic/insightsTime';
 import { writeDeeperPinned } from '../data/coachPrefs';
 import { Chess } from 'chess.js';
 import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot, ReviewSeed } from '../data/appTypes';
@@ -777,7 +778,7 @@ export class Controller {
     const key = speed ?? 'any';
     let pending = this.personalReports.get(key);
     if (!pending) {
-      pending = this.source.getInsights({ speed, tz_offset_min: new Date().getTimezoneOffset() });
+      pending = this.source.getInsights({ speed, ...localClock(Date.now()) });
       this.personalReports.set(key, pending);
       pending.catch(() => this.personalReports.delete(key));
     }

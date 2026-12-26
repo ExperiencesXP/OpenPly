@@ -1,3 +1,4 @@
+import { clockHistory } from './insightsTime';
 import { describe, expect, it } from 'vitest';
 import type { AnalysisProgress } from '../data/appTypes';
 import type { Claim, InsightsReport, OpeningRow } from '../data/insightsTypes';
@@ -284,6 +285,18 @@ describe('games behind a chart', () => {
     expect(splitGames(r, 'platform', 'chess.com')).toEqual(['chesscom:2', 'chesscom:1']);
     expect(splitGames(r, 'platform', 'Lichess')).toEqual(['lichess:3']);
     expect(splitGames(r, 'other', 'w')).toEqual([]);
+  });
+
+  it('uses the offset at game time across both daylight saving changes', () => {
+    const spring = Date.UTC(2026, 2, 29, 1);
+    const autumn = Date.UTC(2026, 9, 25, 1);
+    const filter = clockHistory(Date.UTC(2026, 0), Date.UTC(2027, 0), t => t >= spring && t < autumn ? -120 : -60);
+    expect(filter.tz_transitions).toEqual([[spring, -120], [autumn, -60]]);
+    const seasonal = Object.fromEntries([0, 6, 11].map(month => {
+      const id = String(month);
+      return [id, game(id, { started_at: Date.UTC(2026, month, 5, 4, 30) })];
+    })) as unknown as InsightsReport['games'];
+    expect(splitGames({ games: seasonal, filter }, 'hour', 'morning')).toEqual(['6']);
   });
 
   it('uses the offset the report was counted with for the time of day', () => {

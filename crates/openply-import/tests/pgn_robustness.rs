@@ -24,6 +24,18 @@ fn ok(games: &[Result<Game, ImportError>]) -> Vec<&Game> {
 }
 
 #[test]
+fn oversized_comment_does_not_consume_the_next_tagged_game() {
+    let text = format!(
+        "1. e4 {{{}}} 1-0\n[Event \"Next\"]\n1. d4 d5 0-1",
+        "x".repeat(8 * 1024 * 1024)
+    );
+    let games = stream(text.as_bytes());
+    assert!(games[0].is_err());
+    assert_eq!(games.len(), 2);
+    assert_eq!(games[1].as_ref().unwrap().moves.len(), 2);
+}
+
+#[test]
 fn a_latin1_header_is_decoded_instead_of_splitting_its_game() {
     let mut bytes = b"[Event \"Club\"]\n[Site \"Town\"]\n[White \"M".to_vec();
     bytes.push(0xFC); // `ü` in Latin-1 / Windows-1252

@@ -1540,8 +1540,8 @@ impl Archive {
         Ok(())
     }
 
-    /// Store results from a job that may have overlapped a PGN edit in another process.
-    /// Returns false if the job used inputs that the edit replaced.
+    /// Store results from a job that may have overlapped a PGN edit or sync.
+    /// Returns false if the job used stale inputs. Position evaluations can still be reused.
     pub fn put_game_analysis(
         &self,
         game: &Game,
@@ -1554,13 +1554,20 @@ impl Archive {
             return Ok(false);
         }
         // Whatever the provenance, results for a different sequence of positions (an import that
-        // completed a truncated copy while the job ran) describe another game. Clocks and ratings
+        // completed a truncated copy while the job ran) describe another game. Clocks
         // merged in meanwhile are tolerated here: a pushed copy routinely lacks them.
         if !PositionEdit::between(&stored, game).unchanged {
             return Ok(false);
         }
         self.put_evals(evals)?;
         if let Some(analysis) = analysis {
+            // Sync can supply ratings while the engine runs. Keep the search, but
+            // the grade must be recomputed with the current rating curves.
+            if stored.white.rating != game.white.rating || stored.black.rating != game.black.rating
+            {
+                tx.commit()?;
+                return Ok(false);
+            }
             self.put_analysis(analysis)?;
         }
         tx.commit()?;
