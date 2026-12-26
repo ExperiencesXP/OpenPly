@@ -70,6 +70,28 @@ impl FileInsights {
         generated_at: i64,
         progress: impl FnMut(usize, usize) + Send,
     ) -> Result<InsightsReport> {
+        self.build_report(filter, method, generated_at, progress, false)
+    }
+
+    /// Check provenance before using even a cached fact. Remote reports never
+    /// share whole-report cache entries with local Insights.
+    pub fn remote_coach_report(
+        &self,
+        filter: &InsightsFilter,
+        method: AccuracyMethod,
+        generated_at: i64,
+    ) -> Result<InsightsReport> {
+        self.build_report(filter, method, generated_at, |_, _| {}, true)
+    }
+
+    fn build_report(
+        &self,
+        filter: &InsightsFilter,
+        method: AccuracyMethod,
+        generated_at: i64,
+        progress: impl FnMut(usize, usize) + Send,
+        remote: bool,
+    ) -> Result<InsightsReport> {
         let mut session = lock(&self.session);
         let Session {
             reader,
@@ -84,16 +106,19 @@ impl FileInsights {
             )?);
         }
         let reader = reader.as_ref().expect("reader just opened");
-        let current = reader.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))?;
+        let data_version =
+            || reader.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0));
+        let current = data_version()?;
         // This connection never writes. Even owner changes, deletes and commits by
         // another process invalidate this shortcut. Never compare across restarts.
         if *version != Some(current) {
             reports.clear();
             *version = Some(current);
         }
-        if let Some(i) = reports
-            .iter()
-            .position(|(m, r)| *m == method && r.filter == *filter)
+        if !remote
+            && let Some(i) = reports
+                .iter()
+                .position(|(m, r)| *m == method && r.filter == *filter)
             && let Some(entry) = reports.remove(i)
         {
             stats.report_hits += 1;
@@ -105,7 +130,33 @@ impl FileInsights {
         stats.report_misses += 1;
         // Revisions follow the JSON in each SQLite row. Map overflow pages only
         // during the scan, then release them before allocating per-game facts.
-        let scan = Archive::open_read_only(&self.path, 512 * 1024 * 1024)?;
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .saturating_sub(1)
+            .clamp(1, 4);
+        // Compare on the same independent connection. Retry only the short window
+        // in which snapshots are pinned, never the scan or the parallel work.
+        let mut start = current;
+        let mut attempts = 0;
+        let (scan, readers) = loop {
+            let scan = Archive::open_read_snapshot(&self.path, 512 * 1024 * 1024)?;
+            let readers = (0..workers)
+                .map(|_| Archive::open_read_snapshot(&self.path, 0))
+                .collect::<Result<Vec<_>>>()?;
+            let end = data_version()?;
+            if start == end {
+                break (scan, readers);
+            }
+            reports.clear();
+            *version = Some(end);
+            start = end;
+            attempts += 1;
+            if attempts == 8 {
+                return Err(openply_core::CoreError::Invalid(
+                    "archive kept changing while starting Insights".into(),
+                ));
+            }
+        };
         let listed = load::list(&scan, filter, method)?;
         drop(scan);
         let db = Store::open(&self.sidecar());
@@ -114,19 +165,35 @@ impl FileInsights {
         {
             db.retain(&listed);
         }
-        let games = self.materialise(&listed, method, db.as_ref(), stats, progress)?;
+        let games = Self::materialise(
+            readers,
+            &listed,
+            method,
+            db.as_ref(),
+            stats,
+            progress,
+            remote,
+        )?;
         if let Some(db) = db {
             db.commit();
         }
+        let archive_total = if remote {
+            games.len() as u32
+        } else {
+            listed.archive_total
+        };
         let report = compute(
             games,
             filter,
             Meta {
                 generated_at,
-                archive_total: listed.archive_total,
-                unattributed: listed.unattributed,
+                archive_total,
+                unattributed: if remote { 0 } else { listed.unattributed },
             },
         );
+        if remote {
+            return Ok(report);
+        }
         if reports.len() == MAX_REPORTS {
             reports.pop_front();
         }
@@ -135,21 +202,19 @@ impl FileInsights {
     }
 
     fn materialise(
-        &self,
+        readers: Vec<Archive>,
         listed: &Listed,
         method: AccuracyMethod,
         db: Option<&Store>,
         stats: &mut CacheStats,
         progress: impl FnMut(usize, usize) + Send,
+        remote: bool,
     ) -> Result<Vec<GameFacts>> {
         let total = listed.games.len();
         if total == 0 {
             return Ok(Vec::new());
         }
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .saturating_sub(1)
-            .clamp(1, 4);
+        let workers = readers.len();
         let mut progress = progress;
         progress(0, total);
         // Avoid contending with the writer for guaranteed misses on the first run.
@@ -157,14 +222,24 @@ impl FileInsights {
         let counter = Mutex::new((0, Instant::now(), progress));
         std::thread::scope(|scope| {
             let mut jobs = Vec::new();
-            for chunk in listed.games.chunks(total.div_ceil(workers)) {
+            for (archive, chunk) in readers
+                .into_iter()
+                .zip(listed.games.chunks(total.div_ceil(workers)))
+            {
                 let counter = &counter;
                 jobs.push(scope.spawn(move || -> Result<_> {
-                    let archive = Archive::open_read_only(&self.path, 0)?;
                     let mut games = Vec::with_capacity(chunk.len());
                     let mut hits = 0;
                     for (s, color, key) in chunk {
                         let id = s.id.as_str();
+                        if remote {
+                            let game = archive
+                                .get_game(&s.id)?
+                                .ok_or_else(|| openply_core::CoreError::NotFound(id.into()))?;
+                            if archive.is_local_only(&game)? {
+                                continue;
+                            }
+                        }
                         let cached = existing.zip(*key).and_then(|(db, key)| db.get(id, key));
                         let facts = if let Some(facts) = cached {
                             hits += 1;
@@ -203,18 +278,24 @@ impl FileInsights {
 /// One row per game. JSON decoding and derivation run outside the database mutex.
 /// Checksum the whole payload, including the key, so even valid-looking damaged
 /// JSON is a miss. No cache I/O error can fail the underlying report.
-struct Store(Mutex<Connection>);
+struct Store {
+    db: Mutex<Connection>,
+    path: PathBuf,
+    corrupt: std::sync::atomic::AtomicBool,
+}
+
+fn corruption(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt)
+    )
+}
 
 impl Store {
     fn open(path: &Path) -> Option<Self> {
         match Self::connect(path) {
             Ok(store) => Some(store),
-            Err(rusqlite::Error::SqliteFailure(e, _))
-                if matches!(
-                    e.code,
-                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
-                ) =>
-            {
+            Err(error) if corruption(&error) => {
                 // Only discard the dedicated sidecar on definite corruption. A busy
                 // database, failed permission check or disk error is just a miss.
                 std::fs::remove_file(path).ok()?;
@@ -239,24 +320,41 @@ impl Store {
              );
              BEGIN;",
         )?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            db: Mutex::new(db),
+            path: path.into(),
+            corrupt: Default::default(),
+        })
+    }
+
+    // A corrupt data page may only be touched after open. Let all workers
+    // finish before closing and discarding the disposable database.
+    fn run<T>(&self, op: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
+        match op(&lock(&self.db)) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                if corruption(&error) {
+                    self.corrupt
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                None
+            }
+        }
     }
 
     fn has_facts(&self) -> bool {
-        lock(&self.0)
-            .query_row("SELECT EXISTS(SELECT 1 FROM facts)", [], |r| r.get(0))
+        self.run(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM facts)", [], |r| r.get(0)))
             .unwrap_or(false)
     }
 
     fn get(&self, id: &str, key: FactsKey) -> Option<GameFacts> {
-        let (payload, digest): (Vec<u8>, Vec<u8>) = lock(&self.0)
-            .prepare_cached(
+        let (payload, digest): (Vec<u8>, Vec<u8>) = self.run(|db| {
+            db.prepare_cached(
                 "SELECT payload,digest FROM facts
                  WHERE id=?1 AND length(payload)<=4194304 AND length(digest)=32",
-            )
-            .ok()?
+            )?
             .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .ok()?;
+        })?;
         if Sha256::digest(&payload)[..] != digest {
             return None;
         }
@@ -269,40 +367,41 @@ impl Store {
             return;
         };
         let digest = Sha256::digest(&payload);
-        if let Ok(mut stmt) =
-            lock(&self.0).prepare_cached("INSERT OR REPLACE INTO facts VALUES (?1,?2,?3)")
-        {
-            let _ = stmt.execute(params![facts.id, payload, &digest[..]]);
-        }
+        self.run(|db| {
+            db.prepare_cached("INSERT OR REPLACE INTO facts VALUES (?1,?2,?3)")?
+                .execute(params![facts.id, payload, &digest[..]])
+        });
     }
 
     fn retain(&self, listed: &Listed) {
         let keep: HashSet<_> = listed.games.iter().map(|(s, _, _)| s.id.as_str()).collect();
-        let stale: Vec<String> = {
-            let db = lock(&self.0);
-            let Ok(mut stmt) = db.prepare("SELECT id FROM facts") else {
-                return;
-            };
-            let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
-                return;
-            };
-            rows.flatten()
-                .filter(|id| !keep.contains(id.as_str()))
-                .collect()
-        };
-        self.remove(stale.iter().map(String::as_str));
-    }
-
-    fn remove<'a>(&self, ids: impl Iterator<Item = &'a str>) {
-        if let Ok(mut stmt) = lock(&self.0).prepare_cached("DELETE FROM facts WHERE id=?1") {
-            for id in ids {
-                let _ = stmt.execute([id]);
-            }
+        let stale = self.run(|db| {
+            let mut stmt = db.prepare("SELECT id FROM facts")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.filter(|id| !id.as_ref().is_ok_and(|id| keep.contains(id.as_str())))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        });
+        if let Some(stale) = stale {
+            self.remove(stale.iter().map(String::as_str));
         }
     }
 
+    fn remove<'a>(&self, ids: impl Iterator<Item = &'a str>) {
+        self.run(|db| {
+            let mut stmt = db.prepare_cached("DELETE FROM facts WHERE id=?1")?;
+            for id in ids {
+                stmt.execute([id])?;
+            }
+            Ok(())
+        });
+    }
+
     fn commit(self) {
-        let _ = lock(&self.0).execute_batch("COMMIT");
+        self.run(|db| db.execute_batch("COMMIT"));
+        if self.corrupt.into_inner() {
+            drop(self.db);
+            let _ = std::fs::remove_file(self.path);
+        }
     }
 }
 
@@ -331,6 +430,69 @@ mod tests {
         let expected = insights(archive, filter, method, 42).unwrap();
         let actual = cache.report(filter, method, 42, |_, _| {}).unwrap();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn deletion_during_materialisation_keeps_the_original_snapshot() {
+        let (_dir, archive, cache) = fixture();
+        let path = cache.path.clone();
+        let all = InsightsFilter::default();
+        let mut first = true;
+        let before = insights(&archive, &all, METHOD, 42).unwrap();
+        let actual = cache
+            .report(&all, METHOD, 42, move |n, _| {
+                if n == 0 && first {
+                    first = false;
+                    Archive::open(&path)
+                        .unwrap()
+                        .delete_games(&[GameId("chesscom:0".into())])
+                        .unwrap();
+                }
+            })
+            .unwrap();
+        assert_eq!(actual, before);
+        check(&cache, &archive, &all, METHOD);
+    }
+
+    #[test]
+    fn locked_cache_is_left_intact() {
+        let (_dir, archive, cache) = fixture();
+        let all = InsightsFilter::default();
+        check(&cache, &archive, &all, METHOD);
+        let db = Connection::open(cache.sidecar()).unwrap();
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        check(&FileInsights::new(&cache.path), &archive, &all, METHOD);
+        drop(db);
+        let warm = FileInsights::new(&cache.path);
+        check(&warm, &archive, &all, METHOD);
+        assert_eq!(warm.stats().facts_hits, 24);
+    }
+
+    #[test]
+    fn corrupt_facts_page_is_rebuilt_after_open() {
+        let (_dir, archive, cache) = fixture();
+        let all = InsightsFilter::default();
+        check(&cache, &archive, &all, METHOD);
+        let path = cache.sidecar();
+        let db = Connection::open(&path).unwrap();
+        let root: u32 = db
+            .query_row(
+                "SELECT rootpage FROM sqlite_master WHERE name='facts'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let size: u32 = db.query_row("PRAGMA page_size", [], |r| r.get(0)).unwrap();
+        drop(db);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[((root - 1) * size) as usize] = 0xff;
+        std::fs::write(&path, bytes).unwrap();
+        for _ in 0..2 {
+            check(&FileInsights::new(&cache.path), &archive, &all, METHOD);
+        }
+        let warm = FileInsights::new(&cache.path);
+        check(&warm, &archive, &all, METHOD);
+        assert_eq!(warm.stats().facts_hits, 24);
     }
 
     #[test]

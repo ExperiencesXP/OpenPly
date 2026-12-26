@@ -235,6 +235,7 @@ fn briefs(
 fn brief(g: &GameFacts) -> GameBrief {
     GameBrief {
         id: g.id.clone(),
+        platform: Some(crate::detect::splits::platform_word(g.platform).into()),
         opponent: g.opponent.clone(),
         opponent_rating: g.opponent_rating,
         outcome: g.outcome,

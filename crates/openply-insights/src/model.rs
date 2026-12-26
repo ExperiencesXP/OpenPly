@@ -481,6 +481,9 @@ pub struct Trends {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameBrief {
     pub id: String,
+    /// Same key as the platform split, including for games with PGN ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
     pub opponent: String,
     pub opponent_rating: Option<u16>,
     pub outcome: Option<Outcome>,

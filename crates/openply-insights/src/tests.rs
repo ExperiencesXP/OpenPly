@@ -897,3 +897,39 @@ fn a_time_forfeit_is_read_from_the_reason_not_from_a_player_name() {
     assert!(!is_time_forfeit(Some("Normal")));
     assert!(!is_time_forfeit(None));
 }
+
+#[test]
+fn pressure_without_think_times_counts_as_clock_evidence() {
+    let mut g = analysed(
+        game("pressure", 1, Color::White, Outcome::Win, "Line"),
+        &mut Rng(42),
+        &Profile::default(),
+    );
+    for p in &mut g.analysis.as_mut().unwrap().plies {
+        p.think_ms = None;
+        p.pressure = Some(openply_core::Pressure::Scramble);
+    }
+    let time = compute_default(vec![g]).trends.time;
+    assert_eq!((time.scramble_games, time.games_with_clock), (1, 1));
+}
+
+#[test]
+fn pgn_briefs_match_platform_splits() {
+    for platform in [openply_core::Platform::Otb, openply_core::Platform::Unknown] {
+        let mut games = opening_games("pgn:", "Line", Color::White, 25, 10, 0);
+        for g in &mut games {
+            g.platform = platform;
+        }
+        let report = compute_default(games);
+        let row = report
+            .trends
+            .splits
+            .iter()
+            .find(|r| r.dimension == "platform")
+            .unwrap();
+        let mut brief = serde_json::to_value(report.games.values().next().unwrap()).unwrap();
+        assert_eq!(brief["platform"], row.key);
+        brief.as_object_mut().unwrap().remove("platform");
+        serde_json::from_value::<GameBrief>(brief).unwrap();
+    }
+}
