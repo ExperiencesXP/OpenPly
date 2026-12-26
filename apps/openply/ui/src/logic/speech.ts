@@ -9,10 +9,13 @@
  */
 import type { MoveClass, ReviewSettings, Span } from '../data/types';
 import { documentLanguage, type Language } from '../i18n/locale';
+import { speechLocale, type SpeechLanguage } from './speechLanguage';
 import { resolveClassTokens } from '../ui/format';
 
 interface Words {
   pieces: Record<string, string>;
+  /** Names of the files a to h, where a voice would read the Latin letters as another language. */
+  files?: Record<string, string>;
   check: string;
   mate: string;
   long: string;
@@ -30,8 +33,8 @@ interface Words {
   matedIn: (moves: number) => string;
 }
 
-/** How each language says moves and scores. */
-const WORDS: Record<Language, Words> = {
+/** How each language says moves and scores. In a language without an entry they are read as written. */
+const WORDS: Record<Language, Words> & Partial<Record<SpeechLanguage, Words>> = {
   en: {
     pieces: { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' },
     check: 'check', mate: 'checkmate', long: 'castles queenside', short: 'castles kingside',
@@ -53,6 +56,57 @@ const WORDS: Record<Language, Words> = {
     plus: 'plus', minus: 'minus', point: 'Komma', level: 'ausgeglichen',
     mateIn: (n) => `Matt in ${n}`, matedIn: (n) => `Matt in ${n} für die andere Seite`,
   },
+  fr: {
+    pieces: { K: 'roi', Q: 'dame', R: 'tour', B: 'fou', N: 'cavalier' },
+    check: 'échec', mate: 'échec et mat', long: 'grand roque', short: 'petit roque',
+    takes: 'prend en', to: 'en', from: 'de ', promotes: (piece) => `, promotion en ${piece}`,
+    plus: 'plus', minus: 'moins', point: 'virgule', level: 'égalité',
+    mateIn: (n) => `mat en ${n}`, matedIn: (n) => `mat en ${n} pour l'autre camp`,
+  },
+  it: {
+    pieces: { K: 're', Q: 'donna', R: 'torre', B: 'alfiere', N: 'cavallo' },
+    check: 'scacco', mate: 'scacco matto', long: 'arrocco lungo', short: 'arrocco corto',
+    takes: 'prende in', to: 'in', from: 'da ', promotes: (piece) => `, promozione a ${piece}`,
+    plus: 'più', minus: 'meno', point: 'virgola', level: 'parità',
+    mateIn: (n) => `matto in ${n}`, matedIn: (n) => `matto in ${n} per l'altra parte`,
+  },
+  pt: {
+    pieces: { K: 'rei', Q: 'dama', R: 'torre', B: 'bispo', N: 'cavalo' },
+    check: 'xeque', mate: 'xeque-mate', long: 'roque grande', short: 'roque pequeno',
+    takes: 'captura em', to: 'para', from: 'de ', promotes: (piece) => `, promoção a ${piece}`,
+    plus: 'mais', minus: 'menos', point: 'vírgula', level: 'igualdade',
+    mateIn: (n) => `mate em ${n}`, matedIn: (n) => `mate em ${n} para o outro lado`,
+  },
+  nl: {
+    pieces: { K: 'koning', Q: 'dame', R: 'toren', B: 'loper', N: 'paard' },
+    check: 'schaak', mate: 'schaakmat', long: 'lange rokade', short: 'korte rokade',
+    takes: 'slaat', to: 'naar', from: 'van ', promotes: (piece) => `, promotie tot ${piece}`,
+    plus: 'plus', minus: 'min', point: 'komma', level: 'gelijk',
+    mateIn: (n) => `mat in ${n}`, matedIn: (n) => `mat in ${n} voor de andere kant`,
+  },
+  pl: {
+    pieces: { K: 'król', Q: 'hetman', R: 'wieża', B: 'goniec', N: 'skoczek' },
+    check: 'szach', mate: 'mat', long: 'długa roszada', short: 'krótka roszada',
+    takes: 'bije na', to: 'na', from: 'z ', promotes: (piece) => `, promocja: ${piece}`,
+    plus: 'plus', minus: 'minus', point: 'przecinek', level: 'równowaga',
+    mateIn: (n) => `mat w ${n}`, matedIn: (n) => `mat w ${n} dla drugiej strony`,
+  },
+  ru: {
+    pieces: { K: 'король', Q: 'ферзь', R: 'ладья', B: 'слон', N: 'конь' },
+    files: { a: 'а', b: 'бэ ', c: 'цэ ', d: 'дэ ', e: 'е', f: 'эф ', g: 'жэ ', h: 'аш ' },
+    check: 'шах', mate: 'мат', long: 'длинная рокировка', short: 'короткая рокировка',
+    takes: 'берёт на', to: 'на', from: 'с ', promotes: (piece) => `, превращение: ${piece}`,
+    plus: 'плюс', minus: 'минус', point: 'запятая', level: 'равенство',
+    mateIn: (n) => `мат в ${n}`, matedIn: (n) => `мат в ${n} для другой стороны`,
+  },
+  uk: {
+    pieces: { K: 'король', Q: 'ферзь', R: 'тура', B: 'слон', N: 'кінь' },
+    files: { a: 'а', b: 'бе ', c: 'це ', d: 'де ', e: 'е', f: 'еф ', g: 'же ', h: 'аш ' },
+    check: 'шах', mate: 'мат', long: 'довга рокіровка', short: 'коротка рокіровка',
+    takes: 'бере на', to: 'на', from: 'з ', promotes: (piece) => `, перетворення: ${piece}`,
+    plus: 'плюс', minus: 'мінус', point: 'кома', level: 'рівність',
+    mateIn: (n) => `мат у ${n}`, matedIn: (n) => `мат у ${n} для іншої сторони`,
+  },
 };
 
 const SAN_MOVE = /([KQRBN])?([a-h])?([1-8])?(x)?([a-h][1-8])(?:=?([QRBN]))?/;
@@ -64,8 +118,10 @@ const SAN_IN_TEXT = new RegExp(
 );
 
 /** "Nxe5+" -> "knight takes e5, check"; "O-O" -> "castles kingside"; "e8=Q#" -> "e8 promotes to queen, checkmate". */
-export function sanToSpeech(san: string, language: Language = documentLanguage()): string {
+export function sanToSpeech(san: string, language: SpeechLanguage = documentLanguage()): string {
   const say = WORDS[language];
+  if (!say) return san;
+  const square = (at: string) => at.replace(/[a-h]/, (file) => say.files?.[file] ?? file).trim();
   let s = san.trim().replace(/[!?]+$/, '');
   let suffix = '';
   if (s.endsWith('#')) {
@@ -84,16 +140,17 @@ export function sanToSpeech(san: string, language: Language = documentLanguage()
   const words: string[] = [];
   if (piece) words.push(say.pieces[piece] as string);
   const from = `${fromFile ?? ''}${fromRank ?? ''}`;
-  if (from) words.push(`${piece ? say.from : ''}${from}`);
+  if (from) words.push(`${piece ? say.from : ''}${square(from)}`);
   if (capture) words.push(say.takes);
   else if (piece && from) words.push(say.to);
-  words.push(to as string);
+  words.push(square(to as string));
   return `${words.join(' ')}${promo ? say.promotes(say.pieces[promo]!) : ''}${suffix}`;
 }
 
 /** "+1.20" -> "plus 1 point 2"; "−0.50" -> "minus 0 point 5"; "#3" / "M3" -> "mate in 3"; "#-2" -> "mated in 2". */
-export function evalToSpeech(text: string, language: Language = documentLanguage()): string {
+export function evalToSpeech(text: string, language: SpeechLanguage = documentLanguage()): string {
   const say = WORDS[language];
+  if (!say) return text;
   const t = text.trim().replace(/−/g, '-');
   const mate = /^[+-]?(?:#|M)(-)?(\d+)$/i.exec(t) ?? /^(-)(?:#|M)(\d+)$/i.exec(t);
   if (mate) {
@@ -116,17 +173,17 @@ const MOVE_NUMBER = new RegExp(String.raw`(^|[^\w.])(\d{1,3})\s?(?:\.{1,3}|…)\
 const EVAL_IN_TEXT = /(^|[\s(])([+\-−]\d{1,3}[.,]\d{1,2}|[+\-−]?(?:#|M)-?\d{1,3})(?![\w.,]*\d)/g;
 
 /** Text copied off the page, for the voice: moves and scores spelled out, each line a sentence. */
-export function proseToSpeech(text: string, language: Language = documentLanguage()): string {
+export function proseToSpeech(text: string, language: SpeechLanguage = documentLanguage()): string {
   const lines = text.split(/\s*\n\s*/).map((line) => line
     .replace(EVAL_IN_TEXT, (_, before: string, score: string) => before + evalToSpeech(score.replace(',', '.'), language))
     // "2...Nc6" would end a sentence after the number.
     .replace(MOVE_NUMBER, '$1$2 ')
     .replace(SAN_IN_TEXT, (_, before: string, san: string) => before + sanToSpeech(san, language))
-    .replace(/−/g, `${WORDS[language].minus} `)
+    .replace(/−/g, WORDS[language] ? `${WORDS[language].minus} ` : '-')
     .replace(/\s*·\s*/g, ', ')
     .replace(/\s+/g, ' ')
     .trim());
-  return lines.filter(Boolean).map((line) => (/[.!?:;,…]["')\]»“”]*$/.test(line) ? line : `${line}.`)).join(' ');
+  return lines.filter(Boolean).map((line) => (/[.!?:;,…。！？؟।]["')\]»“”]*$/.test(line) ? line : `${line}.`)).join(' ');
 }
 
 /** Coach spans as text for the voice: class tokens resolved, moves and scores spelled out. */
@@ -167,7 +224,7 @@ export function joinSentences(parts: string[]): string {
  * and WebView2 stop speaking a single long utterance after about fifteen seconds.
  */
 export function chunkForSpeech(text: string, max = 220): string[] {
-  const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+  const sentences = text.match(/[^.!?。！？؟।]+(?:[.!?。！？؟।]+|$)/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
   const out: string[] = [];
   let cur = '';
   const push = (s: string) => {
@@ -214,7 +271,7 @@ export interface VoiceLike {
 export interface VoiceMenu {
   supported: boolean;
   /** The language that is read aloud: the page's. English when it is not given. */
-  language?: Language;
+  language?: SpeechLanguage;
   /** The voices of that language, best first (see `rankVoices`). */
   voices: VoiceLike[];
   /** The voice "Automatic" resolves to right now. */
@@ -251,8 +308,8 @@ function langScore(voiceLang: string, wanted: string): number {
  * by quality, the system default breaking ties. Voices of other languages are dropped: they would
  * read the text with a foreign accent, or not make sense at all.
  */
-export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredLang = 'en-US', language: Language = 'en'): V[] {
-  const wanted = langScore(preferredLang, language) ? preferredLang : { en: 'en-US', es: 'es-ES', de: 'de-DE' }[language];
+export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredLang = 'en-US', language: SpeechLanguage = 'en'): V[] {
+  const wanted = langScore(preferredLang, language) ? preferredLang : speechLocale(language);
   return voices
     .filter((v) => langScore(v.lang, language) > 0)
     .map((v, i) => ({ v, i, score: langScore(v.lang, wanted) * 1000 + QUALITY_SCORE[voiceQuality(v)] + (v.default ? 10 : 0) + (v.localService ? 1 : 0) }))
@@ -261,7 +318,7 @@ export function rankVoices<V extends VoiceLike>(voices: readonly V[], preferredL
 }
 
 /** The voice to speak with: the saved one when it exists and knows the language, otherwise the best ranked. */
-export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: string | null | undefined, preferredLang?: string, language: Language = 'en'): V | null {
+export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: string | null | undefined, preferredLang?: string, language: SpeechLanguage = 'en'): V | null {
   if (name) {
     const saved = voices.find((v) => v.name === name);
     if (saved && langScore(saved.lang, language)) return saved;

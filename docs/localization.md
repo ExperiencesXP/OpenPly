@@ -65,8 +65,10 @@ bundled catalogs must pass exact key and placeholder checks.
   conversation is sent as the reader saw it, with the built-in answers in their language.
 - `coach.copy.*` only serves text stored by older versions: the adapter in `i18n/coach.ts` matches
   complete spans. Do not add to it.
-- Read-aloud uses a system voice of the page's language. The downloadable voices are English, so
-  they never read another language. Selected text is read in the language of its nearest `lang` attribute,
+- Read-aloud only uses a voice of the text's language: the downloaded or system voice chosen for it in
+  Settings → Voice (`optionsFor` in `ui/voice.ts`). `logic/speechLanguage.ts` lists the languages, which are more
+  than the interface's. A downloadable voice in a new language needs its eSpeak dictionary in
+  `tools/espeak-data.mjs`. Selected text is read in the language of its nearest `lang` attribute,
   so mark text in another language. `WORDS` in `logic/speech.ts` says moves and scores.
 - The browser preview has a small stand-in coach of its own, which speaks English only.
 - Imported comments and text from older versions keep their language. A summary in English stands

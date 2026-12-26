@@ -513,6 +513,14 @@ export interface VoiceOptions {
   neural_voice?: string | null;
   /** Run neural voices on the GPU when the system offers WebGPU; absent = yes. */
   gpu?: boolean | null;
+  /** The choice for other languages than English, by code; `name` and `model` above are English's. */
+  by_language?: Record<string, LanguageVoice>;
+}
+
+/** Mirrors `settings::LanguageVoice`. */
+export interface LanguageVoice {
+  name?: string | null;
+  model?: string | null;
 }
 
 export const DEFAULT_VOICE_OPTIONS: VoiceOptions = { name: null, rate: 1, pitch: 1, model: null, neural_voice: null, gpu: true };

@@ -6,7 +6,7 @@ import type { NeuralSpeaker } from '../tts/speaker';
 import type { VoiceModelStore, VoiceModelsStatus } from '../tts/store';
 import { IDLE_DOWNLOAD } from '../tts/store';
 import { handleSettingsAction } from './settings';
-import { Voice, type NeuralMenu } from './voice';
+import { Voice, withVoice, type NeuralMenu } from './voice';
 import { voiceSection, type FullVoiceMenu } from './voiceSettings';
 
 const status = (over: Partial<VoiceModelsStatus> = {}): VoiceModelsStatus => ({
@@ -221,9 +221,9 @@ describe('reading Spanish and German aloud', () => {
     return said;
   }
 
-  async function voiceWithKokoro() {
+  async function voiceWithKokoro(installed = ['kokoro-q8']) {
     const neuralSpeaker = { speak: vi.fn(async () => undefined), cancel: vi.fn(), preload: vi.fn(), unload: vi.fn(), info: null, onInfo: null };
-    const store = { kind: 'browser', status: async () => status({ installed: ['kokoro-q8'] }), source: () => ({ kind: 'cache', cacheName: 'test' }) } as unknown as VoiceModelStore;
+    const store = { kind: 'browser', status: async () => status({ installed }), source: () => ({ kind: 'cache', cacheName: 'test' }) } as unknown as VoiceModelStore;
     const voice = new Voice({ neural: neuralSpeaker as unknown as NeuralSpeaker, store: Promise.resolve(store) });
     await voice.refreshModels();
     return { voice, neuralSpeaker };
@@ -243,8 +243,27 @@ describe('reading Spanish and German aloud', () => {
     expect(neuralSpeaker.speak).not.toHaveBeenCalled();
     const html = voiceSection(settings(options), voice.menu());
     expect(html).toContain('Katja');
-    // The English choice is kept for when the page is English again.
-    expect(html).toContain('<option value="Aria" selected>');
+    // The English choice is not offered here, and stays.
+    expect(html).not.toContain('Aria');
+    expect(withVoice(options, 'de', { name: 'Katja' })).toMatchObject({ name: 'Aria', model: 'kokoro-q8', by_language: { de: { name: 'Katja', model: null } } });
+  });
+
+  it('reads each language with the voice downloaded for it', async () => {
+    system({ name: 'Aria', lang: 'en-US' });
+    const { voice, neuralSpeaker } = await voiceWithKokoro(['kokoro-q8', 'piper-de_DE-thorsten-medium']);
+    const both = withVoice(options, 'de', { model: 'piper-de_DE-thorsten-medium' });
+    // The page stays English.
+    voice.speak('Der Springer steht gut.', both, 'de');
+    expect(neuralSpeaker.speak).toHaveBeenLastCalledWith('Der Springer steht gut.', expect.objectContaining({ model: 'piper-de_DE-thorsten-medium', voice: 'de_DE-thorsten-medium' }));
+    voice.speak('The knight stands well.', both);
+    expect(neuralSpeaker.speak).toHaveBeenLastCalledWith('The knight stands well.', expect.objectContaining({ model: 'kokoro-q8' }));
+    expect([voice.canSpeak(both, 'de'), voice.canSpeak(both, 'fr')]).toEqual([true, false]);
+
+    const html = voiceSection(settings(both), voice.menu('de'));
+    expect(html).toContain('<option value="de" selected>Deutsch</option>');
+    expect(html).toMatch(/data-model-row="piper-de_DE-thorsten-medium"[\s\S]*In use/);
+    for (const english of ['data-panel="kokoro"', 'piper-en_', 'no voice for this language']) expect(html).not.toContain(english);
+    expect(voiceSection(settings(both), voice.menu('fr'))).toContain('Download one below');
   });
 
   it('reads English text on a German page with the downloaded voice', async () => {
@@ -294,8 +313,9 @@ describe('reading Spanish and German aloud', () => {
     expect(idle).toHaveBeenCalled();
     const html = voiceSection(settings(options), voice.menu());
     expect(html).toContain('Este sistema no tiene ninguna voz para este idioma');
+    expect(html).toContain('data-panel="piper"');
     expect(html).not.toContain('id="voiceName"');
     setLanguage('en');
-    expect(voiceSection(settings(options), voice.menu())).not.toContain('Español');
+    expect(voiceSection(settings(options), voice.menu())).not.toContain('no voice for this language');
   });
 });

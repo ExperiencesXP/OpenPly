@@ -1,5 +1,5 @@
 /**
- * Synthesise a coach sentence with every downloaded neural voice model and write WAV files, to hear
+ * Synthesise a coach sentence in its own language with every downloaded neural voice model and write WAV files, to hear
  * (or transcribe) what the app's runtime produces without starting the app.
  *
  *   npx tsx tools/tts-smoke.ts <voices dir> <out dir> [model id ...]
@@ -9,12 +9,22 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as ort from 'onnxruntime-web';
-import { phonemize } from 'phonemizer';
+import { phonemize as phonemizeEnglish } from 'phonemizer';
 import { CATALOG } from '../src/tts/catalog';
 import { loadVoiceModel } from '../src/tts/runtime';
-import { splitForSynthesis } from '../src/tts/engines';
+import { createPhonemizer } from '../src/tts/espeak';
+import { splitForSynthesis, type Phonemize } from '../src/tts/engines';
+import { speechSample } from '../src/logic/speechLanguage';
+import { ESPEAK_DATA_DIR, writeEspeakData } from './espeak-data.mjs';
 
-const TEXT = 'Knight takes e5 is a blunder. It leaves the queen on d8 undefended, and after bishop takes f7, check, Black loses the queen.';
+const bytes = (path: string): ArrayBuffer => {
+  const b = readFileSync(path);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+
+writeEspeakData();
+const phonemizeOther = createPhonemizer(async (name) => bytes(join(ESPEAK_DATA_DIR, name === 'index' ? 'index.json' : `${name}.bin`)));
+const phonemize: Phonemize = (text, voice) => (/^en\b/.test(voice) ? phonemizeEnglish(text, voice) : phonemizeOther(text, voice));
 
 function wav(samples: Float32Array, rate: number): Buffer {
   const b = Buffer.alloc(44 + samples.length * 2);
@@ -32,15 +42,12 @@ ort.env.wasm.numThreads = 1;
 for (const model of CATALOG.models) {
   if (only.length && !only.includes(model.id)) continue;
   if (!model.files.every((f) => existsSync(join(dir, f.path)))) continue;
-  const read = async (p: string) => {
-    const b = readFileSync(join(dir, p));
-    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-  };
+  const read = async (p: string) => bytes(join(dir, p));
   const t0 = performance.now();
   const loaded = await loadVoiceModel(model, read, ort, phonemize);
   const t1 = performance.now();
   const parts: Float32Array[] = [];
-  for (const piece of splitForSynthesis(TEXT)) parts.push(await loaded.synthesize(piece, model.defaultVoice, 1));
+  for (const piece of splitForSynthesis(speechSample(model.language))) parts.push(await loaded.synthesize(piece, model.defaultVoice, 1));
   const t2 = performance.now();
   const n = parts.reduce((a, p) => a + p.length, 0);
   const all = new Float32Array(n);

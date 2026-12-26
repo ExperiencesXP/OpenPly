@@ -90,7 +90,8 @@ import {
   type BuiltInReply,
   type CoachAbout,
 } from '../logic/coachChat';
-import { languages, t as tr, tn } from '../i18n';
+import { speechLanguageName } from '../logic/speechLanguage';
+import { t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { spansToPlain } from '../ui/format';
 import { coachMayAnswer, coachTarget, currentTalk, plyFrom, retoldTalk, reviewCoachView } from './coachContext';
@@ -204,7 +205,7 @@ export class Controller {
       this.syncActivePanels();
       this.noteGuideStop();
     });
-    this.voice.onSilent = (language) => this.toast(tr('voiceSettings.silent', { language: languages[language] }));
+    this.voice.onSilent = (language) => this.toast(tr('voiceSettings.silent', { language: speechLanguageName(language) }));
     this.unlive = live.on((p) => this.onProgress(p));
     if (typeof source.onAnalysisQueue === 'function') {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {

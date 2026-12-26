@@ -3,6 +3,7 @@ import type { GameOrigin, Opening } from '../data/types';
 import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
 import type { TranslationAction, TranslationTarget, TranslationView } from '../logic/openingTranslator';
 import { openingAtPly, openingDescription } from '../logic/opening';
+import { speechLanguageNamed } from '../logic/speechLanguage';
 import { formatRoute } from '../logic/router';
 import { escapeHtml, icons } from './icons';
 
@@ -77,9 +78,9 @@ function translationRow({ target, busy, translation, original }: TranslationView
   return `<div class="an-opening-translation">${content}</div>`;
 }
 
-/** `lang=""` is "unknown": better than passing a typed language off as the interface's. */
-function translatedAttributes({ typed }: TranslationTarget): string {
-  return typed ? ' lang="" dir="auto"' : ' dir="auto"';
+/** A typed language whose name is known can be read aloud; `lang=""` is "unknown". */
+function translatedAttributes({ typed, language }: TranslationTarget): string {
+  return typed ? ` lang="${speechLanguageNamed(language) ?? ''}" dir="auto"` : ' dir="auto"';
 }
 
 /** The panel's content below its title. */

@@ -1,4 +1,8 @@
 import { defineConfig } from 'vitest/config';
+import { writeEspeakData } from './tools/espeak-data.mjs';
+
+// `src/tts/espeakFiles.ts` imports these, so they must exist before anything is resolved.
+writeEspeakData();
 
 /**
  * The same cross-origin isolation the desktop shell sends (tauri.conf.json), so the speech worker

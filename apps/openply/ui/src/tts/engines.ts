@@ -11,6 +11,8 @@
  * follow KittenTTS's onnx_model.py (Apache-2.0); Piper follows piper-phonemize (MIT).
  */
 
+import type { SpeechLanguage } from '../logic/speechLanguage';
+
 export type Phonemize = (text: string, lang: string) => Promise<string[]>;
 
 const PUNCT = ';:,.!?¡¿—…"«»“”(){}[]';
@@ -31,12 +33,14 @@ export async function phonemizeKeepingPunctuation(text: string, lang: string, ph
 }
 
 /** Light normalisation before phonemizing: quotes, dashes and a few abbreviations espeak misreads. */
-export function normalizeText(text: string): string {
-  return text
+export function normalizeText(text: string, language: SpeechLanguage = 'en'): string {
+  const plain = text
     .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
+    .replace(/[“”„]/g, '"')
+    .replace(/\s+–\s+/g, ', ');
+  if (language !== 'en') return plain.replace(/−/g, '-').replace(/\s*—\s*/g, '; ').replace(/\s+/g, ' ').trim();
+  return plain
     .replace(/−/g, 'minus ')
-    .replace(/\s+–\s+/g, ', ')
     .replace(/\bvs\.?(?=\s)/gi, 'versus')
     .replace(/\be\.g\./gi, 'for example')
     .replace(/\bi\.e\./gi, 'that is')
@@ -120,6 +124,25 @@ export interface PiperConfig {
   inference?: { noise_scale?: number; length_scale?: number; noise_w?: number };
   num_speakers?: number;
   phoneme_id_map: Record<string, number[]>;
+}
+
+/**
+ * The Piper voices learned from another eSpeak release than the one the app ships, which writes a few
+ * sounds of these languages differently. Compared word by word with Piper's own output.
+ */
+const PIPER_FIXES: Record<string, readonly (readonly [RegExp, string])[]> = {
+  de: [[/(?<=[ptkbdɡ])ɾ/g, 'r']],
+  it: [[/(?<![aeiouɛɔɪʊ])r(?![rɾ])|r(?![rɾˈˌaeiouɛɔɪʊ])/g, 'ɾ'], [/i(?=[ˈˌ]?[aeoɛɔ])/g, 'iʲ']],
+  pt: [
+    [/æ/g, 'ɐ'], [/y/g, 'ɪ'], [/r/g, 'ɾ'], [/ɾə(?=[^aeiouɐɛɔʊɪˈˌ\s])/g, 'ɾ'],
+    [/ŋ(?=[tdszfvʃʒ])/g, 'n'], [/ŋ(?=[pb])/g, 'm'],
+    [/eɪ(?=[nm][tdszfvʃʒpb])/g, 'e\u0303'], [/([oi])(?=[nm][tdszfvʃʒpb])/g, '$1\u0303'],
+  ],
+};
+
+/** eSpeak's IPA in the spelling Piper's voices know, accents taken apart. */
+export function piperPhonemes(ipa: string, language: SpeechLanguage): string {
+  return (PIPER_FIXES[language] ?? []).reduce((s, [from, to]) => s.replace(from, to), ipa.normalize('NFD'));
 }
 
 /** piper-phonemize's layout: BOS, then each phoneme followed by the pad, then EOS. */

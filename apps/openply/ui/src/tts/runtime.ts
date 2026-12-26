@@ -16,6 +16,7 @@ import {
   normalizeText,
   phonemizeKeepingPunctuation,
   piperIds,
+  piperPhonemes,
   piperScales,
   type Phonemize,
   type PiperConfig,
@@ -155,8 +156,8 @@ export async function loadVoiceModel(model: VoiceModel, read: ReadFile, ort: Ort
         backend,
         release,
         async synthesize(text, _voice, speed) {
-          const ipa = await phonemizeKeepingPunctuation(normalizeText(text), lang, phonemize);
-          const ids = piperIds(ipa, config);
+          const ipa = await phonemizeKeepingPunctuation(normalizeText(text, model.language), lang, phonemize);
+          const ids = piperIds(piperPhonemes(ipa, model.language), config);
           const feeds: Record<string, OrtNamespace.Tensor> = {
             input: int64(ids),
             input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),

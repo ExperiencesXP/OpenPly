@@ -4,7 +4,7 @@ import { menuPosition, textLanguage } from './readSelection';
 const inside = (lang: string | null) => ({ closest: () => (lang === null ? null : { getAttribute: () => lang }) }) as unknown as Element;
 
 describe('textLanguage', () => {
-  it.each([['en', 'en'], ['de-AT', 'de'], ['fr', null], ['', null], [null, null]])('%j is read as %j', (lang, expected) => {
+  it.each([['en', 'en'], ['de-AT', 'de'], ['fr', 'fr'], ['zh-Hans', 'zh'], ['tlh', null], ['', null], [null, null]])('%j is read as %j', (lang, expected) => {
     expect(textLanguage(inside(lang))).toBe(expected);
   });
 });

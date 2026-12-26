@@ -8,6 +8,7 @@
  * Files are stored by `path`, which several models can share: the three Kokoro precisions use one
  * tokenizer and one set of voice styles, so switching precision downloads only the new weights.
  */
+import type { SpeechLanguage } from '../logic/speechLanguage';
 import raw from './catalog.json';
 
 export type TtsEngine = 'kokoro' | 'kitten' | 'piper';
@@ -32,6 +33,8 @@ export interface CatalogVoice {
 export interface VoiceModel {
   id: string;
   engine: TtsEngine;
+  /** The language all its voices speak. */
+  language: SpeechLanguage;
   family: string;
   label: string;
   blurb: string;
@@ -51,6 +54,11 @@ export interface VoiceCatalog {
 }
 
 export const CATALOG: VoiceCatalog = raw as VoiceCatalog;
+
+/** The voices that speak `language`, in the order to offer them. */
+export function modelsFor(language: SpeechLanguage): VoiceModel[] {
+  return CATALOG.models.filter((m) => m.language === language);
+}
 
 export function findModel(id: string | null | undefined): VoiceModel | null {
   return CATALOG.models.find((m) => m.id === id) ?? null;

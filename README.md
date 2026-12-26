@@ -79,9 +79,9 @@ Seven integrated training sections under **Train**:
 - **Built-in offline coach** for the current position (once analysed by the local engine), plus **Ask Coach** free-form questions when Coach AI is configured.
 
 ### Offline Neural Voice
-- Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM). The neural voices speak English; Spanish and German notes need a system voice of that language, and OpenPly says so when there is none.
+- Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + eSpeak NG WASM). Each language keeps its own voice under **Settings → Voice**, and OpenPly says so when it has none for a text.
 - Select any text in the app and right-click to have it read aloud with the same voice.
-- 16 pinned, SHA-256-verified English voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 10 **Piper** voices.
+- 33 pinned, SHA-256-verified voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 27 **Piper** voices. Kokoro and Kitten speak English; Piper also speaks Spanish, German, French, Italian, Brazilian Portuguese, Dutch, Polish, Russian and Ukrainian. Other languages use a system voice.
 
 ### Library & Opponent Prep
 - **Virtualized SQLite library** supporting PGN import (file, paste, drag-and-drop), watched PGN folders, Chess.com and Lichess public account sync, tags, collections, favourites, inline PGN editing, and saved filters. Deleting a game keeps its IDs so automatic imports skip it. Import its PGN manually to restore it.

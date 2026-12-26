@@ -35,6 +35,7 @@ dependencies; those two type-definition packages are not bundled into `ui/dist`.
 | @lichess-org/chessground | 10.5.0 | GPL-3.0-or-later | Lichess Team, https://github.com/lichess-org/chessground |
 | phonemizer | 1.2.1 | Apache-2.0 (the JavaScript wrapper), see the eSpeak NG row below | Xenova, https://github.com/xenova/phonemizer.js |
 | eSpeak NG (compiled into phonemizer, with its `espeak-ng-data`) | as bundled by phonemizer 1.2.1 | GPL-3.0-or-later | The eSpeak NG contributors, https://github.com/espeak-ng/espeak-ng |
+| eSpeak NG (compiled into @echogarden/espeak-ng-emscripten, with part of its `espeak-ng-data`) | as bundled by @echogarden/espeak-ng-emscripten 0.3.5 | GPL-3.0-or-later | The eSpeak NG contributors, https://github.com/espeak-ng/espeak-ng; Emscripten build by the Echogarden project, https://github.com/echogarden-project/espeak-ng-emscripten |
 | onnxruntime-web | 1.31.1 | MIT | Microsoft Corporation, https://github.com/microsoft/onnxruntime (ships the `ort-wasm-simd-threaded*.wasm` runtime) |
 | onnxruntime-common | 1.31.1 | MIT | Microsoft Corporation, https://github.com/microsoft/onnxruntime |
 | chess.js | 1.4.0 | BSD-2-Clause | Copyright (c) 2025, Jeff Hlywa, https://github.com/jhlywa/chess.js |
