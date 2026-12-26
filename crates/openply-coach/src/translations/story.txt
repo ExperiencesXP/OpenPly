@@ -313,7 +313,7 @@ es "Tras {san} en la jugada {n2} {m} {m:estabas|estaba} perdiendo. Ya no es así
 de "Nach {san} im {n2}. Zug {m:standst|stand} {m} auf Verlust. Das ist nicht mehr der Fall."
 
 en "{M} {m:have|has} recovered from the losing position after {san} on move {n2}."
-es "{m} se {m:has|ha} recuperado de la posición perdedora tras {san} en la jugada {n2}."
+es "{m} {m:te|se} {m:has|ha} recuperado de la posición perdedora tras {san} en la jugada {n2}."
 de "{m} {m:hast dich|hat sich} von der Verluststellung nach {san} im {n2}. Zug erholt."
 
 en "The position after {san} on move {n2} was losing for {m}, and now it is not."
@@ -345,7 +345,7 @@ es "{m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}, y ahora vuelv
 de "{m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust, und jetzt ist es wieder eine Partie."
 
 en "{M} did not give up after {san} on move {n2}, and the position is playable again."
-es "{m} no se {m:rendiste|rindió|rindieron} tras {san} en la jugada {n2}, y la posición vuelve a ser jugable."
+es "{m} no {m:te|se} {m:rendiste|rindió|rindieron} tras {san} en la jugada {n2}, y la posición vuelve a ser jugable."
 de "{m} {m:hast|hat} nach {san} im {n2}. Zug nicht aufgegeben, und die Stellung ist wieder spielbar."
 
 en "Look how far this has come since {san} on move {n2}, when {m} {m:were|was} losing."
@@ -369,7 +369,7 @@ es "¡De vuelta desde el abismo! {m} {m:estabas|estaba} perdiendo tras {san} en 
 de "Zurück vom Abgrund! {m} {m:standst|stand} nach {san} im {n2}. Zug auf Verlust."
 
 en "{M} {m:were|was} going down after {san} on move {n2}, and look now!"
-es "{m} se {m:hundías|hundía} tras {san} en la jugada {n2}, ¡y mira ahora!"
+es "{m} {m:te|se} {m:hundías|hundía} tras {san} en la jugada {n2}, ¡y mira ahora!"
 de "Nach {san} im {n2}. Zug {m:warst|war} {m} am Untergehen, und schau jetzt!"
 
 en "Never count {m} out: this was losing after {san} on move {n2}!"
@@ -845,7 +845,7 @@ es "{san} lo pedía a gritos, ¡y aquí llega!"
 de "{san} hat darum gebeten, und hier kommt es!"
 
 en "{san} was loose, and {m} {m:pounce|pounces}!"
-es "{san} aflojó algo, ¡y {m} se {m:lanzas|lanza} a por ello!"
+es "{san} aflojó algo, ¡y {m} {m:te|se} {m:lanzas|lanza} a por ello!"
 de "{san} war locker, und {m} {m:schlägst|schlägt} zu!"
 
 en "No mercy for {san}!"
@@ -873,7 +873,7 @@ es "{san} concedió algo, y esta jugada lo toma."
 de "{san} gestand etwas zu, und dieser Zug nimmt es."
 
 en "The position changed with {san}, and {m} {m:adapt|adapts} to it at once."
-es "La posición cambió con {san}, y {m} se {m:adaptas|adapta} enseguida."
+es "La posición cambió con {san}, y {m} {m:te|se} {m:adaptas|adapta} enseguida."
 de "Die Stellung änderte sich mit {san}, und {m} {m:stellst dich|stellt sich} sofort darauf ein."
 
 en "It turns the error {san} into something useful."
@@ -937,7 +937,7 @@ es "Tras {san} en la jugada {n2} {m} {m:estabas|estaba} perdiendo, y aun así {m
 de "Nach {san} im {n2}. Zug {m:standst|stand} {m} auf Verlust und {m:kamst|kam} trotzdem in die Partie zurück."
 
 en "{M} recovered from the losing position after {san} on move {n2}."
-es "{m} se {m:recuperaste|recuperó|recuperaron} de la posición perdedora tras {san} en la jugada {n2}."
+es "{m} {m:te|se} {m:recuperaste|recuperó|recuperaron} de la posición perdedora tras {san} en la jugada {n2}."
 de "{m} {m:hast dich|hat sich} von der Verluststellung nach {san} im {n2}. Zug erholt."
 
 en "It was a losing position for {m} after {san} on move {n2}, and it did not stay that way."

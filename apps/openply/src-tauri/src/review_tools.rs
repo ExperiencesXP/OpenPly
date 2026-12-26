@@ -772,10 +772,7 @@ fn build_rated_candidate_explanation(
                 "{best} was the engine's choice, keeping {eval}.",
                 vec![("best", fact(b)), ("eval", score(kept))],
             ),
-            None => say(
-                "{best} was the engine's choice, keeping .",
-                vec![("best", fact(b))],
-            ),
+            None => say("{best} was the engine's choice.", vec![("best", fact(b))]),
         },
         None => Vec::new(),
     };

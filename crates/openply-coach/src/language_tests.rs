@@ -586,3 +586,27 @@ fn samples_for_native_speakers() {
         headline of its card, so it may start with a small letter.\n\n";
     std::fs::write(path, format!("{head}{}\n", best.1.trim_end())).unwrap();
 }
+
+/// "Te rindes", not "se rindes": a pronoun that goes with the player's verb agrees with it.
+#[test]
+fn pronouns_agree_with_the_player() {
+    assert_eq!(lang::plural("Le"), "Les");
+    let players = ["{m:", "{o:"];
+    let wrong: Vec<&str> = lang::catalogue()
+        .values()
+        .filter(|entry| {
+            let reflexive = |word: &str| {
+                players
+                    .iter()
+                    .any(|player| entry.es.contains(&format!("{word} {player}")))
+            };
+            let dative = entry.es.contains(":a}")
+                && [" le ", "Le "]
+                    .iter()
+                    .any(|word| entry.es.contains(word) || entry.es.starts_with("le "));
+            reflexive(" se") || dative
+        })
+        .map(|entry| entry.es)
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

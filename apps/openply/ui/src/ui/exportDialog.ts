@@ -1,7 +1,7 @@
 import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/appTypes';
 import { readReviewBookmarks, reviewBookmarksReady, type ReviewBookmark } from '../data/reviewBookmarks';
 import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
-import { bookmarksToExportPayload, branchFromBundleBestLine, renderAnnotatedPgn } from '../logic/pgnExport';
+import { bookmarksToExportPayload, branchFromBundleBestLine, markPgnLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
 import { onLocaleChange, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
@@ -152,7 +152,10 @@ export class ExportPgnDialog {
         ? await this.source.exportAnnotatedPgn(opts)
         : renderAnnotatedPgn(bundle, opts);
     } catch {
-      this.lastExport = renderAnnotatedPgn(bundle, opts);
+      const exported = renderAnnotatedPgn(bundle, opts);
+      // Unreadable provenance counts as local-only, as everywhere else.
+      const local = await Promise.resolve(this.source.gameIsLocalOnly?.(bundle.game.id) ?? false).catch(() => true);
+      this.lastExport = local ? { ...exported, pgn: markPgnLocalOnly(exported.pgn) } : exported;
     }
     this.render();
   }

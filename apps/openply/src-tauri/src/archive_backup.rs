@@ -220,6 +220,15 @@ fn apply(
     if archive.is_file() {
         *safety_copy = Some(backup::copy_before_restore(archive, now_ms).map_err(backup_error)?);
     }
+    // Facts cached from the replaced archive can carry the same revisions as the restored one.
+    for suffix in [".insights-cache", ".insights-cache-journal"] {
+        match std::fs::remove_file(with_suffix(archive, suffix)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                tracing::warn!(%error, "could not remove the Insights cache before a restore");
+            }
+            _ => {}
+        }
+    }
     let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
     std::fs::remove_file(staged)?;
     Ok(info)
@@ -373,8 +382,11 @@ mod tests {
         assert!(status(&archive).restore_pending.is_some());
         // Nothing changes until the next start.
         assert_eq!(marker(&archive), Some(json!(2)));
+        let cache = dir.path().join("openply.sqlite.insights-cache");
+        std::fs::write(&cache, "facts of the replaced archive").unwrap();
 
         let result = apply_staged_restore(&archive, 1_797_780_605_000).unwrap();
+        assert!(!cache.exists());
         assert!(result.ok, "{result:?}");
         assert_eq!(marker(&archive), Some(json!(1)));
         let safety = PathBuf::from(result.safety_copy.clone().unwrap());

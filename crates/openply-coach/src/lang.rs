@@ -690,6 +690,7 @@ pub(crate) fn plural(singular: &str) -> String {
     match singular {
         "es" => "son".to_string(),
         "le" => "les".to_string(),
+        "Le" => "Les".to_string(),
         "se" | "su" | "sus" | "" => singular.to_string(),
         _ => format!("{singular}n"),
     }

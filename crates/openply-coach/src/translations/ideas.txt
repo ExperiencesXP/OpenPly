@@ -701,7 +701,7 @@ es "tras {san}, el rey rival toma la oposición. Los reyes se enfrentan en {a} y
 de "nach {san} nimmt der gegnerische König die Opposition. Die Könige stehen sich auf {a} und {b} gegenüber."
 
 en "this gives {o} the opposition: after {san} the kings face each other on {a} and {b}."
-es "esto le da la oposición {o:a}: tras {san} los reyes se enfrentan en {a} y {b}."
+es "esto {o:te|le} da la oposición {o:a}: tras {san} los reyes se enfrentan en {a} y {b}."
 de "das gibt {o:dat} die Opposition: Nach {san} stehen sich die Könige auf {a} und {b} gegenüber."
 
 en "{san} takes the opposition, with the kings on {a} and {b}."
@@ -825,7 +825,7 @@ es "{o} todavía {o:tienes|tiene} {san} ahí, así que no es ahogado."
 de "{o} {o:hast|hat} dort noch {san}, also ist es nicht patt."
 
 en "it leaves {o} the move {san}, so there is no stalemate."
-es "le deja {o:a} la jugada {san}, así que no hay ahogado."
+es "{o:te|le} deja {o:a} la jugada {san}, así que no hay ahogado."
 de "der Zug lässt {o:dat} {san}, also gibt es kein Patt."
 
 en "it prevents {san} and keeps the {t} safe from that capture."

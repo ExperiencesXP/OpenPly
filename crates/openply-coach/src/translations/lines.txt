@@ -22,7 +22,7 @@ de "Das Schach kommt zuerst: {m} {m:musst|muss} vor allem anderen darauf antwort
 
 en "{M} {m:have|has} to deal with the check now."
 es "{m} {m:tienes|tiene} que ocuparse ahora del jaque."
-de "{m} {m:musst|muss} sich jetzt um das Schach kümmern."
+de "{m} {m:musst|muss} {m:dich|sich} jetzt um das Schach kümmern."
 
 en "{O} {o:are|is} threatening {san2}, which is mate."
 es "{o} {o:amenazas|amenaza} {san2}, que es mate."

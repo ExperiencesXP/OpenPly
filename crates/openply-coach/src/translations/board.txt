@@ -89,7 +89,7 @@ es "el ataque {t:al} no dura: {o} {o:puedes|puede} apartarse con {san}."
 de "der Angriff auf {t:den} hält nicht: {o} {o:kannst|kann} mit {san} ausweichen."
 
 en "attacking the {t} with the {a} leaves {o} a simple answer in {san}."
-es "atacar {t:el} con {a:el} le deja {o:a} una respuesta sencilla en {san}."
+es "atacar {t:el} con {a:el} {o:te|le} deja {o:a} una respuesta sencilla en {san}."
 de "der Angriff auf {t:den} mit {a:dem} lässt {o:dat} mit {san} eine einfache Antwort."
 
 en "the {a} goes after the {t}, and {san} moves it to a safer square."
@@ -101,7 +101,7 @@ es "{o} {o:puedes|puede} responder al ataque {t:al} {t:moviéndolo|moviéndola} 
 de "{o} {o:kannst|kann} auf den Angriff auf {t:den} mit dem Wegzug {san} antworten."
 
 en "moving the pawn to {to} gives {o} {x}."
-es "llevar el peón a {to} le da {x} {o:a}."
+es "llevar el peón a {to} {o:te|le} da {x} {o:a}."
 de "der Bauernzug nach {to} gibt {o:dat} {x}."
 
 en "with the pawn on {to}, {o} now {o:have|has} {x}."
@@ -109,11 +109,11 @@ es "con el peón en {to}, {o} {o:tienes|tiene} ahora {x}."
 de "mit dem Bauern auf {to} {o:hast|hat} {o} jetzt {x}."
 
 en "putting the pawn on {to} leaves {o} with {x}."
-es "poner el peón en {to} le deja {x} {o:a}."
+es "poner el peón en {to} {o:te|le} deja {x} {o:a}."
 de "der Bauer auf {to} überlässt {o:dat} {x}."
 
 en "the pawn goes to {to} and hands {o} {x}."
-es "el peón va a {to} y le regala {x} {o:a}."
+es "el peón va a {to} y {o:te|le} regala {x} {o:a}."
 de "der Bauer geht nach {to} und schenkt {o:dat} {x}."
 
 en "this allows {reply}, forcing {m} to recapture with {back}, {clauses}."
@@ -678,7 +678,7 @@ de "ein Bauer greift eine Figur an: {to} trifft {t:den}."
 
 en "{O} can retreat or trade it for the {v} with {san}."
 es "{o} {o:puedes|puede} retirarlo o cambiarlo por {v:el} con {san}."
-de "{o} {o:kannst|kann} sich zurückziehen oder mit {san} gegen {v:den} abtauschen."
+de "{o} {o:kannst|kann} {o:dich|sich} zurückziehen oder mit {san} gegen {v:den} abtauschen."
 
 en "{O} can move the {p} away, or trade it for the {v} with {san}."
 es "{o} {o:puedes|puede} apartar {p:el}, o cambiarlo por {v:el} con {san}."

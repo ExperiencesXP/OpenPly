@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FixtureSource } from '../data/fixtureSource';
-import { bookmarksToExportPayload, renderAnnotatedPgn } from './pgnExport';
+import { AnalysisTree, treeFromText } from './analysisTree';
+import { bookmarksToExportPayload, markPgnLocalOnly, pgnIsLocalOnly, renderAnnotatedPgn } from './pgnExport';
 
 describe('annotated PGN export and reimport verification', () => {
   it('exports selected grades, saved variations, and notes and verifies reimport', async () => {
@@ -56,5 +57,19 @@ describe('annotated PGN export and reimport verification', () => {
     expect(exported.pgn).toContain('Key opening choice');
     expect(exported.pgn).toContain('({ Sicilian try } 1... c5 { Sharp asymmetric defense })');
     expect(exported.pgn).toContain('[%eval');
+  });
+});
+
+describe('the mark of a screenshot position', () => {
+  it('is added once, inside the headers, and survives a re-import', () => {
+    const fen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
+    const pgn = new AnalysisTree(fen).toPgn('Study');
+    expect(pgnIsLocalOnly(pgn)).toBe(false);
+    const marked = markPgnLocalOnly(pgn);
+    expect(marked).toContain('[Event "Study"]\n[OpenPlyLocalOnly "1"]\n[SetUp');
+    expect(pgnIsLocalOnly(marked)).toBe(true);
+    expect(markPgnLocalOnly(marked)).toBe(marked);
+    expect(treeFromText(marked)?.root.fen).toBe(fen);
+    expect(markPgnLocalOnly('1. e4 *')).toBe('[OpenPlyLocalOnly "1"]\n\n1. e4 *');
   });
 });
