@@ -23,6 +23,8 @@ export interface AnalysisOpeningSnapshot {
   opening: Opening | null;
   /** Index along the current line where the opening matched (null when no opening matched). */
   ply: number | null;
+  /** The moves that lead to the opening; empty when none matched or the line starts elsewhere. */
+  moves: readonly string[];
   /** True only when the current board position itself is in the opening book. */
   exact: boolean;
   /** True when the analysis tree starts from the standard initial chess position. */
@@ -48,6 +50,7 @@ function emptySnapshot(standardStart = true, currentPly = 0): AnalysisOpeningSna
   return {
     opening: null,
     ply: null,
+    moves: [],
     exact: false,
     standardStart,
     currentPly,
@@ -211,13 +214,14 @@ export class AnalysisOpeningTracker {
     const at = openingAtPly(history, history.length - 1);
     const allowWikibooks = Boolean(options.wikibooksEnabled && !options.localOnly && standardStart);
     let wikibooks: WikibooksExcerpt | null = null;
+    const moves = this.matchedMoves(path, at.ply);
     if (allowWikibooks && at.opening) {
-      const moves = this.matchedMoves(path, at.ply);
       if (moves) wikibooks = this.wikibooksCache.get(moves.join(' ')) ?? null;
     }
     return {
       opening: at.opening,
       ply: at.ply,
+      moves: moves ?? [],
       exact: at.exact,
       standardStart,
       currentPly,

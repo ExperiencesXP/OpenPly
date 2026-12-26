@@ -14,6 +14,7 @@ const INNER_PATTERNS: ErrorPattern[] = [
   [/^engine protocol error: (.+)$/, (m) => t('rustError.engineProtocol', { detail: m[1]! })],
   [/^engine exited unexpectedly$/, () => t('rustError.engineExited')],
   [/^engine timed out after (\d+) ms$/, (m) => t('rustError.engineTimedOut', { ms: Number(m[1]!) })],
+  [/^the translation language may only have /, () => t('openingTranslation.languageInvalid')],
   [/^analysis cancelled$/, () => t('rustError.analysisCancelled')],
   [/^invalid position: (.+)$/, (m) => t('rustError.invalidPosition', { detail: m[1]! })],
   [/^network error: (.+)$/, (m) => t('rustError.network', { detail: m[1]! })],

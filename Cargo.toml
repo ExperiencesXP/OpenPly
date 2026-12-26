@@ -57,6 +57,8 @@ tempfile = "3"
 fs4 = { version = "1", default-features = false }
 zstd = "0.14"
 sha2 = "0.11"
+# Which characters a typed language name may have; already in the tree through `url`.
+icu_properties = "2.1"
 tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }

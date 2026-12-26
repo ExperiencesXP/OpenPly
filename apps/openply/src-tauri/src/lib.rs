@@ -35,6 +35,7 @@ mod library_organization;
 pub mod link_queue;
 pub mod local_cache;
 pub mod maia_models;
+pub mod opening_translation;
 pub mod openings;
 mod pgn_stream;
 pub mod practice;
@@ -447,6 +448,9 @@ pub fn run() {
             ipc::lookup_openings,
             ipc::wikibooks_opening_description,
             wikibooks::open_wikibooks_link,
+            ipc::cached_opening_translation,
+            ipc::translate_opening,
+            ipc::cancel_opening_translation,
             ipc::archive_opening_explorer,
             ipc::opening_explorer,
             ipc::practice_lessons,

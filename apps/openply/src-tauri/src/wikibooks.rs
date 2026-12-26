@@ -401,6 +401,31 @@ fn read_cache(archive: &Arc<Mutex<Archive>>, key: &str) -> Option<CachedWikibook
     }
 }
 
+/// The excerpt last fetched for `moves`, however old: it is what the page shows.
+pub(crate) fn cached_excerpt(
+    archive: &Arc<Mutex<Archive>>,
+    moves: &[String],
+) -> Option<WikibooksExcerpt> {
+    let title = moves_to_title(moves)?;
+    read_cache(archive, &format!("{CACHE_PREFIX}{title}"))?.hit
+}
+
+#[cfg(test)]
+pub(crate) fn store_excerpt(archive: &Arc<Mutex<Archive>>, moves: &[String], text: &str) {
+    let title = moves_to_title(moves).unwrap();
+    let hit = WikibooksExcerpt {
+        text: text.to_string(),
+        page_url: verified_page_url(None, &title),
+        license: LICENSE_NAME.to_string(),
+        license_url: LICENSE_URL.to_string(),
+    };
+    let entry = CachedWikibooks {
+        fetched_at_ms: 0,
+        hit: Some(hit),
+    };
+    write_cache(archive, &format!("{CACHE_PREFIX}{title}"), &entry);
+}
+
 fn write_cache(archive: &Arc<Mutex<Archive>>, key: &str, entry: &CachedWikibooks) {
     let Ok(value) = serde_json::to_value(entry) else {
         return;
@@ -528,6 +553,20 @@ pub async fn open_wikibooks_link(url: String) -> Result<(), AppError> {
 /// The API is asked for plain text, in which every line is a paragraph, but nothing relies on that:
 /// markup is dropped here, and the UI only ever inserts the result as text.
 pub fn sanitize_extract(raw: &str) -> Option<String> {
+    without_markup(raw)
+        .lines()
+        .map(clean_line)
+        .find(|line| is_prose(line))
+        .map(|line| truncate_excerpt(&line, MAX_EXCERPT_CHARS))
+}
+
+/// Untrusted text in any script as one plain line, without markup or invisible characters. The two
+/// joiners stay: Persian and several Indian languages are misspelt without them.
+pub(crate) fn plain_paragraph(raw: &str) -> String {
+    visible_line(&without_markup(raw), |c| JOINERS.contains(&c))
+}
+
+fn without_markup(raw: &str) -> String {
     let mut text = raw.to_string();
     for (open, close) in [
         ("<script", "</script>"),
@@ -537,10 +576,6 @@ pub fn sanitize_extract(raw: &str) -> Option<String> {
         text = strip_blocks(&text, open, close);
     }
     strip_tags(&text)
-        .lines()
-        .map(clean_line)
-        .find(|line| is_prose(line))
-        .map(|line| truncate_excerpt(&line, MAX_EXCERPT_CHARS))
 }
 
 /// Headings, table rows, epigraphs and other short lines are not an opening description.
@@ -586,12 +621,20 @@ fn strip_tags(input: &str) -> String {
     out
 }
 
+/// Zero-width non-joiner and joiner.
+pub(crate) const JOINERS: [char; 2] = ['\u{200C}', '\u{200D}'];
+
 /// Collapse whitespace and drop control characters and invisible ones that can reorder text.
 fn clean_line(line: &str) -> String {
+    visible_line(line, |_| false)
+}
+
+fn visible_line(line: &str, keep: fn(char) -> bool) -> String {
     let visible: String = line
         .chars()
         .filter(|c| {
             c.is_whitespace()
+                || keep(*c)
                 || !(c.is_control()
                     || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'))
         })

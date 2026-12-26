@@ -474,6 +474,23 @@ export interface WikibooksExcerpt {
   license_url: string;
 }
 
+/** Names an excerpt by its opening, so its text never travels back from the page. */
+export interface OpeningTranslationRequest {
+  moves: readonly string[];
+  /** The board itself, only used to refuse screenshot positions. */
+  fen: string;
+  game_id: string | null;
+  /** The interface language. Rust uses the one typed in Settings instead, if there is one. */
+  language: string;
+}
+
+export interface OpeningTranslation {
+  text: string;
+  model: string;
+  /** The English text it was made from. */
+  source: string;
+}
+
 export interface RemoteMove {
   uci: string;
   san: string;
@@ -555,6 +572,11 @@ export interface AppSource extends ReviewSource {
     fen: string,
     gameId?: string | null,
   ): Promise<WikibooksExcerpt | null>;
+  /** A stored translation of the excerpt. Contacts nothing. */
+  cachedOpeningTranslation?(request: OpeningTranslationRequest): Promise<OpeningTranslation | null>;
+  /** Send the excerpt to the Ask Coach provider for translation; `id` is for cancelling. */
+  translateOpening?(id: number, request: OpeningTranslationRequest): Promise<OpeningTranslation>;
+  cancelOpeningTranslation?(id: number): Promise<void>;
   /** Open an excerpt's source or licence page in the browser: the desktop webview blocks new windows. */
   openWikibooksLink?(url: string): Promise<void>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
