@@ -392,7 +392,7 @@
   display: none;
 }
 /* Name the panels explicitly. A bare :not() after :has() invalidates the entire subtree. */
-.an-side:has(.coach-chat.is-expanded:not([hidden])) > :is(.an-card, .an-explorer, .an-fen) {
+.an-side:has(.coach-chat.is-expanded:not([hidden])) > :is(.an-card, .an-opening-host, .an-explorer, .an-fen) {
   display: none;
 }
 .an-side:has(.coach-chat.is-expanded:not([hidden])) > .an-coach-chat {

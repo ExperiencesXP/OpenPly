@@ -319,6 +319,7 @@ fn every_graded_ply_agrees_with_the_classifier_alone() {
             in_check: false,
             other_king_reply: false,
             only_king_move: false,
+            only_safe_escape: false,
             delivers_mate: false,
             king_move: false,
             in_book: ply.class == MoveClass::Book,

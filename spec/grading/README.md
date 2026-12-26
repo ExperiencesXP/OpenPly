@@ -72,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-17` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-18` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -89,6 +89,20 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
   shows an Insights banner.
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
+
+### Only safe escape, king steps and late pawns in `openply-grading-18`
+
+Set `only_safe_escape` if the move saves a hanging piece and no other move of that piece avoids losing
+material to a capture by static exchange. It excludes the move from Great and changes nothing
+else. OpenPly looks for it on best moves only. Use false when the board is unavailable, when the mover is in
+check and for king moves.
+
+The grading-17 exception for check evasions (first choice, `other_king_reply`, runner-up more than
+0.20 EP worse) now also covers king steps above 0.90 EP with fewer than four legal replies.
+
+Pass a `material_lost` of 0 when a loss above 0.20 EP costs exactly one unit and the first two moves of the
+reply line are legal and quiet (no capture, check or promotion). The move is then a Mistake, or a Miss
+with the 0.20 allowance for losses without material. See the [report](../../docs/grading-18.md).
 
 ### Material in lost positions in `openply-grading-17`
 

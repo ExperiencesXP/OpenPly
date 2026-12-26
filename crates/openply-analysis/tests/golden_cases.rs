@@ -40,6 +40,8 @@ struct Facts {
     #[serde(default)]
     only_king_move: bool,
     #[serde(default)]
+    only_safe_escape: bool,
+    #[serde(default)]
     delivers_mate: bool,
     in_book: bool,
     is_engine_best: bool,
@@ -75,6 +77,7 @@ impl From<Facts> for MoveFacts {
             king_move: facts.king_move,
             other_king_reply: facts.other_king_reply,
             only_king_move: facts.only_king_move,
+            only_safe_escape: facts.only_safe_escape,
             delivers_mate: facts.delivers_mate,
             in_book: facts.in_book,
             is_engine_best: facts.is_engine_best,

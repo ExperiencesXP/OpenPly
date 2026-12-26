@@ -161,6 +161,7 @@ def markdown(data):
         f"{brilliant['support']} Brilliants (OpenPly recall {ratio(brilliant['recall'])}, "
         f"precision {ratio(brilliant['precision'])}). These games informed grading 17. See the [Great checks](grading-17.md), "
         "[move trials](grading-17-trials.md) and [loss rules](grading-17-errors.md). "
+        "The [grading 18 rules](grading-18.md) were chosen on other games and only checked here. "
         f"A smaller hand-picked calibration sample matched {count('calibration')} "
         f"(game replay {count('game_replay')}, Great/Best classifier test {count('classifier_only')}). "
         "These figures describe these samples only.",

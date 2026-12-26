@@ -12,6 +12,32 @@ use shakmaty::{Chess, Color, Position};
 /// piece (both measured worse on the development games).
 pub(crate) const WINDOW: usize = 7;
 
+/// A check, capture or promotion on either turn can start a forcing sequence.
+/// A short or invalid line cannot establish that both moves were quiet.
+pub(crate) fn quiet_reply_and_answer(after: &Chess, pv: &[String]) -> bool {
+    let Some(pair) = pv.get(..2) else {
+        return false;
+    };
+    let mut position = after.clone();
+    for uci in pair {
+        let Some(mv) = uci
+            .parse::<UciMove>()
+            .ok()
+            .and_then(|u| u.to_move(&position).ok())
+        else {
+            return false;
+        };
+        if mv.capture().is_some() || mv.promotion().is_some() {
+            return false;
+        }
+        position.play_unchecked(mv);
+        if position.is_check() {
+            return false;
+        }
+    }
+    true
+}
+
 /// Net pawn units the mover is down once the exchanges started by `pv` have settled, compared with
 /// `before`. `pv` starts with the played move and continues with the engine's best play.
 ///

@@ -194,13 +194,19 @@ fn os_version() -> String {
 /// Show a folder in the file manager.
 fn open_folder(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    open_with_os(&dir.display().to_string())
+}
+
+/// Hand a folder path or a checked web address to the desktop's own opener.
+pub(crate) fn open_with_os(target: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         let mut command = Command::new(Path::new(&root).join("explorer.exe"));
-        // Always quoted: Explorer splits an unquoted path at commas. A path cannot hold a quote.
-        command.raw_arg(format!("\"{}\"", dir.display()));
+        // Always quoted: Explorer splits an unquoted path at commas. Neither a path nor a parsed
+        // URL can hold a quote.
+        command.raw_arg(format!("\"{target}\""));
         command
     };
     #[cfg(not(windows))]
@@ -211,7 +217,7 @@ fn open_folder(dir: &Path) -> std::io::Result<()> {
             "xdg-open"
         };
         let mut command = Command::new(opener);
-        command.arg(dir);
+        command.arg(target);
         command
     };
     let mut child = command

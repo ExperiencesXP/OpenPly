@@ -102,7 +102,7 @@ light-theme and a dark-theme colour (R3 §10.10).
 | Class | Glyph | Colour | Criterion (EP = expected points, 0..1, mover's view) | Retry | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Brilliant | `!!` | `#26C2A3` | Best or nearly best with a genuine piece offer, at least 0.46 EP afterwards and no decisive alternative (§3.6) | no | Name the offered piece and legal acceptance. Show a payoff only when verified |
-| Great | `!` | `#749BBF` | The engine's first choice or a tie with it (§3.9) **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Excludes delivered checkmate, the king's only legal move out of check and recaptures. Not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion (see the [grading-17 exception](grading-17.md)), and not a decided position (>0.90 EP) whose second-best keeps the win (>0.83 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
+| Great | `!` | `#749BBF` | The engine's first choice or a tie with it (§3.9) **and** one of: the only good move (the next-best loses at least 0.10 EP), a better outcome band than the next-best by at least 0.07, or the engine's first choice punishing a 0.20 error (§3.7). Excludes delivered checkmate, the king's only legal move out of check, moving a hanging piece to its only safe square (grading-18) and recaptures. Not from below 0.37 EP, not a capture that plainly wins material (except a find below 1000), not a routine check evasion (see the exceptions in §3.7), and not a decided position (>0.90 EP) whose second-best keeps the win (>0.83 EP). Never punished | no | Critical-only-move phrasing; best arrow shown |
 | Best | star | `#81B64C` | The engine's first choice, or a tie with it on raw scores (§3.9). | no | Usually silent |
 | Excellent | thumbs-up shape | `#81B64C` | Outside Best with a classification loss ≤ 0.02. The plain band compares before/after scores. Stored loss uses the played MultiPV line when available and otherwise the search after the move. | no | |
 | Good | check | `#95B776` | 0.02 < loss ≤ 0.05 | no | |
@@ -433,12 +433,20 @@ calling it Great.
 | Below this rating such a capture is a find after an opponent's 0.10 error... | `beginner_below_rating` | 1000 |
 | ...or when it wins this much | `beginner_find_gain` | 5 |
 
-Above 0.90 EP, a king step out of check with fewer than four legal moves is Best.
+Above 0.90 EP, a king step out of check with fewer than four legal moves is Best, with the grading-18
+exception below.
 
 **Great in grading-17.** Below 0.90 EP, an evasion with at least four legal replies can be Great when
 it is the engine's first choice, another king move is legal and the runner-up loses more than
 `great_check_save_gap_ep` (0.20). The king's only legal move out of check and delivered checkmate are
 never Great. See the [report](grading-17.md).
+
+**Great in grading-18.** The same three conditions lift the exclusion of king steps above 0.90 EP with
+fewer than four legal replies. Moving a hanging piece is never Great when only one of its moves loses
+nothing to a capture by static exchange (`see::only_safe_escape`). The piece hangs if the
+opponent could win material by taking it with the move. A trade that covers the recapture counts as
+safe, a pawn lost en passant does not, and evasions of check are left to their own rules. See the
+[report](grading-18.md).
 
 **Brilliant (grading-6, superseded by §3.6).** Always the engine's move, never below −17 cp: the not-worse floor is EP 0.46, a strict
 test (the earlier "or not in the losing band" alternative let 0.35 through). A quarter of chess.com's
@@ -572,7 +580,7 @@ even though Why Not's plain band is Excellent.
 See the [grading-16 report](grading-16.md) and the earlier
 [grading-15 experiments](grading-15.md).
 
-### 3.10 Material behind a loss (rules `openply-grading-15` to `-17`)
+### 3.10 Material behind a loss (rules `openply-grading-15` to `-18`)
 
 Evaluation alone cannot tell a Blunder from a Mistake. `material::shed` plays the move and the
 engine's reply, follows the line for at most seven plies until no exchange is pending, and returns
@@ -588,6 +596,12 @@ the net pawn units the mover is down. `grade::material_class` applies it after t
 The last two rows apply from 1000 up. Knobs: `blunder_min_material`, `shed_max_ep`,
 `shed_min_material`, `shed_min_loss_ep`, `shed_min_loss_cp`, `shed_losing_min_loss_ep`. Results are in the
 [weak-class report](grading-15-weak-classes.md).
+
+Since grading-18 a loss above 0.20 counts as shedding nothing when it costs exactly one unit and the
+engine's reply and the answer to it are both quiet: no capture, check or promotion. Such a move is a
+Mistake, or a Miss within the allowance for losses without material (§3.8). The reply must be the
+engine's first choice, and a line shorter than those two moves changes nothing. See the
+[report](grading-18.md).
 
 The loss itself is measured twice when the reply was the engine's first choice: after the move and
 after that reply. The grade uses the mean. The search before the opponent's move counts for a fifth

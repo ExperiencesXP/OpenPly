@@ -100,7 +100,10 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// `-17`: a critical check evasion can be Great. The only legal king move and delivered checkmate
 /// cannot. In a lost position the material penalty skips a loss also seen in the best line.
 /// A near-best non-capture can earn Brilliant for ignoring a newly created threat.
-pub const RULES_VERSION: &str = "openply-grading-17";
+/// `-18`: moving a hanging piece to its only safe square is never Great, a critical king step out of
+/// check can be Great in a won position too, and a lone pawn that falls only after a quiet reply and
+/// a quiet answer no longer makes a large loss a Blunder (docs/grading-18.md).
+pub const RULES_VERSION: &str = "openply-grading-18";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -112,6 +115,16 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        18,
+        "openply-grading-18",
+        "Obvious rescues and distant pawns",
+        &[
+            "Moving an attacked piece to the only square where it is safe no longer earns Great. There was nothing else to do with it.",
+            "In a won position, stepping out of check can earn Great when the king had another square and every alternative gives up more than 20 percentage points of expected score.",
+            "A bad move that costs a single pawn, and only later in a quiet line, is now a Mistake or a Miss instead of a Blunder.",
+        ],
+    ),
     (
         17,
         "openply-grading-17",
@@ -489,6 +502,7 @@ pub fn grade_available_plies(
                 in_check,
                 other_king_reply,
                 king_move: played.role() == Role::King,
+                only_safe_escape: is_engine_best && see::only_safe_escape(&position, played),
                 in_book,
                 is_engine_best,
                 engine_choice,
@@ -835,6 +849,7 @@ pub fn grade_game_observed(
             in_check,
             other_king_reply,
             king_move: played.role() == Role::King,
+            only_safe_escape: is_engine_best && see::only_safe_escape(&position, played),
             in_book,
             is_engine_best,
             engine_choice,
@@ -963,12 +978,27 @@ fn build_ply_analysis(
     turning_points: &[u16],
     mut observe: impl FnMut(&grade::MoveFacts),
 ) -> PlyAnalysis {
+    // A lone pawn falling later in a quiet continuation is weak evidence that the move dropped
+    // material. Keep the full window for bigger losses. As a loss without material it also gets
+    // the wider Miss allowance (`miss_overshoot_max_ep`).
+    let material_lost = if item.material_lost == Some(PAWN_VALUE)
+        && item.class_ep_loss > tuning.mistake_max_ep + grade::EDGE_EPS
+        && item.mate_change == grade::MateChange::None
+        && let Some(reply) = after_eval.best()
+        && reply.pv.first() == Some(&reply.uci)
+        && material::quiet_reply_and_answer(after, &reply.pv)
+    {
+        Some(0)
+    } else {
+        item.material_lost
+    };
     let facts = grade::MoveFacts {
         legal_moves: item.legal_moves,
         in_check: item.in_check,
         king_move: item.king_move,
         other_king_reply: item.other_king_reply,
         only_king_move: item.in_check && item.king_move && !item.other_king_reply,
+        only_safe_escape: item.only_safe_escape,
         delivers_mate: after.is_checkmate(),
         in_book: item.in_book,
         is_engine_best: item.is_engine_best,
@@ -986,7 +1016,7 @@ fn build_ply_analysis(
         opponent_prev_loss: item.opponent_prev_loss,
         missed_forced_win: item.missed_forced_win,
         search_loss: Some(item.class_ep_loss),
-        material_lost: item.material_lost,
+        material_lost,
         cp_lost: Some(item.cp_lost),
         rating: match item.color {
             Color::White => context.white_rating,
@@ -1057,6 +1087,7 @@ struct PendingPly {
     legal_moves: u32,
     in_check: bool,
     king_move: bool,
+    only_safe_escape: bool,
     other_king_reply: bool,
     in_book: bool,
     is_engine_best: bool,
@@ -1318,6 +1349,7 @@ fn counterfactual_class(
     let facts = grade::MoveFacts {
         other_king_reply,
         only_king_move: position.is_check() && mv.role() == Role::King && !other_king_reply,
+        only_safe_escape: false, // It only vetoes Great, which is not reported here.
         legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
@@ -1664,6 +1696,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-18",
                 "openply-grading-17",
                 "openply-grading-16",
                 "openply-grading-15",
@@ -1730,6 +1763,59 @@ mod tests {
         );
         // One quiet reply is enough to see that nothing hangs.
         assert_eq!(grade("Kf1", "e1f1", &["d8f6"]).0, MoveClass::Mistake);
+    }
+
+    #[test]
+    fn a_late_pawn_loss_needs_a_forcing_continuation_for_blunder() {
+        let mut game = game(&[("h3", "h2h3")]);
+        game.initial_fen = "r7/4k3/8/8/8/8/P6P/6K1 w - - 0 1".into();
+        let grade = |pv: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (18, vec![line("a2a3", 0, &["a2a3"], 18)]),
+                    (18, vec![line(pv[0], 300, pv, 18)]),
+                ],
+            );
+            let full = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
+            let positions: Vec<_> = saved.positions.into_iter().map(Some).collect();
+            let partial =
+                grade_available_plies(&game, &positions, &context(), &options(), 0).unwrap();
+            assert_eq!(partial.plies[&1], full.plies[0]);
+            (full.plies[0].class, full.plies[0].overridden_band)
+        };
+        assert_eq!(
+            grade(&["e7f8", "g1f1", "a8a2", "f1e1"]),
+            (MoveClass::Mistake, Some(MoveClass::Blunder))
+        );
+        let blunder = (MoveClass::Blunder, None);
+        assert_eq!(grade(&["a8a2", "g1f1"]), blunder, "immediate capture");
+        assert_eq!(
+            grade(&["a8g8", "g1f1", "g8g3", "f1e1", "g3h3", "e1d2"]),
+            blunder,
+            "check first"
+        );
+    }
+
+    #[test]
+    fn a_late_pawn_loss_after_a_gift_is_a_miss() {
+        // Black's king move gives something away and h3 gives back a little more than that.
+        let mut game = game(&[("Ke7", "d7e7"), ("h3", "h2h3")]);
+        game.initial_fen = "r7/3k4/8/8/8/8/P6P/6K1 b - - 0 1".into();
+        let class = |pv: &[&str]| {
+            let saved = evals(
+                &game,
+                vec![
+                    (18, vec![line("d7d6", 0, &["d7d6"], 18)]),
+                    (18, vec![line("a2a3", 200, &["a2a3"], 18)]),
+                    (18, vec![line(pv[0], 150, pv, 18)]),
+                ],
+            );
+            let graded = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
+            graded.plies[1].class
+        };
+        assert_eq!(class(&["e7f8", "g1f1", "a8a2", "f1e1"]), MoveClass::Miss);
+        assert_eq!(class(&["a8a2", "g1f1"]), MoveClass::Blunder);
     }
 
     #[test]
@@ -2554,6 +2640,7 @@ mod tests {
                 legal_moves: 20,
                 in_check: false,
                 king_move: false,
+                only_safe_escape: false,
                 other_king_reply: false,
                 in_book: false,
                 is_engine_best: false,

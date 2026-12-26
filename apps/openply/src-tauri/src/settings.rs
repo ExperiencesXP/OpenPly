@@ -53,6 +53,8 @@ pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
 pub const KEY_CDB_EVALS: &str = "cloud.cdb_evals";
 /// Opt-in keeping of Lichess's own server analysis when importing Lichess games (off by default).
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
+/// Opt-in fetching of English opening descriptions from Wikibooks ("Chess Opening Theory", off by default).
+pub const KEY_OPENING_WIKIBOOKS: &str = "cloud.opening_wikibooks";
 /// How close (percent expected points) a grade must sit to a loss-band cutoff to be re-checked.
 pub const KEY_BOUNDARY_MARGIN: &str = "grading.boundary_margin_pct";
 /// Largest boundary margin accepted, percent EP: past this most of a game's moves would qualify.
@@ -390,6 +392,11 @@ pub struct Settings {
     /// seed (`cloud.lichess_import_evals`). Off by default.
     #[serde(default)]
     pub cloud_import_evals: Option<bool>,
+    /// Fetch English opening descriptions from Wikibooks ("Chess Opening Theory") on the Analysis
+    /// board (`cloud.opening_wikibooks`). Off by default; `None` in an incoming payload means
+    /// unchanged.
+    #[serde(default)]
+    pub opening_wikibooks: Option<bool>,
     /// OAuth token used only for the Lichess-games opening explorer. `None` in an incoming payload
     /// means "leave the stored token alone"; an empty string clears it.
     #[serde(default)]
@@ -489,6 +496,7 @@ impl Default for Settings {
             cloud_evals: Some(false),
             cloud_cdb_evals: Some(false),
             cloud_import_evals: Some(false),
+            opening_wikibooks: Some(false),
             lichess_explorer_token: None,
             boundary_margin_pct: None,
             update_mode: Some(UpdateMode::Releases),
@@ -546,6 +554,7 @@ impl std::fmt::Debug for Settings {
             .field("sealed_live", &self.sealed_live)
             .field("cloud_evals", &self.cloud_evals)
             .field("cloud_import_evals", &self.cloud_import_evals)
+            .field("opening_wikibooks", &self.opening_wikibooks)
             .field("boundary_margin_pct", &self.boundary_margin_pct)
             .field(
                 "lichess_explorer_token",
@@ -650,6 +659,7 @@ impl Settings {
         settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
         settings.cloud_cdb_evals = Some(read(archive, KEY_CDB_EVALS).unwrap_or(false));
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
+        settings.opening_wikibooks = Some(read(archive, KEY_OPENING_WIKIBOOKS).unwrap_or(false));
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
         settings.boundary_margin_pct = read(archive, KEY_BOUNDARY_MARGIN);
         settings.update_mode = Some(read(archive, KEY_UPDATE_MODE).unwrap_or_default());
@@ -786,6 +796,10 @@ impl Settings {
             (
                 KEY_CLOUD_IMPORT_EVALS,
                 serde_json::to_value(self.cloud_import_evals.unwrap_or(false))?,
+            ),
+            (
+                KEY_OPENING_WIKIBOOKS,
+                serde_json::to_value(self.opening_wikibooks.unwrap_or(false))?,
             ),
             (
                 KEY_LICHESS_EXPLORER_TOKEN,
@@ -930,6 +944,11 @@ impl Settings {
     /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
     pub fn cloud_import_evals_enabled(&self) -> bool {
         self.cloud_import_evals.unwrap_or(false)
+    }
+
+    /// Whether opt-in Wikibooks opening descriptions are enabled (default off).
+    pub fn opening_wikibooks_enabled(&self) -> bool {
+        self.opening_wikibooks.unwrap_or(false)
     }
 
     /// Effective updater source (`releases` or `branch`). Defaults to `releases`.

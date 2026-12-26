@@ -239,22 +239,50 @@ pub fn is_trapped(position: &Chess, square: Square) -> bool {
     if !board.attacks_to(square, opponent, board.occupied()).any() {
         return false;
     }
-    for mv in position.legal_moves() {
-        if mv.from() != Some(square) {
-            continue;
-        }
-        let Ok(after) = position.clone().play(mv) else {
-            continue;
-        };
-        if after.is_game_over() {
-            return false;
-        }
-        let credit = mv.capture().map(role_value).unwrap_or(0) + promotion_gain(mv);
-        if best_gain_on(&after, piece.color, mv.to()) <= credit {
-            return false;
-        }
+    safe_destinations(position, square).next().is_none()
+}
+
+/// The played move is the only way to move a hanging piece (including a pawn)
+/// without losing material to a capture. In check we cannot pass
+/// the turn to establish that the piece hangs, so leave evasions to their own rule.
+pub(crate) fn only_safe_escape(position: &Chess, played: Move) -> bool {
+    let Some(from) = played.from() else {
+        return false;
+    };
+    let board = position.board();
+    let opponent = position.turn().other();
+    if played.role() == Role::King
+        || !board.attacks_to(from, opponent, board.occupied()).any()
+        || !with_turn(position, opponent)
+            .is_some_and(|passed| best_gain_on(&passed, position.turn(), from) > 0)
+    {
+        return false;
     }
-    true
+    // A double push can lose the pawn off its destination square. Check every
+    // alternative too, so a losing double push cannot hide a real escape.
+    let mut exits = safe_destinations(position, from).filter_map(|(mv, after)| {
+        let lost_en_passant = after.maybe_ep_square().is_some()
+            && after
+                .en_passant_moves()
+                .into_iter()
+                .any(|ep| capture_gain(&after, ep) > 0);
+        (!lost_en_passant).then_some(mv)
+    });
+    exits.next() == Some(played) && exits.next().is_none()
+}
+
+/// The destination-square test used by `is_trapped`. Count a trade as an
+/// escape when the capture covers the cost of the recapture.
+fn safe_destinations(position: &Chess, square: Square) -> impl Iterator<Item = (Move, Chess)> + '_ {
+    position.legal_moves().into_iter().filter_map(move |mv| {
+        if mv.from() != Some(square) {
+            return None;
+        }
+        let after = position.clone().play(mv).ok()?;
+        let credit = mv.capture().map(role_value).unwrap_or(0) + promotion_gain(mv);
+        (after.is_game_over() || best_gain_on(&after, position.turn(), mv.to()) <= credit)
+            .then_some((mv, after))
+    })
 }
 
 /// The opponent's best static gain on `square` in `after`, where the side to move is the opponent.
@@ -285,6 +313,34 @@ mod tests {
     fn mv(position: &Chess, uci: &str) -> Move {
         let uci = UciMove::from_ascii(uci.as_bytes()).expect("test move parses");
         uci.to_move(position).expect("test move is legal")
+    }
+
+    #[test]
+    fn a_hanging_knight_can_have_one_escape_including_an_equal_trade() {
+        let only = pos("7k/8/8/8/8/r7/8/N3K3 w - - 0 1");
+        assert!(only_safe_escape(&only, mv(&only, "a1c2")));
+        assert!(!only_safe_escape(&only, mv(&only, "a1b3")));
+        let trade = pos("7k/8/8/8/8/r2b4/2b5/N3K3 w - - 0 1");
+        assert!(only_safe_escape(&trade, mv(&trade, "a1c2")));
+        // A pawn attacks the knight but leaves both destinations safe.
+        let two = pos("7k/8/8/8/8/8/1p6/N3K3 w - - 0 1");
+        assert!(!only_safe_escape(&two, mv(&two, "a1c2")));
+        // The rook covers b3 but the knight is no longer attacked.
+        let safe = pos("7k/8/8/8/8/1r6/8/N3K3 w - - 0 1");
+        assert!(!only_safe_escape(&safe, mv(&safe, "a1c2")));
+    }
+
+    #[test]
+    fn a_pawn_lost_en_passant_has_not_escaped() {
+        // The bishop threatens e2, and the d4 pawn can take either push.
+        let loose = pos("k7/8/8/7b/3p4/8/4P3/K7 w - - 0 1");
+        assert!(!only_safe_escape(&loose, mv(&loose, "e2e4")));
+        // The d-pawn is pinned. The knight still covers e3, leaving e4 safe.
+        let pinned = pos("3k4/8/8/7b/2np4/8/4P3/K2R4 w - - 0 1");
+        assert!(only_safe_escape(&pinned, mv(&pinned, "e2e4")));
+        // ...h5 loses to gxh6 e.p., so ...hxg6 is the only safe move.
+        let trade = pos("r6r/2qkbp1p/p1p1p1P1/1p1pP1P1/1PnP1P2/P3PN2/R3K3/2BQ3R b - - 0 24");
+        assert!(only_safe_escape(&trade, mv(&trade, "h7g6")));
     }
 
     #[test]

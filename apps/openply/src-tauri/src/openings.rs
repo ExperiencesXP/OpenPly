@@ -467,8 +467,71 @@ impl OpeningExplorerClient {
     }
 }
 
+/// Offline bundled-book opening lookup for one or more positions, matching the review's
+/// `opening_history` semantics (exact named position or inherited book ancestor; transpositions
+/// and bogus en-passant fields resolved via `OpeningBook::at`). Never touches the archive or
+/// network.
+pub fn lookup_openings(fens: &[String]) -> Vec<Option<Opening>> {
+    let book = OpeningBook::bundled();
+    fens.iter().map(|fen| book.at(fen)).collect()
+}
+
 fn retry_after(response: &reqwest::Response) -> Option<Duration> {
     let raw = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
     let seconds = raw.trim().parse::<u64>().ok()?;
     Some(Duration::from_secs(seconds))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lookup_openings_resolves_lines_transpositions_and_misses_offline() {
+        let fens = vec![
+            // Standard starting position: no opening yet.
+            openply_core::START_FEN.to_string(),
+            // 1. e4 with a bogus en-passant square (e3 is not a legal capture).
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1".to_string(),
+            // 1. e4 c5 (Sicilian Defense).
+            "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2".to_string(),
+            // 1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 (unnamed book intermediate -> inherits Sicilian).
+            "rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4".to_string(),
+            // Transposition into Ruy Lopez: Morphy Defense (1. Nf3 e5 2. e4 Nc6 3. Bb5 a6).
+            "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4".to_string(),
+            // Custom endgame FEN: no opening.
+            "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1".to_string(),
+            // Malformed FEN: gracefully returns None.
+            "not-a-fen".to_string(),
+        ];
+
+        let results = lookup_openings(&fens);
+        assert_eq!(results.len(), fens.len());
+        assert!(results[0].is_none());
+        assert_eq!(
+            results[1].as_ref().map(|o| o.name.as_str()),
+            Some("King's Pawn Game")
+        );
+        assert_eq!(
+            results[2]
+                .as_ref()
+                .map(|o| (o.eco.as_deref(), o.name.as_str())),
+            Some((Some("B20"), "Sicilian Defense"))
+        );
+        assert!(
+            results[3]
+                .as_ref()
+                .is_some_and(|o| o.name.starts_with("Sicilian Defense")),
+            "expected inherited Sicilian name, got {:?}",
+            results[3]
+        );
+        assert_eq!(
+            results[4]
+                .as_ref()
+                .map(|o| (o.eco.as_deref(), o.name.as_str())),
+            Some((Some("C70"), "Ruy Lopez: Morphy Defense"))
+        );
+        assert!(results[5].is_none());
+        assert!(results[6].is_none());
+    }
 }

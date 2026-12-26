@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Opening } from '../data/types';
+import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
+import { setLanguage } from '../i18n';
 import { openingAtPly, openingDescription } from '../logic/opening';
-import { renderOpeningHeader } from './openingHeader';
+import { analysisOpeningBody, analysisOpeningFrame, renderOpeningHeader } from './openingHeader';
+
+afterEach(() => setLanguage('auto'));
 
 const BARNES: Opening = {
   eco: 'A00',
@@ -80,5 +84,79 @@ describe('the opening review header', () => {
     expect(origin).toContain('data-ply="17"');
     expect(origin).toContain('Alice vs Bob');
     expect(origin).not.toContain('Opening not identified yet');
+  });
+
+  it('ships rich original descriptions for newly covered families and iconic variations', () => {
+    const scotch: Opening = { eco: 'C45', name: 'Scotch Game', family: 'Scotch Game', variation: null, book_plies: 5 };
+    const najdorfSub: Opening = {
+      eco: 'B90',
+      name: 'Sicilian Defense: Najdorf Variation, English Attack',
+      family: 'Sicilian Defense',
+      variation: 'Najdorf Variation, English Attack',
+      book_plies: 11,
+    };
+    const qidComma: Opening = {
+      eco: 'E12',
+      name: "Queen's Indian Defense, with e3",
+      family: "Queen's Indian Defense, with e3",
+      variation: null,
+      book_plies: 6,
+    };
+    expect(openingDescription(scotch)).toContain('3.d4');
+    expect(openingDescription(najdorfSub)).toContain('Najdorf');
+    expect(openingDescription(najdorfSub)).toContain('Sicilian');
+    expect(openingDescription(qidComma)).toContain('fianchettoes');
+  });
+});
+
+describe('the analysis opening panel', () => {
+  const NAMED: AnalysisOpeningSnapshot = {
+    opening: NAJDORF, ply: 10, exact: true, standardStart: true, currentPly: 10, pending: false, wikibooks: null,
+  };
+  const UNNAMED: AnalysisOpeningSnapshot = { ...NAMED, opening: null, ply: null, exact: false };
+
+  it('keeps the name in the disclosure button, outside the part that collapses', () => {
+    const frame = analysisOpeningFrame();
+    const button = /<button.*?<\/button>/s.exec(frame)![0];
+    expect(button).toContain('an-opening-name');
+    expect(button).toContain('aria-controls="anOpeningBody"');
+    expect(frame).not.toContain('aria-live');
+  });
+
+  it('describes the opening and says when the line has left the book', () => {
+    expect(analysisOpeningBody(NAMED)).toContain('Najdorf');
+    expect(analysisOpeningBody(NAMED)).toContain('In opening book');
+    expect(analysisOpeningBody({ ...NAMED, exact: false, currentPly: 14 })).toContain('Book ended after ply 10');
+    const fromFen = analysisOpeningBody({ ...NAMED, ply: 0, exact: false, standardStart: false });
+    expect(fromFen).toContain('Left the opening book');
+    expect(fromFen).not.toContain('ply 0');
+  });
+
+  it('has a neutral text for the start, a FEN without an opening and an unknown line', () => {
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 0 })).toContain('Play a move or load a line');
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 0, standardStart: false })).toContain('This position does not match');
+    expect(analysisOpeningBody({ ...UNNAMED, currentPly: 2 })).toContain('No named opening matches this line');
+  });
+
+  it('credits a Wikibooks excerpt, marks it as English and escapes it', () => {
+    const wikibooks = {
+      text: 'Invented <b>fixture</b> excerpt.',
+      page_url: 'https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5',
+      license: 'CC BY-SA 4.0',
+      license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    };
+    for (const [language, label] of [['en', 'Excerpt from'], ['es', 'Extracto en inglés de'], ['de', 'Englischer Auszug aus']] as const) {
+      setLanguage(language);
+      const html = analysisOpeningBody({ ...NAMED, wikibooks });
+      expect(html).toContain('<p class="opening-description" lang="en">Invented &lt;b&gt;fixture&lt;/b&gt; excerpt.</p>');
+      expect(html).toContain(label);
+      expect(html).toContain(`href="${wikibooks.page_url}"`);
+      expect(html).toContain(`href="${wikibooks.license_url}"`);
+    }
+    setLanguage('en');
+    const hostile = analysisOpeningBody({ ...NAMED, wikibooks: { ...wikibooks, page_url: 'javascript:alert(1)' } });
+    expect(hostile).not.toContain('javascript:');
+    expect(hostile).not.toContain('Invented');
+    expect(hostile).toContain('Najdorf');
   });
 });
