@@ -2038,7 +2038,6 @@ impl AppUpdater {
         let staged_dir = self.staged_dir();
         tokio::fs::create_dir_all(&staged_dir).await?;
         let target_path = staged_dir.join(&safe_name);
-        let partial_path = partial_of(&target_path);
 
         self.mutate_and_emit(|inner| {
             inner.job.phase = UpdatePhase::Downloading;
@@ -2072,7 +2071,10 @@ impl AppUpdater {
             inner.job.total_bytes = total_bytes;
         });
 
-        let mut file = tokio::fs::File::create(&partial_path).await?;
+        // The temporary path cleans up on every early return, including a broken
+        // response stream or a disk write failure. Close the handle before cleanup.
+        let (file, partial_path) = tempfile::NamedTempFile::new_in(&staged_dir)?.into_parts();
+        let mut file = tokio::fs::File::from_std(file);
         let mut hasher = Sha256::new();
         let mut downloaded = 0_u64;
         let mut last_tick = Instant::now();
@@ -2082,8 +2084,6 @@ impl AppUpdater {
             .map_err(|e| AppError::Update(format!("installer download interrupted: {e}")))?
         {
             if self.cancel.load(AtomicOrdering::Relaxed) {
-                drop(file);
-                let _ = tokio::fs::remove_file(&partial_path).await;
                 return Err(AppError::Update("cancelled".to_string()));
             }
             hasher.update(&chunk);
@@ -2100,7 +2100,6 @@ impl AppUpdater {
         drop(file);
 
         if downloaded == 0 {
-            let _ = tokio::fs::remove_file(&partial_path).await;
             return Err(AppError::Update(format!(
                 "{safe_name} download was empty and was discarded"
             )));
@@ -2114,14 +2113,15 @@ impl AppUpdater {
 
         let actual = hex(&hasher.finalize());
         if actual != expected_sha {
-            let _ = tokio::fs::remove_file(&partial_path).await;
             return Err(AppError::Update(format!(
                 "{safe_name} failed SHA-256 verification and was discarded"
             )));
         }
 
-        clear_older_staged_files(&staged_dir, &partial_path).await;
-        tokio::fs::rename(&partial_path, &target_path).await?;
+        partial_path
+            .persist(&target_path)
+            .map_err(|error| error.error)?;
+        clear_older_staged_files(&staged_dir, &target_path).await;
 
         let kind = install_kind_from_asset_name(&safe_name, self.build.install_kind);
         Ok(StagedInstaller {
@@ -2777,12 +2777,6 @@ async fn clear_older_staged_files(staged_dir: &Path, keep: &Path) {
             let _ = tokio::fs::remove_file(&path).await;
         }
     }
-}
-
-fn partial_of(path: &Path) -> PathBuf {
-    let mut s = path.as_os_str().to_owned();
-    s.push(".partial");
-    PathBuf::from(s)
 }
 
 async fn file_sha256(path: &Path) -> std::io::Result<String> {
@@ -3553,7 +3547,7 @@ mod tests {
         let (staged, kind) = updater.prepare_install_launch().unwrap();
         assert_eq!(kind, InstallKind::Nsis);
         assert_eq!(std::fs::read(&staged).unwrap(), installer_bytes);
-        assert!(!partial_of(&staged).exists());
+        assert_eq!(std::fs::read_dir(updater.staged_dir()).unwrap().count(), 1);
         assert_eq!(updater.status(&settings).job.phase, UpdatePhase::Launching);
         assert!(updater.prepare_install_launch().is_err());
     }
@@ -3972,6 +3966,15 @@ mod tests {
 
     /// One release with `assets` (name, served bytes), served from a loopback fixture.
     fn release_fixture(tag: &str, assets: &[(&str, Vec<u8>)], requests: usize) -> String {
+        release_fixture_with_interruption(tag, assets, requests, false)
+    }
+
+    fn release_fixture_with_interruption(
+        tag: &str,
+        assets: &[(&str, Vec<u8>)],
+        requests: usize,
+        interrupt: bool,
+    ) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let json_assets: Vec<serde_json::Value> = assets
@@ -4025,7 +4028,7 @@ mod tests {
                 let _ = write!(
                     stream,
                     "HTTP/1.1 {code} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
+                    body.len() + usize::from(interrupt && path.ends_with(".exe"))
                 );
                 let _ = stream.write_all(body);
             }
@@ -4230,6 +4233,27 @@ i+14fKKZfAHkVJYYtUR4F0teMlCx1jsuOsP843vYlOMgUjksjMWAX39jDdzmr82eyNRQCUwjx8r5kFz6
             .await
             .unwrap();
         assert_eq!(std::fs::read(&staged.path).unwrap(), b"installer");
+    }
+
+    #[tokio::test]
+    async fn interrupted_installer_leaves_no_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = release_fixture_with_interruption(
+            "v0.2.0",
+            &[
+                ("OpenPly_0.2.0_x64-setup.exe", b"partial".to_vec()),
+                ("SHA256SUMS.txt", SIGNED_MANIFEST.as_bytes().to_vec()),
+            ],
+            3,
+            true,
+        );
+        let updater = release_updater(dir.path(), base).with_signing_keys("# no keys yet\n");
+        let err = updater
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("download interrupted"), "{err}");
+        assert_eq!(std::fs::read_dir(updater.staged_dir()).unwrap().count(), 0);
     }
 
     #[tokio::test]
