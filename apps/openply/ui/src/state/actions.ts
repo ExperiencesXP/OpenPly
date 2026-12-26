@@ -288,7 +288,11 @@ export class Controller {
       // The placement of missing scores in the review never depends on a successful lookup.
     }
     if (this.stopCloudPreview && token === this.loadToken && this.s.settings.cloud_evals) {
-      this.store.set({ cloudPreview: { ...this.s.cloudPreview, [ply]: evaluation } });
+      // The review seed may have filled this position, with its source, while the lookup ran.
+      if (this.s.cloudPreview[ply]?.lines.length) return;
+      const cloudPreviewSources = { ...(this.s.cloudPreviewSources ?? {}) };
+      delete cloudPreviewSources[ply];
+      this.store.set({ cloudPreview: { ...this.s.cloudPreview, [ply]: evaluation }, cloudPreviewSources });
     }
   }
 
@@ -1035,6 +1039,8 @@ export class Controller {
       if (!isCurrent() || this.isDesktopPass0Active(id)) return;
       const after = this.s.cloudPreview[ply];
       if (!after?.lines.length) return;
+      // The review seed may have graded this move while the lookups ran.
+      if (this.s.cloudGrades[ply]) continue;
       const move = game.moves[ply - 1];
       const position = bundle.positions[ply - 1];
       if (!move || !position) return;
@@ -1050,6 +1056,7 @@ export class Controller {
       try {
         const result = await grade.call(this.source, input);
         if (!isCurrent()) return;
+        if (this.s.cloudGrades[ply]?.confirmed) continue;
         const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
         this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
       } catch {

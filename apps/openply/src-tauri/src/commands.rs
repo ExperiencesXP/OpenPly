@@ -1617,16 +1617,16 @@ impl Backend {
 
     /// Give a game priority: `asked` when the user pressed Prioritise, else because its review was
     /// opened. The settings decide what each of them does, above all while the queue is paused.
-    /// When `focus_ply` is supplied, updates Pass 0's live target position dynamically.
+    /// When `focus_ply` is supplied, updates Pass 0's live target position dynamically. Unless
+    /// `asked`, it does only that: stepping through moves must not reorder or resume the queue.
     pub fn prioritise_analysis(&self, id: &str, asked: bool, focus_ply: Option<usize>) -> bool {
         let settings = self.settings.get();
-        if !asked && settings.queue_on_open == QueueOnOpen::Keep {
-            let focus_applied = self.queue.set_focus(id, focus_ply);
+        let focus_applied = self.queue.set_focus(id, focus_ply);
+        if !asked && (focus_ply.is_some() || settings.queue_on_open == QueueOnOpen::Keep) {
             return focus_applied;
         }
-        let focus_applied = self.queue.set_focus(id, focus_ply);
         if !asked && settings.queue_on_open == QueueOnOpen::Front {
-            return self.queue.prioritise(id) || focus_applied;
+            return self.queue.prioritise(id);
         }
         let priority_applied = match settings.queue_prioritise_paused {
             QueuePrioritisePaused::Run => self.queue.run_next(id),
@@ -6456,6 +6456,23 @@ pub(crate) mod tests {
         backend.set_settings(settings, None).unwrap();
         assert!(!backend.prioritise_analysis(id, false, Some(3)));
         assert!(backend.analysis_queue().let_through.is_empty());
+
+        // Neither does stepping through its moves under the other settings.
+        for on_open in [QueueOnOpen::Front, QueueOnOpen::Prioritise] {
+            for on_ask in [QueuePrioritisePaused::Run, QueuePrioritisePaused::Resume] {
+                let mut settings = backend.get_settings();
+                settings.queue_on_open = on_open;
+                settings.queue_prioritise_paused = on_ask;
+                backend.set_settings(settings, None).unwrap();
+                assert!(!backend.prioritise_analysis(id, false, Some(2)));
+                assert!(backend.analysis_queue().let_through.is_empty());
+                assert!(backend.analysis_queue().paused);
+                assert_eq!(backend.queue().pending_focus_for_test(id), Some(2));
+            }
+        }
+        let mut settings = backend.get_settings();
+        settings.queue_prioritise_paused = QueuePrioritisePaused::Run;
+        backend.set_settings(settings, None).unwrap();
 
         // `asked: true` with `QueuePrioritisePaused::Run` releases the waiting game and records focus_ply.
         assert!(backend.prioritise_analysis(id, true, Some(3)));

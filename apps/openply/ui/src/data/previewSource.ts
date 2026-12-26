@@ -1611,8 +1611,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  async prioritiseAnalysis(id: string, asked = false, _focusPly?: number | null): Promise<boolean> {
+  async prioritiseAnalysis(id: string, asked = false, focusPly?: number | null): Promise<boolean> {
     await this.ready;
+    // Stepping through moves only says where to look first; it never changes the queue.
+    if (!asked && focusPly != null) return false;
     const { queue_on_open: onOpen = 'front', queue_prioritise_paused: whilePaused = 'run' } = await this.getSettings();
     if (!asked && onOpen === 'keep') return false;
     const index = this.waiting.findIndex((entry) => entry.id === id);

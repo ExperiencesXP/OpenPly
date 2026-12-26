@@ -301,6 +301,9 @@ describe('PreviewSource analysis queue', () => {
     expect(await src.prioritiseAnalysis(c)).toBe(true);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(complete()).toEqual([]);
+    // Stepping through another game's moves leaves the order alone.
+    expect(await src.prioritiseAnalysis(b, false, 4)).toBe(false);
+    expect((await src.analysisQueue()).queued.map((entry) => entry.id).indexOf(c)).toBe(0);
     expect(await src.prioritiseAnalysis(c, true)).toBe(true);
     expect(await src.analysisQueue()).toMatchObject({ paused: true, active: { id: c }, letThrough: [c] });
     await vi.advanceTimersByTimeAsync(20_000);

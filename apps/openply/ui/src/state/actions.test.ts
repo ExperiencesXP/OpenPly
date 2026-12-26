@@ -943,6 +943,39 @@ describe('PR 2 instant game review hydration, streaming, and prioritization', ()
     live.dispose();
   });
 
+  it.each(['hit', 'miss'])('keeps a local seed that arrives while a cloud lookup is running (%s)', async (outcome) => {
+    const game = bundle.game;
+    const local = makeEval(game.initial_fen, game.moves[0]!.uci, 24, 14);
+    const cloud = makeDeferred<PositionEvaluation | null>();
+    const source = {
+      kind: 'tauri',
+      reviewCloudEval: vi.fn(() => cloud.promise),
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+    } as unknown as AppSource;
+    const store = new Store({
+      ...initialState(1440, 900),
+      gameId: game.id,
+      bundle: unanalysedBundle(game),
+      screen: 'review',
+      ply: 0,
+      settings: { ...DEFAULT_SETTINGS, cloud_evals: true },
+      pending: { id: game.id, game, phase: 'running', message: null, progress: null },
+    });
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+    store.set({ ply: 0 });
+    await vi.waitFor(() => expect(source.reviewCloudEval).toHaveBeenCalled());
+
+    store.set({ cloudPreview: { 0: local }, cloudPreviewSources: { 0: 'desktop' } });
+    cloud.resolve(outcome === 'hit' ? makeEval(game.initial_fen, game.moves[0]!.uci, 99, 40) : null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.cloudPreview[0]).toEqual(local);
+    expect(store.state.cloudPreviewSources).toEqual({ 0: 'desktop' });
+
+    ctl.dispose();
+    live.dispose();
+  });
+
   it('surfaces desktop and cloud seed entries when cloud_evals is false while hiding lichess and cdb entries', () => {
     const game = bundle.game;
     const unanalysed = unanalysedBundle(game);
