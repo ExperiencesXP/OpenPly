@@ -80,6 +80,7 @@ Seven integrated training sections under **Train**:
 
 ### Offline Neural Voice
 - Read coach notes aloud with your system voice or an optional local neural voice running inside a Web Worker (`onnxruntime-web` + `phonemizer`/eSpeak NG WASM). The neural voices speak English; Spanish and German notes need a system voice of that language, and OpenPly says so when there is none.
+- Select any text in the app and right-click to have it read aloud with the same voice.
 - 16 pinned, SHA-256-verified English voice downloads fetched on demand from Hugging Face and served via the read-only `openply-voice:` protocol: **Kokoro 82M** (full precision and 8-bit), **Kitten TTS 0.8** (nano, micro, mini), and 10 **Piper** voices.
 
 ### Library & Opponent Prep

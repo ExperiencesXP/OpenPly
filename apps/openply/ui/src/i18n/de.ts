@@ -3857,6 +3857,12 @@ export const de = {
   'voiceSettings.voiceMissing': "„{saved}“ ist nicht installiert. Die automatische Stimme wird verwendet.",
   'voiceSettings.readsWith': "Die herunterladbaren Stimmen sprechen nur Englisch. Den Trainer liest {name}, eine Stimme dieses Systems ({language}).",
   'voiceSettings.noVoiceForLanguage': "Dieses System hat keine Stimme für diese Sprache ({language}), und die herunterladbaren Stimmen sprechen nur Englisch. Der Trainer wird erst vorgelesen, wenn du in den Systemeinstellungen eine hinzufügst.",
+  'readSelection.copy': "Kopieren",
+  'readSelection.copyFailed': "Der Text konnte nicht kopiert werden.",
+  'readSelection.loading': "Stimme wird geladen …",
+  'readSelection.menu': "Markierter Text",
+  'readSelection.reading': "Wird vorgelesen",
+  'readSelection.stop': "Stopp",
   'voiceSettings.silent': "Wird nicht vorgelesen: Dieses System hat keine Stimme für diese Sprache ({language}).",
 
   // Bookmarks & variation trees

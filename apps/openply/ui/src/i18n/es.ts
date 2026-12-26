@@ -3857,6 +3857,12 @@ export const es = {
   'voiceSettings.voiceMissing': "«{saved}» no está instalada. Se usa la voz automática.",
   'voiceSettings.readsWith': "Las voces descargables solo hablan inglés. El entrenador se lee con {name}, una voz de este sistema ({language}).",
   'voiceSettings.noVoiceForLanguage': "Este sistema no tiene ninguna voz para este idioma ({language}), y las voces descargables solo hablan inglés. El entrenador no se leerá en voz alta hasta que añadas una en los ajustes del sistema.",
+  'readSelection.copy': "Copiar",
+  'readSelection.copyFailed': "No se pudo copiar el texto.",
+  'readSelection.loading': "Cargando la voz…",
+  'readSelection.menu': "Texto seleccionado",
+  'readSelection.reading': "Leyendo en voz alta",
+  'readSelection.stop': "Detener",
   'voiceSettings.silent': "No se lee en voz alta: este sistema no tiene ninguna voz para este idioma ({language}).",
 
   // Bookmarks & variation trees

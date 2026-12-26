@@ -3857,6 +3857,12 @@ export const en = {
   'voiceSettings.voiceMissing': "“{saved}” is not installed on this computer, so the automatic voice is used.",
   'voiceSettings.readsWith': "The downloadable voices speak English only. The coach is read with {name}, a voice of this system ({language}).",
   'voiceSettings.noVoiceForLanguage': "This system has no voice for this language ({language}), and the downloadable voices speak English only. The coach is not read aloud until you add one in the system's settings.",
+  'readSelection.copy': "Copy",
+  'readSelection.copyFailed': "The text could not be copied.",
+  'readSelection.loading': "Loading the voice…",
+  'readSelection.menu': "Selected text",
+  'readSelection.reading': "Reading aloud",
+  'readSelection.stop': "Stop",
   'voiceSettings.silent': "Not read aloud: this system has no voice for this language ({language}).",
 
   // Bookmarks & variation trees

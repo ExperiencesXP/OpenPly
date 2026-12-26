@@ -60,7 +60,8 @@ bundled catalogs must pass exact key and placeholder checks.
 - `coach.copy.*` only serves text stored by older versions: the adapter in `i18n/coach.ts` matches
   complete spans. Do not add to it.
 - Read-aloud uses a system voice of the page's language. The downloadable voices are English, so
-  they never read another language. `WORDS` in `logic/speech.ts` says moves and scores.
+  they never read another language. Selected text is read in the language of its nearest `lang` attribute,
+  so mark text in another language. `WORDS` in `logic/speech.ts` says moves and scores.
 - The browser preview has a small stand-in coach of its own, which speaks English only.
 - Imported comments and text from older versions keep their language. A summary in English stands
   below a translated result and its move links.

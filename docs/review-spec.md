@@ -66,7 +66,7 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 | Move list | Landscape: two-column move pairs with class icons and a time column (think time and delta against the even-pace budget). Portrait: horizontal strip with arrows either side and an inline time badge | R1 §3, R4 B.2 |
 | Controls | First / previous / next / last, play/pause autoplay, flip, `Next key move` (primary, far right); pinned at the bottom | R1 §3, R6 A |
 | Keyboard | ← → moves, ↑ ↓ key moves, Home/End, `F` flip, `B` best, `R` retry, `Space` show/hide continuation, `E` explore; never captures keys while a text field has focus | R7 §2.6 |
-| Read-aloud | Speaker toggle in the header; reads the coach card with the system voice or a downloaded neural voice (Kokoro, Kitten, Piper; Settings → Voice); narrated auto-advance with a stop control | R1 §7 |
+| Read-aloud | Speaker toggle in the header; reads the coach card with the system voice or a downloaded neural voice (Kokoro, Kitten, Piper; Settings → Voice); narrated auto-advance with a stop control. Right-click on selected text → Read aloud works on every screen, also with the toggle off | R1 §7 |
 
 ### 2.3 Settings for the review (one panel, gear in the header)
 

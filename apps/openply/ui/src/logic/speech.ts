@@ -112,6 +112,23 @@ export function evalToSpeech(text: string, language: Language = documentLanguage
   return text.replace(/−/g, `${say.minus} `);
 }
 
+const MOVE_NUMBER = new RegExp(String.raw`(^|[^\w.])(\d{1,3})\s?(?:\.{1,3}|…)\s*(?=(?:O-O|0-0|${SAN_MOVE.source})(?![a-z]))`, 'g');
+const EVAL_IN_TEXT = /(^|[\s(])([+\-−]\d{1,3}[.,]\d{1,2}|[+\-−]?(?:#|M)-?\d{1,3})(?![\w.,]*\d)/g;
+
+/** Text copied off the page, for the voice: moves and scores spelled out, each line a sentence. */
+export function proseToSpeech(text: string, language: Language = documentLanguage()): string {
+  const lines = text.split(/\s*\n\s*/).map((line) => line
+    .replace(EVAL_IN_TEXT, (_, before: string, score: string) => before + evalToSpeech(score.replace(',', '.'), language))
+    // "2...Nc6" would end a sentence after the number.
+    .replace(MOVE_NUMBER, '$1$2 ')
+    .replace(SAN_IN_TEXT, (_, before: string, san: string) => before + sanToSpeech(san, language))
+    .replace(/−/g, `${WORDS[language].minus} `)
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim());
+  return lines.filter(Boolean).map((line) => (/[.!?:;,…]["')\]»“”]*$/.test(line) ? line : `${line}.`)).join(' ');
+}
+
 /** Coach spans as text for the voice: class tokens resolved, moves and scores spelled out. */
 export function spansToSpeech(spans: Span[], cls: MoveClass, settings: Pick<ReviewSettings, 'class_labels'>): string {
   return spans

@@ -247,6 +247,36 @@ describe('reading Spanish and German aloud', () => {
     expect(html).toContain('<option value="Aria" selected>');
   });
 
+  it('reads English text on a German page with the downloaded voice', async () => {
+    const said = system({ name: 'Katja', lang: 'de-DE' });
+    const { voice, neuralSpeaker } = await voiceWithKokoro();
+    setLanguage('de');
+    expect(voice.canSpeak(options, 'en')).toBe(true);
+    voice.speak('The knight stands well.', options, 'en');
+    expect(neuralSpeaker.speak).toHaveBeenCalledWith('The knight stands well.', expect.objectContaining({ model: 'kokoro-q8' }));
+    // Without that voice only a German one is left, which must not read English.
+    expect(voice.canSpeak({ ...options, model: null }, 'en')).toBe(false);
+    expect(said).toEqual([]);
+  });
+
+  it('says once when a speech ended, was replaced or stopped', async () => {
+    system();
+    const { voice, neuralSpeaker } = await voiceWithKokoro();
+    const ends = [vi.fn(), vi.fn(), vi.fn()] as const;
+    neuralSpeaker.speak.mockImplementation(() => new Promise<undefined>(() => undefined));
+    voice.speak('One.', options, 'en', ends[0]);
+    expect([voice.busy, voice.loading]).toEqual([true, true]);
+    voice.speak('Two.', options, 'en', ends[1]);
+    expect(ends.map((f) => f.mock.calls.length)).toEqual([1, 0, 0]);
+    voice.cancel();
+    expect([voice.busy, voice.loading]).toEqual([false, false]);
+    neuralSpeaker.speak.mockImplementation(async () => undefined);
+    voice.speak('Three.', options, 'en', ends[2]);
+    await vi.waitFor(() => expect(ends[2]).toHaveBeenCalled());
+    voice.cancel();
+    expect(ends.map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
   it('stays silent without one, says so once and does not block autoplay', async () => {
     const said = system({ name: 'Aria', lang: 'en-US' });
     const { voice, neuralSpeaker } = await voiceWithKokoro();

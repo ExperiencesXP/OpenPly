@@ -16,6 +16,7 @@ import { insightsIcon } from './insightsIcon';
 import { LibraryView } from './library';
 import { PlayerView } from './playerView';
 import { OpeningView } from './openingView';
+import { installReadSelection } from './readSelection';
 import { ReviewApp } from './reviewApp';
 import { SettingsView } from './settingsView';
 import { TrainView } from './train';
@@ -66,6 +67,7 @@ export class Shell {
   private unlistenDeep: (() => void) | null = null;
   private unlistenUpdater: Unsubscribe | null = null;
   private lastReadyNotified: string | null = null;
+  private uninstallReadSelection: (() => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -199,6 +201,12 @@ export class Shell {
     this.accounts.subscribe(() => undefined);
     this.queue.subscribe(() => this.renderEnginePop());
     this.bindNav();
+    const { ctl, store } = this.review;
+    this.uninstallReadSelection = installReadSelection({
+      voice: ctl.voice,
+      options: () => store.state.settings.voice_options,
+      toast: (m) => ctl.toast(m),
+    });
     this.host.addEventListener('click', this.installEngine);
     void this.installer.load();
     connectTrainingResults(this.source).catch((error: unknown) => console.warn('Training results: archive unavailable', error));
@@ -627,6 +635,7 @@ export class Shell {
 
   dispose(): void {
     this.host.removeEventListener('click', this.installEngine);
+    this.uninstallReadSelection?.();
     this.unlistenDeep?.();
     this.unlistenUpdater?.();
     this.settings.dispose();
