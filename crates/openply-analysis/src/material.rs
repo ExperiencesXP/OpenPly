@@ -108,42 +108,6 @@ pub(crate) fn balance(position: &Chess, side: Color) -> i32 {
         .sum()
 }
 
-/// In an exchange already under way, the best move can concede just as
-/// much. Require a capture and a legal answer in both continuations before
-/// comparing costs over the usual window.
-pub(crate) fn shared_capture_loss(
-    before: &Chess,
-    after: &Chess,
-    best: &[String],
-    reply: &[String],
-    lost: u32,
-) -> bool {
-    fn answered_capture(board: &Chess, line: &[String], reply_index: usize) -> bool {
-        let Some(moves) = line.get(..reply_index + 2) else {
-            return false;
-        };
-        let mut position = board.clone();
-        for (i, uci) in moves.iter().enumerate() {
-            let Some(mv) = uci
-                .parse::<UciMove>()
-                .ok()
-                .and_then(|u| u.to_move(&position).ok())
-            else {
-                return false;
-            };
-            if i == reply_index && !mv.is_capture() {
-                return false;
-            }
-            position.play_unchecked(mv);
-        }
-        true
-    }
-
-    answered_capture(after, reply, 0)
-        && answered_capture(before, best, 1)
-        && shed(before, best).is_some_and(|cost| cost >= lost)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
