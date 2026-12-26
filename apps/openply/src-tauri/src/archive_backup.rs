@@ -240,13 +240,6 @@ fn apply(
     backup::restore_backup(archive, staged).map_err(backup_error)
 }
 
-/// Remove what an interrupted copy left behind (see [`backup::remove_partial_copies`]).
-pub fn remove_partial_copies(archive: &Path) {
-    for path in backup::remove_partial_copies(archive) {
-        tracing::info!(file = %path.display(), "removed an unfinished copy");
-    }
-}
-
 /// Room to leave beside a copy, for the upgrade itself and the first start after it.
 const SPARE_BYTES: u64 = 16 * 1024 * 1024;
 
