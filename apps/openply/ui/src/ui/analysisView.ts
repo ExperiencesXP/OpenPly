@@ -12,6 +12,7 @@ import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import { formatRoute, type Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
 import { candidateMoves, traceLine } from '../logic/lineStudy';
+import { markPgnLocalOnly, pgnIsLocalOnly } from '../logic/pgnExport';
 import { openLineStudy } from './lineStudy';
 import { AnalysisBoard } from './analysisBoard';
 import { DepthStabilityPanel } from './depthStability';
@@ -679,12 +680,12 @@ export class AnalysisView {
           return;
         }
         // An exported screenshot game says so in its header.
-        this.reset(tree, text.includes('[OpenPlyLocalOnly "1"]'));
+        this.reset(tree, pgnIsLocalOnly(text));
         this.$('anLoad').hidden = true;
         break;
       }
       case 'copyPgn':
-        void this.copyText(this.tree.toPgn(this.studyName() || 'OpenPly Study'), 'PGN');
+        void this.copyText(this.studyPgn(), 'PGN');
         return;
       case 'copyFen':
         void this.copyText(this.tree.current.fen, 'FEN');
@@ -886,9 +887,14 @@ export class AnalysisView {
     }
   }
 
+  private studyPgn(): string {
+    const pgn = this.tree.toPgn(this.studyName() || 'OpenPly Study');
+    return this.localOnly ? markPgnLocalOnly(pgn) : pgn;
+  }
+
   private downloadStudy(): void {
     const name = this.studyName() || 'OpenPly Study';
-    downloadPgnFile(this.tree.toPgn(name), `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`, 'application/x-chess-pgn');
+    downloadPgnFile(this.studyPgn(), `${name.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')}.pgn`, 'application/x-chess-pgn');
   }
 
   private async practisePosition(): Promise<void> {

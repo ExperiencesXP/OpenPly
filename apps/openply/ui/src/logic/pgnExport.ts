@@ -34,6 +34,21 @@ const CLASS_LABEL: Record<MoveClass, string> = {
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+const LOCAL_ONLY_MARKER = '[OpenPlyLocalOnly "1"]';
+
+export function pgnIsLocalOnly(pgn: string): boolean {
+  return pgn.split('\n').some((line) => line.trim() === LOCAL_ONLY_MARKER);
+}
+
+/** `pgn` with the header that keeps screenshot positions on this computer after a later import. */
+export function markPgnLocalOnly(pgn: string): string {
+  if (pgnIsLocalOnly(pgn)) return pgn;
+  const end = pgn.indexOf('\n');
+  return pgn.startsWith('[') && end >= 0
+    ? `${pgn.slice(0, end)}\n${LOCAL_ONLY_MARKER}${pgn.slice(end)}`
+    : `${LOCAL_ONLY_MARKER}\n\n${pgn}`;
+}
+
 function sanitizeComment(raw: string): string {
   return raw
     .replaceAll('{', '(')

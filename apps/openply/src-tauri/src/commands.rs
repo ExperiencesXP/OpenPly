@@ -737,11 +737,13 @@ impl Backend {
         let game = archive
             .get_game(&GameId(id.into()))?
             .ok_or_else(|| AppError::GameNotFound(id.into()))?;
+        let local = archive.is_local_only(&game)?;
         Ok(EditablePgn {
-            pgn: openply_import::pgn::editable_pgn(&game),
+            pgn: with_provenance(local, openply_import::pgn::editable_pgn(&game)),
             original_pgn: archive
                 .original_pgn(&game.id)?
-                .filter(|pgn| !pgn.trim().is_empty()),
+                .filter(|pgn| !pgn.trim().is_empty())
+                .map(|pgn| with_provenance(local, pgn)),
         })
     }
 
@@ -755,12 +757,14 @@ impl Backend {
         let game = archive
             .get_game(&GameId(id.into()))?
             .ok_or_else(|| AppError::GameNotFound(id.into()))?;
-        if openply_import::pgn::editable_pgn(&game) != expected_pgn {
+        let local = archive.is_local_only(&game)?;
+        let shown = |pgn: &str| with_provenance(local, pgn.to_string());
+        if shown(&openply_import::pgn::editable_pgn(&game)) != shown(expected_pgn) {
             return Err(AppError::Invalid(
                 "This game changed in the library. Reopen the PGN editor to load the latest version.".into(),
             ));
         }
-        let original = archive.original_pgn(&game.id)?;
+        let original = archive.original_pgn(&game.id)?.map(|pgn| shown(&pgn));
         if pgn == expected_pgn {
             return Ok(PgnEditOutcome {
                 analysis_invalidated: false,
@@ -814,7 +818,7 @@ impl Backend {
         Ok(PgnEditOutcome {
             analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original
-                .or(Some(game.pgn))
+                .or_else(|| Some(shown(&game.pgn)))
                 .filter(|pgn| !pgn.trim().is_empty()),
             analysis_regraded,
             preserved_plies: edit.preserved_plies,
@@ -2593,6 +2597,15 @@ pub(crate) const LOCAL_ONLY_REFUSAL: &str = "this position matches one read from
 
 /// Refuses a lookup that would send a screenshot-derived position off this computer. A provenance
 /// record that cannot be read is an error here too, so the lookup does not happen.
+/// The PGN of a screenshot-derived game says so, also when it was stored without the header.
+fn with_provenance(local_only: bool, pgn: String) -> String {
+    if local_only && !pgn.trim().is_empty() {
+        mark_pgn_local_only(&pgn)
+    } else {
+        pgn
+    }
+}
+
 pub(crate) fn refuse_local_only(
     archive: &Archive,
     game_id: Option<&str>,
@@ -2937,6 +2950,37 @@ pub(crate) mod tests {
         assert_eq!(after.grading.black_rating, Some(2222));
         assert_ne!(after.grading.black_rating, before.grading.black_rating);
         assert_eq!(after.plies.len(), before.plies.len());
+    }
+
+    #[test]
+    fn the_editable_pgn_of_a_screenshot_game_keeps_its_mark() {
+        const MARK: &str = "[OpenPlyLocalOnly \"1\"]";
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        assert!(!backend.get_editable_pgn(id).unwrap().pgn.contains(MARK));
+        {
+            // A marked copy of the game arrives, but the stored text stays without the header.
+            let archive = lock(&backend.archive);
+            let marked = Game {
+                pgn: mark_pgn_local_only(&game.pgn),
+                ..game.clone()
+            };
+            archive.upsert_game(&marked).unwrap();
+            let stored = archive.get_game(&game.id).unwrap().unwrap();
+            assert!(!stored.pgn.contains(MARK));
+        }
+
+        let shown = backend.get_editable_pgn(id).unwrap();
+        assert!(shown.pgn.contains(MARK), "{}", shown.pgn);
+        // Deleting the header does not lift the restriction, and editing goes on working.
+        let bare = game.pgn.replace("Qh4#", "Qh4# {Checkmate}");
+        let saved = backend.save_game_pgn(id, &shown.pgn, &bare).unwrap();
+        assert!(saved.original_pgn.unwrap().contains(MARK));
+        let again = bare.replace("Checkmate", "Mate");
+        backend.save_game_pgn(id, &bare, &again).unwrap();
+        let shown = backend.get_editable_pgn(id).unwrap();
+        assert!(shown.pgn.contains(MARK) && shown.pgn.contains("Mate"));
+        assert!(shown.original_pgn.unwrap().contains(MARK));
     }
 
     #[test]
