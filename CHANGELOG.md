@@ -97,6 +97,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **After a missed exercise** in Today, "Try again" is the main button.
 - **Faster review and Library:** Stepping through moves, engine progress updates and scrolling a large
   Library respond faster, and the Stop button keeps keyboard focus while progress updates.
+- **Review opens with what is known:** Opening a game that is still being analysed shows the grades already
+  available at once and adds more as the first pass runs. That pass starts near the move you are viewing.
 - **Coach personalities** now ask different questions first and repeat themselves less over a long game.
 - **Exercises from your games:** In Train, an exercise from a reviewed game starts with what the coach
   said about that move.

@@ -7,6 +7,7 @@ OpenPly is currently in pre-release development (`0.3.x`). Security fixes are ap
 | Version | Supported |
 | --- | --- |
 | `0.3.x` / `main` | Yes |
+| `0.2.x` | Until `0.3.0` is released |
 | Older commits / tags | No |
 
 ## Reporting a vulnerability
