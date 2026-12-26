@@ -122,9 +122,10 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
     if trimmed.len() > MAX_LINK_LEN {
         return Err(format!("deep link is longer than {MAX_LINK_LEN} bytes"));
     }
-    if trimmed.chars().any(|c| {
-        c.is_control() || c.is_whitespace() || c == '"' || c == '\'' || c == '<' || c == '>'
-    }) {
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '"' || c == '<' || c == '>')
+    {
         return Err("deep link contains characters that a link may not carry".to_string());
     }
     let rest = match trimmed.split_once("://") {
@@ -156,7 +157,10 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
     if let Some(query) = query {
         for pair in query.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            if !key.chars().all(safe_char) || !value.chars().all(safe_value_char) {
+            if !key.chars().all(safe_char)
+                || !value.chars().all(safe_value_char)
+                || (value.contains('\'') && (head != "open" || key != "pgn"))
+            {
                 return Err(format!(
                     "openply://{head} \"{key}\" contains characters a deep link may not carry"
                 ));
@@ -433,6 +437,18 @@ mod tests {
             }
         );
         assert_eq!(parse("insights").unwrap().route, Route::Insights);
+    }
+
+    #[test]
+    fn accepts_an_apostrophe_left_literal_by_encode_uri_component() {
+        assert!(parse("openply://import?source=lichess&user=a'b").is_err());
+        let link = "openply://open?pgn=1.%20e4%20%7BKing's%20pawn%7D%20*";
+        assert_eq!(
+            parse(link).unwrap().route,
+            Route::Open {
+                pgn: "1. e4 {King's pawn} *".into()
+            }
+        );
     }
 
     #[test]
