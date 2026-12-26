@@ -31,6 +31,7 @@ openply-puzzles = { workspace = true }
 reqwest = { workspace = true }
 zstd = { workspace = true }
 sha2 = { workspace = true }
+icu_properties = { workspace = true }
 tar = { workspace = true }
 flate2 = { workspace = true }
 rfd = { workspace = true }

@@ -463,6 +463,23 @@ export class TauriSource implements AppSource {
     });
   }
 
+  cachedOpeningTranslation(
+    request: import('./appTypes').OpeningTranslationRequest,
+  ): Promise<import('./appTypes').OpeningTranslation | null> {
+    return call<import('./appTypes').OpeningTranslation | null>('cached_opening_translation', { request });
+  }
+
+  translateOpening(
+    id: number,
+    request: import('./appTypes').OpeningTranslationRequest,
+  ): Promise<import('./appTypes').OpeningTranslation> {
+    return call<import('./appTypes').OpeningTranslation>('translate_opening', { id, request });
+  }
+
+  cancelOpeningTranslation(id: number): Promise<void> {
+    return call<void>('cancel_opening_translation', { id });
+  }
+
   openWikibooksLink(url: string): Promise<void> {
     return call<void>('open_wikibooks_link', { url });
   }

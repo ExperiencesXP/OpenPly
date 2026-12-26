@@ -2,6 +2,7 @@ export {
   DEFAULT_LOCALE,
   documentLanguage,
   languages,
+  type Language,
   languageChoice,
   setLanguage,
   formatDateTime,

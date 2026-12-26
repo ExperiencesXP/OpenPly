@@ -1,6 +1,7 @@
 import { t as tr } from '../i18n';
 import type { GameOrigin, Opening } from '../data/types';
 import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
+import type { TranslationAction, TranslationTarget, TranslationView } from '../logic/openingTranslator';
 import { openingAtPly, openingDescription } from '../logic/opening';
 import { formatRoute } from '../logic/router';
 import { escapeHtml, icons } from './icons';
@@ -23,6 +24,9 @@ export interface AnalysisOpeningPanelState {
   collapsed: boolean;
   /** Wikibooks may answer on this board: leave room for its longer text from the start. */
   online: boolean;
+  /** Translations may be asked for on this board: leave room for their buttons and longer text. */
+  translatable: boolean;
+  translation: TranslationView | null;
 }
 
 /** Shared ECO badge label for both Review and Analysis opening cards. */
@@ -58,8 +62,28 @@ function analysisOpeningTitle({ opening, standardStart, currentPly, pending }: A
   return { eco: null, name: tr('boardView.analysis.noNamedOpening') };
 }
 
+function translationRow({ target, busy, translation, original }: TranslationView): string {
+  const button = (action: TranslationAction, text: string, title = '') =>
+    `<button type="button" class="chip-btn" data-translation="${action}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</button>`;
+  const { model } = target;
+  // Isolated, so that a right-to-left name does not reorder the words around it.
+  const language = `\u2068${target.language}\u2069`;
+  const sends = tr('openingTranslation.sends', { model, language });
+  const content = busy
+    ? `${button('cancel', tr('openingTranslation.cancel'))}<span role="status">${escapeHtml(tr('openingTranslation.busy', { model }))}</span>`
+    : translation
+      ? `${button('toggle', tr(original ? 'openingTranslation.showTranslation' : 'openingTranslation.showOriginal'))}${button('translate', tr('openingTranslation.again'), sends)}`
+      : button('translate', tr('openingTranslation.translate', { language }), sends);
+  return `<div class="an-opening-translation">${content}</div>`;
+}
+
+/** `lang=""` is "unknown": better than passing a typed language off as the interface's. */
+function translatedAttributes({ typed }: TranslationTarget): string {
+  return typed ? ' lang="" dir="auto"' : ' dir="auto"';
+}
+
 /** The panel's content below its title. */
-export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot): string {
+export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot, translation: TranslationView | null = null): string {
   const { opening, exact, ply, standardStart, currentPly, pending, wikibooks } = snapshot;
   if (!opening) {
     const hint = standardStart && currentPly === 0
@@ -71,11 +95,24 @@ export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot): string {
   }
   const page = wikibooks?.text ? safeLink(wikibooks.page_url, 'https://en.wikibooks.org/wiki/') : null;
   const licence = wikibooks ? safeLink(wikibooks.license_url, 'https://creativecommons.org/licenses/') : null;
-  const text = wikibooks && page && licence
-    ? `<p class="opening-description" lang="en">${escapeHtml(wikibooks.text)}</p>
-      <p class="an-opening-source">${escapeHtml(tr('boardView.analysis.wikibooksExcerptFrom'))} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
+  const translated = translation?.original ? null : translation?.translation;
+  const credit = translated
+    ? tr('openingTranslation.credit', { model: translated.model })
+    : tr('boardView.analysis.wikibooksExcerptFrom');
+  const excerpt = wikibooks && page && licence;
+  const error = excerpt && translation?.error
+    ? `<p class="an-opening-error" role="alert">${escapeHtml(translation.error)}</p>`
+    : '';
+  const text = excerpt
+    ? `${error}<p class="opening-description"${translated ? translatedAttributes(translation!.target) : ' lang="en"'}>${escapeHtml(translated?.text ?? wikibooks.text)}</p>`
     : `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>`;
+  // Outside the part that scrolls, so the source and licence stay in view.
+  const source = excerpt
+    ? `<p class="an-opening-source">${escapeHtml(credit)} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
+    : '';
   return `<div class="an-opening-text">${text}</div>
+    ${source}
+    ${excerpt && translation ? translationRow(translation) : ''}
     <div class="opening-card-meta"><span>${escapeHtml(openingBookStatus(opening, exact, ply, standardStart))}</span><a class="link" href="${formatRoute({ name: 'opening', opening: opening.name })}" title="${escapeHtml(tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn'))}">${escapeHtml(tr('boardView.analysis.yourGamesInThisOpening'))}</a></div>`;
 }
 
@@ -142,33 +179,45 @@ export class AnalysisOpeningPanel {
   private readonly el: <T extends HTMLElement>(selector: string) => T;
   private lastBody = '';
 
-  constructor(host: HTMLElement, onToggle: () => void, openLink?: (url: string) => void) {
+  constructor(
+    host: HTMLElement,
+    onToggle: () => void,
+    onTranslation: (action: TranslationAction) => void,
+    openLink?: (url: string) => void,
+  ) {
     host.innerHTML = analysisOpeningFrame();
     this.el = (selector) => host.querySelector(selector)!;
     this.el('.an-opening-toggle').addEventListener('click', onToggle);
-    if (!openLink) return;
     this.el('.an-opening-body').addEventListener('click', (event) => {
-      const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-opening-link]');
-      if (!link) return;
+      const target = event.target as Element;
+      const button = target.closest<HTMLElement>('[data-translation]');
+      if (button) onTranslation(button.dataset['translation'] as TranslationAction);
+      const link = target.closest<HTMLAnchorElement>('a[data-opening-link]');
+      if (!link || !openLink) return;
       event.preventDefault();
       openLink(link.href);
     });
   }
 
-  update({ snapshot, collapsed, online }: AnalysisOpeningPanelState): void {
+  update({ snapshot, collapsed, online, translatable, translation }: AnalysisOpeningPanelState): void {
     const title = analysisOpeningTitle(snapshot);
     this.el('.an-opening').setAttribute('aria-label', tr('boardView.analysis.openingPanel'));
     this.el('.an-opening').dataset['named'] = String(title.eco !== null);
     this.el('.an-opening').dataset['online'] = String(online);
+    this.el('.an-opening').dataset['translatable'] = String(translatable);
     this.el('.an-opening-toggle').setAttribute('aria-expanded', String(!collapsed));
     this.el('.opening-eco').hidden = title.eco === null;
     this.el('.opening-eco').textContent = title.eco;
     this.el('.an-opening-name').textContent = title.name;
     const body = this.el('.an-opening-body');
     body.hidden = collapsed;
-    const html = analysisOpeningBody(snapshot);
+    const html = analysisOpeningBody(snapshot, translation);
     if (html === this.lastBody) return;
     this.lastBody = html;
+    // The pressed button is replaced by the next one: keep the keyboard there.
+    const focused = document.activeElement?.closest('[data-translation]');
+    const refocus = focused != null && body.contains(focused);
     body.innerHTML = html;
+    if (refocus) (body.querySelector<HTMLElement>('[data-translation]') ?? this.el('.an-opening-toggle')).focus({ preventScroll: true });
   }
 }

@@ -52,6 +52,16 @@ it('routes Insights progress to the requesting view only', async () => {
   expect(invoke).toHaveBeenLastCalledWith('get_insights', { filter: {}, progress: null });
 });
 
+it('names an opening translation by its moves and sends no text', async () => {
+  const request = { moves: ['e4', 'c5'], fen: 'f', game_id: null, language: 'de' };
+  await new TauriSource().translateOpening(3, request);
+  expect(invoke).toHaveBeenLastCalledWith('translate_opening', { id: 3, request });
+  await new TauriSource().cachedOpeningTranslation(request);
+  expect(invoke).toHaveBeenLastCalledWith('cached_opening_translation', { request });
+  await new TauriSource().cancelOpeningTranslation(3);
+  expect(invoke).toHaveBeenLastCalledWith('cancel_opening_translation', { id: 3 });
+});
+
 it('gives Ask Coach a channel for its progress', async () => {
   vi.mocked(invoke).mockResolvedValueOnce({});
   const report = vi.fn();

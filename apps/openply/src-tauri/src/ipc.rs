@@ -1060,6 +1060,33 @@ pub async fn wikibooks_opening_description(
         .await
 }
 
+/// A stored translation of the excerpt on the board. Never contacts the model.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cached_opening_translation(
+    state: Shared<'_>,
+    request: crate::opening_translation::TranslationRequest,
+) -> Result<Option<crate::opening_translation::OpeningTranslation>, AppError> {
+    blocking(state.inner(), move |backend| {
+        crate::opening_translation::cached(backend, &request)
+    })
+    .await
+}
+
+/// The Translate button. `id` names the request for [`cancel_opening_translation`].
+#[tauri::command(rename_all = "snake_case")]
+pub async fn translate_opening(
+    state: Shared<'_>,
+    id: u64,
+    request: crate::opening_translation::TranslationRequest,
+) -> Result<crate::opening_translation::OpeningTranslation, AppError> {
+    crate::opening_translation::translate(state.inner(), &state.translation, id, &request).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn cancel_opening_translation(state: Shared<'_>, id: u64) {
+    state.translation.cancel(id);
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn archive_opening_explorer(
     state: Shared<'_>,

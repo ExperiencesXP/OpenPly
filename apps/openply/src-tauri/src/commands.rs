@@ -568,6 +568,7 @@ pub struct Backend {
     pub(crate) puzzle_download: Arc<DownloadControl>,
     explorer: crate::openings::OpeningExplorerClient,
     wikibooks: crate::wikibooks::WikibooksClient,
+    pub(crate) translation: crate::opening_translation::TranslationJob,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -649,6 +650,7 @@ impl Backend {
             puzzle_download: Arc::new(DownloadControl::default()),
             explorer: crate::openings::OpeningExplorerClient::default(),
             wikibooks: crate::wikibooks::WikibooksClient::default(),
+            translation: crate::opening_translation::TranslationJob::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -1013,18 +1015,60 @@ impl Backend {
         fen: &str,
         game_id: Option<&str>,
     ) -> Result<Option<crate::wikibooks::WikibooksExcerpt>, AppError> {
-        if !self.settings.get().opening_wikibooks_enabled() {
+        if !self.wikibooks_allowed(moves, fen, game_id)? {
             return Ok(None);
         }
-        if moves.is_empty() || moves.len() > crate::wikibooks::MAX_MOVES {
-            return Ok(None);
+        Ok(self.wikibooks.lookup(&self.archive, moves).await)
+    }
+
+    /// Whether Wikibooks descriptions are on and `moves` are a known opening that may leave this
+    /// computer.
+    fn wikibooks_allowed(
+        &self,
+        moves: &[String],
+        fen: &str,
+        game_id: Option<&str>,
+    ) -> Result<bool, AppError> {
+        if !self.settings.get().opening_wikibooks_enabled()
+            || moves.is_empty()
+            || moves.len() > crate::wikibooks::MAX_MOVES
+        {
+            return Ok(false);
         }
         self.refuse_local_only(game_id, fen)?;
         let Some(final_fen) = crate::wikibooks::verify_standard_book_line(moves) else {
-            return Ok(None);
+            return Ok(false);
         };
         self.refuse_local_only(game_id, &final_fen)?;
-        Ok(self.wikibooks.lookup(&self.archive, moves).await)
+        Ok(true)
+    }
+
+    /// The excerpt already fetched for this opening, under the same conditions. No request.
+    pub(crate) fn cached_wikibooks_excerpt(
+        &self,
+        moves: &[String],
+        fen: &str,
+        game_id: Option<&str>,
+    ) -> Result<Option<crate::wikibooks::WikibooksExcerpt>, AppError> {
+        if !self.wikibooks_allowed(moves, fen, game_id)? {
+            return Ok(None);
+        }
+        Ok(crate::wikibooks::cached_excerpt(&self.archive, moves))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn store_wikibooks_excerpt(&self, moves: &[String], text: &str) {
+        crate::wikibooks::store_excerpt(&self.archive, moves, text);
+    }
+
+    pub(crate) fn cached_json(&self, key: &str) -> Option<serde_json::Value> {
+        lock(&self.archive).get_cached_position(key).ok().flatten()
+    }
+
+    pub(crate) fn cache_json(&self, key: &str, value: &serde_json::Value) {
+        if let Err(error) = lock(&self.archive).put_cached_position(key, value) {
+            tracing::debug!(%error, "could not cache an answer");
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

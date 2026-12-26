@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../i18n';
 import { DEFAULT_SETTINGS, type ReviewSettings } from '../data/types';
 import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, isCloudModel, pinPatch, useOllamaPatch } from './coachAiSettings';
 
@@ -11,6 +12,33 @@ describe('Settings → Coach AI', () => {
     expect(r).toEqual({ ok: true, patch: { coach_ai_ollama_url: 'http://localhost:11434' } });
     const o = coachAiPatch({ provider: 'openai', url: 'https://api.test/v1', apiKey: '' });
     expect(o.ok && 'coach_ai_api_key' in o.patch).toBe(false);
+  });
+
+  it('offers opening translation only when set up, with the coach’s model unless another offered one is picked', () => {
+    const key = 'data-key="coach_ai_translate_openings"';
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true)).not.toContain(key);
+    expect(coachAiSection({ ...remote, coach_ai_model: '' }, null, true)).not.toContain(key);
+    const off = coachAiSection(remote, null, true);
+    expect(off).toContain(`aria-checked="false" aria-label="Offer to translate Wikibooks opening texts" data-action="toggleSetting" ${key}`);
+    expect(off).toContain('which may be a remote one');
+    expect(off).not.toContain('data-translate-model');
+    const on: ReviewSettings = { ...remote, coach_ai_translate_openings: true, coach_ai_pinned: ['other'] };
+    expect(coachAiSection(on, null, true)).toContain('<option value="" selected>m (coach’s model)</option><option value="other">other</option>');
+    expect(coachAiSection({ ...on, coach_ai_translate_model: 'other' }, null, true)).toContain('<option value="other" selected>');
+    expect(coachAiSection({ ...on, coach_ai_translate_model: 'gone' }, null, true)).toContain('<option value="" selected>');
+  });
+
+  it('takes a language to translate into, and asks for one in English', () => {
+    const on: ReviewSettings = { ...remote, coach_ai_translate_openings: true };
+    expect(coachAiSection(remote, null, true)).not.toContain('caTranslateInto');
+    setLanguage('en');
+    expect(coachAiSection(on, null, true)).toContain('enter a language to get the Translate button.</span>');
+    const typed = coachAiSection({ ...on, coach_ai_translate_language: '"Français' }, null, true);
+    expect(typed).toContain('value="&quot;Français"');
+    expect(typed).toContain('Leave it empty to use the language of OpenPly.');
+    setLanguage('de');
+    expect(coachAiSection(on, null, true)).toContain('Leer lassen');
+    setLanguage('auto');
   });
 
   it('validates URLs', () => {
