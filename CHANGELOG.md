@@ -189,7 +189,33 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Upgrade through Ply Link:** The archive is now also copied before the upgrade when the browser starts
   the link host before OpenPly has been opened. If it cannot be copied, the link host leaves the archive
   closed and OpenPly offers the choice.
-- **Unfinished copies** of the archive are removed at the next start.
+- **Unfinished copies** of the archive are removed at a later start, once they are a day old. The app and
+  the link host can copy the archive at the same time without disturbing each other.
+- **Restoring a backup:** A restore is tried once. If it fails or OpenPly stops halfway, Settings says so,
+  and it never runs again by itself over newer work.
+- **Conversion challenges:** The engine's thinking time no longer runs on either clock, so the opponent
+  cannot lose on time because the computer is slow. A finished challenge is saved only once.
+- **Training results:** A late result in Calculation or Clock no longer replaces the exercise you moved on
+  to, and leaving a practice game while the engine thinks no longer causes errors. Failed puzzle downloads
+  and removals say what went wrong.
+- **Live evaluation:** Moving quickly between positions on the Analysis board no longer stops the
+  evaluation of the last one.
+- **Cancelling an analysis:** A cancelled game stays cancelled instead of starting or showing as complete.
+- **Editing clocks or ratings:** The game keeps the analysis profile it was graded with.
+- **chessdb.cn evaluations** follow their own setting and are no longer labelled as Lichess cloud. A hidden
+  cloud evaluation no longer replaces a visible local one.
+- **Local-only games and Ask Coach:** Questions about your archive no longer send a remote model anything
+  from games marked as local-only, such as the opponent or the result. Insights still counts them.
+- **API keys:** Part of a Coach AI key can no longer remain in a shortened error message, and keys set
+  through environment variables are kept out of the logs.
+- **Coach accuracy:** The coach no longer says the queens are off when the recapture can promote to a queen,
+  and a game that starts from a winning position gets no false turning point on its first move. Ask Coach
+  drops earlier built-in answers that a new analysis has changed.
+- **Insights figures:** A report no longer mixes old and new data when games change while it is made, the
+  time-trouble rate cannot exceed 100%, a damaged cache is rebuilt, over-the-board and other PGN games
+  appear as examples in the platform split, and charts no longer repeat a date when the clocks go back.
+- **Ply Link on Windows:** Settings no longer says "Needs repair" when the user folder has letters such as
+  "ö" in its name. Links with unexpected or malformed parts are refused.
 - **Insights after a restore:** Restoring a backup clears the Insights cache of the archive it replaces.
 - **Debian and Ubuntu:** A release candidate can be updated to the final version.
 - **Game summary:** The summary of a balanced game starts with a capital letter.

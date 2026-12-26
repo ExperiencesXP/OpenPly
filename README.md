@@ -47,7 +47,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 
 ## Features
 
-> **Note on versions:** This README describes `main` (the upcoming `0.3.0` release). Features added on `main` since the released `0.2.0` installers include grading 17, coach personalities and multi-step built-in coach conversations across Review/Analysis/Insights/Train, the multi-view Insights redesign, the first-party Ply Link browser extension, screenshot-position local-only tracking, automatic pre-upgrade archive backups, and saved training drill results (archive schema 18).
+> **Note on versions:** This README describes `main` (the upcoming `0.3.0` release). Features added on `main` since the released `0.2.0` installers include gradings 17 and 18, coach personalities and multi-step built-in coach conversations across Review/Analysis/Insights/Train, the multi-view Insights redesign, the first-party Ply Link browser extension, screenshot-position local-only tracking, automatic pre-upgrade archive backups, and saved training drill results (archive schema 18).
 
 ### Game Review
 - **Progressive multi-pass engine analysis** (default depths 12 / 18 / 24, configurable in settings) that opens the review after the fast pass and refines grades, accuracy, and graphs in place.
