@@ -167,8 +167,8 @@ grading 17, 1,083 are the engine's own first choice, so the two engines simply p
   development.
 - Static exchange looks at one square. An escape that is hard to see for another reason
   loses Great as well. None of the 733 development moves with the fact is labelled Great.
-- Players below 1500 have only 19 development labels and five export games. The first do not change. In the
-  second, one false Great goes.
+- Players below 1500 are barely covered: 19 labels in development without a change, 73 in the second check
+  with one more match, and five export games where one false Great goes.
 - The late pawn counts as a loss without material, so such a move may also be a Miss up to 0.20 beyond the
   opponent's gift instead of 0.10. In development this decides five moves, three of them right.
 
