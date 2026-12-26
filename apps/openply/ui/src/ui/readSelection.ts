@@ -5,10 +5,10 @@
  * selection that can be read, so text fields, boards and plain right-clicks keep theirs. Reading
  * is asked for here, so it does not depend on the coach's read-aloud switch.
  */
-import { languages, t as tr } from '../i18n';
-import type { Language } from '../i18n/locale';
+import { t as tr } from '../i18n';
 import type { VoiceOptions } from '../data/types';
 import { proseToSpeech } from '../logic/speech';
+import { speechLanguage, speechLanguageName, type SpeechLanguage } from '../logic/speechLanguage';
 import { icons } from './icons';
 import type { Voice } from './voice';
 
@@ -21,9 +21,8 @@ interface Deps {
 }
 
 /** The language `el` is written in, or null when it is one the voices do not know. */
-export function textLanguage(el: Pick<Element, 'closest'> | null): Language | null {
-  const code = el?.closest('[lang]')?.getAttribute('lang')?.toLowerCase().split('-')[0] ?? '';
-  return Object.hasOwn(languages, code) ? code as Language : null;
+export function textLanguage(el: Pick<Element, 'closest'> | null): SpeechLanguage | null {
+  return speechLanguage(el?.closest('[lang]')?.getAttribute('lang'));
 }
 
 /** At the pointer, moved back inside the window where it would stick out. */
@@ -66,8 +65,8 @@ export function installReadSelection({ voice, options, toast }: Deps): () => voi
     if (text && text.textContent !== label) text.textContent = label;
   };
 
-  const read = (text: string, language: Language, near: Element | null) => {
-    if (!voice.canSpeak(options(), language)) return toast(tr('voiceSettings.silent', { language: languages[language] }));
+  const read = (text: string, language: SpeechLanguage, near: Element | null) => {
+    if (!voice.canSpeak(options(), language)) return toast(tr('voiceSettings.silent', { language: speechLanguageName(language) }));
     const mine = document.createElement('div');
     mine.className = 'read-bar';
     mine.innerHTML = `${icons.speaker(16)}<span role="status"></span><button type="button" class="chip-btn"></button>`;
@@ -85,7 +84,7 @@ export function installReadSelection({ voice, options, toast }: Deps): () => voi
     updateBar();
   };
 
-  const openMenu = (at: { x: number; y: number }, text: string, language: Language, near: Element | null) => {
+  const openMenu = (at: { x: number; y: number }, text: string, language: SpeechLanguage, near: Element | null) => {
     closeMenu();
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = document.createElement('div');

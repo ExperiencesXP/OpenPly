@@ -36,7 +36,7 @@ async function run(width, height) {
     const p = document.createElement('p');
     p.id = 'probe';
     p.style.cssText = 'position:fixed;left:20px;top:200px;z-index:80;margin:0;background:#fff;color:#000';
-    p.innerHTML = 'After 1. e4 the reply Nf6 <span id="fr" lang="fr">bonjour</span><input id="field" value="typed">';
+    p.innerHTML = 'After 1. e4 the reply Nf6 <span id="fr" lang="fr">bonjour</span> <span id="other" lang="tlh">nuqneH</span><input id="field" value="typed">';
     document.body.append(p);
   });
   const select = (sel, end) => page.evaluate(([s, n]) => {
@@ -93,7 +93,14 @@ async function run(width, height) {
   assert.equal(await menu.count(), 0, 'text fields keep the platform menu');
   await select('#fr');
   await page.locator('#fr').click({ button: 'right' });
-  assert.equal(await menu.count(), 0, 'no voice reads French');
+  await menu.waitFor();
+  const said = await page.evaluate(() => window.said.length);
+  await page.keyboard.press('Enter');
+  await page.getByText('there is no voice for this language (Français)').waitFor();
+  assert.equal(await page.evaluate(() => window.said.length), said, 'an English voice does not read French');
+  await select('#other');
+  await page.locator('#other').click({ button: 'right' });
+  assert.equal(await menu.count(), 0, 'no voice could read Klingon');
   assert.equal(await page.evaluate(() => window.native), true);
 
   assert.deepEqual(errors, []);

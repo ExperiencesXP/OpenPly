@@ -9,8 +9,9 @@
  */
 import plainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import gpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
-import { phonemize } from 'phonemizer';
+import { phonemize as phonemizeEnglish } from 'phonemizer';
 import { findModel } from './catalog';
+import type { Phonemize } from './engines';
 import { loadVoiceModel, type LoadedVoiceModel, type Ort } from './runtime';
 import type { FileSource, WorkerRequest, WorkerResponse } from './protocol';
 
@@ -59,6 +60,16 @@ async function hasGpuAdapter(): Promise<boolean> {
     return false;
   }
 }
+
+let phonemizeOther: Promise<Phonemize> | null = null;
+
+/** Other languages than English need a second, larger eSpeak, loaded with the first such voice. */
+const phonemize: Phonemize = async (text, voice) => {
+  if (/^en\b/.test(voice)) return phonemizeEnglish(text, voice);
+  phonemizeOther ??= Promise.all([import('./espeak'), import('./espeakFiles')])
+    .then(([{ createPhonemizer }, { readEspeakFile }]) => createPhonemizer(readEspeakFile));
+  return (await phonemizeOther)(text, voice);
+};
 
 let loaded: LoadedVoiceModel | null = null;
 let loadedKey = '';

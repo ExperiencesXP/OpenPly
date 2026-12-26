@@ -315,6 +315,18 @@ pub struct VoiceOptions {
     /// Run neural voices on the GPU where the webview offers WebGPU; `None` = yes.
     #[serde(default)]
     pub gpu: Option<bool>,
+    /// The voice for languages other than English, by code (`de`); the fields above are English's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_language: BTreeMap<String, LanguageVoice>,
+}
+
+/// A voice chosen for one language: a system voice by name, or a downloaded model.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LanguageVoice {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 fn one() -> f32 {
@@ -1326,6 +1338,13 @@ mod tests {
                 model: Some("kokoro-fp32".to_string()),
                 neural_voice: Some("af_heart".to_string()),
                 gpu: Some(false),
+                by_language: BTreeMap::from([(
+                    "de".to_string(),
+                    LanguageVoice {
+                        name: None,
+                        model: Some("piper-de_DE-kerstin-medium".to_string()),
+                    },
+                )]),
             }),
             theme: ThemeName::Light,
             accuracy_method: AccuracyMethod::ChessComStyle,

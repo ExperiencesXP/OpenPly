@@ -4,6 +4,7 @@
   {
    "id": "kokoro-fp32",
    "engine": "kokoro",
+   "language": "en",
    "family": "Kokoro 82M",
    "label": "Full precision (fp32)",
    "blurb": "The reference weights. Best quality; fastest with a GPU.",
@@ -395,6 +396,7 @@
   {
    "id": "kokoro-q8",
    "engine": "kokoro",
+   "language": "en",
    "family": "Kokoro 82M",
    "label": "Quantised (8-bit)",
    "blurb": "Smallest Kokoro. A little rougher, quickest on a CPU.",
@@ -786,6 +788,7 @@
   {
    "id": "kitten-nano-int8",
    "engine": "kitten",
+   "language": "en",
    "family": "Kitten TTS 0.8",
    "label": "Nano, 8-bit",
    "blurb": "Tiny and quick on any CPU. Clear, a bit flat.",
@@ -867,6 +870,7 @@
   {
    "id": "kitten-nano",
    "engine": "kitten",
+   "language": "en",
    "family": "Kitten TTS 0.8",
    "label": "Nano",
    "blurb": "The 15M-parameter model at full precision.",
@@ -948,6 +952,7 @@
   {
    "id": "kitten-micro",
    "engine": "kitten",
+   "language": "en",
    "family": "Kitten TTS 0.8",
    "label": "Micro",
    "blurb": "40M parameters: noticeably more natural than nano.",
@@ -1029,6 +1034,7 @@
   {
    "id": "kitten-mini",
    "engine": "kitten",
+   "language": "en",
    "family": "Kitten TTS 0.8",
    "label": "Mini",
    "blurb": "80M parameters: the most expressive Kitten voice.",
@@ -1110,6 +1116,7 @@
   {
    "id": "piper-en_US-lessac-high",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Lessac (US, high)",
    "blurb": "US female voice, high quality.",
@@ -1145,6 +1152,7 @@
   {
    "id": "piper-en_US-ryan-high",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Ryan (US, high)",
    "blurb": "US male voice, high quality.",
@@ -1180,6 +1188,7 @@
   {
    "id": "piper-en_US-ljspeech-high",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "LJ (US, high)",
    "blurb": "US female voice, high quality.",
@@ -1215,6 +1224,7 @@
   {
    "id": "piper-en_GB-cori-high",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Cori (UK, high)",
    "blurb": "UK female voice, high quality.",
@@ -1250,6 +1260,7 @@
   {
    "id": "piper-en_US-hfc_male-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "HFC male (US, medium)",
    "blurb": "US male voice, medium quality.",
@@ -1285,6 +1296,7 @@
   {
    "id": "piper-en_US-kristin-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Kristin (US, medium)",
    "blurb": "US female voice, medium quality.",
@@ -1320,6 +1332,7 @@
   {
    "id": "piper-en_US-john-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "John (US, medium)",
    "blurb": "US male voice, medium quality.",
@@ -1355,6 +1368,7 @@
   {
    "id": "piper-en_US-norman-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Norman (US, medium)",
    "blurb": "US male voice, medium quality.",
@@ -1390,6 +1404,7 @@
   {
    "id": "piper-en_GB-alba-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Alba (Scottish, medium)",
    "blurb": "Scottish female voice, medium quality.",
@@ -1425,6 +1440,7 @@
   {
    "id": "piper-en_GB-alan-medium",
    "engine": "piper",
+   "language": "en",
    "family": "Piper",
    "label": "Alan (UK, medium)",
    "blurb": "UK male voice, medium quality.",
@@ -1456,6 +1472,618 @@
     }
    ],
    "defaultVoice": "en_GB-alan-medium"
+  },
+  {
+   "id": "piper-es_ES-davefx-medium",
+   "engine": "piper",
+   "language": "es",
+   "family": "Piper",
+   "label": "Dave (Spain, medium)",
+   "blurb": "Male voice from Spain, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/davefx/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/es_ES-davefx-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx",
+     "size": 63221984,
+     "sha256": "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07"
+    },
+    {
+     "path": "piper/es_ES-davefx-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json",
+     "size": 6175,
+     "sha256": "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"
+    }
+   ],
+   "voices": [
+    {
+     "id": "es_ES-davefx-medium",
+     "name": "Dave",
+     "accent": "Spain",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "es_ES-davefx-medium"
+  },
+  {
+   "id": "piper-es_MX-claude-high",
+   "engine": "piper",
+   "language": "es",
+   "family": "Piper",
+   "label": "Claude (Mexico, high)",
+   "blurb": "Female voice from Mexico, high quality.",
+   "quality": "high",
+   "sampleRate": 22050,
+   "license": "Voice data: apache-2.0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_MX/claude/high",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_MX/claude/high/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/es_MX-claude-high.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/es/es_MX/claude/high/es_MX-claude-high.onnx",
+     "size": 63122309,
+     "sha256": "3ef40a71ea63852cd8ab7e6fa7d2ecdcfa67a0b47c9c48e3f10e02ee02083ea0"
+    },
+    {
+     "path": "piper/es_MX-claude-high.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
+     "size": 4963,
+     "sha256": "1afc81f703c0e4cb3b4d7c0dca096b8b54a98806807f0170cf5eb5557723c12d"
+    }
+   ],
+   "voices": [
+    {
+     "id": "es_MX-claude-high",
+     "name": "Claude",
+     "accent": "Mexico",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "es_MX-claude-high"
+  },
+  {
+   "id": "piper-de_DE-thorsten-medium",
+   "engine": "piper",
+   "language": "de",
+   "family": "Piper",
+   "label": "Thorsten (Germany, medium)",
+   "blurb": "Male voice from Germany, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/thorsten/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/thorsten/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/de_DE-thorsten-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+     "size": 63221984,
+     "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f"
+    },
+    {
+     "path": "piper/de_DE-thorsten-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json",
+     "size": 6455,
+     "sha256": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+    }
+   ],
+   "voices": [
+    {
+     "id": "de_DE-thorsten-medium",
+     "name": "Thorsten",
+     "accent": "Germany",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "de_DE-thorsten-medium"
+  },
+  {
+   "id": "piper-de_DE-kerstin-medium",
+   "engine": "piper",
+   "language": "de",
+   "family": "Piper",
+   "label": "Kerstin (Germany, medium)",
+   "blurb": "Female voice from Germany, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE/kerstin/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/de/de_DE/kerstin/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/de_DE-kerstin-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx",
+     "size": 63221984,
+     "sha256": "c56d70475fb99248a20e60dafbcd107475e60d7e01deec18ba65201d288d015d"
+    },
+    {
+     "path": "piper/de_DE-kerstin-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/de/de_DE/kerstin/medium/de_DE-kerstin-medium.onnx.json",
+     "size": 6390,
+     "sha256": "cf620f4fa16400f7e49d16b08fda3979d50f12d245870c0657e3b2e7ebf05081"
+    }
+   ],
+   "voices": [
+    {
+     "id": "de_DE-kerstin-medium",
+     "name": "Kerstin",
+     "accent": "Germany",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "de_DE-kerstin-medium"
+  },
+  {
+   "id": "piper-fr_FR-siwis-medium",
+   "engine": "piper",
+   "language": "fr",
+   "family": "Piper",
+   "label": "Siwis (France, medium)",
+   "blurb": "Female voice from France, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC-BY 4.0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/fr_FR-siwis-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx",
+     "size": 63221984,
+     "sha256": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef"
+    },
+    {
+     "path": "piper/fr_FR-siwis-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json",
+     "size": 6369,
+     "sha256": "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43"
+    }
+   ],
+   "voices": [
+    {
+     "id": "fr_FR-siwis-medium",
+     "name": "Siwis",
+     "accent": "France",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "fr_FR-siwis-medium"
+  },
+  {
+   "id": "piper-fr_FR-gilles-medium",
+   "engine": "piper",
+   "language": "fr",
+   "family": "Piper",
+   "label": "Gilles (France, medium)",
+   "blurb": "Male voice from France, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/gilles/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/gilles/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/fr_FR-gilles-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/fr/fr_FR/gilles/medium/fr_FR-gilles-medium.onnx",
+     "size": 63221984,
+     "sha256": "a1708d16f17f16739921c50bec68178483f5e345d2b98109e3e7043843825cd5"
+    },
+    {
+     "path": "piper/fr_FR-gilles-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/fr/fr_FR/gilles/medium/fr_FR-gilles-medium.onnx.json",
+     "size": 6390,
+     "sha256": "e52bc9064a48cea72e32c638b43e761b51160a915dd34be3e63057836e576e8b"
+    }
+   ],
+   "voices": [
+    {
+     "id": "fr_FR-gilles-medium",
+     "name": "Gilles",
+     "accent": "France",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "fr_FR-gilles-medium"
+  },
+  {
+   "id": "piper-it_IT-paola-medium",
+   "engine": "piper",
+   "language": "it",
+   "family": "Piper",
+   "label": "Paola (Italy, medium)",
+   "blurb": "Female voice from Italy, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/paola/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/it/it_IT/paola/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/it_IT-paola-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/it/it_IT/paola/medium/it_IT-paola-medium.onnx",
+     "size": 63221984,
+     "sha256": "f9b8658aa8c01f8280aa88488f6e7643a639b6225a81514c40440a01f6364a20"
+    },
+    {
+     "path": "piper/it_IT-paola-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/it/it_IT/paola/medium/it_IT-paola-medium.onnx.json",
+     "size": 6114,
+     "sha256": "10e46e8534dd2d4051f1534ba6542f189f854454acea44a6d45ff464a83260fa"
+    }
+   ],
+   "voices": [
+    {
+     "id": "it_IT-paola-medium",
+     "name": "Paola",
+     "accent": "Italy",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "it_IT-paola-medium"
+  },
+  {
+   "id": "piper-it_IT-serena-medium",
+   "engine": "piper",
+   "language": "it",
+   "family": "Piper",
+   "label": "Serena (Italy, medium)",
+   "blurb": "Female voice from Italy, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC-BY-4.0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/it/it_IT/serena/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/it/it_IT/serena/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/it_IT-serena-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/it/it_IT/serena/medium/it_IT-serena-medium.onnx",
+     "size": 63516051,
+     "sha256": "fe4e26b2c1236e2a44d2e295cad564d94a0d8b0a9fca1ccdfd70dd4af3116eb5"
+    },
+    {
+     "path": "piper/it_IT-serena-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/it/it_IT/serena/medium/it_IT-serena-medium.onnx.json",
+     "size": 5254,
+     "sha256": "14cb4995874138b2792ae07753b5540942124761af9ae6609f9b520f28837881"
+    }
+   ],
+   "voices": [
+    {
+     "id": "it_IT-serena-medium",
+     "name": "Serena",
+     "accent": "Italy",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "it_IT-serena-medium"
+  },
+  {
+   "id": "piper-pt_BR-faber-medium",
+   "engine": "piper",
+   "language": "pt",
+   "family": "Piper",
+   "label": "Faber (Brazil, medium)",
+   "blurb": "Male voice from Brazil, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/faber/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/pt/pt_BR/faber/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/pt_BR-faber-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx",
+     "size": 63221984,
+     "sha256": "75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc"
+    },
+    {
+     "path": "piper/pt_BR-faber-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json",
+     "size": 6257,
+     "sha256": "6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261"
+    }
+   ],
+   "voices": [
+    {
+     "id": "pt_BR-faber-medium",
+     "name": "Faber",
+     "accent": "Brazil",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "pt_BR-faber-medium"
+  },
+  {
+   "id": "piper-pt_BR-cadu-medium",
+   "engine": "piper",
+   "language": "pt",
+   "family": "Piper",
+   "label": "Cadu (Brazil, medium)",
+   "blurb": "Male voice from Brazil, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/cadu/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/pt/pt_BR/cadu/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/pt_BR-cadu-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx",
+     "size": 63221984,
+     "sha256": "d5a662e3f606d5a49dd29ba9ce90c304ae45dd9543f8b0c773bcb0de282499de"
+    },
+    {
+     "path": "piper/pt_BR-cadu-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json",
+     "size": 6256,
+     "sha256": "28c27ae86debf5e304176c5be533bbb3a483e456f42272eeb7dbfede48dae741"
+    }
+   ],
+   "voices": [
+    {
+     "id": "pt_BR-cadu-medium",
+     "name": "Cadu",
+     "accent": "Brazil",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "pt_BR-cadu-medium"
+  },
+  {
+   "id": "piper-nl_NL-pim-medium",
+   "engine": "piper",
+   "language": "nl",
+   "family": "Piper",
+   "label": "Pim (Netherlands, medium)",
+   "blurb": "Male voice from the Netherlands, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/nl/nl_NL/pim/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/nl/nl_NL/pim/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/nl_NL-pim-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx",
+     "size": 63221984,
+     "sha256": "1e1ed370c3b60ca734e525bdcd1f05f71b42bfb0a15693f1e89c012d72052d2a"
+    },
+    {
+     "path": "piper/nl_NL-pim-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/nl/nl_NL/pim/medium/nl_NL-pim-medium.onnx.json",
+     "size": 6288,
+     "sha256": "eaf09475a6b62191e2f3045202d63b9eb77d5f9769cf2de2f12d4d3c046bf3ac"
+    }
+   ],
+   "voices": [
+    {
+     "id": "nl_NL-pim-medium",
+     "name": "Pim",
+     "accent": "Netherlands",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "nl_NL-pim-medium"
+  },
+  {
+   "id": "piper-nl_NL-ronnie-medium",
+   "engine": "piper",
+   "language": "nl",
+   "family": "Piper",
+   "label": "Ronnie (Netherlands, medium)",
+   "blurb": "Male voice from the Netherlands, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/nl/nl_NL/ronnie/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/nl/nl_NL/ronnie/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/nl_NL-ronnie-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx",
+     "size": 63221984,
+     "sha256": "c6b69203247c9ff9aaadf59ec51147fffb16bb2c2892eb92d5b75d2f9d096622"
+    },
+    {
+     "path": "piper/nl_NL-ronnie-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium.onnx.json",
+     "size": 6291,
+     "sha256": "bc75a8810d25fe8e12f44b70f5964913ab7ffbc253cf342d82ed8f112cc527b8"
+    }
+   ],
+   "voices": [
+    {
+     "id": "nl_NL-ronnie-medium",
+     "name": "Ronnie",
+     "accent": "Netherlands",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "nl_NL-ronnie-medium"
+  },
+  {
+   "id": "piper-pl_PL-gosia-medium",
+   "engine": "piper",
+   "language": "pl",
+   "family": "Piper",
+   "label": "Gosia (Poland, medium)",
+   "blurb": "Female voice from Poland, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/pl/pl_PL/gosia/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/pl/pl_PL/gosia/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/pl_PL-gosia-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx",
+     "size": 63221984,
+     "sha256": "d322ded1f1daffeab41bbacd43d6f62ac83a4a5d4d63a297aa39f345f506b358"
+    },
+    {
+     "path": "piper/pl_PL-gosia-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx.json",
+     "size": 6131,
+     "sha256": "f0cc2f4f53d60274a79bf6ec9d8d17c02e188ae3c7cc170f6d308a97526c351b"
+    }
+   ],
+   "voices": [
+    {
+     "id": "pl_PL-gosia-medium",
+     "name": "Gosia",
+     "accent": "Poland",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "pl_PL-gosia-medium"
+  },
+  {
+   "id": "piper-pl_PL-darkman-medium",
+   "engine": "piper",
+   "language": "pl",
+   "family": "Piper",
+   "label": "Darkman (Poland, medium)",
+   "blurb": "Male voice from Poland, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/pl/pl_PL/darkman/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/pl/pl_PL/darkman/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/pl_PL-darkman-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx",
+     "size": 63221984,
+     "sha256": "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530"
+    },
+    {
+     "path": "piper/pl_PL-darkman-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json",
+     "size": 6133,
+     "sha256": "1208a7d257daba8d0a421e9f55ec8210db009d785cd4f7e0b0c9936b3168f1a0"
+    }
+   ],
+   "voices": [
+    {
+     "id": "pl_PL-darkman-medium",
+     "name": "Darkman",
+     "accent": "Poland",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "pl_PL-darkman-medium"
+  },
+  {
+   "id": "piper-ru_RU-dmitri-medium",
+   "engine": "piper",
+   "language": "ru",
+   "family": "Piper",
+   "label": "Dmitri (Russia, medium)",
+   "blurb": "Male voice from Russia, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/dmitri/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/ru/ru_RU/dmitri/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/ru_RU-dmitri-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+     "size": 63221984,
+     "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
+    },
+    {
+     "path": "piper/ru_RU-dmitri-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+     "size": 6197,
+     "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+    }
+   ],
+   "voices": [
+    {
+     "id": "ru_RU-dmitri-medium",
+     "name": "Dmitri",
+     "accent": "Russia",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "ru_RU-dmitri-medium"
+  },
+  {
+   "id": "piper-ru_RU-denis-medium",
+   "engine": "piper",
+   "language": "ru",
+   "family": "Piper",
+   "label": "Denis (Russia, medium)",
+   "blurb": "Male voice from Russia, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: CC0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/denis/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/ru/ru_RU/denis/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/ru_RU-denis-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+     "size": 63221984,
+     "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841"
+    },
+    {
+     "path": "piper/ru_RU-denis-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+     "size": 6196,
+     "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb"
+    }
+   ],
+   "voices": [
+    {
+     "id": "ru_RU-denis-medium",
+     "name": "Denis",
+     "accent": "Russia",
+     "gender": "male"
+    }
+   ],
+   "defaultVoice": "ru_RU-denis-medium"
+  },
+  {
+   "id": "piper-uk_UA-lada-medium",
+   "engine": "piper",
+   "language": "uk",
+   "family": "Piper",
+   "label": "Lada (Ukraine, medium)",
+   "blurb": "Female voice from Ukraine, medium quality.",
+   "quality": "medium",
+   "sampleRate": 22050,
+   "license": "Voice data: Apache 2.0",
+   "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/uk/uk_UA/lada/medium",
+   "modelCard": "https://huggingface.co/rhasspy/piper-voices/blob/main/uk/uk_UA/lada/medium/MODEL_CARD",
+   "files": [
+    {
+     "path": "piper/uk_UA-lada-medium.onnx",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/uk/uk_UA/lada/medium/uk_UA-lada-medium.onnx",
+     "size": 63221984,
+     "sha256": "12a880820fa1088643a46c8d483624ca7df7bdca945c3496f5f9fa4386c75317"
+    },
+    {
+     "path": "piper/uk_UA-lada-medium.onnx.json",
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/uk/uk_UA/lada/medium/uk_UA-lada-medium.onnx.json",
+     "size": 6159,
+     "sha256": "75fd595669f0777880f9a0d9d6548151ffe827e799fb67a069ce50af90a1993a"
+    }
+   ],
+   "voices": [
+    {
+     "id": "uk_UA-lada-medium",
+     "name": "Lada",
+     "accent": "Ukraine",
+     "gender": "female"
+    }
+   ],
+   "defaultVoice": "uk_UA-lada-medium"
   }
  ]
 }

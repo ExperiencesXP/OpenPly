@@ -23,6 +23,8 @@ REVISIONS = {
     'KittenML/kitten-tts-micro-0.8': '1ccf72b2c2048fd17efac7de2fab32d10e225084',
     'rhasspy/piper-voices': 'e9c8a39444359388adaa94255becb37a5a2b8e51',
 }
+# The voices of other languages were chosen later, when the English ones had been retrained.
+PIPER_OTHER_LANGUAGES = '6992629d6fdfcf57cbf19cae34e747a532a390f6'
 
 def api_tree(repo, path=''):
     url = f'{HF}/api/models/{repo}/tree/{REVISIONS[repo]}/{path}'.rstrip('/')
@@ -66,7 +68,7 @@ for vid, fname, label, blurb in [
     ('kokoro-q8', 'model_quantized.onnx', 'Quantised (8-bit)', 'Smallest Kokoro. A little rougher, quickest on a CPU.'),
 ]:
     files = [file_entry(KREPO, f'onnx/{fname}', f'kokoro-82m-v1.0/{fname}', kidx)] + shared
-    models.append({'id': vid, 'engine': 'kokoro', 'family': 'Kokoro 82M', 'label': label, 'blurb': blurb,
+    models.append({'id': vid, 'engine': 'kokoro', 'language': 'en', 'family': 'Kokoro 82M', 'label': label, 'blurb': blurb,
         'sampleRate': 24000, 'license': 'Apache-2.0', 'source': f'{HF}/{KREPO}', 'files': files, 'voices': kvoices,
         'defaultVoice': 'af_heart'})
 
@@ -84,7 +86,7 @@ for vid, repo, label, blurb in [
     files = [file_entry(repo, 'config.json', f'{base}/config.json', idx),
              file_entry(repo, cfg['model_file'], f'{base}/{cfg["model_file"]}', idx),
              file_entry(repo, cfg.get('voices', 'voices.npz'), f'{base}/voices.npz', idx)]
-    models.append({'id': vid, 'engine': 'kitten', 'family': 'Kitten TTS 0.8', 'label': label, 'blurb': blurb,
+    models.append({'id': vid, 'engine': 'kitten', 'language': 'en', 'family': 'Kitten TTS 0.8', 'label': label, 'blurb': blurb,
         'sampleRate': 24000, 'license': 'Apache-2.0', 'source': f'{HF}/{repo}', 'files': files,
         'voices': [{'id': n, 'name': n, 'accent': 'US', 'gender': 'female' if g == 'f' else 'male'} for n, g in KITTEN_VOICES],
         'defaultVoice': 'Bella'})
@@ -92,6 +94,9 @@ for vid, repo, label, blurb in [
 # ---------------- Piper ----------------
 PREPO = 'rhasspy/piper-voices'
 pv = json.load(open(f'{SP}/piper-voices.json'))
+# Other languages: only voices whose data may be used freely (public domain, CC0, CC BY, Apache-2.0),
+# which Whisper could follow and which speak faster than real time on one thread. Languages without one (Turkish, Hindi, Chinese, Arabic)
+# have only non-commercial or unlicensed voices there.
 PIPER = [
     ('en_US-lessac-high', 'Lessac', 'female', 'US', 'Blizzard 2013 (non-commercial)'),
     ('en_US-ryan-high', 'Ryan', 'male', 'US', 'CC BY-NC-SA 4.0'),
@@ -103,8 +108,26 @@ PIPER = [
     ('en_US-norman-medium', 'Norman', 'male', 'US', 'Public domain'),
     ('en_GB-alba-medium', 'Alba', 'female', 'Scottish', 'CC BY 4.0'),
     ('en_GB-alan-medium', 'Alan', 'male', 'UK', 'See model card'),
+    ('es_ES-davefx-medium', 'Dave', 'male', 'Spain', 'CC0'),
+    ('es_MX-claude-high', 'Claude', 'female', 'Mexico', 'Apache-2.0'),
+    ('de_DE-thorsten-medium', 'Thorsten', 'male', 'Germany', 'CC0'),
+    ('de_DE-kerstin-medium', 'Kerstin', 'female', 'Germany', 'CC0'),
+    ('fr_FR-siwis-medium', 'Siwis', 'female', 'France', 'CC BY 4.0'),
+    ('fr_FR-gilles-medium', 'Gilles', 'male', 'France', 'CC0'),
+    ('it_IT-paola-medium', 'Paola', 'female', 'Italy', 'CC0'),
+    ('it_IT-serena-medium', 'Serena', 'female', 'Italy', 'CC BY 4.0'),
+    ('pt_BR-faber-medium', 'Faber', 'male', 'Brazil', 'CC0'),
+    ('pt_BR-cadu-medium', 'Cadu', 'male', 'Brazil', 'CC0'),
+    ('nl_NL-pim-medium', 'Pim', 'male', 'Netherlands', 'CC0'),
+    ('nl_NL-ronnie-medium', 'Ronnie', 'male', 'Netherlands', 'CC0'),
+    ('pl_PL-gosia-medium', 'Gosia', 'female', 'Poland', 'CC0'),
+    ('pl_PL-darkman-medium', 'Darkman', 'male', 'Poland', 'CC0'),
+    ('ru_RU-dmitri-medium', 'Dmitri', 'male', 'Russia', 'CC0'),
+    ('ru_RU-denis-medium', 'Denis', 'male', 'Russia', 'CC0'),
+    ('uk_UA-lada-medium', 'Lada', 'female', 'Ukraine', 'Apache-2.0'),
 ]
 for key, name, gender, accent, lic in PIPER:
+    if not key.startswith('en_'): REVISIONS['rhasspy/piper-voices'] = PIPER_OTHER_LANGUAGES
     meta = pv[key]
     onnx = [p for p in meta['files'] if p.endswith('.onnx')][0]
     js = [p for p in meta['files'] if p.endswith('.onnx.json')][0]
@@ -117,8 +140,12 @@ for key, name, gender, accent, lic in PIPER:
     m = re.search(r'License:\s*(.+)', card_text)
     lic = m.group(1).strip() if m else 'see model card'
     if lic.startswith('http') or lic.lower().startswith('see'): lic = 'see model card'
-    models.append({'id': f'piper-{key}', 'engine': 'piper', 'family': 'Piper', 'label': f'{name} ({accent}, {meta["quality"]})',
-        'blurb': f'{accent} {gender} voice, {meta["quality"]} quality.', 'quality': meta['quality'],
+    blurb = f'{accent} {gender} voice, {meta["quality"]} quality.'
+    if not key.startswith('en_'):
+        country = accent.replace('Netherlands', 'the Netherlands')
+        blurb = f'{gender.capitalize()} voice from {country}, {meta["quality"]} quality.'
+    models.append({'id': f'piper-{key}', 'engine': 'piper', 'language': key.split('_')[0], 'family': 'Piper', 'label': f'{name} ({accent}, {meta["quality"]})',
+        'blurb': blurb, 'quality': meta['quality'],
         'sampleRate': cfg['audio']['sample_rate'], 'license': f'Voice data: {lic}',
         'source': f'{HF}/{PREPO}/tree/main/{d}', 'modelCard': f'{HF}/{PREPO}/blob/main/{card}', 'files': files,
         'voices': [{'id': key, 'name': name, 'accent': accent, 'gender': gender}], 'defaultVoice': key})

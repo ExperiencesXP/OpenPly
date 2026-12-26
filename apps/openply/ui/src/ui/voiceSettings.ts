@@ -1,4 +1,4 @@
-import { languages, t as tr } from '../i18n';
+import { documentLanguage, t as tr } from '../i18n';
 /**
  * The Voice settings: read-aloud on/off, which engine (the system's voices or a downloadable neural
  * model), which voice, speed, and the downloads themselves.
@@ -9,12 +9,13 @@ import { languages, t as tr } from '../i18n';
  */
 import { DEFAULT_VOICE_OPTIONS, type ReviewSettings, type VoiceOptions } from '../data/types';
 import { PITCH_RANGE, QUALITY_LABEL, RATE_RANGE, clampPitch, clampRate, voiceQuality, type VoiceLike, type VoiceMenu } from '../logic/speech';
-import { CATALOG, ENGINE_INFO, findModel, formatMB, missingBytes, modelBytes, type CatalogVoice, type TtsEngine, type VoiceModel } from '../tts/catalog';
+import { speechLanguage, speechLanguageName, type SpeechLanguage } from '../logic/speechLanguage';
+import { ENGINE_INFO, findModel, modelsFor, formatMB, missingBytes, modelBytes, type CatalogVoice, type TtsEngine, type VoiceModel } from '../tts/catalog';
 import type { Controller } from '../state/actions';
 import { escapeHtml as esc, icons } from './icons';
-import type { NeuralMenu } from './voice';
+import { optionsFor, withVoice, type NeuralMenu } from './voice';
 
-export type FullVoiceMenu = VoiceMenu & { neural?: NeuralMenu };
+export type FullVoiceMenu = VoiceMenu & { languages?: SpeechLanguage[]; neural?: NeuralMenu };
 type Panel = 'system' | TtsEngine;
 
 const ENGINES: TtsEngine[] = ['kokoro', 'kitten', 'piper'];
@@ -22,8 +23,15 @@ const ENGINES: TtsEngine[] = ['kokoro', 'kitten', 'piper'];
 /** Which engine's panel is open. View state only; picking a voice is what changes the setting. */
 let openPanel: Panel | null = null;
 
+/** Which language's voice the Settings screen shows; the page's own until another is picked. */
+let openLanguage: SpeechLanguage | null = null;
+
+export function voiceSettingsLanguage(): SpeechLanguage {
+  return openLanguage ?? documentLanguage();
+}
+
 export function voicePanelKey(): string {
-  return openPanel ?? '';
+  return `${openPanel ?? ''}|${voiceSettingsLanguage()}`;
 }
 
 const fmtRate = (n: number) => `${n.toFixed(2).replace(/0$/, '')}×`;
@@ -59,12 +67,16 @@ function testButton(): string {
   return `<button class="chip-btn" data-action="testVoice" title="${tr('voiceSettings.hearASampleSentence')}">${icons.speaker(14)}<span>${tr('voiceSettings.test')}</span></button>`;
 }
 
-/** Which voice reads the page's language, or that none does. Shown for every language but English. */
-function languageNotice(menu: FullVoiceMenu): string {
-  const language = languages[menu.language ?? 'en'];
-  return menu.auto
-    ? `<p class="set-hint pad">${esc(tr('voiceSettings.readsWith', { language, name: menu.auto.name }))}</p>`
-    : `<p class="set-msg is-warn" role="status">${icons.warn(15)}<span>${esc(tr('voiceSettings.noVoiceForLanguage', { language }))}</span></p>`;
+/** That the system cannot read the language, and what to do about it. English has the default voice. */
+function languageNotice(language: SpeechLanguage): string {
+  const text = tr(modelsFor(language).length ? 'voiceSettings.noVoiceDownload' : 'voiceSettings.noVoiceForLanguage', { language: speechLanguageName(language) });
+  return `<p class="set-msg is-warn" role="status">${icons.warn(15)}<span>${esc(text)}</span></p>`;
+}
+
+function languageRow(menu: FullVoiceMenu, language: SpeechLanguage): string {
+  const options = (menu.languages ?? []).map((l) => `<option value="${l}"${l === language ? ' selected' : ''}>${esc(speechLanguageName(l))}</option>`).join('');
+  return options && `<div class="set-row is-stack"><div class="set-text"><label class="set-label" for="voiceLanguage">${tr('voiceSettings.language')}</label><span class="set-hint">${tr('voiceSettings.languageHint')}</span></div>
+      <div class="voice-pick"><select id="voiceLanguage" class="voice-select" data-voice="language">${options}</select></div></div>`;
 }
 
 /* --------------------------------------------------------------- system */
@@ -78,8 +90,7 @@ function systemPanel(opts: VoiceOptions, menu: FullVoiceMenu, active: boolean): 
   const missing = saved && !menu.voices.some((v) => v.name === saved);
   const autoName = menu.auto ? tr('voiceSettings.automaticName', { name: esc(menu.auto.name) }) : tr('voiceSettings.automatic');
   const options = [
-    // A voice chosen for English stays saved while the page has another language.
-    `<option value="${foreign && missing ? esc(saved) : ''}" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
+    `<option value="" ${!saved || missing ? 'selected' : ''}>${autoName}</option>`,
     ...menu.voices.map((v) => `<option value="${esc(v.name)}" ${v.name === saved ? 'selected' : ''}>${esc(systemVoiceLabel(v))}</option>`),
   ].join('');
   const hasGood = menu.voices.some((v) => voiceQuality(v) === 'natural' || voiceQuality(v) === 'enhanced');
@@ -157,8 +168,8 @@ function runtimeLine(n: NeuralMenu | undefined, model: VoiceModel | null): strin
   return `<p class="vm-runtime" role="status">${tr('voiceSettings.runningOn', { where, pace })}</p>`;
 }
 
-function enginePanel(engine: TtsEngine, opts: VoiceOptions, n: NeuralMenu | undefined): string {
-  const models = CATALOG.models.filter((m) => m.engine === engine);
+function enginePanel(engine: TtsEngine, language: SpeechLanguage, opts: VoiceOptions, n: NeuralMenu | undefined): string {
+  const models = modelsFor(language).filter((m) => m.engine === engine);
   const installed = n?.status?.installed ?? [];
   const inUse = models.find((m) => m.id === opts.model && installed.includes(m.id)) ?? null;
   // The voice list follows the model in use, else the first one on disk, so it can be tried.
@@ -178,16 +189,16 @@ function enginePanel(engine: TtsEngine, opts: VoiceOptions, n: NeuralMenu | unde
 
 /** Read-aloud settings. `compact` is the review drawer: the voice in use, speed and Test. */
 export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = false): string {
-  const opts = { ...DEFAULT_VOICE_OPTIONS, ...st.voice_options };
+  const language = menu.language ?? 'en';
+  const opts = optionsFor(st.voice_options, language);
   const rate = clampRate(opts.rate);
   const n = menu.neural;
   const installed = n?.status?.installed ?? [];
-  // The downloadable voices are English, so another language always has a system voice, or none.
-  const foreign = (menu.language ?? 'en') !== 'en';
-  const active = foreign ? 'system' : activeEngine(opts, installed);
+  const active = activeEngine(opts, installed);
+  const silent = active === 'system' && language !== 'en' && !menu.voices.length ? languageNotice(language) : '';
   const head = `<h3>${tr('settings.voice')}</h3>
     ${toggleRow(st.voice, 'voice', tr('voiceSettings.readAloud'), tr('voiceSettings.readAloudHelp'))}
-    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', tr('voiceSettings.skipWasBetter'), tr('voiceSettings.leaveTheBetterMoveSection'))}${foreign ? languageNotice(menu) : ''}`;
+    ${toggleRow(st.voice_skip_better ?? false, 'voice_skip_better', tr('voiceSettings.skipWasBetter'), tr('voiceSettings.leaveTheBetterMoveSection'))}${compact ? '' : languageRow(menu, language)}${silent}`;
   const error = n?.error ? `<p class="set-msg is-warn vm-err" role="alert">${icons.warn(15)}<span>${tr('voiceSettings.systemFallback', { value: esc(n.error.replace(/\.+$/, '')) })}</span></p>` : '';
 
   if (compact) {
@@ -204,12 +215,13 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
     </section>`;
   }
 
-  const panel: Panel = openPanel ?? active;
-  const tabs = (['system', ...ENGINES] as Panel[])
+  const engines = ENGINES.filter((e) => modelsFor(language).some((m) => m.engine === e));
+  const panel: Panel = openPanel && (openPanel === 'system' || engines.includes(openPanel)) ? openPanel : active;
+  const tabs = (['system', ...engines] as Panel[])
     .map((p) => {
       const name = p === 'system' ? tr('voiceSettings.system') : ENGINE_INFO[p].name;
-      const hasDl = p !== 'system' && CATALOG.models.some((m) => m.engine === p && installed.includes(m.id));
-      const sub = p === 'system' && !menu.supported
+      const hasDl = p !== 'system' && modelsFor(language).some((m) => m.engine === p && installed.includes(m.id));
+      const sub = p === 'system' && (!menu.supported || silent)
         ? tr('voiceSettings.unavailable')
         : p === active
           ? tr('voiceSettings.inUse')
@@ -221,11 +233,11 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
       return `<button role="tab" class="vm-tab${p === active ? ' is-active' : ''}" data-action="voicePanel" data-panel="${p}" aria-selected="${p === panel}" aria-controls="voicePanel"><b>${esc(name)}</b><small>${sub}</small></button>`;
     })
     .join('');
-  const body = panel === 'system' ? systemPanel(opts, menu, active === 'system') : enginePanel(panel, opts, n);
+  const body = panel === 'system' ? systemPanel(opts, menu, active === 'system') : enginePanel(panel, language, opts, n);
   const storage = n?.status
     ? `<p class="set-hint pad">${tr('voiceSettings.downloadPrivacy', { value: formatMB(n.status.disk_bytes), value2: esc(n.status.folder || tr('voiceSettings.theAppSDataFolder')) })}</p>`
     : '';
-  const gpu = n?.gpuAvailable
+  const gpu = n?.gpuAvailable && engines.includes('kokoro')
     ? toggleRow(opts.gpu !== false, 'voice_gpu', tr('voiceSettings.kokoroGpu'), tr('voiceSettings.muchFasterWhereItWorks'))
     : '';
   return `<section class="voice-sec">${head}
@@ -237,22 +249,25 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
     ${error}
     ${gpu}
     ${storage}
-    ${opts.name || opts.model || rate !== 1 || opts.pitch !== 1 ? `<div class="set-row"><div class="set-text"><span class="set-hint">${tr('voiceSettings.backToTheAutomaticSystem')}</span></div><button class="chip-btn" data-action="resetVoice">${icons.retry(14)}<span>${tr('settings.reset')}</span></button></div>` : ''}
+    ${opts.name || opts.model || Object.keys(opts.by_language ?? {}).length || rate !== 1 || opts.pitch !== 1 ? `<div class="set-row"><div class="set-text"><span class="set-hint">${tr('voiceSettings.backToTheAutomaticSystem')}</span></div><button class="chip-btn" data-action="resetVoice">${icons.retry(14)}<span>${tr('settings.reset')}</span></button></div>` : ''}
   </section>`;
 }
 
 /* ---------------------------------------------------------------- events */
 
+/** The drawer always shows the voice of the page's language, the Settings screen the one picked there. */
+const formLanguage = (root: ParentNode): SpeechLanguage => speechLanguage(root.querySelector<HTMLSelectElement>('[data-voice="language"]')?.value) ?? documentLanguage();
+
 /** The voice controls' current values, read from the form so Test plays what is on screen. */
 export function voiceFromForm(root: ParentNode, st: ReviewSettings): VoiceOptions {
   const base = { ...DEFAULT_VOICE_OPTIONS, ...st.voice_options };
+  const language = formLanguage(root);
   const name = root.querySelector<HTMLSelectElement>('[data-voice="name"]')?.value;
   const rate = root.querySelector<HTMLInputElement>('[data-voice="rate"]')?.value;
   const pitch = root.querySelector<HTMLInputElement>('[data-voice="pitch"]')?.value;
   const neural = root.querySelector<HTMLSelectElement>('[data-voice="neural"]')?.value;
   return {
-    ...base,
-    name: name === undefined ? base.name : name || null,
+    ...(name === undefined ? base : withVoice(base, language, { name: name || null })),
     rate: rate === undefined ? base.rate : clampRate(Number(rate)),
     pitch: pitch === undefined ? base.pitch : clampPitch(Number(pitch)),
     neural_voice: neural === undefined ? (base.neural_voice ?? null) : neural || null,
@@ -275,11 +290,18 @@ export function handleVoiceInput(t: HTMLInputElement, root: ParentNode): boolean
 export function handleVoiceChange(ctl: Controller, t: HTMLElement, root: ParentNode): boolean {
   const key = t.dataset?.['voice'];
   if (!key) return false;
+  if (key === 'language') {
+    openLanguage = speechLanguage((t as HTMLSelectElement).value);
+    openPanel = null;
+    void ctl.voice.refreshModels();
+    return true;
+  }
+  const language = formLanguage(root);
   let options = voiceFromForm(root, ctl.store.state.settings);
   // Picking a system voice while a neural one is in use means "use this system voice".
-  if (key === 'name') options = { ...options, model: null };
+  if (key === 'name') options = withVoice(options, language, { model: null });
   void ctl.updateSettings({ voice_options: options });
-  ctl.voice.preview(options);
+  ctl.voice.preview(options, language);
   return true;
 }
 
@@ -289,10 +311,10 @@ async function useModel(ctl: Controller, id: string): Promise<void> {
   const st = ctl.store.state.settings;
   const base = { ...DEFAULT_VOICE_OPTIONS, ...st.voice_options };
   const voice = base.neural_voice && m.voices.some((v) => v.id === base.neural_voice) ? base.neural_voice : m.defaultVoice;
-  const options: VoiceOptions = { ...base, model: id, neural_voice: voice };
+  const options: VoiceOptions = { ...withVoice(base, m.language, { model: id }), ...(m.language === 'en' ? { neural_voice: voice } : {}) };
   openPanel = m.engine;
   await ctl.updateSettings({ voice_options: options });
-  void ctl.voice.warm(options).then(() => ctl.voice.preview(options));
+  void ctl.voice.warm(options, m.language).then(() => ctl.voice.preview(options, m.language));
 }
 
 /** Clicks in the voice section. True when the click was one of them. */
@@ -320,20 +342,22 @@ export function handleVoiceAction(ctl: Controller, el: HTMLElement, root: Parent
       void useModel(ctl, d['model'] as string);
       return true;
     case 'voiceUseSystem': {
-      const options = { ...voiceFromForm(root, st), model: null };
+      const options = withVoice(voiceFromForm(root, st), formLanguage(root), { model: null });
       void ctl.updateSettings({ voice_options: options });
-      ctl.voice.preview(options);
+      ctl.voice.preview(options, formLanguage(root));
       return true;
     }
     case 'voiceDelete': {
       const id = d['model'] as string;
       void ctl.voice.deleteModel(id).then(() => {
-        if (base.model === id) void ctl.updateSettings({ voice_options: { ...base, model: null } });
+        const now = ctl.store.state.settings.voice_options;
+        const language = findModel(id)?.language ?? 'en';
+        if (optionsFor(now, language).model === id) void ctl.updateSettings({ voice_options: withVoice(now, language, { model: null }) });
       });
       return true;
     }
     case 'testVoice':
-      ctl.voice.preview(voiceFromForm(root, st));
+      ctl.voice.preview(voiceFromForm(root, st), formLanguage(root));
       return true;
     case 'resetVoice':
       ctl.voice.cancel();

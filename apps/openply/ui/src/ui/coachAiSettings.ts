@@ -2,6 +2,7 @@ import type { AppSource, CoachConnectionTest } from '../data/appTypes';
 import type { ReviewSettings } from '../data/types';
 import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import { coachAiConfigured, coachAiDefaultModel, coachAiModelChoices, coachAiPinned, coachErrorText, DEFAULT_LOCAL_MODEL, resolveCoachModel } from '../logic/coachChat';
+import { SPEECH_LANGUAGES, speechLanguageName } from '../logic/speechLanguage';
 import { escapeHtml, icons } from './icons';
 import { row, seg, toggle } from './settings';
 
@@ -234,7 +235,7 @@ function modelsBlock(st: ReviewSettings, provider: CoachAiServer, models: CoachM
 }
 
 /** Only suggestions: any language can be typed. */
-const LANGUAGE_SUGGESTIONS = ['Español', 'Deutsch', 'Français', 'Italiano', 'Português', 'Nederlands', 'Polski', 'Türkçe', 'Русский', 'Українська', 'العربية', 'हिन्दी', '中文', '日本語', '한국어'];
+const LANGUAGE_SUGGESTIONS = SPEECH_LANGUAGES.filter((code) => code !== 'en').map(speechLanguageName);
 
 function translationLanguageForm(st: ReviewSettings): string {
   const none = !st.coach_ai_translate_language && documentLanguage() === 'en';
