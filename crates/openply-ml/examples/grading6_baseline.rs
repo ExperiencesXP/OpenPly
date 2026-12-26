@@ -124,6 +124,7 @@ fn classify_record(record: &Value, tuning: &GradeTuning) -> Result<Prediction, S
         in_check: false,
         other_king_reply: false,
         only_king_move: false,
+        only_safe_escape: false,
         delivers_mate: false,
         king_move: false,
         in_book: false,

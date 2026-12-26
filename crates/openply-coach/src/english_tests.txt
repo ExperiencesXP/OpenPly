@@ -23,11 +23,11 @@ preview:2 mentor Names Brief 7b8adb5788af864f
 preview:2 tactician You Detailed 125e9d7545ecd4eb
 preview:2 strategist Colors Detailed edeb880652f41a7c
 preview:2 competitor Names Normal 1735eb5e9ca89e8e
-preview:3 classic Names Normal d6b310d3df918c0b
-preview:3 mentor You Brief a063f65f0c40c5cf
-preview:3 tactician Colors Detailed ae5b13462dcf92f6
-preview:3 strategist Names Detailed bd7944c8c03fe67f
-preview:3 competitor You Normal e395a46ad914f7a5
+preview:3 classic Names Normal 127471f3be13415e
+preview:3 mentor You Brief c487cb4339baad3c
+preview:3 tactician Colors Detailed 272ac8cc24e623ae
+preview:3 strategist Names Detailed afaa9bb45cd2cf68
+preview:3 competitor You Normal 5437ca6b66d09eca
 random:0 classic You Brief 38c5eeaa7d9a16db
 random:0 mentor Colors Detailed 18df07299276407d
 random:0 tactician Names Detailed eda86dc2ea0ad1ad

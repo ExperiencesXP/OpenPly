@@ -46,6 +46,7 @@ fn main() {
     println!(
         "game,ply,reference,baseline,save,conversion,both,evasion,refined,san,legal_moves,ep_before,ep_second,opponent_loss"
     );
+    let tuning = GradeTuning::default();
     for Case {
         name,
         game,
@@ -64,7 +65,7 @@ fn main() {
             &evals,
             &context,
             &GradeOptions::default(),
-            &GradeTuning::default(),
+            &tuning,
             1_766_000_000_000,
             |f| facts.push(f.clone()),
         )
@@ -72,10 +73,11 @@ fn main() {
         assert_eq!(labels.len(), analysis.plies.len());
         for p in &analysis.plies {
             let i = usize::from(p.ply);
-            // Switch off every grading-17 change for the grading-16 comparisons.
+            // Switch off every later change for the grading-16 comparisons.
             let mut original = facts[i - 1].clone();
             original.other_king_reply = false;
             original.only_king_move = false;
+            original.only_safe_escape = false;
             original.delivers_mate = false;
             let f = &original;
             let classify = |save, conversion| {
@@ -94,7 +96,15 @@ fn main() {
             } else {
                 baseline
             };
-            if !facts[i - 1].delivers_mate && !facts[i - 1].only_king_move {
+            // Grading 18 also lifts the veto on king steps in won positions.
+            let decided_king_step = f.in_check
+                && f.king_move
+                && f.ep_before >= tuning.great_max_ep - openply_analysis::grade::EDGE_EPS;
+            if !facts[i - 1].delivers_mate
+                && !facts[i - 1].only_king_move
+                && !facts[i - 1].only_safe_escape
+                && !decided_king_step
+            {
                 assert_eq!(p.class, evasion);
             }
             println!(

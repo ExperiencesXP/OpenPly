@@ -320,6 +320,9 @@ pub struct MoveFacts {
     /// The move answers a check with the only legal king move. False when unknown, which
     /// `!other_king_reply` cannot tell apart.
     pub only_king_move: bool,
+    /// The move saves a hanging piece by the only move of that piece that loses nothing in a static
+    /// exchange. Only looked for when the move is best, where it decides between Great and Best.
+    pub only_safe_escape: bool,
     /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
     pub delivers_mate: bool,
     pub in_book: bool,
@@ -339,9 +342,10 @@ pub struct MoveFacts {
     /// the search that ranked the moves (`crate::graded_loss`). `None` uses the difference.
     pub search_loss: Option<f64>,
     /// Net pawn units the mover is down after the engine's best reply and their own answer to it
-    /// ([`crate::material::shed`]). For the extra Mistake penalty in lost positions, zero when
-    /// the best line also loses at least that much. With no reply line (`None`), a large
-    /// loss is a Blunder on its evaluation alone.
+    /// ([`crate::material::shed`]). Zero for a lone pawn that falls after a quiet reply and a
+    /// quiet answer when the loss is Blunder-sized. For the extra Mistake penalty in lost
+    /// positions, zero when the best line also loses at least that much. With no reply line
+    /// (`None`), a large loss is a Blunder on its evaluation alone.
     pub material_lost: Option<u32>,
     /// Centipawns the move cost, with forced mates counted as 1,500 and nothing beyond that. For
     /// lost positions, where expected points hardly move. `None` when unknown.
@@ -722,6 +726,7 @@ fn is_great(facts: &MoveFacts, loss: f64, t: &GradeTuning) -> bool {
     let eligible = facts.is_engine_best
         && !facts.delivers_mate
         && !facts.only_king_move
+        && !facts.only_safe_escape
         && loss <= t.great_max_loss_ep + EDGE_EPS
         && !facts.refuted_sacrifice
         && !facts.recapture
@@ -771,18 +776,16 @@ fn obvious_check_evasion(facts: &MoveFacts, t: &GradeTuning) -> bool {
     }
     let many_replies = f64::from(facts.legal_moves) >= t.great_check_min_legal_moves;
     let decided = facts.ep_before >= t.great_max_ep - EDGE_EPS;
-    if decided {
-        // Stepping aside in a won position with next to no choice: 11 of 27 are Great, against 6 of
-        // 7 such evasions by another piece and 10 of 16 king moves with more to choose from.
-        return facts.king_move && !many_replies;
-    }
-    // A long list of legal blocks can disguise a single obvious king escape.
-    // Only lift the routine-evasion veto when there is a real king alternative.
+    // A long list of legal blocks can disguise a single obvious king escape, and in a won position
+    // the wrong king square can throw the win away. Both need a real king alternative.
     let critical = facts.engine_choice
         && facts.other_king_reply
         && facts
             .ep_second_best
             .is_some_and(|second| facts.ep_before - second > t.great_check_save_gap_ep + EDGE_EPS);
+    if decided {
+        return facts.king_move && !many_replies && !critical;
+    }
     many_replies && !critical && f64::from(facts.capture_gain) <= t.great_check_max_capture_gain
 }
 
@@ -854,6 +857,7 @@ mod tests {
             king_move: false,
             other_king_reply: false,
             only_king_move: false,
+            only_safe_escape: false,
             delivers_mate: false,
             in_book: false,
             is_engine_best: false,
@@ -875,6 +879,17 @@ mod tests {
             missed_forced_win: false,
             rating: Some(1500),
         }
+    }
+
+    #[test]
+    fn saving_a_hanging_piece_by_its_only_safe_move_is_routine() {
+        let mut f = facts(0.5, 0.5);
+        f.is_engine_best = true;
+        f.engine_choice = true;
+        f.ep_second_best = Some(0.1);
+        assert_eq!(classify(&f).class, MoveClass::Great);
+        f.only_safe_escape = true;
+        assert_eq!(classify(&f).class, MoveClass::Best);
     }
 
     #[test]
@@ -1418,7 +1433,7 @@ mod tests {
     }
 
     #[test]
-    fn a_king_step_out_of_check_in_a_won_position_is_not_great() {
+    fn a_king_step_in_a_won_position_needs_a_real_choice_with_few_replies() {
         let mut f = facts(0.91, 0.91);
         f.is_engine_best = true;
         f.engine_choice = true;
@@ -1428,6 +1443,15 @@ mod tests {
         assert_eq!(classify(&f).class, MoveClass::Great);
         f.king_move = true;
         assert_eq!(classify(&f).class, MoveClass::Best);
+        f.other_king_reply = true;
+        assert_eq!(classify(&f).class, MoveClass::Great);
+        f.ep_second_best = Some(0.71);
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        f.ep_second_best = Some(0.50);
+        f.engine_choice = false;
+        assert_eq!(classify(&f).class, MoveClass::Best);
+        f.engine_choice = true;
+        f.other_king_reply = false;
         f.legal_moves = 4;
         assert_eq!(classify(&f).class, MoveClass::Great);
         // With the game still open the same step can be critical.
