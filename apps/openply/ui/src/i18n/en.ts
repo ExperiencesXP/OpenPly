@@ -2996,7 +2996,7 @@ export const en = {
   'training.clockTrainer.evenWhenYouFindAGood': "Even when you find a good move, spending nearly 2 minutes in a quiet position with several roughly equal options creates time trouble later.",
   'training.clockTrainer.illegalMoveForThisPosition': "Illegal move \"{value}\" for this position.",
   'training.clockTrainer.impulsiveMove': "Impulsive move",
-  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "Impulsive Recapture into a Back-Rank Pin",
+  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "An Impulsive Move Misses Back-Rank Mate",
   'training.clockTrainer.inAScrambleWith2sIncrement': "In a scramble with 2s increment, keep each decision under ~4–5s so you never flag, while spotting forcing checks and captures first.",
   'training.clockTrainer.instinctiveSaveClock': "Instinctive / save clock",
   'training.clockTrainer.isGradedPawnsVsBestMove': "{value} is graded {value2} (−{value3} pawns vs best move {value4}).",

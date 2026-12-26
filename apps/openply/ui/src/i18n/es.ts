@@ -2996,7 +2996,7 @@ export const es = {
   'training.clockTrainer.evenWhenYouFindAGood': "Aunque encuentres una buena jugada, dedicar casi dos minutos a una posición tranquila con opciones similares provoca apuros más adelante.",
   'training.clockTrainer.illegalMoveForThisPosition': "La jugada «{value}» es ilegal en esta posición.",
   'training.clockTrainer.impulsiveMove': "Jugada impulsiva",
-  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "Recaptura impulsiva que permite una clavada en la última fila",
+  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "Una jugada impulsiva deja escapar el mate del pasillo",
   'training.clockTrainer.inAScrambleWith2sIncrement': "En apuros con 2 s de incremento, decide en menos de 4–5 s para evitar perder por tiempo. Busca primero jaques y capturas forzadas.",
   'training.clockTrainer.instinctiveSaveClock': "Instinto y ahorro de tiempo",
   'training.clockTrainer.isGradedPawnsVsBestMove': "Valoración de {value} · {value2} (−{value3} peones frente a la mejor jugada, {value4}).",
