@@ -2267,8 +2267,11 @@ impl Backend {
         self.engine.chosen()
     }
 
-    pub async fn stockfish_releases(&self) -> Vec<crate::engine_install::Release> {
-        crate::engine_install::releases(&self.data_dir()).await
+    pub async fn stockfish_releases(
+        &self,
+        check: bool,
+    ) -> Result<Vec<crate::engine_install::Release>, AppError> {
+        crate::engine_install::releases(&self.data_dir(), check).await
     }
 
     /// Install a Stockfish release, or switch to it when it is already installed.

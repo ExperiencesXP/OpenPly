@@ -20,6 +20,8 @@ export class EngineInstaller {
   private releases: StockfishRelease[] = [];
   private pending: { release: StockfishRelease; progress: EngineInstallProgress } | null = null;
   private error = '';
+  private checking = false;
+  private checkResult: 'engineInstall.noneNewer' | 'engineInstall.checkFailed' | null = null;
 
   constructor(
     private readonly source: Pick<AppSource, 'stockfishReleases' | 'installStockfish'>,
@@ -28,14 +30,23 @@ export class EngineInstaller {
     private readonly activePath: () => string | null | undefined = () => null,
   ) {}
 
-  async load(): Promise<void> {
-    if (!this.source.stockfishReleases || !this.source.installStockfish) return;
-    try {
-      // The desktop lists releases newest first, each with its fastest compatible build first.
-      this.releases = (await this.source.stockfishReleases()).filter((release) => release.builds.length > 0);
+  async load(check = false): Promise<void> {
+    if (!this.source.stockfishReleases || !this.source.installStockfish || this.checking) return;
+    if (check) {
+      this.checking = true;
+      this.checkResult = null;
       this.changed();
+    }
+    try {
+      const latest = this.releases[0]?.version;
+      const releases = await this.source.stockfishReleases(check);
+      this.releases = releases.filter((release) => release.builds.length > 0);
+      if (check && latest === this.releases[0]?.version) this.checkResult = 'engineInstall.noneNewer';
     } catch {
-      // Older desktop shells only support manual configuration.
+      if (check) this.checkResult = 'engineInstall.checkFailed';
+    } finally {
+      this.checking = false;
+      this.changed();
     }
   }
 
@@ -43,7 +54,7 @@ export class EngineInstaller {
   async install(version?: string): Promise<EngineStatus | null> {
     const release = version ? this.releases.find((r) => r.version === version) : this.releases[0];
     const build = release?.builds[0];
-    if (!release || !build || !this.source.installStockfish || this.pending) return null;
+    if (!release || !build || !this.source.installStockfish || this.pending || this.checking) return null;
     this.error = '';
     this.pending = { release, progress: { phase: release.installed ? 'verifying' : 'downloading', downloaded: 0, total: null } };
     this.changed();
@@ -67,7 +78,7 @@ export class EngineInstaller {
   }
 
   private row(release: StockfishRelease, latest: boolean): string {
-    const busy = this.pending ? ' disabled' : '';
+    const busy = this.pending || this.checking ? ' disabled' : '';
     const v = escapeHtml(release.version);
     const active = !!release.installed && release.installed === this.activePath();
     const notes = [
@@ -102,6 +113,8 @@ export class EngineInstaller {
       : '';
     if (layout === 'full') {
       return `<div class="engine-install">
+        <div><button type="button" class="chip-btn" data-check-stockfish${p || this.checking ? ' disabled' : ''}>${escapeHtml(tr(this.checking ? 'engineInstall.checking' : 'engineInstall.check'))}</button>
+          <small role="status">${this.checkResult ? escapeHtml(tr(this.checkResult)) : ''}</small></div>
         ${this.list(this.releases, 0)}
         <small>${escapeHtml(tr('engineInstall.officialReleases'))}</small>
         ${status}${error}
@@ -110,7 +123,7 @@ export class EngineInstaller {
     const v = escapeHtml(latest.version);
     const others = this.releases.slice(1);
     return `<div class="engine-install">
-      <button type="button" class="chip-btn" data-primary data-install-stockfish data-version="${v}"${p ? ' disabled' : ''}>${escapeHtml(latest.installed ? tr('engineInstall.useStockfish', { version: latest.version }) : tr('engineInstall.installAutomatically', { version: latest.version }))}</button>
+      <button type="button" class="chip-btn" data-primary data-install-stockfish data-version="${v}"${p || this.checking ? ' disabled' : ''}>${escapeHtml(latest.installed ? tr('engineInstall.useStockfish', { version: latest.version }) : tr('engineInstall.installAutomatically', { version: latest.version }))}</button>
       <small>${escapeHtml(tr('engineInstall.verifiedBeforeUse', { version: latest.version }))}<br><span class="engine-source">${escapeHtml(latest.builds[0]!.url)}</span></small>
       ${status}${error}
       ${others.length ? `<details class="engine-other-versions"><summary>${escapeHtml(tr('engineInstall.otherVersions'))}</summary>${this.list(others, 1)}</details>` : ''}

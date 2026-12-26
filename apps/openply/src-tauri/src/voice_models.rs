@@ -35,6 +35,9 @@ pub struct CatalogFile {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CatalogModel {
+    pub source: String,
+    #[serde(rename = "modelCard")]
+    pub model_card: Option<String>,
     pub id: String,
     pub files: Vec<CatalogFile>,
 }

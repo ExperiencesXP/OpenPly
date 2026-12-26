@@ -9,6 +9,7 @@ import { documentLanguage, t } from './index';
 type ErrorPattern = [RegExp, (match: RegExpExecArray) => string];
 
 const INNER_PATTERNS: ErrorPattern[] = [
+  [/^clear or replace the saved API key before changing servers$/, () => t('coachAi.changeServer')],
   [/^engine binary not found: (.+)$/, (m) => t('rustError.engineBinaryNotFound', { detail: m[1]! })],
   [/^engine failed to start: (.+)$/, (m) => t('rustError.engineFailedToStart', { detail: m[1]! })],
   [/^engine protocol error: (.+)$/, (m) => t('rustError.engineProtocol', { detail: m[1]! })],

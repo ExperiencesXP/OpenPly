@@ -60,8 +60,8 @@ path field. Each release keeps its own versioned file under `managed_engines/`.
 
 Releases in the `PINS` table of `src/engine_install.rs` pin the archive and executable digests.
 The shell checks an installed executable against its compiled digest before launching it.
-Releases newer than the newest pin are discovered through the GitHub Releases API (cached for an
-hour; a failure only hides them). Only final `sf_X` or `sf_X.Y` releases with assets named for a
+Only **Check for new releases** in Settings → Engine asks the GitHub Releases API for newer
+versions. Automatic lists use local pins, receipts and results cached for one hour. Only final `sf_X` or `sf_X.Y` releases with assets named for a
 compatible build and a GitHub `sha256:` digest qualify. The download URL is built from the tag and
 build ID, not taken from the API. After the archive matches GitHub's digest and the executable
 answers UCI, the installer records the executable's digest in `managed_engines/discovered.json`.

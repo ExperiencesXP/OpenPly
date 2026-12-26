@@ -480,8 +480,8 @@ export class TauriSource implements AppSource {
     return call<void>('cancel_opening_translation', { id });
   }
 
-  openWikibooksLink(url: string): Promise<void> {
-    return call<void>('open_wikibooks_link', { url });
+  openExternalLink(url: string): Promise<void> {
+    return call<void>('open_external_link', { url });
   }
 
   archiveOpeningExplorer(fen: string): Promise<ArchiveExplorer> {
@@ -630,8 +630,8 @@ export class TauriSource implements AppSource {
     return call<QueueSnapshot>('analysis_queue');
   }
 
-  stockfishReleases(): Promise<StockfishRelease[]> {
-    return call<StockfishRelease[]>('stockfish_releases');
+  stockfishReleases(check: boolean): Promise<StockfishRelease[]> {
+    return call<StockfishRelease[]>('stockfish_releases', { check });
   }
 
   installStockfish(version: string, buildId: string, report: (event: EngineInstallProgress) => void): Promise<EngineStatus> {

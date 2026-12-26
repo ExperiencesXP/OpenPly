@@ -40,6 +40,24 @@ describe('one-click Stockfish setup', () => {
     expect(installStockfish).not.toHaveBeenCalled();
   });
 
+  it('checks only on request, keeps the list on failure and reloads offline after install', async () => {
+    const list = vi.fn(async (_check: boolean) => releases());
+    const installer = new EngineInstaller({
+      stockfishReleases: list, installStockfish: async () => status('/engine'),
+    }, vi.fn());
+    await installer.load();
+    expect(installer.html()).not.toContain('data-check-stockfish');
+    const check = installer.load(true);
+    expect(installer.html('full')).toContain('Checking');
+    await check;
+    expect(installer.html('full')).toContain('No newer releases');
+    list.mockRejectedValueOnce(new Error('offline'));
+    await installer.load(true);
+    expect(installer.html('full')).toContain('Could not check');
+    await installer.install('20');
+    expect(list.mock.calls).toEqual([[false], [true], [true], [false]]);
+  });
+
   it('offers the newest release first, shows its source and stages, and prevents duplicate clicks', async () => {
     const renders: string[] = [];
     const installer: EngineInstaller = new EngineInstaller({
