@@ -176,7 +176,8 @@ reports the archive as unavailable until the app has dealt with it.
 
 After an upgrade the app says once that a copy was kept (`upgrade-copies-noticed.json` remembers it).
 Settings → Backup and restore lists the copies and can delete them; OpenPly never does so by itself.
-A start removes `.partial` files that an interrupted copy left, and no other files.
+A start removes `.partial` files that an interrupted copy left next to the archive once they are a day old,
+and no other files.
 
 To go back to the older version:
 
