@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import type {
   Account,
   AccountPlatform,
+  AnalysisPartialEvent,
   AnalysisProgress,
   AppSource,
   ArchiveBackupStatus,
@@ -27,6 +28,7 @@ import type {
   QueueEntry,
   QueueSnapshot,
   RequestOutcome,
+  ReviewSeed,
   OwnerResult,
   OwnerSide,
   SealedLiveWarning,
@@ -81,6 +83,7 @@ import { openingAtPly, previewOpeningAt, previewOpeningHistory } from '../logic/
 import {
   type AnalysisDepth,
   type Color,
+  type EvaluationSource,
   type Game,
   type GameAnalysis,
   type GameResult,
@@ -286,6 +289,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private rungMs: (number | null)[] = [null, null, null];
   private queueHandlers = new Set<(s: QueueSnapshot) => void>();
   private progressHandlers = new Set<(p: AnalysisProgress) => void>();
+  private partialHandlers = new Set<(ev: AnalysisPartialEvent) => void>();
+  private liveSeedPlies = new Map<string, Set<number>>();
   private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
   private updaterHandlers = new Set<(s: UpdaterStatus) => void>();
@@ -653,6 +658,80 @@ export class PreviewSource extends FixtureSource implements AppSource {
       openings: previewOpeningHistory(game),
       repertoire_deviation: findRepertoireDeviation(game, await this.practiceRepertoires()),
     };
+  }
+
+  async getReviewSeed(id: string, options?: GetBundleOptions): Promise<ReviewSeed> {
+    await this.ready;
+    await this.listAccounts();
+    const g = this.find(id);
+    const tpl = g.template ? await this.templateBundle(g.template) : null;
+    const game: Game = g.imported
+      ? { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g, options?.ownerOverride), tags: [...this.tagsFor(g)] }
+      : { ...this.gameFor(g, tpl!), user_color: this.colourOf(g, options?.ownerOverride) };
+    const openings = previewOpeningHistory(game);
+    const total_positions = game.moves.length + 1;
+    const settings = await this.getSettings();
+    const cloudBundles = settings.cloud_evals ? await Promise.all(TEMPLATES.map((t) => this.templateBundle(t))) : [];
+    const epd4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
+    const startFen = game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const liveSet = this.liveSeedPlies.get(id);
+    const positions: Record<number, PositionEvaluation> = {};
+    const sources: Record<number, EvaluationSource> = {};
+    let live_count = 0;
+
+    for (let i = 0; i < total_positions; i++) {
+      const fen = i === 0 ? startFen : game.moves[i - 1]!.fen_after;
+      if (liveSet?.has(i) && tpl) {
+        const hit = positionEvaluationAt(tpl, fen);
+        if (hit?.lines.length) {
+          positions[i] = { ...hit, fen };
+          sources[i] = 'desktop';
+          live_count++;
+          continue;
+        }
+      }
+      if (g.analysed && tpl) {
+        const hit = positionEvaluationAt(tpl, fen);
+        if (hit) {
+          positions[i] = { ...hit, fen };
+          sources[i] = 'desktop';
+          continue;
+        }
+      }
+      if (settings.cloud_evals) {
+        const key = epd4(fen);
+        for (const bundle of cloudBundles) {
+          const index = bundle.positions.findIndex((p) => epd4(p.fen_before) === key);
+          if (index < 0 || index >= PREVIEW_CLOUD_PLIES) continue;
+          const hit = positionEvaluationAt(bundle, bundle.positions[index]!.fen_before);
+          if (hit?.lines.length) {
+            positions[i] = { ...hit, fen };
+            sources[i] = 'lichess';
+            break;
+          }
+        }
+      }
+    }
+
+    const grades: Record<number, BranchGrade> = {};
+    for (let ply = 1; ply <= game.moves.length; ply++) {
+      const before = positions[ply - 1];
+      const after = positions[ply];
+      if (!before?.lines.length || !after?.lines.length) continue;
+      const move = game.moves[ply - 1]!;
+      const fenBefore = ply === 1 ? startFen : game.moves[ply - 2]!.fen_after;
+      grades[ply] = await this.gradeBranchMove({
+        game,
+        ply,
+        uci: move.uci,
+        san: move.san,
+        fenBefore,
+        before,
+        after,
+      });
+    }
+
+    return { openings, positions, grades, sources, live_count, total_positions };
   }
 
   /**
@@ -1501,7 +1580,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  async prioritiseAnalysis(id: string, asked = false): Promise<boolean> {
+  async prioritiseAnalysis(id: string, asked = false, _focusPly?: number | null): Promise<boolean> {
     await this.ready;
     const { queue_on_open: onOpen = 'front', queue_prioritise_paused: whilePaused = 'run' } = await this.getSettings();
     if (!asked && onOpen === 'keep') return false;
@@ -1604,10 +1683,20 @@ export class PreviewSource extends FixtureSource implements AppSource {
       for (let k = 0; k < steps; k++) {
         if (!(await this.tick(job, stepMs))) return;
         const index = Math.round(((k + 1) / steps) * (total - 1));
+        if (pass === 0) {
+          let set = this.liveSeedPlies.get(job.id);
+          if (!set) {
+            set = new Set();
+            this.liveSeedPlies.set(job.id, set);
+          }
+          for (let i = 0; i <= index; i++) set.add(i);
+          this.emitPartial({ game_id: job.id, evaluated: set.size, total });
+        }
         this.emit({ gameId: job.id, pass, index, total, depth: PASS_DEPTHS[pass] as number, status: 'running', target: job.target, passes });
       }
       this.rungMs[pass] = Math.max(1, Math.round((steps * stepMs) / total));
       if (!(await this.tick(job, 80))) return;
+      if (pass === 0) this.liveSeedPlies.delete(job.id);
       this.passesDone.set(job.id, pass + 1);
       g.analysed = true;
       this.emit({ gameId: job.id, pass, total, depth: PASS_DEPTHS[pass] as number, status: pass === last ? 'complete' : 'partial', target: job.target, passes });
@@ -1622,6 +1711,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private stop(id: string): boolean {
+    this.liveSeedPlies.delete(id);
     const job = [this.running, this.parked].find((running) => running?.id === id);
     if (job) {
       if (job.cancelled) return false;
@@ -1686,6 +1776,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private emit(p: AnalysisProgress): void {
     for (const h of this.progressHandlers) h(p);
+  }
+
+  private emitPartial(ev: AnalysisPartialEvent): void {
+    for (const h of this.partialHandlers) h(ev);
   }
 
   private emitSync(p: SyncProgress): void {
@@ -2163,6 +2257,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     this.progressHandlers.add(handler);
     return () => this.progressHandlers.delete(handler);
+  }
+
+  onAnalysisPartial(cb: (ev: AnalysisPartialEvent) => void): () => void {
+    this.partialHandlers.add(cb);
+    return () => this.partialHandlers.delete(cb);
   }
 
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {

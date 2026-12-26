@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnalysisProgress, QueueSnapshot } from './appTypes';
+import type { AnalysisPartialEvent, AnalysisProgress, QueueSnapshot } from './appTypes';
 import { PreviewSource, PREVIEW_SEALED_LIVE_WARNING, splitPgn } from './previewSource';
 import { isNotAnalysed } from '../logic/refine';
 import { DEFAULT_FILTERS } from '../logic/library';
@@ -636,5 +636,84 @@ describe('PreviewSource.gradeBranchMove parity', () => {
     expect(outOfRange.analysis.ply).toBe(1);
     expect(outOfRange.opening).toBeNull();
     expect(outOfRange.is_last_book).toBe(false);
+  });
+});
+
+describe('PreviewSource.getReviewSeed and onAnalysisPartial', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('returns openings, positions, grades, sources, live_count, and total_positions respecting cloud_evals vs local/live positions', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = await src.listLibrary({ limit: 40 });
+    const unanalysed = rows.find((r) => !r.analysed)!;
+    const analysed = rows.find((r) => r.analysed)!;
+
+    // Unanalysed with cloud_evals: false -> openings hydrated, no cloud positions/grades.
+    const defaultSettings = await src.getSettings();
+    expect(defaultSettings.cloud_evals).toBe(false);
+    const seedNoCloud = await src.getReviewSeed(unanalysed.id);
+    expect(seedNoCloud.total_positions).toBe((await src.getGame(unanalysed.id)).moves.length + 1);
+    expect(seedNoCloud.openings).toHaveLength(seedNoCloud.total_positions);
+    expect(seedNoCloud.openings.some((o) => o !== null)).toBe(true);
+    expect(seedNoCloud.positions).toEqual({});
+    expect(seedNoCloud.grades).toEqual({});
+    expect(seedNoCloud.sources).toEqual({});
+    expect(seedNoCloud.live_count).toBe(0);
+
+    // Unanalysed with cloud_evals: true -> cloud positions & grades populated with 'lichess' source.
+    await src.setSettings({ ...defaultSettings, cloud_evals: true });
+    const seedWithCloud = await src.getReviewSeed(unanalysed.id);
+    expect(Object.keys(seedWithCloud.positions).length).toBeGreaterThan(0);
+    expect(Object.keys(seedWithCloud.grades).length).toBeGreaterThan(0);
+    expect(seedWithCloud.sources?.[0]).toBe('lichess');
+    expect(seedWithCloud.live_count).toBe(0);
+    expect(seedWithCloud.grades[1]?.analysis.class).toBe('book');
+    expect(seedWithCloud.grades[1]?.note?.why.length).toBeGreaterThan(0);
+
+    // Analysed game with cloud_evals: false -> local positions & grades still returned with 'desktop' source.
+    await src.setSettings({ ...defaultSettings, cloud_evals: false });
+    const seedAnalysed = await src.getReviewSeed(analysed.id);
+    expect(Object.keys(seedAnalysed.positions).length).toBe(seedAnalysed.total_positions);
+    const expectedGradedCount = Array.from({ length: seedAnalysed.total_positions - 1 }, (_, i) => i + 1)
+      .filter((ply) => seedAnalysed.positions[ply - 1]?.lines.length && seedAnalysed.positions[ply]?.lines.length)
+      .length;
+    expect(expectedGradedCount).toBeGreaterThan(10);
+    expect(Object.keys(seedAnalysed.grades).length).toBe(expectedGradedCount);
+    expect(seedAnalysed.sources?.[0]).toBe('desktop');
+    expect(seedAnalysed.live_count).toBe(0);
+  });
+
+  it('emits onAnalysisPartial during simulated Pass 0, exposes live positions via getReviewSeed, and preserves prioritiseAnalysis', async () => {
+    const src = new PreviewSource(40, 0);
+    const rows = await src.listLibrary({ unanalysed_only: true, limit: 10 });
+    const [a, target] = rows as [typeof rows[number], typeof rows[number]];
+    const partials: AnalysisPartialEvent[] = [];
+    const off = src.onAnalysisPartial((ev) => partials.push(ev));
+
+    await src.requestAnalysisBatch([a.id, target.id], 'fast');
+    await vi.advanceTimersByTimeAsync(700);
+    await src.pauseAnalysis();
+
+    // Preserves prioritiseAnalysis(id, asked, focusPly) semantics.
+    expect(await src.prioritiseAnalysis(target.id, true, 6)).toBe(true);
+    expect(await src.analysisQueue()).toMatchObject({ paused: true, active: { id: target.id }, letThrough: [target.id] });
+
+    // Advance partway through Pass 0 so live positions are seeded before Pass 0 finishes.
+    await vi.advanceTimersByTimeAsync(750);
+    const targetPartials = partials.filter((ev) => ev.game_id === target.id);
+    expect(targetPartials.length).toBeGreaterThan(0);
+    expect(targetPartials[0]!.evaluated).toBeGreaterThan(0);
+    expect(targetPartials[0]!.total).toBeGreaterThan(targetPartials[0]!.evaluated);
+
+    const midSeed = await src.getReviewSeed(target.id);
+    expect(midSeed.live_count).toBeGreaterThan(0);
+    expect(midSeed.sources?.[0]).toBe('desktop');
+    expect(Object.keys(midSeed.grades).length).toBeGreaterThan(0);
+
+    off();
+    const countAfterOff = partials.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(partials.length).toBe(countAfterOff);
   });
 });

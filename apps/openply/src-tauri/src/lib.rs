@@ -62,10 +62,12 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::commands::Backend;
 use crate::deeplink::DeepLink;
-use crate::queue::{AnalysisProgress, EventSink, QueueSnapshot};
+use crate::queue::{AnalysisPartial, AnalysisProgress, EventSink, QueueSnapshot};
 
 /// Event name for analysis progress (`{gameId, pass, total, depth, status}`).
 pub const EVENT_ANALYSIS_PROGRESS: &str = "analysis-progress";
+/// Event name for throttled Pass-0 partial analysis hydration (`{game_id, evaluated, total}`).
+pub const EVENT_ANALYSIS_PARTIAL: &str = "analysis-partial";
 /// Event name for queue changes (`QueueSnapshot`: paused, active, queued, ms per position).
 pub const EVENT_ANALYSIS_QUEUE: &str = "analysis-queue";
 /// Event name for account-sync counts (`{platform, username, fetched, inserted}`).
@@ -94,6 +96,12 @@ impl EventSink for WebviewEvents {
     fn analysis_progress(&self, progress: &AnalysisProgress) {
         if let Err(error) = self.app.emit(EVENT_ANALYSIS_PROGRESS, progress) {
             tracing::warn!(%error, "could not emit analysis progress");
+        }
+    }
+
+    fn analysis_partial(&self, partial: &AnalysisPartial) {
+        if let Err(error) = self.app.emit(EVENT_ANALYSIS_PARTIAL, partial) {
+            tracing::warn!(%error, "could not emit analysis partial");
         }
     }
 
@@ -368,6 +376,7 @@ pub fn run() {
             ipc::get_coach_notes,
             ipc::get_summary_line,
             ipc::grade_branch_move,
+            ipc::get_review_seed,
             ipc::get_bundle,
             ipc::get_grading_status,
             ipc::regrade_stale_games,
@@ -618,6 +627,7 @@ mod tests {
     #[test]
     fn the_event_names_are_the_ones_the_ui_subscribes_to() {
         assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
+        assert_eq!(EVENT_ANALYSIS_PARTIAL, "analysis-partial");
         assert_eq!(EVENT_ANALYSIS_QUEUE, "analysis-queue");
         assert_eq!(EVENT_SYNC_PROGRESS, "sync-progress");
         assert_eq!(EVENT_DEEP_LINK, "deep-link");

@@ -13,18 +13,20 @@
 //! while it waited is recognised by its own cancel channel, so cancelling and re-requesting a game
 //! can never run it twice. Pausing holds the worker between games and the engine between positions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use openply_analysis::{GradeOptions, grade_game};
 use openply_core::archive::Archive;
 use openply_core::{Game, GameAnalysis, GameEvals, GameId, PositionEval};
 use openply_engine::EngineError;
-use openply_engine::analyze::{Pass, Progress, first_missing_pass, game_positions};
+use openply_engine::analyze::{
+    AnalysisOrderConfig, Pass, PassOrder, Progress, first_missing_pass, game_positions,
+};
 use openply_engine::process::SearchLimit;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -157,9 +159,21 @@ pub struct ResumeState {
 /// Most queued entries a snapshot lists; the count is always exact.
 const SNAPSHOT_LIST_CAP: usize = 2000;
 
+/// The `analysis-partial` event payload emitted after seed hydration and throttled Pass-0 batches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AnalysisPartial {
+    pub game_id: String,
+    pub evaluated: usize,
+    pub total: usize,
+}
+
 /// Where progress events go. The app forwards them to the webview; tests collect them.
 pub trait EventSink: Send + Sync {
     fn analysis_progress(&self, progress: &AnalysisProgress);
+
+    /// Partial Pass-0 evaluations became available for `partial.game_id`.
+    /// The default sink ignores it.
+    fn analysis_partial(&self, _partial: &AnalysisPartial) {}
 
     /// The queue itself changed (games added, started, finished, cancelled; paused or resumed).
     /// The default sink ignores it.
@@ -189,6 +203,8 @@ pub struct AnalyseRequest<'a> {
     /// Maximum pool workers this single game may borrow concurrently (1 during multi-game mass
     /// analysis; up to pool concurrency for a single game with idle workers).
     pub max_engines: usize,
+    /// Pass-level position ordering and optional live focus watch channel.
+    pub order: AnalysisOrderConfig,
 }
 
 /// Positions to re-search for the boundary re-check (see [`Runner::recheck`]).
@@ -414,6 +430,30 @@ fn blend(previous: Option<f64>, sample_ms: f64) -> f64 {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GameFingerprint {
+    initial_fen: String,
+    move_ucis: Vec<String>,
+}
+
+pub(crate) fn game_fingerprint(game: &Game) -> GameFingerprint {
+    let initial = game.initial_fen.trim();
+    GameFingerprint {
+        initial_fen: if initial.is_empty() {
+            openply_core::START_FEN.to_string()
+        } else {
+            initial.to_string()
+        },
+        move_ucis: game.moves.iter().map(|m| m.uci.clone()).collect(),
+    }
+}
+
+#[derive(Debug, Clone)]
+struct LiveGameEvals {
+    fingerprint: GameFingerprint,
+    positions: Vec<Option<PositionEval>>,
+}
+
 /// Queue bookkeeping, shared by the queue handle and the worker.
 #[derive(Debug, Default)]
 pub struct QueueState {
@@ -432,6 +472,10 @@ pub struct QueueState {
     pause: PauseGate,
     rung_ms: [Option<f64>; 3],
     workers: usize,
+    live_evals: BTreeMap<String, LiveGameEvals>,
+    focus_senders: BTreeMap<String, watch::Sender<Option<usize>>>,
+    pending_focus: BTreeMap<String, usize>,
+    local_cache: Arc<crate::local_cache::LocalEvalCache>,
 }
 
 impl QueueState {
@@ -580,8 +624,63 @@ impl QueueState {
         self.entries.remove(id);
         self.progressive.remove(id);
         self.base_rung.remove(id);
+        self.focus_senders.remove(id);
+        self.pending_focus.remove(id);
+        self.live_evals.remove(id);
         self.pause.forget(id);
         self.set_status(id, status);
+    }
+
+    pub(crate) fn clear_live_evals(&mut self, id: &str) {
+        self.live_evals.remove(id);
+    }
+
+    fn set_live_evals(
+        &mut self,
+        id: &str,
+        fingerprint: GameFingerprint,
+        positions: Vec<Option<PositionEval>>,
+    ) -> usize {
+        let count = count_evaluated(&positions);
+        self.live_evals.insert(
+            id.to_string(),
+            LiveGameEvals {
+                fingerprint,
+                positions,
+            },
+        );
+        count
+    }
+
+    fn update_live_eval(
+        &mut self,
+        id: &str,
+        fingerprint: &GameFingerprint,
+        index: usize,
+        eval: PositionEval,
+    ) -> Option<usize> {
+        if eval.lines.is_empty() {
+            return None;
+        }
+        let live = self.live_evals.get_mut(id)?;
+        if &live.fingerprint != fingerprint || index >= live.positions.len() {
+            return None;
+        }
+        let replace = live.positions[index]
+            .as_ref()
+            .is_none_or(|existing| eval.depth >= existing.depth);
+        if replace {
+            live.positions[index] = Some(eval);
+        }
+        Some(count_evaluated(&live.positions))
+    }
+
+    pub(crate) fn live_evals_for(&self, game: &Game) -> Option<Vec<Option<PositionEval>>> {
+        let fingerprint = game_fingerprint(game);
+        let live = std::iter::once(game.id.as_str())
+            .chain(game.alternate_ids.iter().map(String::as_str))
+            .find_map(|id| self.live_evals.get(id))?;
+        (live.fingerprint == fingerprint).then(|| live.positions.clone())
     }
 
     /// Tell a running job's engine to stop without marking the game cancelled.
@@ -644,6 +743,46 @@ impl AnalysisQueue {
 
     pub fn state(&self) -> Arc<Mutex<QueueState>> {
         self.state.clone()
+    }
+
+    pub(crate) fn local_cache(&self) -> Arc<crate::local_cache::LocalEvalCache> {
+        lock(&self.state).local_cache.clone()
+    }
+
+    pub(crate) fn live_evals_for(&self, game: &Game) -> Option<Vec<Option<PositionEval>>> {
+        lock(&self.state).live_evals_for(game)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_live_evals_for_test(
+        &self,
+        game: &Game,
+        positions: Vec<Option<PositionEval>>,
+    ) {
+        lock(&self.state).set_live_evals(game.id.as_str(), game_fingerprint(game), positions);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_focus_for_test(&self, id: &str) -> Option<usize> {
+        lock(&self.state).pending_focus.get(id).copied()
+    }
+
+    /// Update live Pass-0 `focus_ply` for an active or queued job. Returns `true` when an
+    /// active job's focus watch channel accepted a new target.
+    pub fn set_focus(&self, id: &str, focus_ply: Option<usize>) -> bool {
+        let Some(ply) = focus_ply else {
+            return false;
+        };
+        let mut state = lock(&self.state);
+        if state.target_of(id).is_some() || state.is_active(id) {
+            state.pending_focus.insert(id.to_string(), ply);
+        }
+        if let Some(tx) = state.focus_senders.get(id) {
+            let changed = *tx.borrow() != Some(ply);
+            let _ = tx.send(Some(ply));
+            return changed;
+        }
+        false
     }
 
     pub fn snapshot(&self) -> QueueSnapshot {
@@ -894,6 +1033,9 @@ impl AnalysisQueue {
         if let Some(cancel) = state.cancels.remove(id) {
             let _ = cancel.send(true);
         }
+        state.focus_senders.remove(id);
+        state.pending_focus.remove(id);
+        state.live_evals.remove(id);
         state.pending.retain(|pending| pending.as_str() != id);
         if active {
             // The worker notices the watch channel and reports the final status itself.
@@ -1029,13 +1171,14 @@ impl Worker {
         // Jobs restored at startup are queued before the engine scan has found anything to run
         // them with. Starting now would fail, and forget, every one of them.
         self.engine.discovery_finished().await;
+        let local_cache = lock(&self.state).local_cache.clone();
         let context = Context {
             archive: self.archive,
             events: self.events,
             settings: self.settings,
             state: self.state,
             engine: self.engine,
-            local_cache: Arc::new(crate::local_cache::LocalEvalCache::new()),
+            local_cache,
         };
 
         let mut in_flight: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
@@ -1150,6 +1293,8 @@ fn start_job(
 /// Everything the progress handler needs to know about the run in flight.
 struct Run<'a> {
     game: &'a Game,
+    fingerprint: GameFingerprint,
+    engine_path: Option<std::path::PathBuf>,
     settings: &'a Settings,
     /// The ladder up to the target.
     ladder: &'a [Pass],
@@ -1193,6 +1338,13 @@ impl Run<'_> {
 #[derive(Default)]
 struct Pace {
     last: Option<Instant>,
+}
+
+/// Throttles `analysis-partial` notifications during Pass 0.
+#[derive(Default)]
+struct PartialThrottle {
+    last_emit_at: Option<Instant>,
+    last_emit_count: usize,
 }
 
 /// Why a pass could not be stored.
@@ -1287,8 +1439,10 @@ async fn run_job(
         }
     };
     let total = fens.len();
+    let fingerprint = game_fingerprint(&game);
     let ladder = settings.passes_to(target);
     let engine_path = context.engine.chosen();
+    let mut partial_throttle = PartialThrottle::default();
 
     let seed = {
         let stored = {
@@ -1325,6 +1479,19 @@ async fn run_job(
         .await;
         let mut merged = crate::cloud::merge_seed(stored, cloud);
 
+        let initial_slots = seed_slots(&fens, &merged);
+        let mut evaluated =
+            lock(&context.state).set_live_evals(&id, fingerprint.clone(), initial_slots);
+        if evaluated > 0 {
+            context.events.analysis_partial(&AnalysisPartial {
+                game_id: id.clone(),
+                evaluated,
+                total,
+            });
+            partial_throttle.last_emit_at = Some(Instant::now());
+            partial_throttle.last_emit_count = evaluated;
+        }
+
         // Reuse local evaluations already computed for this engine profile across previous games.
         let min_depth = if progressive {
             ladder
@@ -1341,6 +1508,12 @@ async fn run_job(
         if min_depth > 0
             && let Some(profile_key) = runner.profile_key(engine_path.as_deref()).await
         {
+            context
+                .local_cache
+                .set_profile_key(engine_path.as_deref(), profile_key.clone());
+            context
+                .engine
+                .set_cached_profile_key(engine_path.clone(), profile_key.clone());
             let cached = context.local_cache.lookup(
                 &context.archive,
                 &profile_key,
@@ -1348,7 +1521,22 @@ async fn run_job(
                 min_depth,
                 min_multipv,
             );
-            merged = crate::cloud::merge_seed(merged, cached);
+            if !cached.is_empty() {
+                merged = crate::cloud::merge_seed(merged, cached);
+                let slots = seed_slots(&fens, &merged);
+                let next_evaluated =
+                    lock(&context.state).set_live_evals(&id, fingerprint.clone(), slots);
+                if next_evaluated > evaluated {
+                    evaluated = next_evaluated;
+                    context.events.analysis_partial(&AnalysisPartial {
+                        game_id: id.clone(),
+                        evaluated,
+                        total,
+                    });
+                    partial_throttle.last_emit_at = Some(Instant::now());
+                    partial_throttle.last_emit_count = evaluated;
+                }
+            }
         }
         merged
     };
@@ -1380,6 +1568,7 @@ async fn run_job(
             .filter(|stored| stored.depth >= seed_depth);
         if let Some(stored) = stored {
             // Already at least as deep as asked: nothing to search, nothing to store.
+            lock(&context.state).clear_live_evals(&id);
             tracing::info!(game = %id, depth = stored.depth, "analysis already at the target");
             context.status(&id, AnalysisPhase::Complete);
             context.emit(
@@ -1396,6 +1585,43 @@ async fn run_job(
         }
     }
 
+    struct FocusGuard {
+        state: Arc<Mutex<QueueState>>,
+        id: String,
+    }
+    impl Drop for FocusGuard {
+        fn drop(&mut self) {
+            lock(&self.state).focus_senders.remove(&self.id);
+        }
+    }
+    let (initial_focus, focus_rx) = {
+        let mut state = lock(&context.state);
+        let focus = state.pending_focus.get(&id).copied();
+        let (focus_tx, focus_rx) = watch::channel(focus);
+        state.focus_senders.insert(id.clone(), focus_tx);
+        (focus, focus_rx)
+    };
+    let _focus_guard = FocusGuard {
+        state: Arc::clone(&context.state),
+        id: id.clone(),
+    };
+    let order = if offset == 0 && !plan.is_empty() {
+        AnalysisOrderConfig {
+            first_pass: match initial_focus {
+                Some(focus_ply) => PassOrder::FocusFirst { focus_ply },
+                None => PassOrder::Forward,
+            },
+            subsequent_passes: PassOrder::Reverse,
+            focus: Some(focus_rx),
+        }
+    } else {
+        AnalysisOrderConfig {
+            first_pass: PassOrder::Reverse,
+            subsequent_passes: PassOrder::Reverse,
+            focus: None,
+        }
+    };
+
     context.notify();
     context.emit(
         AnalysisProgress::new(&id, offset, total, 0, AnalysisPhase::Running).targeted(target),
@@ -1403,6 +1629,8 @@ async fn run_job(
 
     let run = Run {
         game: &game,
+        fingerprint,
+        engine_path: engine_path.clone(),
         settings,
         ladder: &ladder,
         offset,
@@ -1422,6 +1650,7 @@ async fn run_job(
         seed: &seed,
         engine_path: engine_path.as_deref(),
         max_engines,
+        order,
     };
     let recheck_cancel = job.cancel.clone();
     let analyse = runner.analyse(request, progress_tx, job.cancel);
@@ -1437,7 +1666,7 @@ async fn run_job(
                 match message {
                     Some(_) if failure.is_some() => {}
                     Some(progress) => {
-                        failure = on_progress(context, &run, &mut pace, progress).await.err();
+                        failure = on_progress(context, &run, &mut pace, &mut partial_throttle, progress).await.err();
                         if failure.is_some() {
                             lock(&context.state).stop(&id);
                         }
@@ -1454,11 +1683,17 @@ async fn run_job(
     while failure.is_none()
         && let Ok(progress) = progress_rx.try_recv()
     {
-        failure = on_progress(context, &run, &mut pace, progress).await.err();
+        failure = on_progress(context, &run, &mut pace, &mut partial_throttle, progress)
+            .await
+            .err();
     }
     match failure {
-        Some(StoreError::GameChanged) => return true,
+        Some(StoreError::GameChanged) => {
+            lock(&context.state).clear_live_evals(&id);
+            return true;
+        }
         Some(StoreError::Failed(error)) => {
+            lock(&context.state).clear_live_evals(&id);
             report_failure(context, &id, &error, Some(target));
             return false;
         }
@@ -1473,8 +1708,12 @@ async fn run_job(
                 let depth = stored_depth(&evals);
                 match store_pass(context, &game, settings, &evals, depth).await {
                     Ok(()) => {}
-                    Err(StoreError::GameChanged) => return true,
+                    Err(StoreError::GameChanged) => {
+                        lock(&context.state).clear_live_evals(&id);
+                        return true;
+                    }
                     Err(StoreError::Failed(error)) => {
+                        lock(&context.state).clear_live_evals(&id);
                         report_failure(context, &id, &error, Some(target));
                         return false;
                     }
@@ -1518,10 +1757,14 @@ async fn run_job(
             tracing::info!(game = %id, passes = plan.len(), ?target, "analysis finished");
         }
         Err(EngineError::Cancelled) => {
+            lock(&context.state).clear_live_evals(&id);
             tracing::info!(game = %id, "analysis cancelled");
             report_cancelled(context, &id, total, target);
         }
-        Err(error) => report_failure(context, &id, &error.to_string(), Some(target)),
+        Err(error) => {
+            lock(&context.state).clear_live_evals(&id);
+            report_failure(context, &id, &error.to_string(), Some(target));
+        }
     }
     false
 }
@@ -1530,6 +1773,7 @@ async fn on_progress(
     context: &Context,
     run: &Run<'_>,
     pace: &mut Pace,
+    partial_throttle: &mut PartialThrottle,
     progress: Progress,
 ) -> Result<(), StoreError> {
     let id = run.game.id.as_str().to_string();
@@ -1548,6 +1792,26 @@ async fn on_progress(
             event.index = Some(index);
             context.emit(event);
         }
+        Progress::Eval { pass, index, eval } => {
+            if run.offset + pass == 0
+                && let Some(evaluated) =
+                    lock(&context.state).update_live_eval(&id, &run.fingerprint, index, eval)
+            {
+                let newly_evaluated = evaluated.saturating_sub(partial_throttle.last_emit_count);
+                let elapsed_ok = partial_throttle
+                    .last_emit_at
+                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(400));
+                if newly_evaluated >= 4 && elapsed_ok {
+                    context.events.analysis_partial(&AnalysisPartial {
+                        game_id: id,
+                        evaluated,
+                        total: run.total,
+                    });
+                    partial_throttle.last_emit_at = Some(Instant::now());
+                    partial_throttle.last_emit_count = evaluated;
+                }
+            }
+        }
         Progress::PassDone {
             pass,
             evals,
@@ -1557,6 +1821,12 @@ async fn on_progress(
             let depth = stored_depth(&evals);
             let multipv = run.multipv_of(pass);
             let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
+            context
+                .local_cache
+                .set_profile_key(run.engine_path.as_deref(), profile_key.clone());
+            context
+                .engine
+                .set_cached_profile_key(run.engine_path.clone(), profile_key.clone());
             context.local_cache.record(
                 &context.archive,
                 &profile_key,
@@ -1741,7 +2011,8 @@ async fn store_pass(
     let game_cloned = game.clone();
     let evals_cloned = evals.clone();
     let archive = Arc::clone(&context.archive);
-    tokio::task::spawn_blocking(move || {
+    let id = game.id.as_str().to_string();
+    let result = tokio::task::spawn_blocking(move || {
         let analysis = grade_game(
             &game_cloned,
             &evals_cloned,
@@ -1759,7 +2030,49 @@ async fn store_pass(
         }
     })
     .await
-    .map_err(|error| StoreError::Failed(format!("grading task failed: {error}")))?
+    .map_err(|error| StoreError::Failed(format!("grading task failed: {error}")))?;
+    if result.is_ok() {
+        lock(&context.state).clear_live_evals(&id);
+    }
+    result
+}
+
+fn epd4(fen: &str) -> String {
+    fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ")
+}
+
+fn count_evaluated(positions: &[Option<PositionEval>]) -> usize {
+    positions
+        .iter()
+        .filter(|pos| pos.as_ref().is_some_and(|e| !e.lines.is_empty()))
+        .count()
+}
+
+fn seed_slots(fens: &[String], seed: &[PositionEval]) -> Vec<Option<PositionEval>> {
+    let mut by_fen: HashMap<String, PositionEval> = HashMap::with_capacity(seed.len());
+    let mut by_epd: HashMap<String, PositionEval> = HashMap::with_capacity(seed.len());
+    for eval in seed {
+        if eval.lines.is_empty() {
+            continue;
+        }
+        let exact = eval.fen.trim().to_string();
+        if by_fen.get(&exact).is_none_or(|cur| eval.depth >= cur.depth) {
+            by_fen.insert(exact, eval.clone());
+        }
+        let key = epd4(&eval.fen);
+        if by_epd.get(&key).is_none_or(|cur| eval.depth >= cur.depth) {
+            by_epd.insert(key, eval.clone());
+        }
+    }
+    fens.iter()
+        .map(|fen| {
+            by_fen.get(fen.trim()).cloned().or_else(|| {
+                let mut found = by_epd.get(&epd4(fen))?.clone();
+                found.fen = fen.clone();
+                Some(found)
+            })
+        })
+        .collect()
 }
 
 fn report_cancelled(context: &Context, id: &str, total: usize, target: AnalysisDepth) {
@@ -1815,6 +2128,7 @@ mod tests {
     #[derive(Default)]
     struct Sink {
         events: Mutex<Vec<AnalysisProgress>>,
+        partials: Mutex<Vec<AnalysisPartial>>,
         snapshots: Mutex<Vec<QueueSnapshot>>,
         resumes: Mutex<Vec<ResumeState>>,
     }
@@ -1822,6 +2136,10 @@ mod tests {
     impl Sink {
         fn events(&self) -> Vec<AnalysisProgress> {
             lock(&self.events).clone()
+        }
+
+        fn partials(&self) -> Vec<AnalysisPartial> {
+            lock(&self.partials).clone()
         }
 
         fn snapshots(&self) -> Vec<QueueSnapshot> {
@@ -1832,6 +2150,10 @@ mod tests {
     impl EventSink for Sink {
         fn analysis_progress(&self, progress: &AnalysisProgress) {
             lock(&self.events).push(progress.clone());
+        }
+
+        fn analysis_partial(&self, partial: &AnalysisPartial) {
+            lock(&self.partials).push(partial.clone());
         }
 
         fn queue_changed(&self, snapshot: &QueueSnapshot) {
@@ -3525,5 +3847,276 @@ mod tests {
             harness.game.moves.len(),
             "all non-terminal positions were seeded from the local cache"
         );
+    }
+
+    type CapturedOrder = (PassOrder, PassOrder, Option<usize>);
+
+    /// Mock runner that emits Pass-0 `Progress::Eval` for positions `0..4`, then stalls on the
+    /// final position until `release` is signalled (or cancelled), capturing `AnalysisOrderConfig`.
+    struct StallingPartialRunner {
+        release: watch::Receiver<bool>,
+        stalled: Arc<tokio::sync::Notify>,
+        captured_order: Arc<Mutex<Option<CapturedOrder>>>,
+        focus_updates: Arc<Mutex<Vec<Option<usize>>>>,
+    }
+
+    impl Runner for StallingPartialRunner {
+        fn profile_key<'a>(
+            &'a self,
+            _engine_path: Option<&'a Path>,
+        ) -> BoxFuture<'a, Option<String>> {
+            Box::pin(async { Some("mock:1:w1".to_string()) })
+        }
+
+        fn analyse<'a>(
+            &'a self,
+            request: AnalyseRequest<'a>,
+            progress: mpsc::UnboundedSender<Progress>,
+            mut cancel: watch::Receiver<bool>,
+        ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
+            let mut release = self.release.clone();
+            let stalled = Arc::clone(&self.stalled);
+            let captured_order = Arc::clone(&self.captured_order);
+            let focus_updates = Arc::clone(&self.focus_updates);
+            Box::pin(async move {
+                let initial_focus = request.order.focus.as_ref().and_then(|rx| *rx.borrow());
+                *lock(&captured_order) = Some((
+                    request.order.first_pass,
+                    request.order.subsequent_passes,
+                    initial_focus,
+                ));
+                let focus_rx = request.order.focus.clone();
+
+                let evals = deep_evals(request.game, 12);
+                let total = evals.positions.len();
+                for index in 0..4.min(total) {
+                    let _ = progress.send(Progress::Eval {
+                        pass: 0,
+                        index,
+                        eval: evals.positions[index].clone(),
+                    });
+                    let _ = progress.send(Progress::Position {
+                        pass: 0,
+                        index,
+                        total,
+                    });
+                }
+                stalled.notify_waiters();
+
+                while !*release.borrow() {
+                    if *cancel.borrow() {
+                        return Err(EngineError::Cancelled);
+                    }
+                    tokio::select! {
+                        changed = release.changed() => {
+                            if changed.is_err() {
+                                break;
+                            }
+                        }
+                        changed = cancel.changed() => {
+                            if changed.is_err() || *cancel.borrow() {
+                                return Err(EngineError::Cancelled);
+                            }
+                        }
+                    }
+                }
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+
+                if let Some(rx) = focus_rx {
+                    lock(&focus_updates).push(*rx.borrow());
+                }
+
+                if total > 4 {
+                    let _ = progress.send(Progress::Eval {
+                        pass: 0,
+                        index: 4,
+                        eval: evals.positions[4].clone(),
+                    });
+                    let _ = progress.send(Progress::Position {
+                        pass: 0,
+                        index: 4,
+                        total,
+                    });
+                }
+                let _ = progress.send(Progress::PassDone {
+                    pass: 0,
+                    searched: (0..total).collect(),
+                    evals: evals.clone(),
+                });
+                Ok(evals)
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stalling_pass0_emits_partial_serves_review_seed_and_pgn_edit_invalidates_live_evals() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let sink = Arc::new(Sink::default());
+        let (release_tx, release_rx) = watch::channel(false);
+        let stalled = Arc::new(tokio::sync::Notify::new());
+        let captured_order = Arc::new(Mutex::new(None));
+        let focus_updates = Arc::new(Mutex::new(Vec::new()));
+        let runner = StallingPartialRunner {
+            release: release_rx,
+            stalled: Arc::clone(&stalled),
+            captured_order: Arc::clone(&captured_order),
+            focus_updates: Arc::clone(&focus_updates),
+        };
+        let backend = Arc::new(
+            crate::commands::Backend::open(
+                &dir.path().join("openply.sqlite"),
+                Arc::new(EngineState::new()),
+                Box::new(runner),
+                2,
+                32,
+                sink.clone(),
+            )
+            .expect("backend opens"),
+        );
+        let game = testing::game();
+        let id = game.id.as_str().to_string();
+        lock(&backend.archive()).upsert_game(&game).unwrap();
+        tokio::spawn(backend.worker().expect("worker"));
+
+        backend
+            .request_analysis(&id, Some(AnalysisDepth::Fast))
+            .unwrap();
+        // Wait until Pass 0 has finished 0..4 and stalled on the last position.
+        for _ in 0..400 {
+            if !sink.partials().is_empty() && lock(&captured_order).is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let partials = sink.partials();
+        assert!(!partials.is_empty(), "EVENT_ANALYSIS_PARTIAL must emit");
+        assert_eq!(
+            partials[0],
+            AnalysisPartial {
+                game_id: id.clone(),
+                evaluated: 4,
+                total: 5,
+            }
+        );
+
+        // SQLite `analyses` must stay None until Pass 0 completes.
+        assert!(
+            lock(&backend.archive())
+                .get_analysis(&game.id, None)
+                .unwrap()
+                .is_none(),
+            "partial GameAnalysis must not be written before Pass 0 completes"
+        );
+
+        // `get_review_seed` grades plies 1..=4 immediately from live_evals!
+        let seed = backend.get_review_seed(&id, None).unwrap();
+        assert_eq!(seed.live_count, 4);
+        assert_eq!(seed.total_positions, 5);
+        assert_eq!(
+            seed.grades.keys().copied().collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
+        assert!(seed.grades.values().all(|g| g.note.is_some()));
+
+        // Dynamic focus update reaches the running Pass 0 watch receiver while Pass 1+ stays Reverse.
+        let order = lock(&captured_order).expect("order captured");
+        assert_eq!(order.0, PassOrder::Forward);
+        assert_eq!(order.1, PassOrder::Reverse);
+        assert!(backend.prioritise_analysis(&id, false, Some(2)));
+
+        // PGN edit invalidation check: if the stored game moves change, `live_evals_for`
+        // rejects the stale fingerprint immediately.
+        let mut edited = game.clone();
+        edited.moves.pop();
+        assert!(backend.queue().live_evals_for(&edited).is_none());
+        assert!(backend.queue().live_evals_for(&game).is_some());
+
+        // Release Pass 0 to finish; SQLite `analyses` is now populated and `live_evals` cleared.
+        let _ = release_tx.send(true);
+        wait_for(AnalysisPhase::Complete, &sink).await;
+        for _ in 0..200 {
+            if backend.queue().live_evals_for(&game).is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(backend.queue().live_evals_for(&game).is_none());
+        assert!(
+            lock(&backend.archive())
+                .get_analysis(&game.id, None)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(*lock(&focus_updates), vec![Some(2)]);
+
+        // Also verify `save_game_pgn` clears `live_evals` explicitly when a stalled job is cancelled
+        // and the game is edited.
+        let (release_tx2, release_rx2) = watch::channel(false);
+        let dir2 = tempfile::tempdir().expect("temp dir");
+        let sink2 = Arc::new(Sink::default());
+        let backend2 = Arc::new(
+            crate::commands::Backend::open(
+                &dir2.path().join("openply.sqlite"),
+                Arc::new(EngineState::new()),
+                Box::new(StallingPartialRunner {
+                    release: release_rx2,
+                    stalled: Arc::new(tokio::sync::Notify::new()),
+                    captured_order: Arc::new(Mutex::new(None)),
+                    focus_updates: Arc::new(Mutex::new(Vec::new())),
+                }),
+                2,
+                32,
+                sink2.clone(),
+            )
+            .expect("backend opens"),
+        );
+        lock(&backend2.archive()).upsert_game(&game).unwrap();
+        tokio::spawn(backend2.worker().expect("worker"));
+        backend2
+            .request_analysis(&id, Some(AnalysisDepth::Fast))
+            .unwrap();
+        for _ in 0..400 {
+            if !sink2.partials().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(backend2.queue().live_evals_for(&game).is_some());
+        let _keep_release = release_tx2;
+        assert!(backend2.cancel_analysis(&id));
+        wait_for_n(AnalysisPhase::Cancelled, 2, &sink2).await;
+        let mut queue_idle = false;
+        for _ in 0..400 {
+            let snap = backend2.analysis_queue();
+            if snap.active.is_none()
+                && snap.active_games.is_empty()
+                && snap.queued.is_empty()
+                && backend2.queue().live_evals_for(&game).is_none()
+            {
+                queue_idle = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(queue_idle, "worker never finished cancelling");
+        drop(_keep_release);
+        // Re-populate `live_evals` so we also verify `save_game_pgn` explicitly clears it.
+        backend2
+            .queue()
+            .set_live_evals_for_test(&game, vec![None; 5]);
+        assert!(backend2.queue().live_evals_for(&game).is_some());
+        let expected_pgn = openply_import::pgn::editable_pgn(&game);
+        backend2
+            .save_game_pgn(
+                &id,
+                &expected_pgn,
+                &expected_pgn.replace("Qh4# 0-1", "d6 *"),
+            )
+            .unwrap();
+        let reloaded = backend2.get_game(&id).unwrap();
+        assert!(backend2.queue().live_evals_for(&game).is_none());
+        assert!(backend2.queue().live_evals_for(&reloaded).is_none());
     }
 }

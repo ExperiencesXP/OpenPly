@@ -17,6 +17,7 @@
 //!   stays compact even across tens of thousands of analysed games.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_core::archive::Archive;
@@ -53,7 +54,7 @@ impl CachedLocalEval {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct MemoryStore {
     entries: HashMap<String, CachedLocalEval>,
     order: VecDeque<String>,
@@ -94,14 +95,37 @@ pub fn profile_cache_key(profile: &EngineProfile) -> String {
 }
 
 /// Shared two-tier local evaluation cache for the analysis queue.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct LocalEvalCache {
     memory: Mutex<MemoryStore>,
+    profile_keys: Mutex<HashMap<Option<PathBuf>, String>>,
 }
 
 impl LocalEvalCache {
     pub fn new() -> LocalEvalCache {
         LocalEvalCache::default()
+    }
+
+    /// Record the last-known `(id:version:weights_hash)` profile key for `engine_path`.
+    /// Returns `true` when the recorded key changed.
+    pub fn set_profile_key(&self, engine_path: Option<&Path>, key: String) -> bool {
+        if key.is_empty() {
+            return false;
+        }
+        let mut keys = self.profile_keys.lock().unwrap_or_else(|e| e.into_inner());
+        let path_key = engine_path.map(Path::to_path_buf);
+        if keys.get(&path_key).is_some_and(|existing| existing == &key) {
+            return false;
+        }
+        keys.insert(path_key, key);
+        true
+    }
+
+    /// Return the last-known profile key for `engine_path` without probing an engine.
+    pub fn cached_profile_key(&self, engine_path: Option<&Path>) -> Option<String> {
+        let keys = self.profile_keys.lock().unwrap_or_else(|e| e.into_inner());
+        let path_key = engine_path.map(Path::to_path_buf);
+        keys.get(&path_key).cloned()
     }
 
     /// Look up cached local evaluations for `positions` that satisfy `(min_depth, min_multipv)`.

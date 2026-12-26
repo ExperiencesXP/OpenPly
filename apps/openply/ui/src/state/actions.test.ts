@@ -1,17 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chess } from 'chess.js';
-import type { AppSource } from '../data/appTypes';
+import type { AnalysisPartialEvent, AppSource, ReviewSeed } from '../data/appTypes';
 import { unanalysedBundle } from '../logic/unanalysed';
 import { playUci } from '../data/chessutil';
 import { FixtureSource } from '../data/fixtureSource';
-import type { PositionEvaluation, ReviewBundle } from '../data/types';
+import { DEFAULT_SETTINGS, type PositionEvaluation, type ReviewBundle } from '../data/types';
 import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { LiveModel } from './live';
-import { cloudGradeAt, displayPlies, displayedScore, fenAtPly, isGraded, totalPlies } from './selectors';
+import {
+  cloudGradeAt,
+  cloudPlyPosition,
+  displayPlies,
+  displayedScore,
+  effectivePlyAnalysis,
+  effectivePlyNote,
+  fenAtPly,
+  isGraded,
+  previewAt,
+  totalPlies,
+} from './selectors';
 import { Store, initialState } from './store';
 import { renderCoach } from '../ui/coach';
 import { boardBadge } from '../ui/boardBadge';
+import { spansToPlain } from '../ui/format';
 
 describe('Controller navigation scheduling', () => {
   let bundle: ReviewBundle;
@@ -814,5 +826,465 @@ describe('Controller settings writes (audit 05, finding 3)', () => {
     calls[1]!.resolve(calls[1]!.settings);
     await b;
     expect(store.state.settings).toMatchObject({ show_time_per_move: true, turning_point_layer: true });
+  });
+});
+
+describe('PR 2 instant game review hydration, streaming, and prioritization', () => {
+  let bundle: ReviewBundle;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(16), 16));
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+    bundle = await new FixtureSource().getBundle('game-1');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function makeEval(fen: string, bestUci: string, cp: number, depth = 16): PositionEvaluation {
+    return {
+      fen,
+      depth,
+      lines: [{ uci: bestUci, score: { kind: 'cp', value: cp }, pv: [bestUci], depth, nodes: null }],
+    };
+  }
+
+  function makeDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it('hydrates bundle.openings immutably, cloudPreview, cloudPreviewSources, and confirmed Book cloudGrades via getReviewSeed before Pass 0 completes', async () => {
+    const game = bundle.game;
+    const eval0 = makeEval(game.initial_fen, game.moves[0]!.uci, 24, 14);
+    const eval1 = makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -20, 14);
+    const seed: ReviewSeed = {
+      openings: [null, { eco: 'B00', name: "King's Pawn Game", book_plies: 1 }, null],
+      positions: { 0: eval0, 1: eval1 },
+      sources: { 0: 'desktop', 1: 'desktop' },
+      grades: {
+        1: {
+          analysis: { ...bundle.analysis.plies[0]!, class: 'book', ep_loss: 0 },
+          note: {
+            ply: 1,
+            class: 'book',
+            headline: [{ kind: 'move', san: game.moves[0]!.san, uci: game.moves[0]!.uci }, { kind: 'text', text: ' is ' }],
+            why: [{ kind: 'text', text: 'Still in main opening theory.' }],
+            better: [],
+            time: [],
+            deeper: [],
+            arrows: [],
+            buttons: [],
+            retry_available: false,
+          },
+          opening: { eco: 'B00', name: "King's Pawn Game", book_plies: 1 },
+          is_last_book: true,
+        },
+      },
+      live_count: 2,
+      total_positions: game.moves.length + 1,
+    };
+
+    const seedDeferred = makeDeferred<ReviewSeed>();
+    const getReviewSeed = vi.fn()
+      .mockReturnValueOnce(seedDeferred.promise)
+      .mockResolvedValue(seed);
+    const reviewCloudEval = vi.fn();
+    const gradeBranchMove = vi.fn();
+    const source = {
+      kind: 'tauri',
+      getBundle: vi.fn().mockRejectedValue(new Error(`game ${game.id} has not been analysed yet`)),
+      getGame: vi.fn(async () => game),
+      engineStatus: vi.fn(async () => ({ path: 'sf', name: 'SF', running: true, candidates: [], threads: 2, hash_mb: 64, queued: 1, active: game.id })),
+      requestAnalysis: vi.fn(async () => 'queued'),
+      prioritiseAnalysis: vi.fn(async () => true),
+      analysisQueue: vi.fn(async () => ({ paused: false, active: { id: game.id, target: 'deep', positions: game.moves.length + 1, firstRung: 0 }, queued: [], queuedCount: 0, msPerPosition: [null, null, null] })),
+      getReviewSeed,
+      reviewCloudEval,
+      gradeBranchMove,
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+    } as unknown as AppSource;
+
+    const store = new Store(initialState(1440, 900));
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+
+    await ctl.loadGame(game.id);
+    const prevBundle = store.state.bundle!;
+    expect(prevBundle.analysis.plies).toEqual([]);
+    expect(prevBundle.openings).toBeUndefined();
+    expect(store.state.screen).toBe('review');
+
+    seedDeferred.resolve(seed);
+    await vi.waitFor(() => expect(store.state.cloudGrades[1]).toBeDefined());
+
+    const nextBundle = store.state.bundle!;
+    expect(nextBundle).not.toBe(prevBundle);
+    expect(nextBundle.openings).toEqual(seed.openings);
+    expect(store.state.cloudPreview[0]).toEqual(eval0);
+    expect(store.state.cloudPreview[1]).toEqual(eval1);
+    expect(store.state.cloudPreviewSources).toEqual({ 0: 'desktop', 1: 'desktop' });
+    expect(store.state.cloudGrades[1]!.confirmed).toBe(true);
+    expect(store.state.cloudGrades[1]!.source).toBe('desktop');
+    expect(spansToPlain(store.state.cloudGrades[1]!.note!.headline, 'book', store.state.settings)).toBe(`${game.moves[0]!.san} is book`);
+    expect(spansToPlain(store.state.cloudGrades[1]!.note!.why, 'book', store.state.settings)).toContain("King's Pawn Game (B00)");
+    expect(reviewCloudEval).not.toHaveBeenCalled();
+    expect(gradeBranchMove).not.toHaveBeenCalled();
+
+    ctl.dispose();
+    live.dispose();
+  });
+
+  it('surfaces desktop and cloud seed entries when cloud_evals is false while hiding lichess and cdb entries', () => {
+    const game = bundle.game;
+    const unanalysed = unanalysedBundle(game);
+    const makeState = (sourceKind: 'desktop' | 'cloud' | 'lichess' | 'cdb') => {
+      const ev0 = makeEval(game.initial_fen, game.moves[0]!.uci, 25, 18);
+      const ev1 = makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -18, 18);
+      return {
+        ...initialState(1440, 900),
+        gameId: game.id,
+        bundle: unanalysed,
+        screen: 'review' as const,
+        ply: 1,
+        gradeExplainOpen: true,
+        settings: { ...DEFAULT_SETTINGS, cloud_evals: false },
+        cloudPreview: { 0: ev0, 1: ev1 },
+        cloudPreviewSources: { 0: sourceKind, 1: sourceKind },
+        cloudGrades: {
+          1: {
+            analysis: { ...bundle.analysis.plies[0]!, class: 'best' as const },
+            note: { ...bundle.coach[0]!, why: [{ kind: 'text' as const, text: `Seed why (${sourceKind}).` }] },
+            confirmed: true,
+            source: sourceKind,
+          },
+        },
+      };
+    };
+
+    for (const visibleSource of ['desktop', 'cloud'] as const) {
+      const s = makeState(visibleSource);
+      expect(cloudGradeAt(s, 1)).not.toBeNull();
+      expect(cloudPlyPosition(s, 1)?.source).toBe(visibleSource);
+      expect(previewAt(s, 0)?.label).toBe(visibleSource === 'desktop' ? 'Local engine' : 'Lichess cloud');
+      expect(effectivePlyAnalysis(s, 1)?.san).toBe(game.moves[0]!.san);
+      expect(effectivePlyNote(s, 1)?.why).toHaveLength(1);
+      const coachHtml = renderCoach(s, true, true, false).html;
+      expect(coachHtml).toContain(`Seed why (${visibleSource}).`);
+      if (visibleSource === 'desktop') expect(coachHtml).toContain('Local engine');
+    }
+
+    for (const hiddenSource of ['lichess', 'cdb'] as const) {
+      const s = makeState(hiddenSource);
+      expect(cloudGradeAt(s, 1)).toBeNull();
+      expect(cloudPlyPosition(s, 1)).toBeNull();
+      expect(previewAt(s, 0)).toBeNull();
+      expect(effectivePlyAnalysis(s, 1)).toBeNull();
+      expect(effectivePlyNote(s, 1)).toBeNull();
+      const coachHtml = renderCoach(s, true, true, false).html;
+      expect(coachHtml).toContain('No engine analysis yet');
+      expect(coachHtml).not.toContain(`Seed why (${hiddenSource}).`);
+    }
+  });
+
+  it('discards late getReviewSeed responses after game switch or full engine analysis arrival', async () => {
+    const game1 = bundle.game;
+    const game2Bundle = await new FixtureSource().getBundle('game-2');
+    const game2 = game2Bundle.game;
+
+    const lateSeedForGame1 = makeDeferred<ReviewSeed>();
+    const source = {
+      kind: 'tauri',
+      getBundle: vi.fn(async (id: string) => {
+        if (id === game1.id) throw new Error(`game ${id} has not been analysed yet`);
+        return game2Bundle;
+      }),
+      getGame: vi.fn(async () => game1),
+      engineStatus: vi.fn(async () => ({ path: null, name: null, running: false, candidates: [], threads: 1, hash_mb: 32, queued: 0, active: null })),
+      getReviewSeed: vi.fn((id: string) => {
+        if (id === game1.id) return lateSeedForGame1.promise;
+        return Promise.resolve({ openings: [], positions: {}, grades: {}, sources: {}, live_count: 0, total_positions: 1 });
+      }),
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+    } as unknown as AppSource;
+
+    const store = new Store(initialState(1440, 900));
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+
+    // 1) Switch games while game-1's seed is still in flight.
+    const load1 = ctl.loadGame(game1.id);
+    await ctl.loadGame(game2.id);
+    await load1;
+    lateSeedForGame1.resolve({
+      openings: [null, { eco: 'C50', name: 'Stale Opening', book_plies: 1 }],
+      positions: { 0: makeEval(game1.initial_fen, 'e2e4', 30) },
+      grades: { 1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]! } },
+      sources: { 0: 'desktop' },
+      live_count: 1,
+      total_positions: 2,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(store.state.gameId).toBe(game2.id);
+    expect(store.state.bundle).toBe(game2Bundle);
+    expect(store.state.cloudPreview).toEqual({});
+    expect(store.state.cloudGrades).toEqual({});
+
+    // 2) Full bundle arrives while game-1's seed is still in flight -> late seed must be discarded.
+    const lateSeedAfterBundle = makeDeferred<ReviewSeed>();
+    let bundleAnalysed = false;
+    source.getBundle = vi.fn(async () => {
+      if (!bundleAnalysed) throw new Error(`game ${game1.id} has not been analysed yet`);
+      return bundle;
+    });
+    source.getReviewSeed = vi.fn(() => lateSeedAfterBundle.promise);
+
+    await ctl.loadGame(game1.id);
+    expect(store.state.bundle?.analysis.plies).toEqual([]);
+    bundleAnalysed = true;
+    live.push({ gameId: game1.id, pass: 0, total: game1.moves.length + 1, depth: 12, status: 'partial', passes: 2 });
+    await vi.waitFor(() => expect(store.state.bundle).toBe(bundle));
+
+    lateSeedAfterBundle.resolve({
+      openings: [null, { eco: 'A00', name: 'Should Be Ignored', book_plies: 1 }],
+      positions: { 0: makeEval(game1.initial_fen, 'e2e4', 99) },
+      grades: { 1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]! } },
+      sources: { 0: 'desktop' },
+      live_count: 1,
+      total_positions: 2,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(store.state.bundle).toBe(bundle);
+    expect(store.state.cloudPreview).toEqual({});
+    expect(store.state.cloudGrades).toEqual({});
+
+    ctl.dispose();
+    live.dispose();
+  });
+
+  it('coalesces rapid onAnalysisPartial bursts to 1 in-flight + 1 trailing getReviewSeed and ignores other game_ids', async () => {
+    const game = bundle.game;
+    const unanalysed = unanalysedBundle(game);
+    let emitPartial!: (ev: AnalysisPartialEvent) => void;
+    const seedCalls: ReturnType<typeof makeDeferred<ReviewSeed>>[] = [];
+
+    const source = {
+      kind: 'tauri',
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+      onAnalysisPartial: vi.fn((cb: (ev: AnalysisPartialEvent) => void) => {
+        emitPartial = cb;
+        return () => undefined;
+      }),
+      getReviewSeed: vi.fn(() => {
+        const d = makeDeferred<ReviewSeed>();
+        seedCalls.push(d);
+        return d.promise;
+      }),
+    } as unknown as AppSource;
+
+    const store = new Store({
+      ...initialState(1440, 900),
+      gameId: game.id,
+      bundle: unanalysed,
+      screen: 'review',
+    });
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+
+    // Other game_id events are ignored.
+    emitPartial({ game_id: 'other-game', evaluated: 3, total: 20 });
+    expect(seedCalls).toHaveLength(0);
+
+    // Rapid burst of 5 events for the active game -> 1 in-flight call immediately.
+    for (let i = 1; i <= 5; i++) {
+      emitPartial({ game_id: game.id, evaluated: i, total: game.moves.length + 1 });
+    }
+    expect(seedCalls).toHaveLength(1);
+
+    const firstSeed: ReviewSeed = {
+      openings: [null, { eco: 'B00', name: "King's Pawn Game", book_plies: 1 }],
+      positions: { 0: makeEval(game.initial_fen, game.moves[0]!.uci, 20, 12) },
+      grades: {},
+      sources: { 0: 'desktop' },
+      live_count: 1,
+      total_positions: game.moves.length + 1,
+    };
+    const trailingSeed: ReviewSeed = {
+      openings: [null, { eco: 'B00', name: "King's Pawn Game", book_plies: 1 }],
+      positions: {
+        0: makeEval(game.initial_fen, game.moves[0]!.uci, 22, 12),
+        1: makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -18, 12),
+      },
+      grades: {
+        1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]! },
+      },
+      sources: { 0: 'desktop', 1: 'desktop' },
+      live_count: 2,
+      total_positions: game.moves.length + 1,
+    };
+
+    // Resolving the 1st call triggers exactly 1 trailing refresh.
+    seedCalls[0]!.resolve(firstSeed);
+    await vi.waitFor(() => expect(seedCalls).toHaveLength(2));
+
+    // Resolving the trailing call triggers no further refreshes.
+    seedCalls[1]!.resolve(trailingSeed);
+    await vi.waitFor(() => expect(store.state.cloudGrades[1]).toBeDefined());
+    await Promise.resolve();
+    expect(seedCalls).toHaveLength(2);
+    expect(store.state.cloudPreview[1]?.depth).toBe(12);
+
+    ctl.dispose();
+    live.dispose();
+  });
+
+  it('de-conflicts walkCloudOpening during desktop Pass 0 and sends debounced focusPly on goto to unseeded plies', async () => {
+    const game = bundle.game;
+    const unanalysed = unanalysedBundle(game);
+    const reviewCloudEval = vi.fn(async (_id: string, ply: number) =>
+      makeEval(ply === 0 ? game.initial_fen : game.moves[ply - 1]!.fen_after, game.moves[ply]?.uci ?? 'e7e5', 20, 20),
+    );
+    const prioritiseAnalysis = vi.fn(async () => true);
+
+    const source = {
+      kind: 'tauri',
+      reviewCloudEval,
+      prioritiseAnalysis,
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+    } as unknown as AppSource;
+
+    const store = new Store({
+      ...initialState(1440, 900),
+      gameId: game.id,
+      bundle: unanalysed,
+      screen: 'review',
+      ply: 0,
+      settings: { ...DEFAULT_SETTINGS, cloud_evals: true },
+      pending: { id: game.id, game, phase: 'running', message: null, progress: null },
+      cloudGrades: {
+        1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]!, confirmed: true, source: 'desktop' },
+      },
+      cloudPreview: {
+        0: makeEval(game.initial_fen, game.moves[0]!.uci, 20, 12),
+        1: makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -20, 12),
+      },
+    });
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+
+    // 1) While Desktop Pass 0 is active, cloud opening walk yields to Worker seeding (0 readCloudPosition calls).
+    store.set({ ply: 1 });
+    await Promise.resolve();
+    await ctl.gradeCloudOpening(game.id, (ctl as unknown as { loadToken: number }).loadToken);
+    expect(reviewCloudEval).not.toHaveBeenCalled();
+
+    // 2) When Pass 0 is not active, walkCloudOpening skips hydrated ply 1, fetches ply 2, and yields if Pass 0 starts mid-walk.
+    store.set({ pending: { id: game.id, game, phase: 'noengine', message: null, progress: null } });
+    reviewCloudEval.mockImplementationOnce(async (_id: string, ply: number) => {
+      // Simulate Pass 0 becoming active while ply 2's read is in flight.
+      store.set({ pending: { id: game.id, game, phase: 'running', message: null, progress: null } });
+      return makeEval(game.moves[ply - 1]!.fen_after, game.moves[ply]?.uci ?? 'e7e5', 20, 20);
+    });
+    await vi.waitFor(() => expect(reviewCloudEval).toHaveBeenCalledTimes(1));
+    expect(reviewCloudEval).toHaveBeenCalledWith(game.id, 2);
+    await Promise.resolve();
+    expect(reviewCloudEval).toHaveBeenCalledTimes(1);
+
+    // 3) Navigating to seeded ply 1 does not send focusPly; navigating to unseeded plies debounces and sends latest ply.
+    store.set({ pending: { id: game.id, game, phase: 'running', message: null, progress: null } });
+    ctl.goto(1);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(prioritiseAnalysis).not.toHaveBeenCalled();
+
+    ctl.goto(10);
+    await vi.advanceTimersByTimeAsync(16); // applies ply 10 frame, starts 120ms debounce
+    await vi.advanceTimersByTimeAsync(60);
+    expect(prioritiseAnalysis).not.toHaveBeenCalled();
+
+    ctl.goto(12);
+    await vi.advanceTimersByTimeAsync(16); // applies ply 12 frame, resets 120ms debounce
+    expect(prioritiseAnalysis).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(120);
+    expect(prioritiseAnalysis).toHaveBeenCalledTimes(1);
+    expect(prioritiseAnalysis).toHaveBeenCalledWith(game.id, false, 12);
+
+    ctl.dispose();
+    live.dispose();
+  });
+
+  it('allows incoming desktop Pass-0 seed to surface after cloud_evals is turned off even when a deeper hidden cloud preview was cached', async () => {
+    const game = bundle.game;
+    const unanalysed = unanalysedBundle(game);
+    let emitPartial!: (ev: AnalysisPartialEvent) => void;
+    const desktopSeed: ReviewSeed = {
+      openings: [null, { eco: 'B00', name: "King's Pawn Game", book_plies: 1 }],
+      positions: {
+        0: makeEval(game.initial_fen, game.moves[0]!.uci, 20, 12),
+        1: makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -20, 12),
+      },
+      grades: {
+        1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]! },
+      },
+      sources: { 0: 'desktop', 1: 'desktop' },
+      live_count: 2,
+      total_positions: game.moves.length + 1,
+    };
+
+    const source = {
+      kind: 'tauri',
+      onAnalysisProgress: vi.fn(async () => () => undefined),
+      onAnalysisPartial: vi.fn((cb: (ev: AnalysisPartialEvent) => void) => {
+        emitPartial = cb;
+        return () => undefined;
+      }),
+      getReviewSeed: vi.fn(async () => desktopSeed),
+    } as unknown as AppSource;
+
+    const store = new Store({
+      ...initialState(1440, 900),
+      gameId: game.id,
+      bundle: unanalysed,
+      screen: 'review',
+      settings: { ...DEFAULT_SETTINGS, cloud_evals: false },
+      // Deeper (depth 60) Lichess preview + grade left over from when cloud_evals was previously on.
+      cloudPreview: {
+        0: makeEval(game.initial_fen, game.moves[0]!.uci, 25, 60),
+        1: makeEval(game.moves[0]!.fen_after, game.moves[1]!.uci, -25, 60),
+      },
+      cloudPreviewSources: { 0: 'lichess', 1: 'lichess' },
+      cloudGrades: {
+        1: { analysis: bundle.analysis.plies[0]!, note: bundle.coach[0]!, confirmed: true, source: 'lichess' },
+      },
+    });
+    const live = new LiveModel(source);
+    const ctl = new Controller(store, source, live);
+
+    // Before Pass 0 desktop seed arrives, hidden lichess grade must stay hidden.
+    expect(cloudGradeAt(store.state, 1)).toBeNull();
+
+    // Pass 0 emits partial desktop evals (depth 12 < 60).
+    emitPartial({ game_id: game.id, evaluated: 2, total: game.moves.length + 1 });
+    await vi.waitFor(() => expect(source.getReviewSeed).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+
+    // Desktop Pass-0 grade & position MUST now be visible!
+    expect(cloudGradeAt(store.state, 1)?.source).toBe('desktop');
+    expect(previewAt(store.state, 0)?.evaluation.depth).toBe(12);
+
+    ctl.dispose();
+    live.dispose();
   });
 });

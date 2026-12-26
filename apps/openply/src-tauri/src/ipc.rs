@@ -25,7 +25,7 @@ use crate::bundle::ReviewBundle;
 use crate::commands::{
     AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineComparison, EngineReport,
     GameListItem, ImportOutcome, LinkCheckReport, LinkHostReport, PgnEditOutcome,
-    PositionValidation, SyncOutcome,
+    PositionValidation, ReviewSeed, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
@@ -494,6 +494,20 @@ pub async fn grade_branch_move(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn get_review_seed(
+    state: Shared<'_>,
+    id: String,
+    owner_override: Option<OwnerSide>,
+    language: Option<CoachLanguage>,
+) -> Result<ReviewSeed, AppError> {
+    let language = language.unwrap_or_default();
+    blocking(state.inner(), move |backend| {
+        backend.get_review_seed_in(&id, owner_override, language)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn get_bundle(
     state: Shared<'_>,
     practice: PracticeShared<'_>,
@@ -695,8 +709,9 @@ pub async fn prioritise_analysis(
     state: Shared<'_>,
     id: String,
     asked: Option<bool>,
+    focus_ply: Option<usize>,
 ) -> Result<bool, AppError> {
-    Ok(state.prioritise_analysis(&id, asked.unwrap_or(false)))
+    Ok(state.prioritise_analysis(&id, asked.unwrap_or(false), focus_ply))
 }
 
 /// Queue many games in one round trip; the queue still runs them one at a time.

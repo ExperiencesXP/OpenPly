@@ -6,6 +6,7 @@ import type {
   Arrow,
   Color,
   CoachNote,
+  EvaluationSource,
   Game,
   GameAnalysis,
   GameOrigin,
@@ -29,7 +30,7 @@ import type {
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
 } from './puzzleTypes';
 import type { BlunderCause } from './types';
-import type { ReviewSource } from './source';
+import type { GetBundleOptions, ReviewSource } from './source';
 
 export interface BranchGradeInput {
   game: Game;
@@ -46,6 +47,21 @@ export interface BranchGrade {
   note: CoachNote | null;
   opening?: Opening | null;
   is_last_book?: boolean;
+}
+
+export interface ReviewSeed {
+  openings: (Opening | null)[];
+  positions: Record<number, PositionEvaluation>;
+  grades: Record<number, BranchGrade>;
+  sources?: Record<number, EvaluationSource>;
+  live_count: number;
+  total_positions: number;
+}
+
+export interface AnalysisPartialEvent {
+  game_id: string;
+  evaluated: number;
+  total: number;
 }
 
 /**
@@ -563,13 +579,15 @@ export interface AppSource extends ReviewSource {
   /** `target` = how deep to go; without it the depth chosen in the settings, never more. */
   /** Grade one branch move with the mainline grading pipeline, when the backend supports it. */
   gradeBranchMove?(input: BranchGradeInput): Promise<BranchGrade>;
+  /** Batch-hydrate openings, locally available/cached evaluations, and graded plies before Pass 0 completes. */
+  getReviewSeed?(id: string, options?: GetBundleOptions): Promise<ReviewSeed>;
 
   requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome>;
   /**
    * Give a game priority without interrupting the active one. `asked` when the user pressed
    * Prioritise, else because its review opened; the queue settings decide what each does.
    */
-  prioritiseAnalysis(id: string, asked?: boolean): Promise<boolean>;
+  prioritiseAnalysis(id: string, asked?: boolean, focusPly?: number | null): Promise<boolean>;
   /** Many games in one round trip; the queue still runs them one at a time, in order. */
   requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport>;
   cancelAnalysis(id: string): Promise<boolean>;
@@ -617,6 +635,7 @@ export interface AppSource extends ReviewSource {
   checkLinkHost(browser: LinkBrowserId): Promise<LinkCheckReport>;
 
   onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe>;
+  onAnalysisPartial?(cb: (ev: AnalysisPartialEvent) => void): () => void;
   /** The queue itself changed: games added, started, finished or cancelled; paused or resumed. */
   onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe>;
   onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;

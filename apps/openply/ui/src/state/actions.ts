@@ -1,6 +1,7 @@
 import { writeDeeperPinned } from '../data/coachPrefs';
 import { Chess } from 'chess.js';
-import type { AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot } from '../data/appTypes';
+import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot, ReviewSeed } from '../data/appTypes';
+import { enrichBranchGrade } from '../data/coachGen';
 import { playUci } from '../data/chessutil';
 import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
 import { readDecisionEntries, removeDecisionEntry, writeDecisionEntry } from '../data/decisionJournal';
@@ -22,7 +23,7 @@ import {
   reviewProgressSummary,
   type ReviewProgress,
 } from '../logic/reviewProgress';
-import { retryEligible, type Arrow, type Color, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { retryEligible, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
@@ -41,12 +42,15 @@ import { evaluateRetry } from '../logic/retry';
 import { createBranchFromUcis, flattenBranchPath } from '../logic/variationTree';
 import { Voice } from '../ui/voice';
 import {
+  START_FEN,
   activeFen,
   canRetry,
+  cloudGradeAt,
   displayedScore,
   effectivePlyAnalysis,
   effectivePlyNote,
   effectivePlyPosition,
+  isCloudOnlySource,
   isSpoilerHidden,
   previewAt,
   visiblePreview,
@@ -109,6 +113,7 @@ const VARIATION_MS = 850;
 /** How far into the game the cloud walk looks; the cloud rarely knows positions past this. */
 const CLOUD_OPENING_PLIES = 40;
 const BRANCH_DEPTH = 10;
+const FOCUS_DEBOUNCE_MS = 120;
 
 function requestFrame(fn: () => void): number {
   if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(fn);
@@ -163,6 +168,12 @@ export class Controller {
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
   private unqueue: (() => void) | null = null;
+  private unpartial: (() => void) | null = null;
+  private seedInFlight: { gameId: string; token: number } | null = null;
+  private seedQueued: { gameId: string; token: number } | null = null;
+  private pendingSeed: { token: number; gameId: string; seed: ReviewSeed } | null = null;
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastFocusSent: { token: number; gameId: string; ply: number } | null = null;
   private navFrame: number | null = null;
   private pendingPly: number | null = null;
   private pendingNavCallbacks: (() => void)[] = [];
@@ -198,6 +209,17 @@ export class Controller {
       void source.onAnalysisQueue((snapshot) => this.onQueue(snapshot)).then((off) => {
         this.unqueue = off;
       });
+    }
+    if (typeof source.onAnalysisPartial === 'function') {
+      const sub = source.onAnalysisPartial((ev) => this.onAnalysisPartial(ev)) as unknown;
+      if (typeof sub === 'function') {
+        this.unpartial = sub as () => void;
+      } else if (sub && typeof (sub as Promise<unknown>).then === 'function') {
+        void (sub as Promise<() => void>).then((off) => {
+          if (this.stopCloudPreview) this.unpartial = off;
+          else off();
+        });
+      }
     }
     void this.refreshAnalysisQueue();
   }
@@ -377,6 +399,9 @@ export class Controller {
     this.stopCloudPreview = null;
     this.unlive?.();
     this.unqueue?.();
+    this.unpartial?.();
+    this.unpartial = null;
+    this.clearFocusTimer();
     this.stopAll();
   }
 
@@ -406,6 +431,10 @@ export class Controller {
     this.stopAll();
     this.openPly = ply;
     this.refreshAgain = false;
+    this.pendingSeed = null;
+    this.seedQueued = null;
+    this.lastFocusSent = null;
+    this.clearFocusTimer();
     const token = ++this.loadToken;
     this.coachChatToken++;
     this.store.set({
@@ -413,6 +442,7 @@ export class Controller {
       bundle: null,
       trickySamples: {},
       cloudPreview: {},
+      cloudPreviewSources: {},
       cloudGrades: {},
       positionPreviews: {},
       checkingCoverage: false,
@@ -447,6 +477,7 @@ export class Controller {
       decisionJournal: null,
       reviewProgress: null,
     });
+    this.requestReviewSeed(id, token);
     try {
       const [bundle, storedProgress] = await Promise.all([
         this.source.getBundle(id),
@@ -472,12 +503,17 @@ export class Controller {
     this.stopAll();
     this.loadToken++;
     this.refreshAgain = false;
+    this.pendingSeed = null;
+    this.seedQueued = null;
+    this.lastFocusSent = null;
+    this.clearFocusTimer();
     this.openPly = null;
     this.coachChatToken++;
     this.store.set({
       gameId: '',
       bundle: null,
       cloudPreview: {},
+      cloudPreviewSources: {},
       cloudGrades: {},
       positionPreviews: {},
       checkingCoverage: false,
@@ -518,6 +554,7 @@ export class Controller {
   }
 
   private showBundle(id: string, bundle: ReviewBundle, progress: ReviewProgress | null = null): void {
+    this.pendingSeed = null;
     const replay = isReplayHidden(this.s);
     this.store.set({
       gameId: id,
@@ -753,6 +790,9 @@ export class Controller {
     this.store.set({
       gameId: id,
       bundle,
+      cloudPreview: {},
+      cloudPreviewSources: {},
+      cloudGrades: {},
       loadError: null,
       screen: 'review',
       ply,
@@ -762,6 +802,192 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+    if (this.pendingSeed && this.pendingSeed.token === this.loadToken && this.pendingSeed.gameId === id) {
+      const pending = this.pendingSeed;
+      this.pendingSeed = null;
+      this.applyReviewSeed(id, this.loadToken, pending.seed);
+    }
+    this.requestReviewSeed(id, this.loadToken);
+    if (!this.isPlySeeded(ply)) this.scheduleFocusPrioritise(ply);
+  }
+
+  private requestReviewSeed(id: string, token: number): void {
+    const getSeed = this.source.getReviewSeed;
+    if (typeof getSeed !== 'function' || !this.stopCloudPreview || !id) return;
+    if (token !== this.loadToken || this.s.gameId !== id) return;
+    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return;
+
+    if (this.seedInFlight && this.seedInFlight.gameId === id && this.seedInFlight.token === token) {
+      this.seedQueued = { gameId: id, token };
+      return;
+    }
+
+    const override = this.s.sessionOwnerOverride;
+    const req = { gameId: id, token };
+    this.seedInFlight = req;
+    void (async () => {
+      try {
+        const seed = await getSeed.call(this.source, id, override ? { ownerOverride: override } : undefined);
+        this.applyReviewSeed(id, token, seed);
+      } catch {
+        // Seed hydration is opportunistic; Pass 0 completion loads the authoritative bundle.
+      } finally {
+        if (this.seedInFlight === req) this.seedInFlight = null;
+        const queued = this.seedQueued;
+        if (queued && queued.gameId === id && queued.token === token) {
+          this.seedQueued = null;
+          this.requestReviewSeed(id, token);
+        }
+      }
+    })();
+  }
+
+  private applyReviewSeed(id: string, token: number, seed: ReviewSeed): void {
+    if (!this.stopCloudPreview || token !== this.loadToken || this.s.gameId !== id) return;
+    const bundle = this.s.bundle;
+    if (!bundle) {
+      this.pendingSeed = { token, gameId: id, seed };
+      return;
+    }
+    if (hasEngineAnalysis(bundle)) return;
+
+    const isHiddenCloud = (src?: EvaluationSource | null): boolean =>
+      !this.s.settings.cloud_evals && (src == null || isCloudOnlySource(src));
+
+    const nextCloudPreview: AppState['cloudPreview'] = { ...this.s.cloudPreview };
+    const nextCloudPreviewSources: Record<number, EvaluationSource> = { ...(this.s.cloudPreviewSources ?? {}) };
+    for (const [key, ev] of Object.entries(seed.positions)) {
+      const idx = Number(key);
+      if (!Number.isInteger(idx) || idx < 0) continue;
+      const existing = nextCloudPreview[idx];
+      const existingHidden = isHiddenCloud(nextCloudPreviewSources[idx]);
+      const incomingHidden = isHiddenCloud(seed.sources?.[idx]);
+      const forceVisibleReplace = !!existing?.lines.length && existingHidden && !!ev?.lines.length && !incomingHidden;
+      if (!forceVisibleReplace && existing?.lines.length && (!ev?.lines.length || ev.depth < existing.depth)) continue;
+      if (ev) {
+        nextCloudPreview[idx] = ev;
+        const src = seed.sources?.[idx];
+        if (src != null) nextCloudPreviewSources[idx] = src;
+        else if (forceVisibleReplace) delete nextCloudPreviewSources[idx];
+      }
+    }
+
+    const nextCloudGrades: AppState['cloudGrades'] = { ...this.s.cloudGrades };
+    const addressing = this.s.settings.coach_addressing ?? 'you';
+    const startFen = bundle.game.initial_fen || START_FEN;
+    for (const [key, rawGrade] of Object.entries(seed.grades)) {
+      const ply = Number(key);
+      if (!Number.isInteger(ply) || ply < 1 || !rawGrade?.analysis) continue;
+      const move = bundle.game.moves[ply - 1];
+      const fenBefore = bundle.positions[ply - 1]?.fen_before
+        ?? (ply === 1 ? startFen : bundle.game.moves[ply - 2]?.fen_after);
+      const before = nextCloudPreview[ply - 1] ?? null;
+      const after = nextCloudPreview[ply] ?? (move ? { fen: move.fen_after, depth: 0, lines: [] } : null);
+      const enriched = fenBefore && after
+        ? enrichBranchGrade(
+            rawGrade,
+            {
+              game: bundle.game,
+              ply,
+              uci: rawGrade.analysis.uci,
+              san: rawGrade.analysis.san,
+              fenBefore,
+              before,
+              after,
+            },
+            addressing,
+          )
+        : rawGrade;
+
+      const existing = nextCloudGrades[ply];
+      const prevDepth = this.s.cloudPreview[ply - 1]?.depth ?? 0;
+      const incomingDepth = seed.positions[ply - 1]?.depth ?? nextCloudPreview[ply - 1]?.depth ?? 0;
+      const srcBefore = seed.sources?.[ply - 1] ?? nextCloudPreviewSources[ply - 1];
+      const srcAfter = seed.sources?.[ply] ?? nextCloudPreviewSources[ply];
+      const source = isCloudOnlySource(srcBefore)
+        ? srcBefore
+        : isCloudOnlySource(srcAfter)
+          ? srcAfter
+          : srcBefore ?? srcAfter ?? existing?.source;
+      const forceVisibleGradeReplace = !!existing?.confirmed && isHiddenCloud(existing.source) && !isHiddenCloud(source);
+      if (existing?.confirmed && !forceVisibleGradeReplace) {
+        if (incomingDepth < prevDepth) continue;
+        if (existing.note && !enriched.note && incomingDepth <= prevDepth) continue;
+      }
+      nextCloudGrades[ply] = {
+        analysis: enriched.analysis,
+        note: enriched.note ?? (forceVisibleGradeReplace ? null : existing?.note ?? null),
+        confirmed: true,
+        ...(source != null ? { source } : {}),
+      };
+    }
+
+    const openingsChanged = !bundle.openings
+      || bundle.openings.length !== seed.openings.length
+      || seed.openings.some((op, idx) => {
+        const cur = bundle.openings?.[idx] ?? null;
+        return cur?.eco !== op?.eco || cur?.name !== op?.name || cur?.book_plies !== op?.book_plies;
+      });
+
+    this.store.set({
+      ...(openingsChanged ? { bundle: { ...bundle, openings: seed.openings } } : {}),
+      cloudPreview: nextCloudPreview,
+      cloudPreviewSources: nextCloudPreviewSources,
+      cloudGrades: nextCloudGrades,
+    });
+  }
+
+  onAnalysisPartial(ev: AnalysisPartialEvent): void {
+    if (ev.game_id !== this.s.gameId) return;
+    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return;
+    this.requestReviewSeed(ev.game_id, this.loadToken);
+  }
+
+  private isPass0Active(id: string): boolean {
+    if (!id) return false;
+    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return false;
+    const p = this.s.pending;
+    if (p?.id === id && (p.phase === 'requesting' || p.phase === 'queued' || p.phase === 'running')) return true;
+    if (p?.id === id && (p.phase === 'noengine' || p.phase === 'failed' || p.phase === 'cancelled')) return false;
+    const a = this.s.analysis;
+    if (a && (a.status === 'queued' || a.status === 'running') && a.pass === 0) return true;
+    const q = this.s.analysisQueue;
+    if (q && (q.active?.id === id || q.activeGames?.some((g) => g.id === id) || q.queued.some((entry) => entry.id === id))) {
+      return true;
+    }
+    return false;
+  }
+
+  private isDesktopPass0Active(id: string): boolean {
+    return this.source.kind === 'tauri' && this.isPass0Active(id);
+  }
+
+  private isPlySeeded(ply: number): boolean {
+    if (ply <= 0) return !!previewAt(this.s, 0);
+    return !!cloudGradeAt(this.s, ply);
+  }
+
+  private clearFocusTimer(): void {
+    if (this.focusTimer != null) globalThis.clearTimeout(this.focusTimer);
+    this.focusTimer = null;
+  }
+
+  private scheduleFocusPrioritise(ply: number): void {
+    if (typeof this.source.prioritiseAnalysis !== 'function') return;
+    const gameId = this.s.gameId;
+    if (!gameId || !this.isPass0Active(gameId)) return;
+    const token = this.loadToken;
+    if (this.lastFocusSent?.token === token && this.lastFocusSent.gameId === gameId && this.lastFocusSent.ply === ply) {
+      return;
+    }
+    this.clearFocusTimer();
+    this.focusTimer = globalThis.setTimeout(() => {
+      this.focusTimer = null;
+      if (!this.stopCloudPreview || token !== this.loadToken || this.s.gameId !== gameId) return;
+      if (!this.isPass0Active(gameId)) return;
+      this.lastFocusSent = { token, gameId, ply };
+      void this.source.prioritiseAnalysis?.(gameId, false, ply).catch(() => undefined);
+    }, FOCUS_DEBOUNCE_MS);
   }
 
   /**
@@ -774,6 +1000,7 @@ export class Controller {
   private maybeGradeCloudOpening(): void {
     const { bundle, gameId, settings } = this.s;
     if (this.cloudSweep === this.loadToken || !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle)) return;
+    if (this.isDesktopPass0Active(gameId)) return;
     void this.gradeCloudOpening(gameId, this.loadToken);
   }
 
@@ -786,8 +1013,10 @@ export class Controller {
     try {
       await this.walkCloudOpening(id, token, isCurrent);
     } finally {
-      // Turning cloud evaluations off stops the walk; turning them back on starts a fresh one.
-      if (!this.s.settings.cloud_evals && this.cloudSweep === token) this.cloudSweep = -1;
+      // Turning cloud evaluations off (or yielding to desktop Pass 0) allows a fresh walk later.
+      if ((!this.s.settings.cloud_evals || this.isDesktopPass0Active(id)) && this.cloudSweep === token) {
+        this.cloudSweep = -1;
+      }
     }
   }
 
@@ -795,16 +1024,20 @@ export class Controller {
     const bundle = this.s.bundle!;
     const game = bundle.game;
     const last = Math.min(game.moves.length, CLOUD_OPENING_PLIES);
-    for (let ply = 0; ply <= last; ply++) {
+    for (let ply = 1; ply <= last; ply++) {
+      if (this.isDesktopPass0Active(id)) return;
+      if (this.s.cloudGrades[ply]) continue;
+      if (!Object.hasOwn(this.s.cloudPreview, ply - 1)) await this.readCloudPosition(id, ply - 1, token);
+      if (!isCurrent() || this.isDesktopPass0Active(id)) return;
+      const before = this.s.cloudPreview[ply - 1] ?? null;
+      if (!before?.lines.length) return;
       if (!Object.hasOwn(this.s.cloudPreview, ply)) await this.readCloudPosition(id, ply, token);
-      if (!isCurrent()) return;
+      if (!isCurrent() || this.isDesktopPass0Active(id)) return;
       const after = this.s.cloudPreview[ply];
       if (!after?.lines.length) return;
-      if (ply === 0 || this.s.cloudGrades[ply]) continue;
-      const before = this.s.cloudPreview[ply - 1] ?? null;
       const move = game.moves[ply - 1];
       const position = bundle.positions[ply - 1];
-      if (!before || !move || !position) return;
+      if (!move || !position) return;
       const input = { game, ply, uci: move.uci, san: move.san, fenBefore: position.fen_before, before, after };
       const local = makeBranchFeedback(input);
       if (!local.analysis) continue;
@@ -865,6 +1098,9 @@ export class Controller {
       await this.prioritiseOpen(id);
       // The queue answers with events; `queued` or `running` may already have arrived.
       if (this.pendingOf(id)?.phase === 'requesting') patch({ phase: 'queued' });
+      if (token === this.loadToken && !this.isPlySeeded(this.s.ply)) {
+        this.scheduleFocusPrioritise(this.s.ply);
+      }
     } catch (e) {
       patch({ phase: 'failed', message: errorText(e) });
     }
@@ -1128,6 +1364,10 @@ export class Controller {
     });
     this.noteExaminedPosition(target);
     this.speakCard();
+    if (this.s.gameId && (!this.s.bundle || !hasEngineAnalysis(this.s.bundle))) {
+      this.requestReviewSeed(this.s.gameId, this.loadToken);
+      if (!this.isPlySeeded(target)) this.scheduleFocusPrioritise(target);
+    }
   }
 
   private firstTarget(filter: NavFilter | null): number {
@@ -1212,6 +1452,7 @@ export class Controller {
       this.store.set({ ...this.clearTransient(), screen: 'review', ply: target, deeperOpen: this.s.deeperPinned });
       this.noteExaminedPosition(target);
       this.speakCard();
+      if (!this.isPlySeeded(target)) this.scheduleFocusPrioritise(target);
       for (const cb of callbacks) cb();
     });
   }
