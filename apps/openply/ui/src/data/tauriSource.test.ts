@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { setLanguage } from '../i18n';
 import { TauriSource, SAVED_TOKEN, settingsForShell, settingsFromShell } from './tauriSource';
 import { DEFAULT_SETTINGS, type Game, type PlyAnalysis, type PositionEvaluation, type ReviewBundle, type ReviewSettings } from './types';
 import { spansToPlain } from '../ui/format';
@@ -37,6 +39,7 @@ describe('saved tokens between the shell and the page', () => {
 });
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class { onmessage: unknown = null; } }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 
 it('routes Insights progress to the requesting view only', async () => {
   const source = new TauriSource();
@@ -402,5 +405,178 @@ describe('gradeBranchMove', () => {
     expect(spansToPlain(graded.note!.headline, 'book', DEFAULT_SETTINGS)).toBe('e4 is book');
     expect(why).toContain('occupies the centre on e4');
     expect(why).not.toContain('last book move');
+  });
+});
+
+describe('getReviewSeed, prioritiseAnalysis, and onAnalysisPartial', () => {
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+
+  const makePly = (ply: number, san: string, uci: string, cls: PlyAnalysis['class']): PlyAnalysis => ({
+    ply,
+    color: ply % 2 === 1 ? 'w' : 'b',
+    san,
+    uci,
+    phase: 'opening',
+    score_before: { kind: 'cp', value: 20 },
+    score_after: { kind: 'cp', value: 20 },
+    ep_before: 0.52,
+    ep_after: 0.52,
+    ep_loss: 0,
+    class: cls,
+    overridden_band: null,
+    turning_point: false,
+    best_uci: uci,
+    best_pv: [uci],
+    ep_if_best: 0.52,
+    think_ms: null,
+    pressure: null,
+    motifs: [],
+    blunder_cause: null,
+    sacrificed_material: 0,
+    best_class: null,
+    move_accuracy: 100,
+  });
+
+  it('invokes get_review_seed with language and optional owner_override, completes bare headlines, and preserves sources', async () => {
+    const source = new TauriSource();
+    const eval0: PositionEvaluation = {
+      fen: START_FEN,
+      depth: 12,
+      lines: [{ uci: 'e2e4', score: { kind: 'cp', value: 25 }, pv: ['e2e4'], depth: 12, nodes: null }],
+    };
+    const eval1: PositionEvaluation = {
+      fen: AFTER_E4,
+      depth: 22,
+      lines: [{ uci: 'e7e5', score: { kind: 'cp', value: 18 }, pv: ['e7e5'], depth: 22, nodes: null }],
+    };
+    const seedPayload = {
+      openings: [null, { eco: 'B00', name: "King's Pawn Game", book_plies: 1 }],
+      positions: { 0: eval0, 1: eval1 },
+      sources: { 0: 'desktop', 1: 'lichess' },
+      grades: {
+        1: {
+          analysis: makePly(1, 'e4', 'e2e4', 'book'),
+          note: {
+            ply: 1,
+            class: 'book',
+            headline: [{ kind: 'move', san: 'e4', uci: 'e2e4' }, { kind: 'text', text: ' is ' }],
+            why: [{ kind: 'text', text: 'Still in main opening theory.' }],
+            better: [],
+            time: [],
+            deeper: [],
+            arrows: [],
+            buttons: [],
+            retry_available: false,
+          },
+          opening: { eco: 'B00', name: "King's Pawn Game", book_plies: 1 },
+          is_last_book: true,
+        },
+        2: {
+          analysis: makePly(2, 'Qh4', 'd8h4', 'mistake'),
+          note: {
+            ply: 2,
+            class: 'mistake',
+            headline: [{ kind: 'move', san: 'Qh4', uci: 'd8h4' }, { kind: 'text', text: ' is ' }],
+            why: [{ kind: 'text', text: 'Develops too early.' }],
+            better: [],
+            time: [],
+            deeper: [],
+            arrows: [],
+            buttons: [],
+            retry_available: true,
+          },
+        },
+        3: {
+          analysis: makePly(3, 'Nc3', 'b1c3', 'good'),
+          note: null,
+        },
+      },
+      live_count: 1,
+      total_positions: 4,
+    };
+
+    try {
+      vi.mocked(invoke).mockResolvedValueOnce(seedPayload);
+      const first = await source.getReviewSeed('g-seed');
+      expect(invoke).toHaveBeenLastCalledWith('get_review_seed', { id: 'g-seed', language: 'en' });
+      expect(first.sources).toEqual({ 0: 'desktop', 1: 'lichess' });
+      expect(first.openings).toEqual(seedPayload.openings);
+      expect(first.live_count).toBe(1);
+      expect(first.total_positions).toBe(4);
+      expect(spansToPlain(first.grades[1]!.note!.headline, 'book', DEFAULT_SETTINGS)).toBe('e4 is book');
+      expect(spansToPlain(first.grades[2]!.note!.headline, 'mistake', DEFAULT_SETTINGS)).toBe('Qh4 is a mistake');
+      expect(first.grades[3]!.note).toBeNull();
+
+      setLanguage('de');
+      vi.mocked(invoke).mockResolvedValueOnce(seedPayload);
+      await source.getReviewSeed('g-seed', { ownerOverride: 'black' });
+      expect(invoke).toHaveBeenLastCalledWith('get_review_seed', {
+        id: 'g-seed',
+        owner_override: 'black',
+        language: 'de',
+      });
+    } finally {
+      setLanguage('en');
+    }
+  });
+
+  it('sends asked as 2nd param plus additive focus_ply on prioritiseAnalysis', async () => {
+    const source = new TauriSource();
+    vi.mocked(invoke).mockResolvedValue(true);
+
+    expect(await source.prioritiseAnalysis('g1', true, 12)).toBe(true);
+    expect(invoke).toHaveBeenLastCalledWith('prioritise_analysis', {
+      id: 'g1',
+      asked: true,
+      focus_ply: 12,
+    });
+
+    await source.prioritiseAnalysis('g1', false, 0);
+    expect(invoke).toHaveBeenLastCalledWith('prioritise_analysis', {
+      id: 'g1',
+      asked: false,
+      focus_ply: 0,
+    });
+
+    await source.prioritiseAnalysis('g1');
+    expect(invoke).toHaveBeenLastCalledWith('prioritise_analysis', {
+      id: 'g1',
+      asked: null,
+      focus_ply: null,
+    });
+  });
+
+  it('subscribes to analysis-partial and returns an unsubscribe function', async () => {
+    const source = new TauriSource();
+    const unlisten = vi.fn();
+    let registered: ((event: { payload: { game_id: string; evaluated: number; total: number } }) => void) | undefined;
+    vi.mocked(listen).mockImplementationOnce(async (_name, handler) => {
+      registered = handler as typeof registered;
+      return unlisten;
+    });
+
+    const received: unknown[] = [];
+    const off = source.onAnalysisPartial((ev) => received.push(ev));
+    expect(listen).toHaveBeenLastCalledWith('analysis-partial', expect.any(Function));
+
+    await Promise.resolve();
+    registered?.({ payload: { game_id: 'g1', evaluated: 4, total: 20 } });
+    expect(received).toEqual([{ game_id: 'g1', evaluated: 4, total: 20 }]);
+
+    off();
+    expect(unlisten).toHaveBeenCalledTimes(1);
+
+    // Unsubscribing before listen resolves still cleans up once resolved.
+    const lateUnlisten = vi.fn();
+    let resolveListen!: (fn: () => void) => void;
+    vi.mocked(listen).mockImplementationOnce(
+      () => new Promise<() => void>((resolve) => { resolveListen = resolve; }),
+    );
+    const earlyOff = source.onAnalysisPartial(() => {});
+    earlyOff();
+    resolveListen(lateUnlisten);
+    await Promise.resolve();
+    expect(lateUnlisten).toHaveBeenCalledTimes(1);
   });
 });

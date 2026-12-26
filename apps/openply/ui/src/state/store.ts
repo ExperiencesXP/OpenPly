@@ -40,6 +40,7 @@ import {
   type Arrow,
   type CoachNote,
   type Color,
+  type EvaluationSource,
   type Game,
   type GameResult,
   type MoveRecord,
@@ -181,6 +182,8 @@ export interface CloudGrade {
   note: CoachNote | null;
   /** True once the backend's mainline grader confirmed the provisional local grade. */
   confirmed: boolean;
+  /** Provenance of the evaluation behind this grade (`'desktop'`, `'lichess'`, etc.). */
+  source?: EvaluationSource;
 }
 
 export interface AppState {
@@ -188,6 +191,7 @@ export interface AppState {
   gameId: string;
   bundle: ReviewBundle | null;
   cloudPreview: Record<number, PositionEvaluation | null>;
+  cloudPreviewSources?: Record<number, EvaluationSource>;
   /**
    * Provisional grades for the opening moves the Lichess cloud covers, keyed by ply (1-based),
    * shown until the first local analysis pass lands.
@@ -272,6 +276,7 @@ export function initialState(width: number, height: number): AppState {
     gameId: '',
     bundle: null,
     cloudPreview: {},
+    cloudPreviewSources: {},
     cloudGrades: {},
     positionPreviews: {},
     checkingCoverage: false,

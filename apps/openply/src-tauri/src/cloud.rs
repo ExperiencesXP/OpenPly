@@ -8,7 +8,7 @@
 //! Nothing happens unless `cloud.lichess_evals` or `cloud.cdb_evals` is on. When either is on, the
 //! only thing that leaves the machine is the FEN of a position the local engine was about to search.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use openply_cloud::{
@@ -112,6 +112,106 @@ fn deepest_pass(settings: &Settings) -> u16 {
         })
         .max()
         .unwrap_or(0)
+}
+
+/// Read already-cached cloud evaluations for `game` from SQLite `position_cache` without making
+/// any HTTP calls or touching [`CloudSeeder::lookup_gate`].
+///
+/// Queries both `""` (Lichess) and `"chessdb.cn:"` namespaces according to
+/// `settings.cloud_evals_enabled()` and `settings.cdb_evals_enabled()`, honoring
+/// `entry.answers(now)` and non-empty `lines`, and returning nothing for screenshot/local-only
+/// games (or unreadable provenance).
+pub fn cached_for_game(
+    archive: &Arc<Mutex<Archive>>,
+    game: &Game,
+    settings: &Settings,
+) -> Vec<PositionEval> {
+    if !settings.cloud_evals_enabled() && !settings.cdb_evals_enabled() {
+        return Vec::new();
+    }
+    let Ok(positions) = game_positions(game) else {
+        return Vec::new();
+    };
+    cached_for_positions_at(archive, game, &positions, settings, crate::now_ms())
+        .into_iter()
+        .map(|(eval, _)| eval)
+        .collect()
+}
+
+/// [`cached_for_game`] reusing already-computed `positions`, returning each position eval with
+/// the [`openply_core::Backend`] matching whichever `position_cache` prefix (`""` vs
+/// `"chessdb.cn:"`) answered it.
+pub(crate) fn cached_for_positions_with_sources(
+    archive: &Arc<Mutex<Archive>>,
+    game: &Game,
+    positions: &[String],
+    settings: &Settings,
+) -> Vec<(PositionEval, openply_core::Backend)> {
+    cached_for_positions_at(archive, game, positions, settings, crate::now_ms())
+}
+
+fn cached_for_positions_at(
+    archive: &Arc<Mutex<Archive>>,
+    game: &Game,
+    positions: &[String],
+    settings: &Settings,
+    now_ms: i64,
+) -> Vec<(PositionEval, openply_core::Backend)> {
+    if positions.is_empty() || (!settings.cloud_evals_enabled() && !settings.cdb_evals_enabled()) {
+        return Vec::new();
+    }
+    let (local_only, loaded) = {
+        let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
+        if !matches!(archive.is_local_only(game), Ok(false)) {
+            (true, HashMap::new())
+        } else {
+            let mut keys = Vec::new();
+            if settings.cloud_evals_enabled() {
+                keys.extend(positions.iter().cloned());
+            }
+            if settings.cdb_evals_enabled() {
+                keys.extend(positions.iter().map(|fen| format!("chessdb.cn:{fen}")));
+            }
+            keys.sort();
+            keys.dedup();
+            let loaded = archive.get_cached_positions(&keys).unwrap_or_default();
+            (false, loaded)
+        }
+    };
+    if local_only || loaded.is_empty() {
+        return Vec::new();
+    }
+
+    let width = SeedPolicy::default().multipv;
+    let mut out = Vec::new();
+    for fen in positions {
+        let mut found: Option<(PositionEval, openply_core::Backend)> = None;
+        if settings.cloud_evals_enabled()
+            && let Some(raw) = loaded.get(fen)
+            && let Ok(entry) = serde_json::from_value::<CachedEntry>(raw.clone())
+            && entry.answers(now_ms)
+            && let Some(mut eval) = entry.seed(fen, width, 0)
+            && !eval.lines.is_empty()
+        {
+            eval.source = Some(openply_core::Backend::Lichess);
+            found = Some((eval, openply_core::Backend::Lichess));
+        }
+        if found.is_none()
+            && settings.cdb_evals_enabled()
+            && let Some(raw) = loaded.get(&format!("chessdb.cn:{fen}"))
+            && let Ok(entry) = serde_json::from_value::<CachedEntry>(raw.clone())
+            && entry.answers(now_ms)
+            && let Some(mut eval) = entry.seed(fen, width, 0)
+            && !eval.lines.is_empty()
+        {
+            eval.source = Some(openply_core::Backend::Cdb);
+            found = Some((eval, openply_core::Backend::Cdb));
+        }
+        if let Some(pair) = found {
+            out.push(pair);
+        }
+    }
+    out
 }
 
 /// Seed evals for one game from Lichess first, then chessdb.cn for positions Lichess did not fill.
@@ -358,5 +458,98 @@ mod tests {
         let game = crate::testing::analysed_fixture().0;
         let seeded = seed_for_game(&archive, &game, &settings(false, 24)).await;
         assert!(seeded.is_empty(), "no lookups without the opt-in");
+    }
+
+    fn hit_entry(fen: &str, uci: &str, depth: u32, fetched_at_ms: i64) -> CachedEntry {
+        use openply_cloud::{CloudEval, CloudPv};
+        CachedEntry::hit(
+            CloudEval {
+                fen: fen.to_string(),
+                knodes: 100,
+                depth,
+                pvs: vec![CloudPv {
+                    moves: uci.to_string(),
+                    cp: Some(15),
+                    mate: None,
+                }],
+                source: None,
+            },
+            fetched_at_ms,
+        )
+    }
+
+    #[test]
+    fn cached_for_game_reads_lichess_and_cdb_without_http_and_honors_opt_in_and_local_only() {
+        use openply_cloud::{CloudEval, CloudPv};
+        use openply_core::archive::mark_pgn_local_only;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Arc::new(Mutex::new(
+            Archive::open(&dir.path().join("openply.sqlite")).unwrap(),
+        ));
+        let game = crate::testing::analysed_fixture().0;
+        let fens = game_positions(&game).unwrap();
+
+        let lichess_cache = ArchiveCache::new(archive.clone());
+        let cdb_cache = ArchiveCache::cdb(archive.clone());
+
+        // Position 0: Lichess hit. Position 1: Lichess miss + CDB hit.
+        // Position 2: Lichess hit with empty pvs (must be skipped).
+        // Position 3: CDB hit only.
+        lichess_cache.put(&fens[0], &hit_entry(&fens[0], "f2f3", 60, 1_000));
+        lichess_cache.put(&fens[1], &CachedEntry::miss(1_000));
+        cdb_cache.put(&fens[1], &hit_entry(&fens[1], "e7e5", 30, 1_000));
+        lichess_cache.put(
+            &fens[2],
+            &CachedEntry::hit(
+                CloudEval {
+                    fen: fens[2].clone(),
+                    knodes: 1,
+                    depth: 40,
+                    pvs: vec![CloudPv {
+                        moves: String::new(),
+                        cp: Some(0),
+                        mate: None,
+                    }],
+                    source: None,
+                },
+                1_000,
+            ),
+        );
+        cdb_cache.put(&fens[3], &hit_entry(&fens[3], "d8h4", 28, 1_000));
+
+        // Opt-out: both off -> empty.
+        assert!(cached_for_game(&archive, &game, &Settings::default()).is_empty());
+
+        // Only Lichess enabled -> only position 0 (position 2 has empty lines).
+        let lichess_only = cached_for_game(&archive, &game, &settings(true, 24));
+        assert_eq!(lichess_only.len(), 1);
+        assert_eq!(lichess_only[0].fen, fens[0]);
+
+        // Only CDB enabled -> positions 1 and 3.
+        let cdb_only_settings = Settings {
+            cloud_cdb_evals: Some(true),
+            ..Settings::default()
+        };
+        let cdb_only = cached_for_game(&archive, &game, &cdb_only_settings);
+        assert_eq!(cdb_only.len(), 2);
+        assert_eq!(cdb_only[0].fen, fens[1]);
+        assert_eq!(cdb_only[1].fen, fens[3]);
+
+        // Both enabled -> positions 0 (Lichess), 1 (CDB fallback after Lichess miss), 3 (CDB).
+        let both_settings = Settings {
+            cloud_evals: Some(true),
+            cloud_cdb_evals: Some(true),
+            ..Settings::default()
+        };
+        let both = cached_for_game(&archive, &game, &both_settings);
+        assert_eq!(
+            both.iter().map(|e| e.fen.as_str()).collect::<Vec<_>>(),
+            vec![fens[0].as_str(), fens[1].as_str(), fens[3].as_str()]
+        );
+
+        // Local-only game -> returns nothing even when both cloud settings are enabled.
+        let mut local_game = game.clone();
+        local_game.pgn = mark_pgn_local_only(&local_game.pgn);
+        assert!(cached_for_game(&archive, &local_game, &both_settings).is_empty());
     }
 }

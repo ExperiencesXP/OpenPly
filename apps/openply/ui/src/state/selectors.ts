@@ -12,6 +12,7 @@ import {
   type AccuracyReport,
   type CoachNote,
   type Color,
+  type EvaluationSource,
   type PlyAnalysis,
   type PlyPosition,
   type PositionEvaluation,
@@ -63,34 +64,46 @@ export function totalPlies(s: AppState): number {
   return s.bundle?.analysis.plies.length || s.bundle?.game.moves.length || 0;
 }
 
+export function isCloudOnlySource(src?: EvaluationSource | null): boolean {
+  return src === 'lichess' || src === 'cdb';
+}
+
 /** Graded plies, or SAN/clock-only placeholders before the first pass lands. */
 export function displayPlies(s: AppState): PlyAnalysis[] {
   const bundle = s.bundle;
   if (!bundle) return [];
   if (hasEngineAnalysis(bundle)) return bundle.analysis.plies;
   const plies = ungradedPlies(bundle.game);
-  return s.settings.cloud_evals ? plies.map((p) => s.cloudGrades[p.ply]?.analysis ?? p) : plies;
+  return plies.map((p) => cloudGradeAt(s, p.ply)?.analysis ?? p);
 }
 
 /**
  * Whether move `ply` has a grade to show: every move once the engine has analysed the game,
- * before that only the opening moves graded from the Lichess cloud.
+ * before that the opening/seeded moves graded from local cache, live Pass 0, or Lichess cloud.
  */
 export function isGraded(s: AppState, ply: number): boolean {
-  if (!s.bundle) return false;
-  return hasEngineAnalysis(s.bundle) || (!!s.settings.cloud_evals && !!s.cloudGrades[ply]);
+  return !!s.bundle && (hasEngineAnalysis(s.bundle) || !!cloudGradeAt(s, ply));
 }
 
-/** The provisional cloud grade of move `ply`, only while the game has no engine analysis. */
+/** The pre-completion grade of move `ply`, only while the game has no full engine analysis. */
 export function cloudGradeAt(s: AppState, ply: number) {
-  if (!s.bundle || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return null;
-  return s.cloudGrades[ply] ?? null;
+  if (!s.bundle || hasEngineAnalysis(s.bundle)) return null;
+  const g = s.cloudGrades[ply];
+  if (!g) return null;
+  if (!s.settings.cloud_evals && (g.source == null || isCloudOnlySource(g.source))) return null;
+  return g;
 }
 
-/** A key that changes whenever the provisional cloud grades do (for render caches). */
+/** A key that changes whenever the visible pre-completion grades do (for render caches). */
 export function cloudGradesRev(s: AppState): string {
-  if (!s.bundle || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return '';
-  return Object.entries(s.cloudGrades).map(([ply, g]) => `${ply}${g.analysis.class[0]}${g.confirmed ? '+' : ''}`).join(',');
+  if (!s.bundle || hasEngineAnalysis(s.bundle)) return '';
+  return Object.keys(s.cloudGrades)
+    .flatMap((key) => {
+      const ply = Number(key);
+      const g = cloudGradeAt(s, ply);
+      return g ? [`${ply}${g.analysis.class[0]}${g.confirmed ? '+' : ''}`] : [];
+    })
+    .join(',');
 }
 
 export function plyAnalysis(s: AppState, ply = s.ply): PlyAnalysis | null {
@@ -119,7 +132,9 @@ function sanLine(fen: string, pv: string[]): string[] {
 }
 
 export function cloudPlyPosition(s: AppState, ply = s.ply): PlyPosition | null {
-  if (!s.bundle || ply < 1 || hasEngineAnalysis(s.bundle) || !s.settings.cloud_evals) return null;
+  if (!s.bundle || ply < 1 || hasEngineAnalysis(s.bundle)) return null;
+  const src = s.cloudPreviewSources?.[ply - 1] ?? s.cloudGrades[ply]?.source ?? null;
+  if (!s.settings.cloud_evals && (src == null || isCloudOnlySource(src))) return null;
   const ev = s.cloudPreview[ply - 1];
   if (!ev || ev.lines.length === 0) return null;
   const base = plyPosition(s, ply);
@@ -145,7 +160,7 @@ export function cloudPlyPosition(s: AppState, ply = s.ply): PlyPosition | null {
       pv_san: sanLine(fen_before, line.pv),
     })),
     depth: ev.depth,
-    source: 'lichess',
+    source: src ?? 'lichess',
     legal_moves,
     sacrifice: base?.sacrifice ?? false,
   };
@@ -246,8 +261,12 @@ function whiteScore(evaluation: PositionEvaluation | null | undefined): Score | 
 export function previewAt(s: AppState, ply: number) {
   const local = s.positionPreviews[ply];
   if (local?.lines.length) return { evaluation: local, label: tr('selector.localEngine') };
-  const cloud = s.settings.cloud_evals ? s.cloudPreview[ply] : null;
-  return cloud?.lines.length ? { evaluation: cloud, label: tr('selector.lichessCloud') } : null;
+  const src = s.cloudPreviewSources?.[ply] ?? null;
+  if (!s.settings.cloud_evals && (src == null || isCloudOnlySource(src))) return null;
+  const cloud = s.cloudPreview[ply];
+  if (!cloud?.lines.length) return null;
+  const label = src === 'desktop' || src === 'wasm' ? tr('selector.localEngine') : tr('selector.lichessCloud');
+  return { evaluation: cloud, label };
 }
 
 export function previewScoreAt(s: AppState, ply: number): { score: Score; source: string } | null {

@@ -5,6 +5,7 @@ import type { LibraryFilters } from '../logic/library';
 import type {
   Account,
   AccountPlatform,
+  AnalysisPartialEvent,
   AnalysisProgress,
   AppSource,
   ArchiveBackupStatus,
@@ -30,6 +31,7 @@ import type {
   Platform,
   QueueSnapshot,
   RequestOutcome,
+  ReviewSeed,
   SealedLiveWarning,
   SyncOutcome,
   StartChoice,
@@ -81,7 +83,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
-import { enrichBranchGrade, withBookExplanations } from './coachGen';
+import { enrichBranchGrade, headlineWithClass, withBookExplanations } from './coachGen';
 import { documentLanguage, type Language } from '../i18n/locale';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
@@ -252,6 +254,25 @@ export class TauriSource implements AppSource {
     return this.spoken(async (language) => ({
       ...withBookExplanations(await call<ReviewBundle>('get_bundle', { ...args, language }), this.coachAddressing), language,
     }));
+  }
+
+  async getReviewSeed(id: string, options?: GetBundleOptions): Promise<ReviewSeed> {
+    const args: Record<string, unknown> = { id };
+    if (options?.ownerOverride != null) args['owner_override'] = options.ownerOverride;
+    const seed = await this.spoken((language) => call<ReviewSeed>('get_review_seed', { ...args, language }));
+    const grades: Record<number, BranchGrade> = {};
+    for (const [key, grade] of Object.entries(seed.grades)) {
+      const ply = Number(key);
+      if (!grade.note) {
+        grades[ply] = grade;
+        continue;
+      }
+      const headline = headlineWithClass(grade.note.headline, grade.analysis.class);
+      grades[ply] = headline === grade.note.headline
+        ? grade
+        : { ...grade, note: { ...grade.note, headline } };
+    }
+    return { ...seed, grades };
   }
 
   reviewCloudEval(id: string, ply: number): Promise<PositionEvaluation | null> {
@@ -540,8 +561,12 @@ export class TauriSource implements AppSource {
     return call<RequestOutcome>('request_analysis', { id, target: target ?? null });
   }
 
-  prioritiseAnalysis(id: string, asked = false): Promise<boolean> {
-    return call<boolean>('prioritise_analysis', { id, asked });
+  prioritiseAnalysis(id: string, asked?: boolean, focusPly?: number | null): Promise<boolean> {
+    return call<boolean>('prioritise_analysis', {
+      id,
+      asked: asked ?? null,
+      focus_ply: focusPly ?? null,
+    });
   }
 
   requestAnalysisBatch(ids: string[], target?: AnalysisDepth): Promise<BatchReport> {
@@ -878,6 +903,22 @@ export class TauriSource implements AppSource {
 
   async onAnalysisProgress(handler: (progress: AnalysisProgress) => void): Promise<Unsubscribe> {
     return listen<AnalysisProgress>('analysis-progress', (event) => handler(event.payload));
+  }
+
+  onAnalysisPartial(cb: (ev: AnalysisPartialEvent) => void): () => void {
+    let unlisten: Unsubscribe | null = null;
+    let disposed = false;
+    void listen<AnalysisPartialEvent>('analysis-partial', (event) => cb(event.payload)).then(
+      (fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      },
+      () => {},
+    );
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }
 
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {

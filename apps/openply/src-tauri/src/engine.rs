@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use openply_core::{Backend, EngineProfile, GameEvals, PositionEval};
 use openply_engine::analyze::{
-    GameEngine, Progress, SearchFuture, analyse_game_with, recheck_positions_parallel,
+    GameEngine, Progress, SearchFuture, analyse_game_parallel_with_config,
+    analyse_game_with_config, recheck_positions_parallel,
 };
 use openply_engine::discover::Candidate;
 use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
@@ -91,6 +92,8 @@ struct Inner {
     wanted_threads: Option<u16>,
     /// Threads the running process was started with.
     running_threads: Option<u16>,
+    /// Last-known local cache profile key paired with the engine binary path it came from.
+    cached_profile: Option<(Option<PathBuf>, String)>,
     /// Pause switch shared with the queue, once the worker is up.
     pause: Option<PauseGate>,
 }
@@ -184,6 +187,21 @@ impl EngineState {
 
     pub fn chosen(&self) -> Option<PathBuf> {
         self.lock().chosen.clone()
+    }
+
+    /// Record the last-known local cache profile key for `path` without spawning an engine.
+    pub fn set_cached_profile_key(&self, path: Option<PathBuf>, key: String) {
+        if key.is_empty() {
+            return;
+        }
+        self.lock().cached_profile = Some((path, key));
+    }
+
+    /// Return the cached local profile key if it matches the currently chosen engine path.
+    pub fn cached_profile_key(&self) -> Option<String> {
+        let inner = self.lock();
+        let (path, key) = inner.cached_profile.as_ref()?;
+        (path == &inner.chosen).then(|| key.clone())
     }
 
     /// Threads the next engine start uses. A running engine keeps its own count until the worker
@@ -530,8 +548,9 @@ impl SharedPool {
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
         })?;
+        let chosen_path = path.to_path_buf();
         let data = self.state.lock().data_dir.clone();
-        let mut path = path.to_path_buf();
+        let mut path = chosen_path.clone();
         if let Some(data) = data {
             path = crate::engine_path::checked_launch(path, data)
                 .await
@@ -545,6 +564,11 @@ impl SharedPool {
         };
         let engine = Engine::start(config).await?;
         let name = engine.identity().name.clone();
+        let profile = profile_for(engine.identity(), total_threads, self.hash_mb);
+        self.state.set_cached_profile_key(
+            Some(chosen_path),
+            crate::local_cache::profile_cache_key(&profile),
+        );
         *self
             .identity
             .lock()
@@ -1269,7 +1293,7 @@ impl Runner for EngineRunner {
                 .profile()
                 .ok_or_else(|| EngineError::Spawn("the engine reported no identity".to_string()))?;
             if leases.len() > 1 {
-                openply_engine::analyze::analyse_game_parallel(
+                analyse_game_parallel_with_config(
                     leases,
                     &profile,
                     request.game,
@@ -1277,10 +1301,11 @@ impl Runner for EngineRunner {
                     request.seed,
                     progress,
                     cancel,
+                    request.order,
                 )
                 .await
             } else {
-                analyse_game_with(
+                analyse_game_with_config(
                     &mut leases[0],
                     &profile,
                     request.game,
@@ -1288,6 +1313,7 @@ impl Runner for EngineRunner {
                     request.seed,
                     progress,
                     cancel,
+                    request.order,
                 )
                 .await
             }
@@ -1303,6 +1329,7 @@ pub(crate) static REAL_ENGINE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openply_engine::analyze::AnalysisOrderConfig;
 
     fn identity(name: &str) -> EngineIdentity {
         EngineIdentity {
@@ -1597,6 +1624,7 @@ mod tests {
             seed: &passes.positions,
             engine_path: None,
             max_engines: 1,
+            order: AnalysisOrderConfig::default(),
         };
         let error = runner.analyse(request, tx, cancel_rx).await.unwrap_err();
         assert!(matches!(error, EngineError::NotFound(_)), "{error}");
@@ -1616,6 +1644,7 @@ mod tests {
             seed: &[],
             engine_path: Some(Path::new("C:/no/such/stockfish.exe")),
             max_engines: 1,
+            order: AnalysisOrderConfig::default(),
         };
         assert!(runner.analyse(request, tx, cancel_rx).await.is_err());
         assert!(!state.status(1, HASH_MB).running);
@@ -1654,6 +1683,7 @@ mod tests {
                 seed: &[],
                 engine_path: Some(path.as_path()),
                 max_engines: usize::from(wanted),
+                order: AnalysisOrderConfig::default(),
             };
             let evals = runner.analyse(request, tx, cancel_rx).await.unwrap();
             assert_eq!(evals.profile.threads, wanted, "stamped on the analysis");
@@ -1699,6 +1729,7 @@ mod tests {
                 seed: &[],
                 engine_path: Some(path.as_path()),
                 max_engines: 2,
+                order: AnalysisOrderConfig::default(),
             };
             let result = runner.analyse(request, progress_tx, cancel_rx).await;
             done.store(true, Ordering::SeqCst);

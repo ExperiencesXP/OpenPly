@@ -11,10 +11,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
+use openply_analysis::book::OpeningBook;
 use openply_analysis::cause::refresh_blunder_causes;
-use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
+use openply_analysis::{GradeOptions, RULES_VERSION, grade_available_plies, grade_game};
 use openply_coach::{
-    CoachLanguage, CoachNote, PositionReply, Span, TriedMove, coach_notes_with_evals,
+    CoachLanguage, CoachNote, CoachVoice, PositionReply, Span, TriedMove, coach_notes_with_evals,
     coach_notes_with_voice, game_summary_line_with_voice, position_talk,
 };
 use openply_core::archive::{
@@ -24,9 +25,10 @@ use openply_core::archive::{
     mark_pgn_local_only,
 };
 use openply_core::{
-    BlunderCause, Color, Game, GameAnalysis, GameEvals, GameId, GameResult, GradingContext,
-    LinkedAccount, MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult,
-    Speed,
+    AccuracyMethod, AccuracyReport, AnalysisStatus, Backend as EvalBackend, BlunderCause, Color,
+    EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameRatings, GameResult, GradingContext,
+    LinkedAccount, MoveClass, MoveRecord, Opening, Platform, Player, PositionEval,
+    Result as CoreResult, SideAccuracy, Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::ChessComClient;
@@ -35,7 +37,7 @@ use openply_link::manifest::{
     BrowserStatus, BrowserTarget, ChromiumExtensionId, Installer, ManifestFormat, NativeHost,
 };
 use openply_puzzles::store::PuzzleStore;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use shakmaty::fen::Fen;
 use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 
@@ -506,7 +508,7 @@ impl SettingsSource for SettingsCache {
 }
 
 /// Result of grading one branch move through the mainline grading pipeline.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BranchGrade {
     pub analysis: openply_core::PlyAnalysis,
     pub note: Option<CoachNote>,
@@ -514,6 +516,48 @@ pub struct BranchGrade {
     pub opening: Option<Opening>,
     #[serde(default)]
     pub is_last_book: bool,
+}
+
+/// Zero-wait partial review hydration returned by `get_review_seed`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct ReviewSeed {
+    pub openings: Vec<Option<Opening>>,
+    pub positions: BTreeMap<usize, PositionEval>,
+    pub grades: BTreeMap<u16, BranchGrade>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<usize, EvalBackend>,
+    pub live_count: usize,
+    pub total_positions: usize,
+}
+
+/// Forwards queue/sync/progress events to `QueuePublisher` while letting `analysis_partial`
+/// reach the raw `EventSink` (the webview or test recorder) without touching `link_queue.rs`.
+struct BackendEvents {
+    raw: Arc<dyn EventSink>,
+    publisher: crate::link_queue::QueuePublisher,
+}
+
+impl EventSink for BackendEvents {
+    fn analysis_progress(&self, progress: &crate::queue::AnalysisProgress) {
+        self.publisher.analysis_progress(progress);
+    }
+
+    fn analysis_partial(&self, partial: &crate::queue::AnalysisPartial) {
+        self.raw.analysis_partial(partial);
+    }
+
+    fn queue_changed(&self, snapshot: &QueueSnapshot) {
+        self.publisher.queue_changed(snapshot);
+    }
+
+    fn queue_resume(&self, state: &crate::queue::ResumeState) {
+        self.publisher.queue_resume(state);
+    }
+
+    fn sync_progress(&self, progress: &SyncProgress) {
+        self.publisher.sync_progress(progress);
+    }
 }
 
 /// Everything the commands need.
@@ -583,10 +627,11 @@ impl Backend {
         ));
         // The Link host (a separate process) reads the queue from the archive to tell the
         // browser extension which games are queued.
-        let events: Arc<dyn EventSink> = Arc::new(crate::link_queue::QueuePublisher::start(
-            events,
-            archive.clone(),
-        ));
+        let publisher = crate::link_queue::QueuePublisher::start(events.clone(), archive.clone());
+        let events: Arc<dyn EventSink> = Arc::new(BackendEvents {
+            raw: events,
+            publisher,
+        });
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         let restored = queue.restore(&resume);
         if restored > 0 {
@@ -788,6 +833,7 @@ impl Backend {
             let edit = archive.save_game_pgn_with_outcome(&game, &edited)?;
             for id in ids {
                 state.forget_status(id);
+                state.clear_live_evals(id);
             }
             edit
         };
@@ -1257,6 +1303,206 @@ impl Backend {
         ))
     }
 
+    /// Instant, zero-wait partial review seed (<15ms, 0 HTTP calls, no cold engine probe).
+    ///
+    /// Merges live Pass-0 worker evals, stored evals, retained/server evals, local L1+L2 cache
+    /// hits, and cache-only SQLite cloud entries, then grades every available `(i, i + 1)` pair
+    /// without writing incomplete `GameAnalysis` rows to SQLite.
+    pub fn get_review_seed(
+        &self,
+        id: &str,
+        owner_override: Option<OwnerSide>,
+    ) -> Result<ReviewSeed, AppError> {
+        self.get_review_seed_in(id, owner_override, CoachLanguage::En)
+    }
+
+    /// [`Self::get_review_seed`] with the coach speaking `language`.
+    pub fn get_review_seed_in(
+        &self,
+        id: &str,
+        owner_override: Option<OwnerSide>,
+        language: CoachLanguage,
+    ) -> Result<ReviewSeed, AppError> {
+        let mut game = self.game(id)?;
+        if let Some(side) = owner_override {
+            game.user_color = match side {
+                OwnerSide::White => Some(Color::White),
+                OwnerSide::Black => Some(Color::Black),
+                OwnerSide::Both | OwnerSide::Neither => None,
+            };
+        }
+        let fens = openply_engine::analyze::game_positions(&game)?;
+        let total_positions = fens.len();
+        let settings = self.settings.get();
+
+        let (stored_evals, retained_evals, local_only) = {
+            let archive = lock(&self.archive);
+            let stored = archive.get_evals(&game.id, None)?;
+            let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
+            let local_only = !matches!(archive.is_local_only(&game), Ok(false));
+            (stored, retained, local_only)
+        };
+
+        let mut merged: Vec<Option<PositionEval>> = vec![None; total_positions];
+        let mut slot_sources: Vec<Option<EvalBackend>> = vec![None; total_positions];
+
+        // 1) Live in-memory Worker `live_evals` (only if game fingerprint matches).
+        if let Some(live) = self.queue.live_evals_for(&game)
+            && live.len() == total_positions
+        {
+            for ((slot, src_slot), eval) in merged.iter_mut().zip(&mut slot_sources).zip(live) {
+                if let Some(eval) = eval.filter(|e| !e.lines.is_empty())
+                    && eval_allowed(eval.source, None, &settings, local_only)
+                {
+                    *src_slot = Some(effective_eval_source(eval.source, None));
+                    *slot = Some(eval);
+                }
+            }
+        }
+
+        // 2) Stored archive.get_evals.
+        if let Some(stored) = stored_evals.as_ref()
+            && !stored.positions.is_empty()
+        {
+            let profile_backend =
+                is_cloud_source(Some(stored.profile.backend)).then_some(stored.profile.backend);
+            fill_seed_slots(
+                &mut merged,
+                &mut slot_sources,
+                &fens,
+                &stored.positions,
+                true,
+                &settings,
+                local_only,
+                profile_backend,
+            );
+        }
+
+        // 3) archive.get_retained_evals + openply_import::server_evals.
+        if !retained_evals.is_empty() {
+            fill_seed_slots(
+                &mut merged,
+                &mut slot_sources,
+                &fens,
+                &retained_evals,
+                false,
+                &settings,
+                local_only,
+                None,
+            );
+        }
+        if !local_only && settings.cloud_import_evals_enabled() {
+            let server = openply_import::server_evals::server_evals(
+                &game,
+                openply_import::server_evals::SERVER_ANALYSIS_DEPTH,
+            );
+            if !server.is_empty() {
+                fill_seed_slots(
+                    &mut merged,
+                    &mut slot_sources,
+                    &fens,
+                    &server,
+                    false,
+                    &settings,
+                    false,
+                    Some(EvalBackend::Cloud),
+                );
+            }
+        }
+
+        // 4) Arc<LocalEvalCache> L1 + L2 (cached profile key only, no cold engine probe).
+        if merged.iter().any(Option::is_none) {
+            let chosen = self.engine.chosen();
+            let profile_key = self
+                .queue
+                .local_cache()
+                .cached_profile_key(chosen.as_deref())
+                .or_else(|| self.engine.cached_profile_key());
+            if let Some(profile_key) = profile_key {
+                let cached =
+                    self.queue
+                        .local_cache()
+                        .lookup(&self.archive, &profile_key, &fens, 1, 1);
+                if !cached.is_empty() {
+                    fill_seed_slots(
+                        &mut merged,
+                        &mut slot_sources,
+                        &fens,
+                        &cached,
+                        false,
+                        &settings,
+                        local_only,
+                        None,
+                    );
+                }
+            }
+        }
+
+        // 5) Cache-only cloud lookup (position_cache "" + "chessdb.cn:", 0 HTTP calls).
+        if !local_only
+            && merged.iter().any(Option::is_none)
+            && (settings.cloud_evals_enabled() || settings.cdb_evals_enabled())
+        {
+            let cloud = crate::cloud::cached_for_positions_with_sources(
+                &self.archive,
+                &game,
+                &fens,
+                &settings,
+            );
+            if !cloud.is_empty() {
+                fill_seed_cloud_slots(&mut merged, &mut slot_sources, &fens, &cloud);
+            }
+        }
+
+        let mut positions: BTreeMap<usize, PositionEval> = BTreeMap::new();
+        let mut sources: BTreeMap<usize, EvalBackend> = BTreeMap::new();
+        for (idx, (slot, src)) in merged.iter().zip(slot_sources).enumerate() {
+            if let Some(eval) = slot.as_ref().filter(|eval| !eval.lines.is_empty()) {
+                positions.insert(idx, eval.clone());
+                sources.insert(idx, src.unwrap_or(EvalBackend::Desktop));
+            }
+        }
+        let live_count = positions.len();
+
+        let options = GradeOptions {
+            accuracy_method: settings.accuracy_method,
+            turning_points: settings.turning_point_layer,
+            boundary_margin_ep: settings.boundary_margin_ep(),
+        };
+        let partial = grade_available_plies(
+            &game,
+            &merged,
+            &grade_context(&game),
+            &options,
+            crate::now_ms(),
+        )
+        .map_err(|error| AppError::Archive(format!("could not grade review seed: {error}")))?;
+
+        let openings = if game.moves.iter().all(|mv| !mv.fen_after.trim().is_empty()) {
+            crate::bundle::opening_history(&game)
+        } else {
+            partial.openings.clone()
+        };
+
+        let grades = build_seed_grades(
+            &game,
+            &fens,
+            &merged,
+            &partial.plies,
+            &openings,
+            settings.coach_voice_in(language),
+        );
+
+        Ok(ReviewSeed {
+            openings,
+            positions,
+            grades,
+            sources,
+            live_count,
+            total_positions,
+        })
+    }
+
     // ---- settings ----------------------------------------------------------------------------
 
     pub fn get_settings(&self) -> Settings {
@@ -1371,16 +1617,18 @@ impl Backend {
 
     /// Give a game priority: `asked` when the user pressed Prioritise, else because its review was
     /// opened. The settings decide what each of them does, above all while the queue is paused.
-    pub fn prioritise_analysis(&self, id: &str, asked: bool) -> bool {
+    /// When `focus_ply` is supplied, updates Pass 0's live target position dynamically. Unless
+    /// `asked`, it does only that: stepping through moves must not reorder or resume the queue.
+    pub fn prioritise_analysis(&self, id: &str, asked: bool, focus_ply: Option<usize>) -> bool {
         let settings = self.settings.get();
-        if !asked {
-            match settings.queue_on_open {
-                QueueOnOpen::Keep => return false,
-                QueueOnOpen::Front => return self.queue.prioritise(id),
-                QueueOnOpen::Prioritise => {}
-            }
+        let focus_applied = self.queue.set_focus(id, focus_ply);
+        if !asked && (focus_ply.is_some() || settings.queue_on_open == QueueOnOpen::Keep) {
+            return focus_applied;
         }
-        match settings.queue_prioritise_paused {
+        if !asked && settings.queue_on_open == QueueOnOpen::Front {
+            return self.queue.prioritise(id);
+        }
+        let priority_applied = match settings.queue_prioritise_paused {
             QueuePrioritisePaused::Run => self.queue.run_next(id),
             QueuePrioritisePaused::Wait => self.queue.prioritise(id),
             QueuePrioritisePaused::Resume => {
@@ -1391,7 +1639,8 @@ impl Backend {
                 }
                 released
             }
-        }
+        };
+        priority_applied || focus_applied
     }
 
     /// Queue many games with one call. The queue still runs one game at a time, in the order
@@ -2602,6 +2851,302 @@ pub(crate) fn refuse_local_only(
         return Err(AppError::Invalid(LOCAL_ONLY_REFUSAL.to_string()));
     }
     Ok(())
+}
+
+fn is_cloud_source(source: Option<EvalBackend>) -> bool {
+    matches!(
+        source,
+        Some(EvalBackend::Cloud | EvalBackend::Lichess | EvalBackend::Cdb)
+    )
+}
+
+fn eval_allowed(
+    eval_source: Option<EvalBackend>,
+    default_source: Option<EvalBackend>,
+    settings: &Settings,
+    local_only: bool,
+) -> bool {
+    let source = eval_source.or(default_source);
+    if local_only && is_cloud_source(source) {
+        return false;
+    }
+    match source {
+        Some(EvalBackend::Lichess) => settings.cloud_evals_enabled(),
+        Some(EvalBackend::Cdb) => settings.cdb_evals_enabled(),
+        Some(EvalBackend::Cloud | EvalBackend::Desktop | EvalBackend::Wasm) | None => true,
+    }
+}
+
+fn effective_eval_source(
+    eval_source: Option<EvalBackend>,
+    default_source: Option<EvalBackend>,
+) -> EvalBackend {
+    if is_cloud_source(eval_source) {
+        return eval_source.expect("cloud source is Some");
+    }
+    if is_cloud_source(default_source) {
+        return default_source.expect("default cloud source is Some");
+    }
+    eval_source
+        .or(default_source)
+        .unwrap_or(EvalBackend::Desktop)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fill_seed_slots(
+    merged: &mut [Option<PositionEval>],
+    slot_sources: &mut [Option<EvalBackend>],
+    fens: &[String],
+    source: &[PositionEval],
+    aligned: bool,
+    settings: &Settings,
+    local_only: bool,
+    default_source: Option<EvalBackend>,
+) {
+    if aligned && source.len() == fens.len() {
+        for (i, eval) in source.iter().enumerate() {
+            if merged[i].is_none()
+                && !eval.lines.is_empty()
+                && eval_allowed(eval.source, default_source, settings, local_only)
+                && epd4(&eval.fen) == epd4(&fens[i])
+            {
+                let mut cloned = eval.clone();
+                cloned.fen = fens[i].clone();
+                slot_sources[i] = Some(effective_eval_source(cloned.source, default_source));
+                merged[i] = Some(cloned);
+            }
+        }
+        return;
+    }
+
+    let mut by_epd: std::collections::HashMap<String, PositionEval> =
+        std::collections::HashMap::with_capacity(source.len());
+    for eval in source {
+        if eval.lines.is_empty() || !eval_allowed(eval.source, default_source, settings, local_only)
+        {
+            continue;
+        }
+        let key = epd4(&eval.fen);
+        if by_epd
+            .get(&key)
+            .is_none_or(|existing| eval.depth >= existing.depth)
+        {
+            by_epd.insert(key, eval.clone());
+        }
+    }
+    for (i, (slot, src_slot)) in merged.iter_mut().zip(slot_sources).enumerate() {
+        if slot.is_some() {
+            continue;
+        }
+        if let Some(found) = by_epd.get(&epd4(&fens[i])) {
+            let mut cloned = found.clone();
+            cloned.fen = fens[i].clone();
+            *src_slot = Some(effective_eval_source(cloned.source, default_source));
+            *slot = Some(cloned);
+        }
+    }
+}
+
+fn fill_seed_cloud_slots(
+    merged: &mut [Option<PositionEval>],
+    slot_sources: &mut [Option<EvalBackend>],
+    fens: &[String],
+    cloud: &[(PositionEval, EvalBackend)],
+) {
+    let mut by_epd: std::collections::HashMap<String, (PositionEval, EvalBackend)> =
+        std::collections::HashMap::with_capacity(cloud.len());
+    for (eval, backend) in cloud {
+        if eval.lines.is_empty() {
+            continue;
+        }
+        by_epd
+            .entry(epd4(&eval.fen))
+            .or_insert_with(|| (eval.clone(), *backend));
+    }
+    for (i, (slot, src_slot)) in merged.iter_mut().zip(slot_sources).enumerate() {
+        if slot.is_some() {
+            continue;
+        }
+        if let Some((found, backend)) = by_epd.get(&epd4(&fens[i])) {
+            let mut cloned = found.clone();
+            cloned.fen = fens[i].clone();
+            *src_slot = Some(*backend);
+            *slot = Some(cloned);
+        }
+    }
+}
+
+fn build_seed_grades(
+    game: &Game,
+    fens: &[String],
+    merged: &[Option<PositionEval>],
+    plies: &BTreeMap<u16, openply_core::PlyAnalysis>,
+    openings: &[Option<Opening>],
+    voice: CoachVoice,
+) -> BTreeMap<u16, BranchGrade> {
+    let mut grades = BTreeMap::new();
+    if plies.is_empty() {
+        return grades;
+    }
+
+    let book = OpeningBook::bundled();
+    let empty_eval = |fen: &str| PositionEval {
+        fen: fen.to_string(),
+        depth: 0,
+        lines: Vec::new(),
+        source: None,
+    };
+    let seed_profile = EngineProfile {
+        id: "review-seed".to_string(),
+        version: "local".to_string(),
+        weights_hash: String::new(),
+        backend: EvalBackend::Desktop,
+        threads: 2,
+        hash_mb: 512,
+        skill_limit: None,
+        ep_curve_version: "1".to_string(),
+        protocol_version: 2,
+    };
+    let empty_accuracy = |method| AccuracyReport {
+        method,
+        white: SideAccuracy {
+            overall: None,
+            opening: None,
+            middlegame: None,
+            endgame: None,
+        },
+        black: SideAccuracy {
+            overall: None,
+            opening: None,
+            middlegame: None,
+            endgame: None,
+        },
+    };
+
+    // Group contiguous graded plies so `coach_notes_with_evals` aligns 1-to-1 with `moves` and
+    // `evals.positions` without misindexing across sparse gaps.
+    let mut runs: Vec<(usize, Vec<openply_core::PlyAnalysis>)> = Vec::new();
+    for (&ply, analysis) in plies {
+        let Some(idx) = usize::from(ply).checked_sub(1) else {
+            continue;
+        };
+        if idx >= game.moves.len() {
+            continue;
+        }
+        if let Some((start_idx, list)) = runs.last_mut()
+            && *start_idx + list.len() == idx
+        {
+            list.push(analysis.clone());
+        } else {
+            runs.push((idx, vec![analysis.clone()]));
+        }
+    }
+
+    for (start_idx, run_plies) in runs {
+        let end_idx = start_idx + run_plies.len();
+        let shift = u16::try_from(start_idx).unwrap_or(u16::MAX);
+        let original_plies = run_plies;
+        let mut local_plies = original_plies.clone();
+        let mut run_game = game.clone();
+        run_game.initial_fen = fens
+            .get(start_idx)
+            .cloned()
+            .unwrap_or_else(|| game.initial_fen.clone());
+        run_game.moves = game.moves[start_idx..end_idx]
+            .iter()
+            .enumerate()
+            .map(|(offset, mv)| {
+                let mut record = mv.clone();
+                if start_idx > 0 {
+                    record.ply = u16::try_from(offset + 1).unwrap_or(u16::MAX);
+                }
+                if record.fen_after.trim().is_empty()
+                    && let Some(fen) = fens.get(start_idx + offset + 1)
+                {
+                    record.fen_after = fen.clone();
+                }
+                record
+            })
+            .collect();
+        if start_idx > 0 {
+            for (offset, ply_item) in local_plies.iter_mut().enumerate() {
+                ply_item.ply = u16::try_from(offset + 1).unwrap_or(u16::MAX);
+            }
+        }
+
+        let run_evals = GameEvals {
+            game_id: game.id.clone(),
+            profile: seed_profile.clone(),
+            positions: (start_idx..=end_idx)
+                .map(|i| {
+                    merged
+                        .get(i)
+                        .and_then(|slot| slot.clone())
+                        .unwrap_or_else(|| {
+                            empty_eval(fens.get(i).map(String::as_str).unwrap_or(""))
+                        })
+                })
+                .collect(),
+        };
+        let run_analysis = GameAnalysis {
+            game_id: game.id.clone(),
+            profile: seed_profile.clone(),
+            grading: grade_context(game),
+            status: AnalysisStatus::Partial,
+            depth: 0,
+            plies: local_plies,
+            accuracy: empty_accuracy(AccuracyMethod::Lichess),
+            alt_accuracy: empty_accuracy(AccuracyMethod::ChessComStyle),
+            ratings: GameRatings {
+                white: game.white.rating,
+                black: game.black.rating,
+                method: "acpl-exp-anchored-v1".to_string(),
+            },
+            phase_starts: [None, None],
+            created_at: 0,
+        };
+        let notes = coach_notes_with_evals(&run_game, &run_analysis, Some(&run_evals), voice);
+        for (ply_analysis, mut note) in original_plies.into_iter().zip(notes) {
+            if start_idx > 0 {
+                note.ply = ply_analysis.ply;
+                for reply in &mut note.replies {
+                    shift_reply_plies(reply, shift);
+                }
+            }
+            let p = usize::from(ply_analysis.ply);
+            let opening = openings.iter().take(p + 1).rev().flatten().next().cloned();
+            let in_book = fens
+                .get(p.saturating_sub(1))
+                .is_some_and(|b| book.grades_as_book(b))
+                && fens.get(p).is_some_and(|a| book.grades_as_book(a));
+            let is_last_book = ply_analysis.class == MoveClass::Book
+                && in_book
+                && (p == game.moves.len()
+                    || fens
+                        .get(p + 1)
+                        .is_none_or(|next| !book.grades_as_book(next)));
+            grades.insert(
+                ply_analysis.ply,
+                BranchGrade {
+                    analysis: ply_analysis,
+                    note: Some(note),
+                    opening,
+                    is_last_book,
+                },
+            );
+        }
+    }
+
+    grades
+}
+
+fn shift_reply_plies(reply: &mut openply_coach::CoachReply, shift: u16) {
+    if let Some(about) = reply.about.as_mut() {
+        about.ply = about.ply.saturating_add(shift);
+    }
+    for next in &mut reply.next {
+        shift_reply_plies(next, shift);
+    }
 }
 
 fn epd4(fen: &str) -> String {
@@ -4401,14 +4946,14 @@ pub(crate) mod tests {
     fn prioritising_analysis_only_accepts_a_waiting_game() {
         let (_dir, backend, game) = with_fixture_game();
         let id = game.id.as_str();
-        assert!(!backend.prioritise_analysis(id, false));
+        assert!(!backend.prioritise_analysis(id, false, None));
         backend.request_analysis(id, None).unwrap();
 
-        assert!(backend.prioritise_analysis(id, false));
+        assert!(backend.prioritise_analysis(id, false, None));
         assert_eq!(backend.analysis_queue().queued[0].id, id);
-        assert!(!backend.prioritise_analysis("chesscom:missing", false));
+        assert!(!backend.prioritise_analysis("chesscom:missing", false, None));
         assert!(backend.cancel_analysis(id));
-        assert!(!backend.prioritise_analysis(id, false));
+        assert!(!backend.prioritise_analysis(id, false, None));
     }
 
     #[test]
@@ -4434,7 +4979,7 @@ pub(crate) mod tests {
             settings.queue_on_open = on_open;
             settings.queue_prioritise_paused = on_ask;
             backend.set_settings(settings, None).unwrap();
-            let changed = backend.prioritise_analysis(id, asked);
+            let changed = backend.prioritise_analysis(id, asked, None);
             let queue = backend.analysis_queue();
             assert_eq!(
                 (changed, queue.let_through == [id], queue.paused),
@@ -5495,5 +6040,443 @@ pub(crate) mod tests {
             )
             .unwrap_err();
         assert!(err.to_string().contains("invalid git branch"), "{err}");
+    }
+
+    #[test]
+    fn get_review_seed_returns_openings_with_zero_evals_and_never_writes_analysis() {
+        let (_dir, backend) = backend();
+        let pgn = "[Event \"Opening Seed\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n\n\
+                   1. e4 e5 2. Nf3 Nc6 *\n";
+        let game = openply_import::pgn::parse_pgn(pgn, None, 10)
+            .remove(0)
+            .expect("PGN parses");
+        lock(&backend.archive).upsert_game(&game).unwrap();
+
+        let seed = backend.get_review_seed(game.id.as_str(), None).unwrap();
+        assert_eq!(seed.live_count, 0);
+        assert_eq!(seed.total_positions, 5);
+        assert!(seed.positions.is_empty());
+        assert!(seed.sources.is_empty());
+        assert!(seed.grades.is_empty());
+        assert_eq!(seed.openings.len(), 5);
+        assert!(seed.openings[1].is_some(), "opening detected with 0 evals");
+        assert!(
+            lock(&backend.archive)
+                .get_analysis(&game.id, None)
+                .unwrap()
+                .is_none(),
+            "get_review_seed never persists GameAnalysis"
+        );
+    }
+
+    #[test]
+    fn get_review_seed_merges_sources_in_priority_order_and_respects_local_only() {
+        use openply_cloud::{CachedEntry, CloudEval, CloudPv, EvalCache};
+        use openply_core::archive::mark_pgn_local_only;
+
+        let (_dir, backend) = backend();
+        let pgn = "[Event \"Priority Merge\"]\n[Site \"https://lichess.org/seedtest1\"]\n\
+                   [White \"Alice\"]\n[Black \"Bob\"]\n\n\
+                   1. e4 { [%eval 0.25] } 1... e5 { [%eval 0.20] } 2. Nf3 { [%eval 0.30] } \
+                   2... Nc6 { [%eval 0.25] } 3. Bb5 { [%eval 0.35] } *\n";
+        let game = openply_import::pgn::parse_pgn(pgn, Some(Platform::Lichess), 10)
+            .remove(0)
+            .expect("PGN parses");
+        let fens = openply_engine::analyze::game_positions(&game).unwrap();
+        assert_eq!(fens.len(), 6);
+
+        let mk_eval =
+            |fen: &str, uci: &str, depth: u16, source: Option<EvalBackend>| PositionEval {
+                fen: fen.to_string(),
+                depth,
+                source,
+                lines: vec![Line {
+                    uci: uci.to_string(),
+                    score: Score::Cp(25),
+                    pv: vec![uci.to_string()],
+                    depth,
+                    nodes: None,
+                }],
+            };
+
+        // Enable cloud evals + cdb evals + cloud import evals.
+        let mut settings = backend.get_settings();
+        settings.cloud_evals = Some(true);
+        settings.cloud_cdb_evals = Some(true);
+        settings.cloud_import_evals = Some(true);
+        backend.set_settings(settings, None).unwrap();
+
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+
+            // Source 2: stored archive.get_evals (fill positions 0 and 1 only; leave 2..6 empty).
+            let mut stored_positions: Vec<PositionEval> = fens
+                .iter()
+                .map(|fen| PositionEval {
+                    fen: fen.clone(),
+                    depth: 0,
+                    lines: Vec::new(),
+                    source: None,
+                })
+                .collect();
+            stored_positions[0] = mk_eval(&fens[0], "d2d4", 12, Some(EvalBackend::Desktop));
+            stored_positions[1] = mk_eval(&fens[1], "e7e5", 14, Some(EvalBackend::Desktop));
+            archive
+                .put_evals(&GameEvals {
+                    game_id: game.id.clone(),
+                    profile: testing::profile(),
+                    positions: stored_positions,
+                })
+                .unwrap();
+        }
+
+        // Source 3: retained_evals (after a simulated move edit retaining positions 0, 1, 2).
+        // `put_evals` cleared retained_evals, so insert retained rows directly via save_game_pgn_with_outcome:
+        // Actually easier: test retained via an edited game OR test priority 1 -> 2 -> 3b(server) -> 4(local_cache) -> 5(cloud),
+        // AND test retained separately below.
+        // Source 4: local_cache (record positions 0..=4 with depth 18 and profile_key).
+        let profile_key = crate::local_cache::profile_cache_key(&testing::profile());
+        backend
+            .queue()
+            .local_cache()
+            .set_profile_key(None, profile_key.clone());
+        let local_positions: Vec<PositionEval> = (0..=4)
+            .map(|i| mk_eval(&fens[i], &game.moves[i].uci, 18, Some(EvalBackend::Desktop)))
+            .collect();
+        backend.queue().local_cache().record(
+            &backend.archive(),
+            &profile_key,
+            &local_positions,
+            [0, 1, 2, 3, 4],
+            1,
+        );
+
+        // Source 5: cloud position_cache — Lichess on 0..5, CDB on 5 (with Lichess miss on 5).
+        let cloud_cache = crate::cloud::ArchiveCache::new(backend.archive());
+        let cdb_cache = crate::cloud::ArchiveCache::cdb(backend.archive());
+        for (i, fen) in fens.iter().enumerate() {
+            let uci = game.moves.get(i).map(|m| m.uci.as_str()).unwrap_or("a7a6");
+            if i == 5 {
+                cloud_cache.put(fen, &CachedEntry::miss(1_000));
+                cdb_cache.put(
+                    fen,
+                    &CachedEntry::hit(
+                        CloudEval {
+                            fen: fen.clone(),
+                            knodes: 50,
+                            depth: 60,
+                            pvs: vec![CloudPv {
+                                moves: uci.to_string(),
+                                cp: Some(30),
+                                mate: None,
+                            }],
+                            source: None,
+                        },
+                        1_000,
+                    ),
+                );
+            } else {
+                cloud_cache.put(
+                    fen,
+                    &CachedEntry::hit(
+                        CloudEval {
+                            fen: fen.clone(),
+                            knodes: 50,
+                            depth: 60,
+                            pvs: vec![CloudPv {
+                                moves: uci.to_string(),
+                                cp: Some(30),
+                                mate: None,
+                            }],
+                            source: None,
+                        },
+                        1_000,
+                    ),
+                );
+            }
+        }
+
+        // Source 1: live_evals for position 0 ONLY (depth 10, uci "c2c4").
+        let mut live = vec![None; fens.len()];
+        live[0] = Some(mk_eval(&fens[0], "c2c4", 10, Some(EvalBackend::Desktop)));
+        backend.queue().set_live_evals_for_test(&game, live);
+
+        let seed = backend
+            .get_review_seed(game.id.as_str(), Some(OwnerSide::Black))
+            .unwrap();
+        assert_eq!(seed.live_count, 6);
+        assert_eq!(seed.total_positions, 6);
+        // Position 0: live_evals wins over stored, server, local_cache, cloud.
+        assert_eq!(seed.positions[&0].best().unwrap().uci, "c2c4");
+        assert_eq!(seed.positions[&0].depth, 10);
+        assert_eq!(seed.sources[&0], EvalBackend::Desktop);
+        // Position 1: stored archive.get_evals wins over server, local_cache, cloud.
+        assert_eq!(seed.positions[&1].depth, 14);
+        assert_eq!(seed.sources[&1], EvalBackend::Desktop);
+        // Positions 2, 3, 4: server_evals (depth 18, Backend::Cloud, score-only uci=="") wins
+        // over local_cache and cloud because priority 3 > priority 4 > priority 5.
+        assert_eq!(seed.positions[&2].source, Some(EvalBackend::Cloud));
+        assert_eq!(seed.positions[&3].source, Some(EvalBackend::Cloud));
+        assert_eq!(seed.positions[&4].source, Some(EvalBackend::Cloud));
+        assert_eq!(seed.sources[&2], EvalBackend::Cloud);
+        assert_eq!(seed.sources[&3], EvalBackend::Cloud);
+        assert_eq!(seed.sources[&4], EvalBackend::Cloud);
+        // Position 5: server_evals (for ply 5 fen_after) covers position 5; disable server_evals
+        // to also verify priority 4 (local_cache) vs priority 5 (cloud)!
+        let mut no_import = backend.get_settings();
+        no_import.cloud_import_evals = Some(false);
+        backend.set_settings(no_import, None).unwrap();
+
+        let seed_no_import = backend.get_review_seed(game.id.as_str(), None).unwrap();
+        // Now position 2..=4 come from LocalEvalCache (depth 18, Desktop) over cloud (depth 60).
+        assert_eq!(seed_no_import.positions[&2].depth, 18);
+        assert_eq!(
+            seed_no_import.positions[&2].source,
+            Some(EvalBackend::Desktop)
+        );
+        assert_eq!(seed_no_import.sources[&2], EvalBackend::Desktop);
+        // Position 5 wasn't in local_cache -> falls back to cloud position_cache (depth 60, Cdb)!
+        assert_eq!(seed_no_import.positions[&5].depth, 60);
+        assert_eq!(seed_no_import.positions[&5].source, Some(EvalBackend::Cdb));
+        assert_eq!(seed_no_import.sources[&5], EvalBackend::Cdb);
+
+        // Verify retained_evals (priority 3) beats local_cache (4) and cloud (5) on an edited game:
+        let (_, backend_ret, game_ret) = with_fixture_game();
+        let editable_ret = backend_ret.get_editable_pgn(game_ret.id.as_str()).unwrap();
+        let edited_pgn = editable_ret.pgn.replace("Qh4# 0-1", "d6 *");
+        let edit_out = backend_ret
+            .save_game_pgn(game_ret.id.as_str(), &editable_ret.pgn, &edited_pgn)
+            .unwrap();
+        assert!(edit_out.analysis_invalidated);
+        let edited_game = backend_ret.get_game(game_ret.id.as_str()).unwrap();
+        let edited_fens = openply_engine::analyze::game_positions(&edited_game).unwrap();
+        let mut ret_settings = backend_ret.get_settings();
+        ret_settings.cloud_evals = Some(true);
+        backend_ret.set_settings(ret_settings, None).unwrap();
+        // Put a deeper cloud entry on position 2 (retained has depth 12, cloud has depth 60)
+        // and a Lichess cloud entry on position 4 (after 2...d6, not in retained_evals).
+        let ret_cloud = crate::cloud::ArchiveCache::new(backend_ret.archive());
+        ret_cloud.put(
+            &edited_fens[2],
+            &CachedEntry::hit(
+                CloudEval {
+                    fen: edited_fens[2].clone(),
+                    knodes: 50,
+                    depth: 60,
+                    pvs: vec![CloudPv {
+                        moves: "g2g4".to_string(),
+                        cp: Some(10),
+                        mate: None,
+                    }],
+                    source: None,
+                },
+                1_000,
+            ),
+        );
+        ret_cloud.put(
+            &edited_fens[4],
+            &CachedEntry::hit(
+                CloudEval {
+                    fen: edited_fens[4].clone(),
+                    knodes: 50,
+                    depth: 60,
+                    pvs: vec![CloudPv {
+                        moves: "e2e4".to_string(),
+                        cp: Some(15),
+                        mate: None,
+                    }],
+                    source: None,
+                },
+                1_000,
+            ),
+        );
+        let ret_seed = backend_ret
+            .get_review_seed(edited_game.id.as_str(), None)
+            .unwrap();
+        assert_eq!(
+            ret_seed.positions[&2].depth, 12,
+            "retained_evals (priority 3) wins over cloud position_cache (priority 5)"
+        );
+        assert_eq!(ret_seed.sources[&2], EvalBackend::Desktop);
+        assert_eq!(ret_seed.sources[&4], EvalBackend::Lichess);
+
+        // Verify local_only game never surfaces cloud position_cache or server_evals!
+        let mut local_game = game.clone();
+        local_game.id = GameId("pgn:local-seed-test".to_string());
+        local_game.alternate_ids.clear();
+        local_game.external_id = None;
+        local_game.pgn = mark_pgn_local_only(&local_game.pgn);
+        lock(&backend.archive).upsert_game(&local_game).unwrap();
+        let mut re_enable_import = backend.get_settings();
+        re_enable_import.cloud_import_evals = Some(true);
+        backend.set_settings(re_enable_import, None).unwrap();
+        let local_seed = backend
+            .get_review_seed(local_game.id.as_str(), None)
+            .unwrap();
+        // Position 5 had ONLY cloud + server_evals -> must NOT appear on local_only game!
+        assert!(!local_seed.positions.contains_key(&5));
+        assert!(local_seed.openings[1].is_some());
+
+        // Toggling cloud_evals / cloud_cdb_evals off filters Lichess / Cdb entries even from
+        // live_evals, stored evals, and retained evals!
+        let mut cloud_live = vec![None; fens.len()];
+        cloud_live[0] = Some(mk_eval(&fens[0], "e2e4", 60, Some(EvalBackend::Lichess)));
+        cloud_live[1] = Some(mk_eval(&fens[1], "e7e5", 30, Some(EvalBackend::Cdb)));
+        backend.queue().set_live_evals_for_test(&game, cloud_live);
+        let mut cloud_off = backend.get_settings();
+        cloud_off.cloud_evals = Some(false);
+        cloud_off.cloud_cdb_evals = Some(false);
+        cloud_off.cloud_import_evals = Some(false);
+        backend.set_settings(cloud_off, None).unwrap();
+        let filtered_seed = backend.get_review_seed(game.id.as_str(), None).unwrap();
+        assert_eq!(filtered_seed.sources[&0], EvalBackend::Desktop);
+        assert_eq!(filtered_seed.sources[&1], EvalBackend::Desktop);
+        assert!(!filtered_seed.positions.contains_key(&5));
+    }
+
+    #[test]
+    fn get_review_seed_sparse_run_preserves_full_game_plies_and_move_numbers() {
+        let pgn = "[Event \"Sparse Run\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n\n\
+                   1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 b5 *\n";
+        let game = openply_import::pgn::parse_pgn(pgn, None, 10)
+            .remove(0)
+            .expect("PGN parses");
+        let fens = openply_engine::analyze::game_positions(&game).unwrap();
+        let openings = crate::bundle::opening_history(&game);
+
+        let mut merged: Vec<Option<PositionEval>> = vec![None; fens.len()];
+        let mut plies = BTreeMap::new();
+        for idx in 2..6 {
+            let ply = u16::try_from(idx + 1).unwrap();
+            let mv = &game.moves[idx];
+            merged[idx] = Some(PositionEval {
+                fen: fens[idx].clone(),
+                depth: 18,
+                source: Some(EvalBackend::Desktop),
+                lines: vec![Line {
+                    uci: "d2d4".to_string(),
+                    score: Score::Cp(50),
+                    pv: vec!["d2d4".to_string()],
+                    depth: 18,
+                    nodes: None,
+                }],
+            });
+            let is_white_err = ply == 3 || ply == 5;
+            plies.insert(
+                ply,
+                openply_core::PlyAnalysis {
+                    ply,
+                    color: if idx % 2 == 0 {
+                        Color::White
+                    } else {
+                        Color::Black
+                    },
+                    san: mv.san.clone(),
+                    uci: mv.uci.clone(),
+                    phase: openply_core::Phase::Opening,
+                    score_before: Score::Cp(30),
+                    score_after: Score::Cp(if is_white_err { -200 } else { 30 }),
+                    ep_before: 0.55,
+                    ep_after: if is_white_err { 0.25 } else { 0.55 },
+                    ep_loss: if is_white_err { 0.30 } else { 0.0 },
+                    class: if is_white_err {
+                        MoveClass::Blunder
+                    } else {
+                        MoveClass::Best
+                    },
+                    overridden_band: None,
+                    turning_point: false,
+                    best_uci: Some(if is_white_err {
+                        "d2d4".to_string()
+                    } else {
+                        mv.uci.clone()
+                    }),
+                    best_pv: vec![if is_white_err {
+                        "d2d4".to_string()
+                    } else {
+                        mv.uci.clone()
+                    }],
+                    ep_if_best: Some(0.55),
+                    think_ms: None,
+                    pressure: None,
+                    motifs: Vec::new(),
+                    blunder_cause: is_white_err.then_some(BlunderCause::HungPiece),
+                    sacrificed_material: 0,
+                    best_class: None,
+                    move_accuracy: if is_white_err { 40.0 } else { 100.0 },
+                    boundary: None,
+                },
+            );
+        }
+
+        let grades = build_seed_grades(
+            &game,
+            &fens,
+            &merged,
+            &plies,
+            &openings,
+            openply_coach::CoachVoice::default(),
+        );
+        assert_eq!(grades.keys().copied().collect::<Vec<_>>(), vec![3, 4, 5, 6]);
+        for (&ply, grade) in &grades {
+            assert_eq!(grade.analysis.ply, ply);
+            assert_eq!(grade.note.as_ref().unwrap().ply, ply);
+        }
+        let note5 = grades[&5].note.as_ref().unwrap();
+        let aside_text = crate::review_tools::spans_text(&note5.aside);
+        assert!(
+            aside_text.contains("move 2"),
+            "expected move 2 (not shifted to move 3) in repeat aside: {aside_text:?}"
+        );
+        assert!(
+            !aside_text.contains("move 3"),
+            "move number must not be double-counted: {aside_text:?}"
+        );
+        if let Some(seen) = note5
+            .replies
+            .iter()
+            .find(|r| r.question == openply_coach::CoachQuestion::SeenBefore)
+            && let Some(about) = seen.about.as_ref()
+        {
+            assert_eq!(about.ply, 3, "SeenBefore about.ply must be full-game ply 3");
+        }
+    }
+
+    #[test]
+    fn prioritise_analysis_preserves_asked_and_updates_dynamic_focus_ply() {
+        let (_dir, backend, game) = with_fixture_game();
+        let id = game.id.as_str();
+        backend.request_analysis(id, None).unwrap();
+        backend.pause_analysis();
+
+        // `asked: false` with `QueueOnOpen::Keep` does not release or move the waiting game.
+        let mut settings = backend.get_settings();
+        settings.queue_on_open = QueueOnOpen::Keep;
+        backend.set_settings(settings, None).unwrap();
+        assert!(!backend.prioritise_analysis(id, false, Some(3)));
+        assert!(backend.analysis_queue().let_through.is_empty());
+
+        // Neither does stepping through its moves under the other settings.
+        for on_open in [QueueOnOpen::Front, QueueOnOpen::Prioritise] {
+            for on_ask in [QueuePrioritisePaused::Run, QueuePrioritisePaused::Resume] {
+                let mut settings = backend.get_settings();
+                settings.queue_on_open = on_open;
+                settings.queue_prioritise_paused = on_ask;
+                backend.set_settings(settings, None).unwrap();
+                assert!(!backend.prioritise_analysis(id, false, Some(2)));
+                assert!(backend.analysis_queue().let_through.is_empty());
+                assert!(backend.analysis_queue().paused);
+                assert_eq!(backend.queue().pending_focus_for_test(id), Some(2));
+            }
+        }
+        let mut settings = backend.get_settings();
+        settings.queue_prioritise_paused = QueuePrioritisePaused::Run;
+        backend.set_settings(settings, None).unwrap();
+
+        // `asked: true` with `QueuePrioritisePaused::Run` releases the waiting game and records focus_ply.
+        assert!(backend.prioritise_analysis(id, true, Some(3)));
+        assert_eq!(backend.analysis_queue().let_through, [id]);
+        assert_eq!(backend.queue().pending_focus_for_test(id), Some(3));
     }
 }
