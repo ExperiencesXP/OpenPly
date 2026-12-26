@@ -162,6 +162,18 @@ python tools/openply-accuracy/analyze_corpus.py \
 
 The default refuses any missing `evals.json`. `--allow-partial` exists only for a tiny smoke test and marks the output `partial: true`; do not report partial output as a corpus result. The analyzer's synthetic tests cover POV conversion, mate handling, forced exclusion, residual groups, bootstrap intervals and the partial-data guard.
 
+## Compare the shipped accuracies
+
+`reference.py` grades a completed corpus with OpenPly and compares both accuracy methods with Chess.com's numbers.
+`--fit` searches the three constants of the Chess.com-style formula. Keep held-out games away from it. Results are in
+[the report](../../docs/accuracy-chesscom.md).
+
+```bash
+cargo build --release -p openply-parity --example accuracy_replay
+python tools/openply-accuracy/reference.py "$DATA/corpus" \
+  --replay "$CARGO_TARGET_DIR/release/examples/accuracy_replay"
+```
+
 ## Tests
 
 ```bash
