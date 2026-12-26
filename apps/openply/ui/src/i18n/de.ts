@@ -360,6 +360,7 @@ export const de = {
   'coachAi.keyCleared': "API-Schlüssel gelöscht.",
   'coachAi.keyEnv': "Leer lassen, um {first} oder {second} zu verwenden. Ein hier gespeicherter Schlüssel hat Vorrang vor der Umgebung.",
   'coachAi.keyInArchive': "Ein eingefügter Schlüssel wird in deinem lokalen Archiv gespeichert, weil kein Schlüsselbund des Systems verfügbar ist.",
+  'coachAi.keyMismatch': "Der Schlüssel im Schlüsselbund wurde für einen anderen Server gespeichert und nicht geladen. Stelle die ursprüngliche Server-URL wieder her und starte OpenPly neu oder gib einen neuen Schlüssel ein.",
   'coachAi.keyInKeychain': "Ein eingefügter Schlüssel wird im Schlüsselbund des Systems gespeichert.",
   'coachAi.keyOptional': "Für lokale Server optional",
   'coachAi.keyReplace': "Gespeichert – neuen Schlüssel eingeben, um ihn zu ersetzen",

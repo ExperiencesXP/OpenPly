@@ -10,7 +10,7 @@
 //!   archive is newer (the archive copy is cleared whenever the keychain holds it), so it moves
 //!   into the keychain and is then cleared from the archive.
 //! * On save [`SecretVault::persist`] writes only the secrets that changed and hands back the
-//!   settings to store in the archive, with the secrets left out.
+//!   settings to store in the archive, retaining only secrets that failed to migrate.
 //! * Where no keychain answers (a Linux session without a Secret Service, or
 //!   `OPENPLY_NO_KEYCHAIN=1`), secrets stay in the archive as before, and the settings tell the UI
 //!   so ([`in_keychain`]).
@@ -214,6 +214,49 @@ fn label(key: &str) -> &'static str {
     }
 }
 
+// Keep origin and key in one credential so a failed archive write cannot
+// separate them. A raw credential from an earlier release has no prefix.
+const COACH_PREFIX: &str = "openply-coach-v1:";
+
+fn coach_origin(settings: &Settings) -> Option<String> {
+    settings
+        .coach_ai_base_url
+        .as_deref()
+        .and_then(|base| reqwest::Url::parse(base.trim()).ok())
+        .map(|url| url.origin().ascii_serialization())
+}
+
+fn save_secret(
+    store: &dyn SecretStore,
+    key: &str,
+    value: &str,
+    settings: &Settings,
+) -> Result<(), String> {
+    if key != KEY_COACH_AI_API_KEY {
+        return store.set(key, value);
+    }
+    let origin = coach_origin(settings).unwrap_or_default();
+    store.set(key, &format!("{COACH_PREFIX}{origin}\n{value}"))
+}
+
+fn load_coach_key(store: &dyn SecretStore, settings: &mut Settings, value: String) {
+    if let Some(record) = value.strip_prefix(COACH_PREFIX) {
+        if let Some((origin, key)) = record.split_once('\n')
+            && origin == coach_origin(settings).unwrap_or_default()
+        {
+            settings.coach_ai_api_key = Some(key.into());
+        } else {
+            settings.coach_ai_key_mismatch = true;
+        }
+    } else if coach_origin(settings).is_some() {
+        // Never send a legacy key if binding failed.
+        match save_secret(store, KEY_COACH_AI_API_KEY, &value, settings) {
+            Ok(()) => settings.coach_ai_api_key = Some(value),
+            Err(error) => tracing::warn!(%error, "could not bind the legacy Coach AI key"),
+        }
+    }
+}
+
 /// Reads and writes the secret settings: in the keychain when there is one, else in the archive.
 pub struct SecretVault {
     store: Option<Box<dyn SecretStore>>,
@@ -287,7 +330,7 @@ impl SecretVault {
         let mut moved = Vec::new();
         for key in SECRET_KEYS {
             match clean(field(settings, key)) {
-                Some(value) => match store.set(key, &value) {
+                Some(value) => match save_secret(store.as_ref(), key, &value, settings) {
                     Ok(()) => moved.push(key),
                     Err(error) => {
                         settings.archived_secrets.push(key);
@@ -299,6 +342,9 @@ impl SecretVault {
                     }
                 },
                 None => match store.get(key) {
+                    Ok(Some(value)) if key == KEY_COACH_AI_API_KEY => {
+                        load_coach_key(store.as_ref(), settings, value.trim().to_owned());
+                    }
                     Ok(value) => *field_mut(settings, key) = clean(&value),
                     Err(error) => {
                         tracing::warn!(%error, "could not read {} from the system keychain", label(key));
@@ -334,9 +380,13 @@ impl SecretVault {
         };
         for key in SECRET_KEYS {
             let wanted = clean(field(next, key));
-            if wanted != clean(field(previous, key)) {
+            if wanted != clean(field(previous, key))
+                || (key == KEY_COACH_AI_API_KEY
+                    && wanted.is_some()
+                    && coach_origin(previous) != coach_origin(next))
+            {
                 match &wanted {
-                    Some(value) => store.set(key, value),
+                    Some(value) => save_secret(store.as_ref(), key, value, next),
                     None => store.delete(key),
                 }
                 .map_err(|error| {
@@ -402,6 +452,64 @@ mod tests {
     }
 
     #[test]
+    fn legacy_key_is_bound_on_first_load_and_survives_another_archive() {
+        let (_a, a) = archive();
+        let (_b, b) = archive();
+        let (vault, store) = memory();
+        store.set(KEY_COACH_AI_API_KEY, "legacy").unwrap();
+        let mut first = Settings {
+            coach_ai_base_url: Some("https://a.example/v1".into()),
+            ..Settings::default()
+        };
+        vault.hydrate(&a, &mut first);
+        assert_eq!(first.coach_ai_api_key.as_deref(), Some("legacy"));
+        let mut second = Settings {
+            coach_ai_base_url: Some("https://b.example/v1".into()),
+            ..Settings::default()
+        };
+        vault.hydrate(&b, &mut second);
+        assert!(second.coach_ai_api_key.is_none());
+        assert!(second.coach_ai_key_mismatch);
+        vault.persist(&second, &second).unwrap();
+        first.coach_ai_base_url = Some("https://A.example:443/other".into());
+        first.coach_ai_api_key = None;
+        vault.hydrate(&a, &mut first);
+        assert_eq!(first.coach_ai_api_key.as_deref(), Some("legacy"));
+    }
+
+    #[test]
+    fn new_credential_cannot_follow_an_uncommitted_server_change() {
+        let (dir, archive) = archive();
+        let (vault, store) = memory();
+        let old = Settings {
+            coach_ai_base_url: Some("https://old.example".into()),
+            ..Settings::default()
+        };
+        old.save(&archive).unwrap();
+        let next = Settings {
+            coach_ai_base_url: Some("https://new.example".into()),
+            ..with_secrets()
+        };
+        rusqlite::Connection::open(dir.path().join("openply.sqlite"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_save BEFORE INSERT ON settings
+                BEGIN SELECT RAISE(ABORT, 'save failed'); END;",
+            )
+            .unwrap();
+        let archive = Arc::new(Mutex::new(archive));
+        let cache = crate::commands::SettingsCache::load_with(archive.clone(), vault);
+        assert!(cache.apply(next).is_err());
+        assert!(store.value(KEY_COACH_AI_API_KEY).is_some());
+        let reopened = crate::commands::SettingsCache::load_with(
+            archive,
+            SecretVault::with_store(Box::new(store)),
+        );
+        assert!(reopened.get().coach_ai_api_key.is_none());
+        assert!(reopened.get().coach_ai_key_mismatch);
+    }
+
+    #[test]
     fn unrelated_save_after_failed_migration_keeps_all_secrets() {
         let (_dir, archive) = archive();
         with_secrets().save(&archive).unwrap();
@@ -442,7 +550,7 @@ mod tests {
         );
         assert_eq!(
             store.value(KEY_COACH_AI_API_KEY).as_deref(),
-            Some("sk-coach")
+            Some("openply-coach-v1:\nsk-coach")
         );
         assert_eq!(
             store.value(KEY_UPDATE_GITHUB_TOKEN).as_deref(),

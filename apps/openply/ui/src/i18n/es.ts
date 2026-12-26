@@ -360,6 +360,7 @@ export const es = {
   'coachAi.keyCleared': "Clave API borrada.",
   'coachAi.keyEnv': "Déjalo vacío para usar {first} o {second}. Una clave guardada aquí tiene prioridad sobre el entorno.",
   'coachAi.keyInArchive': "Una clave pegada se guarda en tu archivo local porque no hay ningún llavero del sistema disponible.",
+  'coachAi.keyMismatch': "La clave del llavero se guardó para otro servidor y no se ha cargado. Restablece la URL original y reinicia OpenPly o introduce una clave nueva.",
   'coachAi.keyInKeychain': "Una clave pegada se guarda en el llavero del sistema.",
   'coachAi.keyOptional': "Opcional para servidores locales",
   'coachAi.keyReplace': "Guardada: escribe una nueva para reemplazarla",

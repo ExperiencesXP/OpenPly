@@ -77,6 +77,7 @@ describe('Settings → Coach AI', () => {
     expect(rem).toContain('OPENPLY_COACH_AI_API_KEY');
     expect(rem).toContain('OPENAI_API_KEY');
     expect(rem).toContain('stored in your local archive because no system keychain is available');
+    expect(coachAiSection({ ...remote, coach_ai_key_mismatch: true }, null, true)).toContain('saved for a different server');
     expect(coachAiSection({ ...remote, secrets_in_keychain: true }, null, true)).toContain('stored in your system keychain');
   });
 

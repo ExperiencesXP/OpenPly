@@ -493,6 +493,9 @@ pub struct Settings {
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
     #[serde(default)]
     pub coach_ai_api_key: Option<String>,
+    /// Runtime warning only. Never read from the archive or IPC.
+    #[serde(skip_deserializing)]
+    pub coach_ai_key_mismatch: bool,
     /// Archive secrets that could not be migrated. Never accepted from IPC.
     #[serde(skip)]
     pub(crate) archived_secrets: Vec<&'static str>,
@@ -557,6 +560,7 @@ impl Default for Settings {
             coach_ai_translate_model: None,
             coach_ai_translate_language: None,
             coach_ai_api_key: None,
+            coach_ai_key_mismatch: false,
             archived_secrets: Vec::new(),
         }
     }
