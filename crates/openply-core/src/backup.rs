@@ -51,9 +51,14 @@ pub fn copy_database(source: &Path, dest: &Path) -> Result<()> {
 
 /// Check that `path` is an intact OpenPly archive this build can open, without writing to it.
 pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
+    let conn = open_read_only(path)?;
+    let snapshot = conn.unchecked_transaction()?;
+    inspect_snapshot(path, &snapshot)
+}
+
+fn inspect_snapshot(path: &Path, conn: &Connection) -> Result<BackupInfo> {
     let not_archive =
         || CoreError::Invalid(format!("{} is not an OpenPly archive", path.display()));
-    let conn = open_read_only(path)?;
     let check: String = conn
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
         .map_err(|_| not_archive())?;
@@ -76,6 +81,19 @@ pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
     let games: i64 = conn
         .query_row("SELECT COUNT(*) FROM games", [], |row| row.get(0))
         .map_err(|_| not_archive())?;
+    // Current-version databases skip migrations. Exercise the queries that load
+    // Settings and Library too, even for an empty archive.
+    let dir = tempfile::tempdir().map_err(CoreError::BackupIo)?;
+    let copy = dir.path().join("check.sqlite");
+    conn.backup(MAIN_DB, &copy, rusqlite::backup::NO_PROGRESS)?;
+    let archive = crate::archive::Archive::open(&copy).map_err(|_| not_archive())?;
+    archive.get_setting("language").map_err(|_| not_archive())?;
+    archive
+        .list_games_with_revisions(&crate::archive::GameQuery {
+            limit: Some(1),
+            ..Default::default()
+        })
+        .map_err(|_| not_archive())?;
     Ok(BackupInfo {
         schema_version,
         games: u64::try_from(games).unwrap_or(0),
@@ -85,10 +103,12 @@ pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
 /// Replace the contents of the archive at `archive` with the backup at `backup`, after checking
 /// the backup with [`inspect_backup`]. The archive is migrated the next time it is opened.
 pub fn restore_backup(archive: &Path, backup: &Path) -> Result<BackupInfo> {
-    let info = inspect_backup(backup)?;
-    let mut conn = Connection::open(archive)?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    conn.restore(MAIN_DB, backup, rusqlite::backup::NO_PROGRESS)?;
+    // Pin the original snapshot through validation and replacement. The normal
+    // startup path can still make a pre-upgrade copy of an older backup.
+    let conn = open_read_only(backup)?;
+    let snapshot = conn.unchecked_transaction()?;
+    let info = inspect_snapshot(backup, &snapshot)?;
+    snapshot.backup(MAIN_DB, archive, rusqlite::backup::NO_PROGRESS)?;
     Ok(info)
 }
 
@@ -543,6 +563,33 @@ mod tests {
                 .get_setting("test.marker")
                 .unwrap(),
             Some(json!(7))
+        );
+    }
+
+    #[test]
+    fn plausible_foreign_database_cannot_replace_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        let foreign = dir.path().join("foreign.sqlite");
+        Connection::open(&foreign)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE games(id INTEGER); PRAGMA user_version={SCHEMA_VERSION};"
+            ))
+            .unwrap();
+        assert!(restore_backup(&path, &foreign).is_err());
+        Connection::open(&foreign)
+            .unwrap()
+            .execute_batch("CREATE TABLE settings(key TEXT, value TEXT); PRAGMA user_version=1;")
+            .unwrap();
+        assert!(inspect_backup(&foreign).is_err());
+        assert_eq!(pending_upgrade(&foreign).unwrap(), Some(1));
+        assert_eq!(
+            Archive::open(&path)
+                .unwrap()
+                .get_setting("test.marker")
+                .unwrap(),
+            Some(json!(1))
         );
     }
 
