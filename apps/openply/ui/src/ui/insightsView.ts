@@ -168,7 +168,7 @@ export class InsightsView {
         // Archive-level chat: the shell grounds it in this filter's established claims and game briefs.
         ask: (question, model) => void this.chat.ask(question, insightsAbout(this.view, this.filters), {
           scope: 'archive',
-          insightsFilter: wireFilter(this.filters, Date.now(), new Date().getTimezoneOffset()),
+          insightsFilter: wireFilter(this.filters, Date.now()),
           model: model || null,
         }),
         tell: (reply) => this.chat.tell(reply, spansToPlain(reply.answer, 'best', this.deps.getSettings()), 'best', insightsAbout(this.view, this.reportFilters)),
@@ -340,7 +340,7 @@ export class InsightsView {
     this.render();
     try {
       const filters = { ...this.filters };
-      const wire = wireFilter(filters, Date.now(), new Date().getTimezoneOffset());
+      const wire = wireFilter(filters, Date.now());
       const report = await this.deps.source.getInsights(wire, (done, total) => {
         if (ticket !== this.version || !this.loading) return;
         const count = this.host.querySelector<HTMLElement>('#insCount');

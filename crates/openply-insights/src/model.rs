@@ -30,6 +30,9 @@ pub struct InsightsFilter {
     /// Minutes WEST of UTC (JavaScript's `getTimezoneOffset()`), so time-of-day splits use the
     /// player's clock. Defaults to UTC.
     pub tz_offset_min: Option<i32>,
+    /// Sorted (effective Unix ms, minutes west of UTC) changes after the initial offset.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tz_transitions: Vec<(i64, i32)>,
 }
 
 // ---------------------------------------------------------------------------------------------
