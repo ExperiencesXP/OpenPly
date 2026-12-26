@@ -321,6 +321,7 @@ pub struct MoveFacts {
     /// `!other_king_reply` cannot tell apart.
     pub only_king_move: bool,
     /// The mover saved a hanging piece by its only non-losing move under static exchange.
+    /// Only looked for when the move is best, where it decides between Great and Best.
     pub only_safe_escape: bool,
     /// The resulting board is checkmate. A forced mate in the engine line is insufficient.
     pub delivers_mate: bool,

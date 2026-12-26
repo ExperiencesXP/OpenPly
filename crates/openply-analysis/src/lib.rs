@@ -489,7 +489,7 @@ pub fn grade_available_plies(
                 in_check,
                 other_king_reply,
                 king_move: played.role() == Role::King,
-                only_safe_escape: see::only_safe_escape(&position, played),
+                only_safe_escape: is_engine_best && see::only_safe_escape(&position, played),
                 in_book,
                 is_engine_best,
                 engine_choice,
@@ -836,7 +836,7 @@ pub fn grade_game_observed(
             in_check,
             other_king_reply,
             king_move: played.role() == Role::King,
-            only_safe_escape: see::only_safe_escape(&position, played),
+            only_safe_escape: is_engine_best && see::only_safe_escape(&position, played),
             in_book,
             is_engine_best,
             engine_choice,
@@ -1370,7 +1370,7 @@ fn counterfactual_class(
     let facts = grade::MoveFacts {
         other_king_reply,
         only_king_move: position.is_check() && mv.role() == Role::King && !other_king_reply,
-        only_safe_escape: see::only_safe_escape(position, mv),
+        only_safe_escape: false, // It only vetoes Great, which is not reported here.
         legal_moves: u32::try_from(replies.len()).unwrap_or(u32::MAX),
         in_check: position.is_check(),
         king_move: mv.role() == Role::King,
