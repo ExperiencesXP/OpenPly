@@ -12,7 +12,7 @@
 //!   available for one game, unique positions are split into contiguous chunks (longest-work
 //!   opening chunks first, searched in reverse within each chunk for TT locality).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,6 +53,43 @@ pub fn default_passes() -> Vec<Pass> {
     ]
 }
 
+/// Search order within a pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PassOrder {
+    /// Endgame -> opening (`(0..total).rev()`), maximizing transposition-table reuse.
+    #[default]
+    Reverse,
+    /// Opening -> endgame (`0..total`), deferring forced-move derivation to pass end.
+    Forward,
+    /// Outward from `focus_ply` by `index.abs_diff(focus_ply)` ascending, breaking ties
+    /// toward the lower/forward index, deferring forced-move derivation to pass end.
+    FocusFirst { focus_ply: usize },
+}
+
+/// Ordering configuration across passes for [`analyse_game_with_config`] and
+/// [`analyse_game_parallel_with_config`].
+#[derive(Debug, Clone, Default)]
+pub struct AnalysisOrderConfig {
+    pub first_pass: PassOrder,
+    pub subsequent_passes: PassOrder,
+    pub focus: Option<watch::Receiver<Option<usize>>>,
+}
+
+impl AnalysisOrderConfig {
+    fn for_pass(&self, pass_index: usize) -> (PassOrder, Option<&watch::Receiver<Option<usize>>>) {
+        if pass_index == 0 {
+            (self.first_pass, self.focus.as_ref())
+        } else {
+            let focus = if self.subsequent_passes == PassOrder::Reverse {
+                None
+            } else {
+                self.focus.as_ref()
+            };
+            (self.subsequent_passes, focus)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Progress {
     /// Position `index` of `total` finished in pass `pass`.
@@ -60,6 +97,12 @@ pub enum Progress {
         pass: usize,
         index: usize,
         total: usize,
+    },
+    /// Position at game index `index` completed evaluation in pass `pass`.
+    Eval {
+        pass: usize,
+        index: usize,
+        eval: PositionEval,
     },
     /// A pass completed; the evals are complete at this pass's depth.
     PassDone {
@@ -137,6 +180,61 @@ pub async fn analyse_game_with<E: GameEngine>(
     progress: mpsc::UnboundedSender<Progress>,
     cancel: watch::Receiver<bool>,
 ) -> Result<GameEvals> {
+    analyse_game_with_config(
+        engine,
+        profile,
+        game,
+        passes,
+        seed,
+        progress,
+        cancel,
+        AnalysisOrderConfig::default(),
+    )
+    .await
+}
+
+/// [`analyse_game_with`] using `order` and optional dynamic `focus` watch across all passes.
+#[allow(clippy::too_many_arguments)]
+pub async fn analyse_game_with_order<E: GameEngine>(
+    engine: &mut E,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+    order: PassOrder,
+    focus: Option<watch::Receiver<Option<usize>>>,
+) -> Result<GameEvals> {
+    analyse_game_with_config(
+        engine,
+        profile,
+        game,
+        passes,
+        seed,
+        progress,
+        cancel,
+        AnalysisOrderConfig {
+            first_pass: order,
+            subsequent_passes: order,
+            focus,
+        },
+    )
+    .await
+}
+
+/// [`analyse_game_with`] with per-pass [`AnalysisOrderConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn analyse_game_with_config<E: GameEngine>(
+    engine: &mut E,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+    config: AnalysisOrderConfig,
+) -> Result<GameEvals> {
     let meta = game_position_meta(game)?;
     let positions: Vec<String> = meta.iter().map(|m| m.fen.clone()).collect();
     let total = meta.len();
@@ -150,46 +248,150 @@ pub async fn analyse_game_with<E: GameEngine>(
     for (pass_index, pass) in passes.iter().enumerate() {
         let mut searched = Vec::new();
         let mut completed = 0usize;
-        // Walk backwards (endgame -> opening) so position `i + 1` warms the engine's transposition
-        // table immediately before position `i` is searched, and forced moves at `i` derive their
-        // exact score from `i + 1` without a search.
-        for index in (0..total).rev() {
-            if *cancel.borrow() {
-                return Err(EngineError::Cancelled);
-            }
-            if let Some(outcome) = meta[index].terminal {
-                current[index] = Some(terminal_eval(&meta[index].fen, outcome));
+        let (pass_order, pass_focus) = config.for_pass(pass_index);
+
+        if pass_order == PassOrder::Reverse && pass_focus.is_none() {
+            // Walk backwards (endgame -> opening) so position `i + 1` warms the engine's
+            // transposition table immediately before position `i` is searched, and forced moves at
+            // `i` derive their exact score from `i + 1` without a search.
+            for index in (0..total).rev() {
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                if let Some(outcome) = meta[index].terminal {
+                    let eval = terminal_eval(&meta[index].fen, outcome);
+                    emit_eval(&progress, pass_index, index, eval.clone());
+                    current[index] = Some(eval);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if already_deep_enough(pass.limit, current[index].as_ref()) {
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
+                    emit_eval(&progress, pass_index, index, reused.clone());
+                    current[index] = Some(reused);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit)
+                {
+                    remember_eval(&mut known, &meta[index].cache_key, &derived);
+                    emit_eval(&progress, pass_index, index, derived.clone());
+                    current[index] = Some(derived);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+
+                let eval = search_with_retry(
+                    engine,
+                    &meta[index].fen,
+                    pass.limit,
+                    pass.multipv,
+                    &mut cancel,
+                )
+                .await?;
+                searched.push(index);
+                remember_eval(&mut known, &meta[index].cache_key, &eval);
+                emit_eval(&progress, pass_index, index, eval.clone());
+                current[index] = Some(eval);
                 emit_position(&progress, pass_index, &mut completed, total);
-                continue;
             }
-            if already_deep_enough(pass.limit, current[index].as_ref()) {
-                emit_position(&progress, pass_index, &mut completed, total);
-                continue;
-            }
-            if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
-                current[index] = Some(reused);
-                emit_position(&progress, pass_index, &mut completed, total);
-                continue;
-            }
-            if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit) {
-                remember_eval(&mut known, &meta[index].cache_key, &derived);
-                current[index] = Some(derived);
-                emit_position(&progress, pass_index, &mut completed, total);
-                continue;
+        } else {
+            let mut remaining: Vec<usize> = Vec::new();
+            let mut forced: Vec<usize> = Vec::new();
+
+            for index in 0..total {
+                if let Some(outcome) = meta[index].terminal {
+                    let eval = terminal_eval(&meta[index].fen, outcome);
+                    emit_eval(&progress, pass_index, index, eval.clone());
+                    current[index] = Some(eval);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if already_deep_enough(pass.limit, current[index].as_ref()) {
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
+                    emit_eval(&progress, pass_index, index, reused.clone());
+                    current[index] = Some(reused);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                if matches!(pass.limit, SearchLimit::Depth(_))
+                    && index + 1 < total
+                    && meta[index].legal_moves == 1
+                {
+                    forced.push(index);
+                    continue;
+                }
+                remaining.push(index);
             }
 
-            let eval = search_with_retry(
-                engine,
-                &meta[index].fen,
-                pass.limit,
-                pass.multipv,
-                &mut cancel,
-            )
-            .await?;
-            searched.push(index);
-            remember_eval(&mut known, &meta[index].cache_key, &eval);
-            current[index] = Some(eval);
-            emit_position(&progress, pass_index, &mut completed, total);
+            while !remaining.is_empty() {
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                let next_pos = match current_focus_target(pass_order, pass_focus) {
+                    Some(focus_ply) => remaining
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|&(_, &idx)| (idx.abs_diff(focus_ply), idx))
+                        .map(|(pos, _)| pos)
+                        .expect("remaining is non-empty"),
+                    None => remaining.len() - 1,
+                };
+                let index = remaining.remove(next_pos);
+                if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
+                    emit_eval(&progress, pass_index, index, reused.clone());
+                    current[index] = Some(reused);
+                    emit_position(&progress, pass_index, &mut completed, total);
+                    continue;
+                }
+                let eval = search_with_retry(
+                    engine,
+                    &meta[index].fen,
+                    pass.limit,
+                    pass.multipv,
+                    &mut cancel,
+                )
+                .await?;
+                searched.push(index);
+                remember_eval(&mut known, &meta[index].cache_key, &eval);
+                emit_eval(&progress, pass_index, index, eval.clone());
+                current[index] = Some(eval);
+                emit_position(&progress, pass_index, &mut completed, total);
+            }
+
+            // Derive forced moves backwards after non-forced searches finish so focusing on
+            // `focus_ply` before `focus_ply + 1` works cleanly without missing forced moves.
+            for index in forced.into_iter().rev() {
+                if *cancel.borrow() {
+                    return Err(EngineError::Cancelled);
+                }
+                if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit)
+                {
+                    remember_eval(&mut known, &meta[index].cache_key, &derived);
+                    emit_eval(&progress, pass_index, index, derived.clone());
+                    current[index] = Some(derived);
+                } else {
+                    let eval = search_with_retry(
+                        engine,
+                        &meta[index].fen,
+                        pass.limit,
+                        pass.multipv,
+                        &mut cancel,
+                    )
+                    .await?;
+                    searched.push(index);
+                    remember_eval(&mut known, &meta[index].cache_key, &eval);
+                    emit_eval(&progress, pass_index, index, eval.clone());
+                    current[index] = Some(eval);
+                }
+                emit_position(&progress, pass_index, &mut completed, total);
+            }
         }
 
         let evals = collect_evals(&positions, &current);
@@ -221,7 +423,7 @@ pub async fn analyse_game_with<E: GameEngine>(
 /// worker searches its chunk backwards (transposition-table reuse) while opening chunks are
 /// scheduled first (longest-processing-time-first) to avoid straggler tails.
 pub async fn analyse_game_parallel<E: GameEngine + 'static>(
-    mut engines: Vec<E>,
+    engines: Vec<E>,
     profile: &EngineProfile,
     game: &Game,
     passes: &[Pass],
@@ -229,13 +431,68 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
     progress: mpsc::UnboundedSender<Progress>,
     cancel: watch::Receiver<bool>,
 ) -> Result<GameEvals> {
+    analyse_game_parallel_with_config(
+        engines,
+        profile,
+        game,
+        passes,
+        seed,
+        progress,
+        cancel,
+        AnalysisOrderConfig::default(),
+    )
+    .await
+}
+
+/// [`analyse_game_parallel`] using `order` and optional dynamic `focus` watch across all passes.
+#[allow(clippy::too_many_arguments)]
+pub async fn analyse_game_parallel_with_order<E: GameEngine + 'static>(
+    engines: Vec<E>,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+    order: PassOrder,
+    focus: Option<watch::Receiver<Option<usize>>>,
+) -> Result<GameEvals> {
+    analyse_game_parallel_with_config(
+        engines,
+        profile,
+        game,
+        passes,
+        seed,
+        progress,
+        cancel,
+        AnalysisOrderConfig {
+            first_pass: order,
+            subsequent_passes: order,
+            focus,
+        },
+    )
+    .await
+}
+
+/// [`analyse_game_parallel`] with per-pass [`AnalysisOrderConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
+    mut engines: Vec<E>,
+    profile: &EngineProfile,
+    game: &Game,
+    passes: &[Pass],
+    seed: &[PositionEval],
+    progress: mpsc::UnboundedSender<Progress>,
+    cancel: watch::Receiver<bool>,
+    config: AnalysisOrderConfig,
+) -> Result<GameEvals> {
     if engines.is_empty() {
         return Err(EngineError::NotFound(
             "no engine worker available for parallel analysis".to_string(),
         ));
     }
     if engines.len() == 1 || passes.is_empty() {
-        return analyse_game_with(
+        return analyse_game_with_config(
             &mut engines[0],
             profile,
             game,
@@ -243,6 +500,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
             seed,
             progress,
             cancel,
+            config,
         )
         .await;
     }
@@ -274,15 +532,24 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
             return Err(EngineError::Cancelled);
         }
 
+        let (pass_order, pass_focus) = config.for_pass(pass_index);
+        let initial_target = current_focus_target(pass_order, pass_focus);
         let completed = Arc::new(AtomicUsize::new(0));
         let mut to_search: Vec<usize> = Vec::new();
         let mut duplicates: Vec<(usize, usize)> = Vec::new();
         let mut forced: Vec<usize> = Vec::new();
         let mut first_scheduled: HashMap<String, usize> = HashMap::new();
 
-        for index in 0..total {
+        let mut scan_order: Vec<usize> = (0..total).collect();
+        if let Some(focus_ply) = initial_target {
+            scan_order.sort_unstable_by_key(|&idx| (idx.abs_diff(focus_ply), idx));
+        }
+
+        for index in scan_order {
             if let Some(outcome) = meta[index].terminal {
-                current[index] = Some(terminal_eval(&meta[index].fen, outcome));
+                let eval = terminal_eval(&meta[index].fen, outcome);
+                emit_eval(&progress, pass_index, index, eval.clone());
+                current[index] = Some(eval);
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
             }
@@ -291,6 +558,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                 continue;
             }
             if let Some(reused) = reuse_known(&known, &meta[index], pass.limit, pass.multipv) {
+                emit_eval(&progress, pass_index, index, reused.clone());
                 current[index] = Some(reused);
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
@@ -324,17 +592,24 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                 )
                 .await?;
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
+                emit_eval(&progress, pass_index, index, eval.clone());
                 current[index] = Some(eval);
                 emit_position_atomic(&progress, pass_index, &completed, total);
             }
         } else {
+            to_search.sort_unstable();
             let worker_count = engines.len().min(to_search.len());
             let chunk_size = (to_search.len() / (worker_count * 3)).clamp(1, 8);
-            let chunks: VecDeque<Vec<usize>> = to_search
-                .chunks(chunk_size)
-                .map(|chunk| chunk.to_vec())
-                .collect();
-            let queue = Arc::new(Mutex::new(chunks));
+            let queue = if pass_order == PassOrder::Reverse && pass_focus.is_none() {
+                let chunks: Vec<Vec<usize>> = to_search
+                    .chunks(chunk_size)
+                    .map(|chunk| chunk.iter().copied().rev().collect())
+                    .collect();
+                ParallelWork::Chunks(chunks.into_iter().rev().collect())
+            } else {
+                ParallelWork::Dynamic(to_search.clone())
+            };
+            let queue = Arc::new(Mutex::new(queue));
             let fens = Arc::new(positions.clone());
             let results: Arc<Mutex<Vec<(usize, PositionEval)>>> =
                 Arc::new(Mutex::new(Vec::with_capacity(to_search.len())));
@@ -359,6 +634,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                 let results = Arc::clone(&results);
                 let completed = Arc::clone(&completed);
                 let progress = progress.clone();
+                let worker_focus = pass_focus.cloned();
                 let mut worker_cancel = local_cancel_rx.clone();
                 let cancel_signal = local_cancel_tx.clone();
                 let limit = pass.limit;
@@ -370,13 +646,14 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                             worker_result = Err(EngineError::Cancelled);
                             break;
                         }
-                        let next_chunk =
-                            { queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front() };
+                        let next_chunk = {
+                            let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.pop_chunk(chunk_size, pass_order, worker_focus.as_ref())
+                        };
                         let Some(chunk) = next_chunk else {
                             break;
                         };
-                        // Search each contiguous chunk backwards for transposition-table reuse.
-                        for index in chunk.into_iter().rev() {
+                        for index in chunk {
                             if *worker_cancel.borrow() {
                                 worker_result = Err(EngineError::Cancelled);
                                 break;
@@ -391,6 +668,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                             .await
                             {
                                 Ok(eval) => {
+                                    emit_eval(&progress, pass_index, index, eval.clone());
                                     results
                                         .lock()
                                         .unwrap_or_else(|e| e.into_inner())
@@ -454,6 +732,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
         for (dup_index, primary_index) in duplicates {
             if let Some(mut eval) = current[primary_index].clone() {
                 eval.fen = meta[dup_index].fen.clone();
+                emit_eval(&progress, pass_index, dup_index, eval.clone());
                 current[dup_index] = Some(eval);
             }
             emit_position_atomic(&progress, pass_index, &completed, total);
@@ -461,12 +740,14 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
 
         let mut searched = to_search;
         // Derive forced moves backwards so chains of consecutive forced moves resolve cleanly.
+        forced.sort_unstable();
         for index in forced.into_iter().rev() {
             if *cancel.borrow() {
                 return Err(EngineError::Cancelled);
             }
             if let Some(derived) = derive_forced_eval(game, &meta, &current, index, pass.limit) {
                 remember_eval(&mut known, &meta[index].cache_key, &derived);
+                emit_eval(&progress, pass_index, index, derived.clone());
                 current[index] = Some(derived);
             } else {
                 let eval = search_with_retry(
@@ -479,6 +760,7 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
                 .await?;
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
+                emit_eval(&progress, pass_index, index, eval.clone());
                 current[index] = Some(eval);
             }
             emit_position_atomic(&progress, pass_index, &completed, total);
@@ -502,6 +784,67 @@ pub async fn analyse_game_parallel<E: GameEngine + 'static>(
         profile: profile.clone(),
         positions: collect_evals(&positions, &current),
     })
+}
+
+enum ParallelWork {
+    /// Pre-split contiguous chunks stored in reverse pop order (pop from back -> opening chunks first).
+    Chunks(Vec<Vec<usize>>),
+    /// Remaining indices sorted/drained dynamically on each chunk pop according to `PassOrder` / `focus`.
+    Dynamic(Vec<usize>),
+}
+
+impl ParallelWork {
+    fn pop_chunk(
+        &mut self,
+        chunk_size: usize,
+        order: PassOrder,
+        focus: Option<&watch::Receiver<Option<usize>>>,
+    ) -> Option<Vec<usize>> {
+        match self {
+            ParallelWork::Chunks(chunks) => chunks.pop(),
+            ParallelWork::Dynamic(remaining) => {
+                if remaining.is_empty() {
+                    return None;
+                }
+                if let Some(focus_ply) = current_focus_target(order, focus) {
+                    remaining.sort_unstable_by_key(|&idx| (idx.abs_diff(focus_ply), idx));
+                    let take = chunk_size.min(remaining.len());
+                    Some(remaining.drain(..take).collect())
+                } else {
+                    remaining.sort_unstable();
+                    let start = remaining.len().saturating_sub(chunk_size);
+                    let mut chunk: Vec<usize> = remaining.drain(start..).collect();
+                    chunk.reverse();
+                    Some(chunk)
+                }
+            }
+        }
+    }
+}
+
+fn current_focus_target(
+    order: PassOrder,
+    focus: Option<&watch::Receiver<Option<usize>>>,
+) -> Option<usize> {
+    if let Some(rx) = focus
+        && let Some(ply) = *rx.borrow()
+    {
+        return Some(ply);
+    }
+    match order {
+        PassOrder::Reverse => None,
+        PassOrder::Forward => Some(0),
+        PassOrder::FocusFirst { focus_ply } => Some(focus_ply),
+    }
+}
+
+fn emit_eval(
+    progress: &mpsc::UnboundedSender<Progress>,
+    pass: usize,
+    index: usize,
+    eval: PositionEval,
+) {
+    let _ = progress.send(Progress::Eval { pass, index, eval });
 }
 
 /// Invert a child position's side-to-move score to the parent position's side-to-move score when
@@ -1463,14 +1806,17 @@ mod tests {
         );
 
         let mut pos_events = 0;
+        let mut eval_events = 0;
         let mut pass_events = 0;
         while let Ok(msg) = rx.try_recv() {
             match msg {
                 Progress::Position { .. } => pos_events += 1,
+                Progress::Eval { .. } => eval_events += 1,
                 Progress::PassDone { .. } => pass_events += 1,
             }
         }
         assert_eq!(pos_events, 11);
+        assert_eq!(eval_events, 11);
         assert_eq!(pass_events, 1);
     }
 
@@ -1614,5 +1960,269 @@ mod tests {
                 total: 10
             }
         );
+        assert_ne!(
+            a,
+            Progress::Eval {
+                pass: 1,
+                index: 0,
+                eval: eval_at(START_FEN, 12, true),
+            }
+        );
+    }
+
+    fn twenty_move_game() -> Game {
+        game_with(
+            &[
+                ("e4", "e2e4"),
+                ("e5", "e7e5"),
+                ("Nf3", "g1f3"),
+                ("Nc6", "b8c6"),
+                ("Bb5", "f1b5"),
+                ("a6", "a7a6"),
+                ("Ba4", "b5a4"),
+                ("Nf6", "g8f6"),
+                ("O-O", "e1g1"),
+                ("Be7", "f8e7"),
+                ("Re1", "f1e1"),
+                ("b5", "b7b5"),
+                ("Bb3", "a4b3"),
+                ("d6", "d7d6"),
+                ("c3", "c2c3"),
+                ("O-O", "e8g8"),
+                ("h3", "h2h3"),
+                ("Nb8", "c6b8"),
+                ("d4", "d2d4"),
+                ("Nbd7", "b8d7"),
+            ],
+            START_FEN,
+        )
+    }
+
+    #[tokio::test]
+    async fn focus_first_evaluates_indices_nearest_focus_ply_before_zero() {
+        let game = twenty_move_game();
+        let fens = game_positions(&game).unwrap();
+        let mut engine = CountingEngine::new(0, 20);
+        let passes = [Pass {
+            limit: SearchLimit::Depth(12),
+            multipv: 2,
+        }];
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+
+        analyse_game_with_order(
+            &mut engine,
+            &profile(),
+            &game,
+            &passes,
+            &[],
+            tx,
+            cancel,
+            PassOrder::FocusFirst { focus_ply: 16 },
+            None,
+        )
+        .await
+        .unwrap();
+
+        let calls = engine.calls.lock().unwrap().clone();
+        let indices: Vec<usize> = calls
+            .iter()
+            .map(|fen| fens.iter().position(|f| f == fen).unwrap())
+            .collect();
+        // Outward from 16, breaking ties toward lower index: 16, 15, 17, 14, 18, 13, 19, 12, 20, 11, 10, ..., 0.
+        assert_eq!(indices[0], 16);
+        assert_eq!(indices[1], 15);
+        assert_eq!(indices[2], 17);
+        assert_eq!(indices[3], 14);
+        assert_eq!(indices[4], 18);
+        assert_eq!(*indices.last().unwrap(), 0);
+        let pos_16 = indices.iter().position(|&i| i == 16).unwrap();
+        let pos_0 = indices.iter().position(|&i| i == 0).unwrap();
+        assert!(pos_16 < pos_0);
+
+        let mut eval_indices = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Progress::Eval { pass, index, eval } = msg {
+                assert_eq!(pass, 0);
+                assert_eq!(eval.fen, fens[index]);
+                assert_eq!(eval.depth, 12);
+                eval_indices.push(index);
+            }
+        }
+        assert_eq!(eval_indices, indices);
+    }
+
+    #[tokio::test]
+    async fn dynamic_focus_watch_redirects_mid_pass_searches() {
+        let game = twenty_move_game();
+        let fens = game_positions(&game).unwrap();
+        let (focus_tx, focus_rx) = watch::channel(Some(16usize));
+
+        struct RedirectingEngine {
+            calls: Vec<String>,
+            focus_tx: watch::Sender<Option<usize>>,
+        }
+        impl GameEngine for RedirectingEngine {
+            fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn analyse_one<'a>(
+                &'a mut self,
+                fen: &'a str,
+                limit: SearchLimit,
+                _multipv: u16,
+                _cancel: &'a mut watch::Receiver<bool>,
+            ) -> SearchFuture<'a, Result<PositionEval>> {
+                self.calls.push(fen.to_string());
+                if self.calls.len() == 2 {
+                    let _ = self.focus_tx.send(Some(2));
+                }
+                let depth = match limit {
+                    SearchLimit::Depth(d) => d,
+                    _ => 12,
+                };
+                let fen = fen.to_string();
+                Box::pin(async move { Ok(eval_at(&fen, depth, true)) })
+            }
+        }
+
+        let mut engine = RedirectingEngine {
+            calls: Vec::new(),
+            focus_tx,
+        };
+        let passes = [
+            Pass {
+                limit: SearchLimit::Depth(12),
+                multipv: 2,
+            },
+            Pass {
+                limit: SearchLimit::Depth(18),
+                multipv: 2,
+            },
+        ];
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+
+        analyse_game_with_config(
+            &mut engine,
+            &profile(),
+            &game,
+            &passes,
+            &[],
+            tx,
+            cancel,
+            AnalysisOrderConfig {
+                first_pass: PassOrder::FocusFirst { focus_ply: 16 },
+                subsequent_passes: PassOrder::Reverse,
+                focus: Some(focus_rx),
+            },
+        )
+        .await
+        .unwrap();
+
+        let indices: Vec<usize> = engine
+            .calls
+            .iter()
+            .map(|fen| fens.iter().position(|f| f == fen).unwrap())
+            .collect();
+        let total = fens.len();
+        let pass0 = &indices[..total];
+        let pass1 = &indices[total..];
+        // First two positions start near 16 (16, 15); after call 2 redirects focus to 2,
+        // the next positions jump immediately to 2, 1, 3, 0, 4, ...
+        assert_eq!(&pass0[..6], &[16, 15, 2, 1, 3, 0]);
+        // Pass 1 runs in Reverse regardless of the focus watch.
+        assert_eq!(pass1, &(0..total).rev().collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn forward_and_focus_first_defer_forced_moves_and_emit_progress_eval() {
+        // Ply 0 has 1 legal move (forced Kg8), followed by Black's position 1 (and mate/normal).
+        let initial = "7k/8/6K1/8/8/8/8/7R b - - 0 1";
+        let game = game_with(&[("Kg8", "h8g8")], initial);
+        let fens = game_positions(&game).unwrap();
+
+        for order in [PassOrder::Forward, PassOrder::FocusFirst { focus_ply: 0 }] {
+            let mut engine = CountingEngine::new(0, 250);
+            let passes = [Pass {
+                limit: SearchLimit::Depth(16),
+                multipv: 3,
+            }];
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (_cancel_tx, cancel) = watch::channel(false);
+
+            let evals = analyse_game_with_order(
+                &mut engine,
+                &profile(),
+                &game,
+                &passes,
+                &[],
+                tx,
+                cancel,
+                order,
+                None,
+            )
+            .await
+            .unwrap();
+
+            // Even though focus was on 0 (the forced move), position 1 was searched first and
+            // position 0 was derived cleanly at pass end with 0 extra engine searches!
+            assert_eq!(engine.calls.lock().unwrap().as_slice(), &[fens[1].clone()]);
+            assert_eq!(evals.positions[0].lines[0].uci, "h8g8");
+            assert_eq!(evals.positions[0].lines[0].score, Score::Cp(-250));
+            assert_eq!(evals.positions[0].depth, 17);
+
+            let mut emitted: Vec<(usize, PositionEval)> = Vec::new();
+            while let Ok(msg) = rx.try_recv() {
+                if let Progress::Eval { pass, index, eval } = msg {
+                    assert_eq!(pass, 0);
+                    emitted.push((index, eval));
+                }
+            }
+            assert_eq!(emitted.len(), 2);
+            assert_eq!(emitted[0].0, 1);
+            assert_eq!(emitted[1].0, 0);
+            assert_eq!(emitted[1].1, evals.positions[0]);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn parallel_focus_first_evaluates_focus_before_far_positions_and_emits_evals() {
+        let game = twenty_move_game();
+        let fens = game_positions(&game).unwrap();
+        let w1 = CountingEngine::new(2, 20);
+        let w2 = CountingEngine::new(2, 20);
+        let passes = [Pass {
+            limit: SearchLimit::Depth(12),
+            multipv: 2,
+        }];
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+
+        let evals = analyse_game_parallel_with_order(
+            vec![w1, w2],
+            &profile(),
+            &game,
+            &passes,
+            &[],
+            tx,
+            cancel,
+            PassOrder::FocusFirst { focus_ply: 16 },
+            None,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(evals.positions.len(), fens.len());
+        let mut eval_order = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Progress::Eval { index, .. } = msg {
+                eval_order.push(index);
+            }
+        }
+        assert_eq!(eval_order.len(), fens.len());
+        let pos_16 = eval_order.iter().position(|&i| i == 16).unwrap();
+        let pos_0 = eval_order.iter().position(|&i| i == 0).unwrap();
+        assert!(pos_16 < pos_0, "expected 16 before 0 in {eval_order:?}");
     }
 }
