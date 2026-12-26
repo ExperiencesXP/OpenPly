@@ -433,8 +433,8 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
     originalClass: 'blunder',
     originalEpLoss: 0.65,
     bestUci: 'c1c8',
-    bestPvUci: ['c1c8', 'g8h7', 'b3c2'],
-    scoreBefore: { kind: 'cp', value: 420 },
+    bestPvUci: ['c1c8'],
+    scoreBefore: { kind: 'mate', value: 1 },
     get contextNote() { return tr('training.clockTrainer.move24Blitz532'); },
     coachingHint:
       tr('training.clockTrainer.movingIn14sWith2'),
@@ -551,7 +551,8 @@ export async function scoreClockDecision(
   const normalizedUci = `${move.from}${move.to}${move.promotion ?? ''}`;
   const fenAfter = chess.fen();
 
-  const matchedBest = normalizedUci === drill.bestUci;
+  const checkmate = chess.isCheckmate();
+  const matchedBest = normalizedUci === drill.bestUci || checkmate;
   const matchedOriginal = normalizedUci === drill.originalMoveUci;
 
   let usedExactEngine = false;
@@ -614,9 +615,11 @@ export async function scoreClockDecision(
   const rawCombined = Math.round(moveQualityScore * 0.6 + timeResult.score * 0.4);
   const combinedScore = flagged ? Math.min(20, rawCombined) : rawCombined;
 
-  const moveFeedback = matchedBest
-    ? tr('training.clockTrainer.isTheEngineSTopChoice', { value: move.san })
-    : tr('training.clockTrainer.isGradedPawnsVsBestMove', { value: move.san, value2: moveQualityText(moveLabel), value3: (cpLoss / 100).toFixed(2), value4: drill.bestSan });
+  const moveFeedback = checkmate
+    ? tr('lineStudy.checkmate', { detail: move.san })
+    : matchedBest
+      ? tr('training.clockTrainer.isTheEngineSTopChoice', { value: move.san })
+      : tr('training.clockTrainer.isGradedPawnsVsBestMove', { value: move.san, value2: moveQualityText(moveLabel), value3: (cpLoss / 100).toFixed(2), value4: drill.bestSan });
 
   const comparisonNote = tr('training.clockTrainer.originallyPlayedInHereYouChose', { value: drill.originalMoveSan, value2: tr(`class.${drill.originalClass}`).toLowerCase(), value3: formatThink(drill.originalThinkMs), value4: move.san, value5: moveQualityText(moveLabel).toLowerCase(), value6: formatThink(chosenBudgetMs) });
 

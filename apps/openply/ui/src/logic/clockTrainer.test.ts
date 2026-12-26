@@ -12,6 +12,31 @@ import {
 } from './clockTrainer';
 
 describe('clockTrainer', () => {
+  it('gives full credit to a mating underpromotion even when the engine chose a queen', async () => {
+    const drill = {
+      ...CURATED_CLOCK_DRILLS[0]!,
+      fen: '8/8/8/8/8/5k2/1p5P/7K b - - 0 1',
+      sideToMove: 'b' as const,
+      bestUci: 'b2b1q',
+      bestSan: 'b1=Q#',
+      bestPvUci: ['b2b1q'],
+      scoreBefore: { kind: 'mate' as const, value: 1 },
+    };
+    const report = await scoreClockDecision(drill, 'b2b1r', 1000);
+    expect(report.chosenMoveSan).toBe('b1=R#');
+    expect(report).toMatchObject({ moveQualityScore: 100, moveLabel: 'Best', cpLoss: 0, epLoss: 0 });
+  });
+
+  it('ships playable clock lines with the right distance to checkmate', () => {
+    for (const drill of CURATED_CLOCK_DRILLS) {
+      const board = new Chess(drill.fen);
+      for (const uci of drill.bestPvUci) board.move(uci);
+      if (board.isCheckmate()) {
+        expect(drill.scoreBefore).toEqual({ kind: 'mate', value: Math.ceil(drill.bestPvUci.length / 2) });
+      }
+    }
+  });
+
   it('ships curated drills covering time trouble, excessive thinks, and impulsive moves with legal moves', () => {
     expect(CURATED_CLOCK_DRILLS.length).toBeGreaterThanOrEqual(6);
     const categories = new Set(CURATED_CLOCK_DRILLS.map((d) => d.category));

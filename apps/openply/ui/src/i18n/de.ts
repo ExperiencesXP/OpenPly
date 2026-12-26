@@ -2995,7 +2995,7 @@ export const de = {
   'training.clockTrainer.evenWhenYouFindAGood': "Selbst bei einem guten Zug führen fast zwei Minuten in einer ruhigen Stellung mit gleichwertigen Möglichkeiten später zu Zeitnot.",
   'training.clockTrainer.illegalMoveForThisPosition': "„{value}“ ist in dieser Stellung nicht erlaubt.",
   'training.clockTrainer.impulsiveMove': "Impulsiver Zug",
-  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "Impulsives Zurückschlagen führt zur Grundreihenfesselung",
+  'training.clockTrainer.impulsiveRecaptureIntoABackRank': "Ein vorschneller Zug verpasst das Grundreihenmatt",
   'training.clockTrainer.inAScrambleWith2sIncrement': "Bei Zeitnot mit 2 s Inkrement solltest du in höchstens 4–5 s entscheiden. Prüfe zuerst zwingende Schachs und Schlagzüge.",
   'training.clockTrainer.instinctiveSaveClock': "Instinkt und Zeitersparnis",
   'training.clockTrainer.isGradedPawnsVsBestMove': "Bewertung von {value} · {value2} (−{value3} Bauern gegenüber dem besten Zug {value4}).",
