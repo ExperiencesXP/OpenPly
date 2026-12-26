@@ -1,4 +1,5 @@
-import type { AccuracyMethod, AccuracyReport, Color } from '../data/types';
+import type { AccuracyMethod, AccuracyReport, Color, PlyAnalysis, Score } from '../data/types';
+import { chesscomCentipawns } from './grading';
 
 /**
  * The report computed with `method`. The backend stores the method that was selected at grading
@@ -25,12 +26,27 @@ export function lichessMoveAccuracy(winBefore: number, winAfter: number): number
   return Math.max(0, Math.min(100, raw));
 }
 
+function chesscomWinChance(score: Score): number {
+  if (score.kind === 'mate') return score.value > 0 ? 1 : 0;
+  return 1 / (1 + Math.exp(-0.003 * chesscomCentipawns(score.value)));
+}
+
 /**
- * chess.com-style approximation built on expected points. chess.com does not publish CAPS2's
- * maths, so this is a documented approximation: exponential decay in EP lost (book counts as 100).
+ * chess.com-style accuracy points a move costs, 0..200. Mirrors `chesscom_move_penalty` in
+ * openply-analysis/accuracy.rs: fitted to public accuracies, since chess.com does not publish its
+ * formula (docs/accuracy-chesscom.md).
  */
-export function expectedPointsMoveAccuracy(epLoss: number): number {
-  return Math.max(0, Math.min(100, 100 * Math.exp(-4 * Math.max(0, epLoss))));
+export function chesscomMovePenalty(p: Pick<PlyAnalysis, 'class' | 'score_before' | 'score_after'>): number {
+  if (p.class === 'book' || p.class === 'best' || p.class === 'great' || p.class === 'brilliant') return 0;
+  const lost = Math.max(0, chesscomWinChance(p.score_before) - chesscomWinChance(p.score_after));
+  return 200 * (1 - Math.exp(-5 * lost));
+}
+
+/** 100 minus the mean penalty of the moves that were not forced, never below 0. */
+export function chesscomAccuracy(plies: Pick<PlyAnalysis, 'class' | 'score_before' | 'score_after'>[]): number | null {
+  const counted = plies.filter((p) => p.class !== 'forced');
+  if (counted.length === 0) return null;
+  return Math.max(0, 100 - counted.reduce((sum, p) => sum + chesscomMovePenalty(p), 0) / counted.length);
 }
 
 function stdDev(xs: number[]): number {

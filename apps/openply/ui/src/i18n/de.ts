@@ -3279,7 +3279,7 @@ export const de = {
   'settings.branches': "Branches",
   'settings.branchesEmpty': "Das entfernte Repository lieferte keine Branches.",
   'settings.buildFolderSaved': "Build-Ordner gespeichert: {dir}.",
-  'settings.builtOnExpectedPointsChess': "Dokumentierte Näherung anhand erwarteter Punkte. chess.com veröffentlicht die Formel nicht.",
+  'settings.builtOnExpectedPointsChess': "An die Genauigkeiten angepasst, die chess.com für analysierte Partien zeigt. Eine Näherung, denn chess.com veröffentlicht die Formel nicht.",
   'settings.cdbHelp': "Standardmäßig aus. Zweiter Cache nach Lichess. Nur querypv mit bekannter Tiefe startet die Analyse. Für queryall wird keine Tiefe erfunden. Abfragen verwenden learn=0 und stellen deine Stellungen nie zur öffentlichen Analyse an.",
   'settings.classLayers': "Zusatzmarkierungen",
   'settings.classNames': "Klassennamen",

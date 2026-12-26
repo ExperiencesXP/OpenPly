@@ -182,7 +182,7 @@ pub struct GradeBoundary {
 pub enum AccuracyMethod {
     /// Lichess's published formula (default).
     Lichess,
-    /// Expected-points approximation of chess.com's CAPS (unpublished; documented approximation).
+    /// Approximation of chess.com's unpublished accuracy, fitted to accuracies of reviewed games.
     ChessComStyle,
 }
 

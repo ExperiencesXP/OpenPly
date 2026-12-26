@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AccuracyMethod, AccuracyReport } from '../data/types';
+import type { AccuracyMethod, AccuracyReport, MoveClass } from '../data/types';
 import {
   accuracyReportFor,
   aggregateAccuracy,
-  expectedPointsMoveAccuracy,
+  chesscomAccuracy,
+  chesscomMovePenalty,
   lichessMoveAccuracy,
   volatilityWeights,
 } from './accuracy';
@@ -24,10 +25,29 @@ describe('lichessMoveAccuracy', () => {
   });
 });
 
-describe('expectedPointsMoveAccuracy', () => {
-  it('is 100 for no loss and decays', () => {
-    expect(expectedPointsMoveAccuracy(0)).toBe(100);
-    expect(expectedPointsMoveAccuracy(0.2)).toBeLessThan(expectedPointsMoveAccuracy(0.05));
+describe('chess.com-style accuracy', () => {
+  const move = (cls: MoveClass, before: number, after: number) => ({
+    class: cls,
+    score_before: { kind: 'cp' as const, value: before },
+    score_after: { kind: 'cp' as const, value: after },
+  });
+  it('charges the same points as the Rust grader', () => {
+    // The two values openply-analysis/accuracy.rs checks too.
+    expect(chesscomMovePenalty(move('mistake', 0, -100))).toBeCloseTo(64.1637, 3);
+    expect(chesscomMovePenalty(move('good', 0, -25))).toBeCloseTo(13.7506, 3);
+    expect(chesscomMovePenalty({ ...move('blunder', 0, 0), score_after: { kind: 'mate', value: -2 } }))
+      .toBeCloseTo(200 * (1 - Math.exp(-2.5)), 6);
+  });
+  it('does not charge book moves and engine choices', () => {
+    for (const cls of ['book', 'best', 'great', 'brilliant'] as const) {
+      expect(chesscomMovePenalty(move(cls, 50, -200))).toBe(0);
+    }
+  });
+  it('averages over the moves that were not forced and stops at 0', () => {
+    expect(chesscomAccuracy([move('forced', 0, 0)])).toBeNull();
+    expect(chesscomAccuracy([move('best', 0, 0), move('mistake', 0, -100), move('forced', 0, 0)]))
+      .toBeCloseTo(100 - 64.1637 / 2, 3);
+    expect(chesscomAccuracy([move('blunder', 900, -900)])).toBe(0);
   });
 });
 

@@ -139,8 +139,8 @@ inclusive" (as in the Criterion column) and documents it.
   `PlyAnalysis::ep_before/ep_after` keep the Lichess curve for position display, conversion and
   Lichess accuracy. `PlyAnalysis::ep_loss` uses the tuned curve and prefers scores from
   the same MultiPV search. If the played move is absent, its loss is at least the loss of the
-  last line. This stored loss feeds Chess.com-style accuracy, and since `openply-grading-15` it is
-  also the loss that is graded. The search after the move decides instead when it finds the move
+  last line. Since `openply-grading-15` it is also the loss that is graded. Neither
+  accuracy method reads it since `openply-grading-19`. The search after the move decides instead when it finds the move
   more than 0.10 worse, or when a forced mate changed hands. See `graded_loss` in
   `openply-analysis/src/lib.rs`.
 - The rating used for the curve and for Brilliant/Great/Miss generosity is part of the analysis
@@ -156,9 +156,11 @@ inclusive" (as in the Criterion column) and documents it.
 
 - **Accuracy (decided, Q3)**: the default is Lichess's published formula exactly, including its
   `+1` per-move term and the `(volatility-weighted + harmonic) / 2` aggregation (R3 §3.3). A setting
-  switches to a **chess.com-style accuracy** built on expected points. chess.com does not publish
-  CAPS2's maths (R3 §2), so this is a documented approximation from what is published (Expected
-  Points per move, book counted as best), and its tooltip says so. Forced moves are excluded in
+  switches to a **chess.com-style accuracy**. chess.com does not publish CAPS2's maths (R3 §2), so
+  this is a formula fitted to the accuracies of reviewed games ([report](accuracy-chesscom.md)):
+  each move costs `200 * (1 - exp(-5 * win chance lost))` points, on a logistic win curve that is not
+  the class curve, book and engine choices cost nothing and the costs are averaged. Its tooltip
+  calls it an approximation. Forced moves are excluded in
   both. Phase accuracies use the active method.
 - **Retry** produces an adjusted accuracy next to the original, never replacing it (R1 §5).
 - **Game rating**: an estimate per player, anchored to both players' ratings, using a documented
