@@ -158,6 +158,7 @@ export const en = {
   'backup.pending': {"one": "A backup with {count} game will be restored the next time OpenPly starts.", "other": "A backup with {count} games will be restored the next time OpenPly starts."},
   'backup.restartNow': "Restart now",
   'backup.restore': "Restore from backup…",
+  'backup.restoreInterrupted': "OpenPly stopped during the restore. The backup may already have been applied. Check your archive before trying again. OpenPly won’t retry automatically.",
   'backup.restoreFailed': "The backup could not be restored, and your archive was not changed: {error}",
   'backup.restored': {"one": "Restored a backup with {count} game.", "other": "Restored a backup with {count} games."},
   'backup.safetyCopy': "The archive from before the restore is saved as {path}.",

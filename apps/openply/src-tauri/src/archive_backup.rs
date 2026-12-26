@@ -33,6 +33,8 @@ pub struct RestoreResult {
     pub games: Option<u64>,
     /// The archive as it was before the restore.
     pub safety_copy: Option<String>,
+    /// On an unsuccessful result, None means startup was interrupted and
+    /// the outcome is unknown. The UI must not promise the archive is unchanged.
     pub error: Option<String>,
 }
 
@@ -56,6 +58,24 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 pub fn staged_path(archive: &Path) -> PathBuf {
     with_suffix(archive, ".restore")
+}
+
+fn attempted_path(archive: &Path) -> PathBuf {
+    with_suffix(archive, ".restore-attempted")
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+// Never clear the guard while the original trigger could still be present.
+fn clear_attempt(archive: &Path) -> std::io::Result<()> {
+    remove_if_present(&staged_path(archive))?;
+    remove_if_present(&with_suffix(archive, ".restore-applying"))?;
+    remove_if_present(&attempted_path(archive))
 }
 
 fn result_path(archive: &Path) -> PathBuf {
@@ -94,6 +114,9 @@ pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppErr
     }
     let info = backup::inspect_backup(source).map_err(backup_error)?;
     let staged = staged_path(archive);
+    if attempted_path(archive).try_exists()? {
+        clear_attempt(archive)?;
+    }
     backup::copy_replacing(source, &staged).map_err(backup_error)?;
     Ok(info)
 }
@@ -116,10 +139,10 @@ pub fn status(archive: &Path) -> BackupStatus {
             .filter(|copy| !noticed.contains(&copy.name))
             .cloned(),
         upgrade_copies,
-        restore_pending: staged
-            .is_file()
-            .then(|| backup::inspect_backup(&staged).ok())
-            .flatten(),
+        restore_pending: (staged.is_file()
+            && !attempted_path(archive).try_exists().unwrap_or(true))
+        .then(|| backup::inspect_backup(&staged).ok())
+        .flatten(),
         last_restore: std::fs::read(result_path(archive))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
@@ -170,13 +193,37 @@ fn restore_with_cleanup(
     cleanup: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> Option<RestoreResult> {
     let staged = staged_path(archive);
+    let applying = with_suffix(archive, ".restore-applying");
+    let attempted = attempted_path(archive);
+    // The guard is independent of the result, which the user can dismiss.
+    // Even a Windows sharing violation on the first rename consumes this attempt.
+    if attempted.try_exists().ok()? || applying.is_file() {
+        let reported = std::fs::read(&attempted).is_ok_and(|bytes| bytes == b"reported");
+        let interrupted = (!reported).then_some(RestoreResult {
+            ok: false,
+            at_ms: now_ms,
+            games: None,
+            safety_copy: None,
+            error: None,
+        });
+        if let Some(result) = &interrupted {
+            record_result(archive, result);
+        }
+        if let Err(error) = clear_attempt(archive) {
+            tracing::warn!(%error, "could not clean up a consumed restore");
+        }
+        return interrupted;
+    }
     if !staged.is_file() {
         return None;
     }
+    // If even the guard cannot be created, leave the request pending. No
+    // restore has started and no terminal result can safely be announced.
+    if let Err(error) = std::fs::File::create_new(&attempted) {
+        tracing::warn!(%error, "could not claim the pending restore");
+        return None;
+    }
     let mut safety_copy = None;
-    // Consume the startup trigger before committing. A crash or failed cleanup after
-    // restore must never replay the backup over subsequent work.
-    let applying = with_suffix(archive, ".restore-applying");
     let outcome = std::fs::rename(&staged, &applying)
         .map_err(AppError::from)
         .and_then(|()| {
@@ -211,12 +258,22 @@ fn restore_with_cleanup(
             }
         }
     };
-    if let Ok(json) = serde_json::to_vec_pretty(&result)
-        && let Err(error) = std::fs::write(result_path(archive), json)
-    {
-        tracing::warn!(%error, "could not record the restore result");
+    record_result(archive, &result);
+    if !staged.try_exists().unwrap_or(true) && !applying.try_exists().unwrap_or(true) {
+        let _ = std::fs::remove_file(attempted);
     }
     Some(result)
+}
+
+fn record_result(archive: &Path, result: &RestoreResult) {
+    if let Ok(json) = serde_json::to_vec_pretty(result) {
+        if let Err(error) = std::fs::write(result_path(archive), json) {
+            tracing::warn!(%error, "could not record the restore result");
+        } else {
+            // Preserve a known outcome across a failed cleanup or dismissal.
+            let _ = std::fs::write(attempted_path(archive), b"reported");
+        }
+    }
 }
 
 fn apply(
@@ -531,6 +588,52 @@ mod tests {
     }
 
     #[test]
+    fn failed_rename_does_not_leave_an_armed_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        archive_with(&staged_path(&archive), 2);
+        let applying = with_suffix(&archive, ".restore-applying");
+        std::fs::create_dir(&applying).unwrap();
+        let failed = apply_staged_restore(&archive, 1).unwrap();
+        assert!(!failed.ok);
+        assert!(status(&archive).restore_pending.is_none());
+        dismiss_result(&archive).unwrap();
+        std::fs::remove_dir(applying).unwrap();
+        archive_with(&archive, 3);
+        assert_eq!(apply_staged_restore(&archive, 2), None);
+        assert_eq!(marker(&archive), Some(json!(3)));
+        assert!(!staged_path(&archive).exists());
+        let next = dir.path().join("next.sqlite");
+        archive_with(&next, 4);
+        stage_restore(&archive, &next).unwrap();
+        assert!(apply_staged_restore(&archive, 3).unwrap().ok);
+        assert_eq!(marker(&archive), Some(json!(4)));
+    }
+
+    #[test]
+    fn interrupted_restore_is_reported_once_without_replaying() {
+        for committed in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let archive = dir.path().join("openply.sqlite");
+            let applying = with_suffix(&archive, ".restore-applying");
+            archive_with(&archive, 1);
+            archive_with(&applying, 2);
+            if committed {
+                backup::restore_backup(&archive, &applying).unwrap();
+            }
+            let before = marker(&archive);
+            let result = apply_staged_restore(&archive, 1).unwrap();
+            assert!(!result.ok && result.error.is_none());
+            assert_eq!(status(&archive).last_restore, Some(result));
+            assert_eq!(marker(&archive), before);
+            assert!(!applying.exists());
+            dismiss_result(&archive).unwrap();
+            assert_eq!(apply_staged_restore(&archive, 2), None);
+        }
+    }
+
+    #[test]
     fn cleanup_failure_cannot_replay_a_successful_restore() {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("openply.sqlite");
@@ -546,6 +649,8 @@ mod tests {
         archive_with(&archive, 3);
         assert_eq!(apply_staged_restore(&archive, 2), None);
         assert_eq!(marker(&archive), Some(json!(3)));
+        assert!(!with_suffix(&archive, ".restore-applying").exists());
+        assert_eq!(status(&archive).last_restore, Some(result));
     }
 
     #[test]

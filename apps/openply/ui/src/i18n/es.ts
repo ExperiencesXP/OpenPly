@@ -158,6 +158,7 @@ export const es = {
   'backup.pending': {"one": "Una copia con {count} partida se restaurará la próxima vez que se inicie OpenPly.", "other": "Una copia con {count} partidas se restaurará la próxima vez que se inicie OpenPly."},
   'backup.restartNow': "Reiniciar ahora",
   'backup.restore': "Restaurar desde una copia…",
+  'backup.restoreInterrupted': "OpenPly se cerró durante la restauración. Es posible que la copia ya se haya restaurado. Revisa tu archivo antes de volver a intentarlo. OpenPly no lo volverá a intentar automáticamente.",
   'backup.restoreFailed': "No se pudo restaurar la copia y tu archivo no ha cambiado: {error}",
   'backup.restored': {"one": "Se restauró una copia con {count} partida.", "other": "Se restauró una copia con {count} partidas."},
   'backup.safetyCopy': "El archivo de antes de la restauración se guardó como {path}.",

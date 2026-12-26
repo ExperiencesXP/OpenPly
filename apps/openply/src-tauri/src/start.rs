@@ -35,8 +35,8 @@ pub struct StartGate {
 impl StartGate {
     /// Apply a staged restore, then copy an archive that this version is about to upgrade.
     pub fn prepare(archive: &Path, now_ms: i64) -> StartGate {
-        // Each writer owns its temporary file. Even an unlocked legacy partial
-        // may belong to another process between VACUUM and publication.
+        // Reclaim stale copies before allocating space for another backup.
+        openply_core::backup::remove_partial_copies(archive);
         // A restore chosen in Settings is applied before anything opens the archive.
         archive_backup::apply_staged_restore(archive, now_ms);
         // Including a restored one, which may be older than this version.
@@ -190,6 +190,19 @@ mod tests {
         std::fs::write(&half, "half a copy").unwrap();
         StartGate::prepare(&path, NOW);
         assert_eq!(std::fs::read_to_string(half).unwrap(), "half a copy");
+        let old = dir.path().join(".openply-copy-aB90xy.partial");
+        let unrelated = dir.path().join(".openply-copy-not-ours.partial");
+        for file in [&old, &unrelated] {
+            std::fs::File::create(file)
+                .unwrap()
+                .set_modified(
+                    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400),
+                )
+                .unwrap();
+        }
+        StartGate::prepare(&path, NOW);
+        assert!(!old.exists());
+        assert!(unrelated.exists());
         assert!(path.exists());
     }
 
