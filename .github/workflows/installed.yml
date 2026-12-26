@@ -93,12 +93,28 @@ jobs:
         with:
           name: desktop-${{ matrix.os }}
           path: packages
-      - name: Install, upgrade and remove ${{ matrix.format }}
+      - name: Install and upgrade ${{ matrix.format }}
         if: runner.os == 'Windows'
         run: |
           npm --prefix apps/openply/ui ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # To a file: a process that outlives the test would keep a pipe, and this step, open.
-          cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} > installed.log 2>&1"
+          cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} upgrade > upgrade.log 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content upgrade.log
+          exit $code
+      # Keep proof of the upgrade even if the runner disappears during analysis or uninstall.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: upgrade-${{ matrix.format }}
+          path: upgrade.log
+          if-no-files-found: error
+          retention-days: 7
+      - name: Analyse, restart and remove ${{ matrix.format }}
+        if: runner.os == 'Windows'
+        run: |
+          cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} finish > installed.log 2>&1"
           $code = $LASTEXITCODE
           Get-Content installed.log
           Get-Process | Where-Object Name -Match 'openply|webview2|setup|uninst|^Un_' |

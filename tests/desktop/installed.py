@@ -164,35 +164,31 @@ def give_up():
         os._exit(1)
 
 
-def main(fmt):
+def main(fmt, phase="all"):
     if (os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true"
             or os.getenv("OPENPLY_NO_KEYCHAIN") != "1" or not __debug__):
         raise SystemExit("Use the Installed desktop workflow on a disposable hosted runner")
-    watchdog = threading.Timer(480, give_up)
+    # Both Windows steps run on the same VM and share one eight-minute budget.
+    checkpoint = Path(os.environ["RUNNER_TEMP"], f"installed-{fmt}.json")
+    if phase == "finish":
+        os.environ["PATH"] = str(Path.cwd() / "engines") + os.pathsep + os.environ["PATH"]
+        deadline, root, exe, remove, copy, expected = json.loads(checkpoint.read_text())
+        root, exe, copy = Path(root), Path(exe), Path(copy)
+        expected = [tuple(row) for row in expected]
+    else:
+        deadline = time.monotonic() + 480
+    watchdog = threading.Timer(deadline - time.monotonic(), give_up)
     watchdog.daemon = True
     watchdog.start()
-    root = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])).resolve()
-    upgrade = root / "upgrade"
-    upgrade.mkdir()
-    os.environ["OPENPLY_DATA_DIR"] = str(upgrade)
-    if fmt != "deb":
-        stockfish()
-    old = published(fmt, root)
-    install(fmt, old, "0.2.0")
-    archive = upgrade / "openply.sqlite"
-    archive.write_bytes(gzip.decompress(FIXTURE.read_bytes()))
-    expected = games(archive, 16)
-    assert len(expected) == 12
+    if phase != "finish":
+        root = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])).resolve()
+        exe, remove, copy, expected = upgrade_archive(fmt, root)
+        if phase == "upgrade":
+            state = [deadline, root, exe, remove, copy, expected]
+            checkpoint.write_text(json.dumps(state, default=str))
+            return
 
-    for version, scenario in [("0.3.0-1", "upgrade"), ("0.3.0", "final")]:
-        package = Path("packages", version + old.suffix).resolve()
-        exe, remove = install(fmt, package, version)
-        # The GUI must open the old archive before the host or any other writer.
-        ui(exe, scenario)
-        hello(exe, version)
-        copy, = upgrade.glob("openply-before-upgrade-*.sqlite")
-        assert games(copy, 16) == expected == games(archive, 18)
-
+    archive = root / "upgrade" / "openply.sqlite"
     fresh = root / "fresh"
     fresh.mkdir()
     os.environ["OPENPLY_DATA_DIR"] = str(fresh)
@@ -213,5 +209,29 @@ def main(fmt):
     print(f"{fmt} retained both archives and the pre-upgrade copy")
 
 
+def upgrade_archive(fmt, root):
+    upgrade = root / "upgrade"
+    upgrade.mkdir()
+    os.environ["OPENPLY_DATA_DIR"] = str(upgrade)
+    if fmt != "deb":
+        stockfish()
+    old = published(fmt, root)
+    install(fmt, old, "0.2.0")
+    archive = upgrade / "openply.sqlite"
+    archive.write_bytes(gzip.decompress(FIXTURE.read_bytes()))
+    expected = games(archive, 16)
+    assert len(expected) == 12
+
+    for version, scenario in [("0.3.0-1", "upgrade"), ("0.3.0", "final")]:
+        package = Path("packages", version + old.suffix).resolve()
+        exe, remove = install(fmt, package, version)
+        # The GUI must open the old archive before the host or any other writer.
+        ui(exe, scenario)
+        hello(exe, version)
+        copy, = upgrade.glob("openply-before-upgrade-*.sqlite")
+        assert games(copy, 16) == expected == games(archive, 18)
+    return exe, remove, copy, expected
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])
