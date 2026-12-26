@@ -207,6 +207,7 @@ export class Shell {
       options: () => store.state.settings.voice_options,
       toast: (m) => ctl.toast(m),
     });
+    this.host.addEventListener('click', this.openExternalLink);
     this.host.addEventListener('click', this.installEngine);
     void this.installer.load();
     connectTrainingResults(this.source).catch((error: unknown) => console.warn('Training results: archive unavailable', error));
@@ -426,7 +427,18 @@ export class Shell {
     }
   }
 
+  private openExternalLink = (event: Event): void => {
+    const link = (event.target as Element).closest<HTMLAnchorElement>('a[target="_blank"]');
+    if (!link || !this.source.openExternalLink) return;
+    event.preventDefault();
+    void this.source.openExternalLink(link.href).catch(() => this.review.ctl.toast(t('boardView.analysis.couldNotOpenTheBrowser')));
+  };
+
   private installEngine = async (event: Event): Promise<void> => {
+    if ((event.target as Element).closest('[data-check-stockfish]')) {
+      await this.installer.load(true);
+      return;
+    }
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-install-stockfish]');
     if (!button) return;
     const status = await this.installer.install(button.dataset['version']);
@@ -634,6 +646,7 @@ export class Shell {
   }
 
   dispose(): void {
+    this.host.removeEventListener('click', this.openExternalLink);
     this.host.removeEventListener('click', this.installEngine);
     this.uninstallReadSelection?.();
     this.unlistenDeep?.();

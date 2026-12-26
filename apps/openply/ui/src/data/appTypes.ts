@@ -577,8 +577,8 @@ export interface AppSource extends ReviewSource {
   /** Send the excerpt to the Ask Coach provider for translation; `id` is for cancelling. */
   translateOpening?(id: number, request: OpeningTranslationRequest): Promise<OpeningTranslation>;
   cancelOpeningTranslation?(id: number): Promise<void>;
-  /** Open an excerpt's source or licence page in the browser: the desktop webview blocks new windows. */
-  openWikibooksLink?(url: string): Promise<void>;
+  /** Open an allowed external page in the browser: the desktop webview blocks new windows. */
+  openExternalLink?(url: string): Promise<void>;
   /** Own games and next moves at one position, plus the public/token-backed remote explorer. */
   archiveOpeningExplorer?(fen: string): Promise<ArchiveExplorer>;
   /** `gameId` names the archived game on screen: it decides whether `fen` may be sent. */
@@ -639,7 +639,7 @@ export interface AppSource extends ReviewSource {
   analysisQueue(): Promise<QueueSnapshot>;
   engineStatus(): Promise<EngineStatus>;
   /** Installable Stockfish releases, newest first. */
-  stockfishReleases?(): Promise<StockfishRelease[]>;
+  stockfishReleases?(check: boolean): Promise<StockfishRelease[]>;
   /** Install a release, or switch to it when it is already installed. */
   installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;

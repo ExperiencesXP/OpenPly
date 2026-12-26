@@ -194,7 +194,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Train without scrolling:** Every exercise in Train now fits a 16:9 window, with the board at the same
   size in every section. Headings, filters and controls sit in one column beside it.
-- **Messages on every screen:** Short messages, such as why an action failed, now also show outside Review.
+- **Messages on every screen:** Short messages, such as why an action failed, now also show outside Review
+  and inside dialogs.
 - **Voice downloads:** The HFC male and Alan voices can be downloaded again.
 - **Board editor alignment:** The amber markers on uncertain squares after a screenshot import now sit exactly
   on their squares, the pale strip around the board is gone, and the coordinates have the right size.
@@ -255,8 +256,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it highlighted instead of Updates, including after the window is resized.
 - **Library keyboard order:** only the current row's tag button is a tab stop, like its other actions.
 - **Narrow windows:** Insights filters no longer cut off their values, and Library names have more room.
-- **Opening a game from the Library:** Each row now has a visible "Open game" control, separate from the
-  link to the player's page. Clicking beside the checkbox no longer opens the game.
+- **Opening a game from the Library:** Clicking a row opens the game, while player and opening names lead
+  to their own pages. Clicking beside the checkbox no longer opens the game.
+- **Saved Coach AI key:** A saved key is only sent to the server it was saved for. To change servers, clear
+  or replace the key first.
+- **No request to GitHub at start:** OpenPly looks for newer Stockfish releases only when you press
+  **Check for new releases** in Settings → Engine.
+- **Outside links:** The links to the Lichess explorer and to the voice models now open in your browser.
+- **Clock exercise:** Any move that gives checkmate earns full marks, and one built-in exercise with a wrong
+  solution is corrected.
+- **Importing another copy of a game:** A result that was missing is filled in even when the new copy has no
+  extra moves, a longer copy no longer loses the clocks already stored, and a game that went differently no
+  longer passes on its clock times.
+- **Stopping an analysis** takes effect at once, also while it waits for cloud evaluations.
 - **Replay without spoilers starts before the spoilers:** Spoiler-free in the Library hides results
   and accuracy, and opens games straight into the replay instead of the summary. Until you choose
   Reveal game, the clock graph, read-aloud and the shortcuts for the last, best and key moves no

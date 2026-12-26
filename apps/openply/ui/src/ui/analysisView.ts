@@ -304,9 +304,6 @@ export class AnalysisView {
       this.$('anOpening'),
       () => this.toggleOpeningPanel(),
       (action) => this.openingTranslator.act(action),
-      this.deps.source.openWikibooksLink
-        ? (url) => void this.deps.source.openWikibooksLink!(url).catch(() => this.deps.toast(tr('boardView.analysis.couldNotOpenTheBrowser')))
-        : undefined,
     );
     this.explorer = new OpeningExplorer(this.$('anExplorer'), this.deps.source, (token) => this.deps.saveExplorerToken(token));
     this.stabilityPanel = new DepthStabilityPanel(this.$('anStability'), {

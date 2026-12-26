@@ -35,7 +35,6 @@ const API_LIMIT: usize = 4 * 1024 * 1024;
 const RECEIPTS_LIMIT: u64 = 1024 * 1024;
 const MAX_DISCOVERED: usize = 5;
 const DISCOVERY_TTL: Duration = Duration::from_secs(60 * 60);
-const DISCOVERY_RETRY: Duration = Duration::from_secs(10 * 60);
 
 /// Official release tags are `sf_X` or `sf_X.Y`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -314,28 +313,17 @@ fn discovered(listing: &[GithubRelease], ids: &[&str]) -> Vec<Release> {
 
 static DISCOVERED: Mutex<Option<(Instant, Vec<Release>)>> = Mutex::new(None);
 
-/// Releases published after this build. Failures only hide them, and are retried later.
-async fn discover(ids: &[&str]) -> Vec<Release> {
-    let cached = DISCOVERED.lock().ok().and_then(|cache| cache.clone());
-    if let Some((expires, releases)) = &cached
-        && *expires > Instant::now()
-    {
-        return releases.clone();
-    }
-    let (ttl, releases) = match fetch_listing().await {
-        Ok(listing) => (DISCOVERY_TTL, discovered(&listing, ids)),
-        Err(error) => {
-            tracing::warn!(%error, "could not check GitHub for new Stockfish releases");
-            (
-                DISCOVERY_RETRY,
-                cached.map(|(_, releases)| releases).unwrap_or_default(),
-            )
-        }
-    };
-    if let Ok(mut cache) = DISCOVERED.lock() {
-        *cache = Some((Instant::now() + ttl, releases.clone()));
-    }
-    releases
+fn cached_releases() -> Vec<Release> {
+    DISCOVERED
+        .lock()
+        .ok()
+        .and_then(|cache| {
+            cache
+                .as_ref()
+                .filter(|(expires, _)| *expires > Instant::now())
+                .map(|(_, releases)| releases.clone())
+        })
+        .unwrap_or_default()
 }
 
 async fn fetch_listing() -> Result<Vec<GithubRelease>, AppError> {
@@ -456,11 +444,19 @@ fn is_regular_file(path: &Path) -> bool {
 }
 
 /// Every release this machine can install, newest first, with what is already installed.
-pub async fn releases(data: &Path) -> Vec<Release> {
+pub async fn releases(data: &Path, check: bool) -> Result<Vec<Release>, AppError> {
     let (os, arch, avx2) = platform();
     let ids = preference(os, arch, avx2);
     let managed = data.canonicalize().ok().map(|data| data.join(DIRECTORY));
-    let mut all = discover(&ids).await;
+    let mut all = if check {
+        let found = discovered(&fetch_listing().await?, &ids);
+        if let Ok(mut cache) = DISCOVERED.lock() {
+            *cache = Some((Instant::now() + DISCOVERY_TTL, found.clone()));
+        }
+        found
+    } else {
+        cached_releases()
+    };
     if let Some(managed) = &managed {
         for offline in receipt_releases(managed, &ids) {
             if !all.iter().any(|r| r.version == offline.version) {
@@ -480,7 +476,7 @@ pub async fn releases(data: &Path) -> Vec<Release> {
                 .map(|path| path.to_string_lossy().into_owned());
         }
     }
-    all
+    Ok(all)
 }
 
 #[derive(Clone, Serialize)]
@@ -581,7 +577,7 @@ fn download_error(error: reqwest::Error) -> AppError {
 }
 
 /// Resolve a version and build ID chosen in the webview against what OpenPly would offer.
-async fn find(data: &Path, version: &str, id: &str) -> Result<Build, AppError> {
+fn find(data: &Path, version: &str, id: &str) -> Result<Build, AppError> {
     let unsupported = || AppError::Invalid("Unsupported Stockfish build".into());
     let parsed = Version::parse(version).ok_or_else(unsupported)?;
     let (os, arch, avx2) = platform();
@@ -594,7 +590,7 @@ async fn find(data: &Path, version: &str, id: &str) -> Result<Build, AppError> {
             .canonicalize()
             .map(|data| receipt_releases(&data.join(DIRECTORY), &ids))
             .unwrap_or_default();
-        releases.extend(discover(&ids).await);
+        releases.extend(cached_releases());
         releases
     };
     releases
@@ -612,7 +608,7 @@ pub async fn install(
     id: &str,
     report: impl Fn(Progress),
 ) -> Result<Candidate, AppError> {
-    let build = find(data, version, id).await?;
+    let build = find(data, version, id)?;
     if let Some(candidate) = reuse(data, &build, &report).await? {
         return Ok(candidate);
     }
@@ -867,6 +863,33 @@ mod tests {
             .unwrap()
             .builds
             .remove(0)
+    }
+
+    #[tokio::test]
+    async fn automatic_lists_and_install_lookup_are_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        assert!(releases(data, true).await.is_err()); // fetch_listing refuses network in tests
+        let local = releases(data, false).await.unwrap();
+        let Some(build) = local.first().and_then(|r| r.builds.first()) else {
+            return;
+        };
+        let id = &build.id;
+        let digest = "a".repeat(64);
+        let listing = listing(serde_json::json!([{
+            "tag_name": "sf_19.1", "assets": [{
+                "name": format!("stockfish-{id}.{}", build.extension()),
+                "digest": format!("sha256:{digest}"), "size": 1
+            }]
+        }]));
+        let found = discovered(&listing, &[id]);
+        *DISCOVERED.lock().unwrap() = Some((Instant::now() + DISCOVERY_TTL, found));
+        let listed = releases(data, false).await.unwrap();
+        let found = find(data, "19.1", id);
+        DISCOVERED.lock().unwrap().as_mut().unwrap().0 = Instant::now();
+        assert_eq!(listed[0].version, "19.1");
+        assert_eq!(found.unwrap().archive_sha256, digest);
+        assert!(find(data, "19.1", id).is_err());
     }
 
     #[test]
@@ -1360,7 +1383,7 @@ mod tests {
         engine_path::check_path(&installed.path, data).unwrap();
 
         // Switching back needs neither GitHub nor a download.
-        let found = find(data, "20", id).await.unwrap();
+        let found = find(data, "20", id).unwrap();
         assert_eq!(
             found.binary_sha256.as_deref(),
             Some(receipt.binary_sha256.as_str())
@@ -1374,7 +1397,7 @@ mod tests {
         .unwrap();
         assert_eq!(reused.path, installed.path);
         assert_eq!(phases.into_inner(), ["verifying", "probing"]);
-        let listed = releases(data).await;
+        let listed = releases(data, false).await.unwrap();
         let twenty = listed.iter().find(|r| r.version == "20").unwrap();
         assert_eq!(
             twenty.installed.as_deref(),

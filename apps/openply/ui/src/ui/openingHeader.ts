@@ -109,7 +109,7 @@ export function analysisOpeningBody(snapshot: AnalysisOpeningSnapshot, translati
     : `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>`;
   // Outside the part that scrolls, so the source and licence stay in view.
   const source = excerpt
-    ? `<p class="an-opening-source">${escapeHtml(credit)} <a class="link" lang="en" data-opening-link href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a> · <a class="link" data-opening-link href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
+    ? `<p class="an-opening-source">${escapeHtml(credit)} <a class="link" lang="en" href="${escapeHtml(page)}" target="_blank" rel="noopener noreferrer">${escapeHtml(tr('boardView.analysis.wikibooksBookName'))}</a> · <a class="link" href="${escapeHtml(licence)}" target="_blank" rel="noopener noreferrer">${escapeHtml(wikibooks.license)}</a></p>`
     : '';
   return `<div class="an-opening-text">${text}</div>
     ${source}
@@ -184,7 +184,6 @@ export class AnalysisOpeningPanel {
     host: HTMLElement,
     onToggle: () => void,
     onTranslation: (action: TranslationAction) => void,
-    openLink?: (url: string) => void,
   ) {
     host.innerHTML = analysisOpeningFrame();
     this.el = (selector) => host.querySelector(selector)!;
@@ -193,10 +192,6 @@ export class AnalysisOpeningPanel {
       const target = event.target as Element;
       const button = target.closest<HTMLElement>('[data-translation]');
       if (button) onTranslation(button.dataset['translation'] as TranslationAction);
-      const link = target.closest<HTMLAnchorElement>('a[data-opening-link]');
-      if (!link || !openLink) return;
-      event.preventDefault();
-      openLink(link.href);
     });
   }
 

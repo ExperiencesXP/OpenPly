@@ -319,6 +319,14 @@ fn is_loopback(url: &reqwest::Url) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+fn same_origin(saved: Option<&str>, target: Option<&str>) -> bool {
+    let parse = |raw: &str| check_url(raw).ok();
+    saved
+        .and_then(parse)
+        .zip(target.and_then(parse))
+        .is_some_and(|(a, b)| a.origin() == b.origin())
+}
+
 /// Fold an incoming settings payload into the stored Coach AI settings: absent fields keep their
 /// stored values, an empty key clears it, URLs are validated.
 pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), AppError> {
@@ -370,6 +378,17 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
     };
     next.coach_ai_api_key = match next.coach_ai_api_key.take() {
         Some(key) => clean(Some(key)),
+        None if current.coach_ai_api_key.is_some()
+            && next.coach_ai_base_url != current.coach_ai_base_url
+            && !same_origin(
+                current.coach_ai_base_url.as_deref(),
+                next.coach_ai_base_url.as_deref(),
+            ) =>
+        {
+            return Err(AppError::Settings(
+                "clear or replace the saved API key before changing servers".into(),
+            ));
+        }
         None => current.coach_ai_api_key.clone(),
     };
     for url in [&next.coach_ai_ollama_url, &next.coach_ai_base_url]
@@ -1548,6 +1567,7 @@ pub async fn test_connection(
 ) -> Result<ConnectionTest, AppError> {
     let typed = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
     let mut trial = settings.clone();
+    let mut environment_key = None;
     let ListModelsRequest {
         provider,
         url,
@@ -1566,10 +1586,17 @@ pub async fn test_connection(
         CoachAiProvider::Openai => {
             trial.coach_ai_base_url = url.or(trial.coach_ai_base_url);
             trial.coach_ai_model = model.or(trial.coach_ai_model);
-            trial.coach_ai_api_key = key.or(trial.coach_ai_api_key);
+            let same = same_origin(
+                settings.coach_ai_base_url.as_deref(),
+                trial.coach_ai_base_url.as_deref(),
+            );
+            trial.coach_ai_api_key = key.or_else(|| trial.coach_ai_api_key.filter(|_| same));
+            if same {
+                environment_key = environment_api_key();
+            }
         }
     }
-    let config = CoachAiConfig::from_settings(&trial)?
+    let config = CoachAiConfig::from_settings_with_env(&trial, environment_key)?
         .ok_or_else(|| AppError::Invalid("choose a provider first".to_string()))?;
     let messages = [ChatMessage {
         role: "user".to_string(),
@@ -1650,7 +1677,10 @@ fn discovery_target(
                     AppError::CoachAi("enter the base URL of your endpoint first".to_string())
                 })?;
             let url = check_url(&base)?;
-            let key = typed(&request.api_key).or_else(|| typed(&settings.coach_ai_api_key));
+            let key = typed(&request.api_key).or_else(|| {
+                typed(&settings.coach_ai_api_key)
+                    .filter(|_| same_origin(settings.coach_ai_base_url.as_deref(), Some(&base)))
+            });
             if key.is_some() && url.scheme() == "http" && !is_loopback(&url) {
                 return Err(AppError::CoachAi(
                     "refusing to send the API key over unencrypted http to a remote host; use https"
@@ -2306,6 +2336,62 @@ pub(crate) mod tests {
         assert_eq!(next.coach_ai_ollama_pinned, Some(vec!["q".to_string()]));
     }
 
+    #[test]
+    fn saved_keys_follow_the_origin_only() {
+        let saved = Settings {
+            coach_ai_base_url: Some("https://example.org/v1".into()),
+            coach_ai_api_key: Some("saved".into()),
+            ..Settings::default()
+        };
+        for (base, same) in [
+            ("https://EXAMPLE.org:443/v2", true),
+            ("http://example.org", false),
+            ("https://other.example.org", false),
+            ("https://example.org:8443", false),
+        ] {
+            let request = ListModelsRequest {
+                provider: CoachAiProvider::Openai,
+                url: Some(base.into()),
+                api_key: None,
+            };
+            assert_eq!(
+                discovery_target(&saved, &request).unwrap().1.is_some(),
+                same
+            );
+            let mut next = Settings {
+                coach_ai_base_url: Some(base.into()),
+                ..Settings::default()
+            };
+            assert_eq!(merge_settings(&mut next, &saved).is_ok(), same);
+            next.coach_ai_api_key = Some("replacement".into());
+            merge_settings(&mut next, &saved).unwrap();
+            assert_eq!(next.coach_ai_api_key.as_deref(), Some("replacement"));
+        }
+    }
+
+    #[tokio::test]
+    async fn testing_a_different_server_sends_no_key() {
+        let (url, server) = mock_endpoint(401, "missing key".into()).await;
+        let saved = Settings {
+            coach_ai_base_url: Some("https://example.org/v1".into()),
+            coach_ai_api_key: Some("saved".into()),
+            ..Settings::default()
+        };
+        let request = serde_json::from_value(serde_json::json!({
+            "provider": "openai", "url": url, "model": "demo"
+        }))
+        .unwrap();
+        let error = test_connection(&saved, request).await.unwrap_err();
+        assert!(error.to_string().contains("401"));
+        assert!(
+            !server
+                .await
+                .unwrap()
+                .to_lowercase()
+                .contains("authorization:")
+        );
+    }
+
     #[tokio::test]
     async fn discovery_lists_ollama_and_openai_models() {
         let (url, server) = mock_endpoint(
@@ -2332,6 +2418,7 @@ pub(crate) mod tests {
         )
         .await;
         let saved = Settings {
+            coach_ai_base_url: Some(url.clone()),
             coach_ai_api_key: Some("sk-saved".into()),
             ..Settings::default()
         };

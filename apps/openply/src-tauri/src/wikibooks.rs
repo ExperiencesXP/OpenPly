@@ -538,12 +538,22 @@ fn external_page(raw: &str) -> Option<reqwest::Url> {
     .then_some(url)
 }
 
-/// Open the source or licence page of an excerpt in the user's browser. The webview blocks new
-/// windows, so a plain link would do nothing there.
+fn allowed_link(raw: &str) -> Option<reqwest::Url> {
+    if raw == "https://lichess.org/api#tag/Opening-Explorer"
+        || crate::voice_models::catalog()
+            .iter()
+            .any(|model| model.source == raw || model.model_card.as_deref() == Some(raw))
+    {
+        return reqwest::Url::parse(raw).ok();
+    }
+    external_page(raw)
+}
+
+/// The webview blocks new windows. Only open destinations approved by the desktop.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn open_wikibooks_link(url: String) -> Result<(), AppError> {
+pub async fn open_external_link(url: String) -> Result<(), AppError> {
     let page =
-        external_page(&url).ok_or_else(|| AppError::Invalid("not a Wikibooks link".into()))?;
+        allowed_link(&url).ok_or_else(|| AppError::Invalid("unsupported external link".into()))?;
     crate::diagnostics::open_with_os(page.as_str())
         .map_err(|error| AppError::Invalid(format!("could not open the browser: {error}")))
 }
@@ -847,6 +857,20 @@ mod tests {
             ),
             "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5"
         );
+    }
+
+    #[test]
+    fn only_exact_explorer_and_voice_links_extend_the_allow_list() {
+        let explorer = "https://lichess.org/api#tag/Opening-Explorer";
+        assert!(allowed_link(explorer).is_some());
+        assert!(allowed_link("https://lichess.org/api").is_none());
+        for model in crate::voice_models::catalog() {
+            for link in std::iter::once(&model.source).chain(&model.model_card) {
+                assert_eq!(allowed_link(link).unwrap().as_str(), link);
+                assert!(allowed_link(&format!("{link}?other")).is_none());
+            }
+            assert!(allowed_link(&model.files[0].url).is_none());
+        }
     }
 
     #[test]

@@ -835,8 +835,9 @@ pub async fn engine_status(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn stockfish_releases(
     state: Shared<'_>,
+    check: bool,
 ) -> Result<Vec<crate::engine_install::Release>, AppError> {
-    Ok(state.stockfish_releases().await)
+    state.stockfish_releases(check).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
