@@ -21,6 +21,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Ends the name of a copy that is still being written.
 const PARTIAL: &str = ".partial";
+const COPY_PREFIX: &str = ".openply-copy-";
+const RANDOM_CHARS: usize = 6;
 
 /// What a backup holds, read without writing to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,23 +142,46 @@ pub fn copy_before_restore(archive: &Path, now_ms: i64) -> Result<PathBuf> {
     copy_beside(archive, &safety_copy_name(now_ms))
 }
 
+/// Write to a uniquely owned file in the destination directory. VACUUM INTO
+/// accepts an existing empty file. Only the owner cleans up a failed copy.
+fn temporary_copy(source: &Path, dest: &Path) -> Result<tempfile::TempPath> {
+    let directory = dest.parent().unwrap_or_else(|| Path::new("."));
+    let partial = tempfile::Builder::new()
+        .prefix(COPY_PREFIX)
+        .rand_bytes(RANDOM_CHARS)
+        .suffix(PARTIAL)
+        .tempfile_in(directory)
+        .map_err(CoreError::BackupIo)?
+        .into_temp_path();
+    copy_database(source, &partial)?;
+    Ok(partial)
+}
+
+/// Replace a chosen destination only after a successful copy.
+pub fn copy_replacing(source: &Path, dest: &Path) -> Result<()> {
+    temporary_copy(source, dest)?
+        .persist(dest)
+        .map_err(|error| CoreError::BackupIo(error.error))
+}
+
 /// Copy the archive to a free variant of `name` next to it. It is written under another name
 /// first, so an interrupted copy never looks like a good one.
 fn copy_beside(archive: &Path, name: &str) -> Result<PathBuf> {
-    let path = free_path(archive, name);
-    let mut partial = path.clone().into_os_string();
-    partial.push(PARTIAL);
-    let partial = PathBuf::from(partial);
-    let copied = copy_database(archive, &partial).and_then(|()| {
-        std::fs::rename(&partial, &path).map_err(|error| {
-            CoreError::Invalid(format!("could not keep {}: {error}", path.display()))
-        })
-    });
-    if let Err(error) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(error);
+    let mut partial = temporary_copy(archive, archive)?;
+    // Another process may publish the same name between free_path and persist.
+    // Retry just publication, keeping our completed copy and never replacing theirs.
+    loop {
+        let path = free_path(archive, name);
+        match partial.persist_noclobber(&path) {
+            Ok(()) => return Ok(path),
+            Err(error)
+                if error.error.kind() == std::io::ErrorKind::AlreadyExists && path.exists() =>
+            {
+                partial = error.path;
+            }
+            Err(error) => return Err(CoreError::BackupIo(error.error)),
+        }
     }
-    Ok(path)
 }
 
 /// A copy that was kept before an upgrade.
@@ -213,9 +238,20 @@ pub fn remove_partial_copies(archive: &Path) -> Vec<PathBuf> {
                 || file_name(path)
                     .and_then(|name| name.strip_suffix(PARTIAL))
                     .is_some_and(|name| {
-                        copy_time(name, "openply-before-restore").is_some()
+                        name.strip_prefix(COPY_PREFIX).is_some_and(|suffix| {
+                            suffix.len() == RANDOM_CHARS
+                                && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+                        }) || copy_time(name, "openply-before-restore").is_some()
                             || upgrade_copy(name).is_some()
                     })
+        })
+        // Writers can briefly release the SQLite lock before publication.
+        .filter(|path| {
+            path.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age >= Duration::from_secs(86_400))
         })
         .filter(|path| !being_written(path))
         .filter(|path| std::fs::remove_file(path).is_ok())
@@ -227,10 +263,8 @@ fn being_written(path: &Path) -> bool {
     let locked = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .and_then(|conn| conn.busy_timeout(Duration::ZERO).map(|()| conn))
         .and_then(|conn| conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;"));
-    matches!(
-        locked.map_err(|error| error.sqlite_error_code()),
-        Err(Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
-    )
+    // A truncated copy may have no valid header. Leave other errors alone.
+    locked.is_err_and(|error| error.sqlite_error_code() != Some(ErrorCode::NotADatabase))
 }
 
 /// The regular files in the archive's folder.
@@ -386,6 +420,34 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_upgrades_preserve_each_copy_and_foreign_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", 16)
+            .unwrap();
+        let foreign = dir
+            .path()
+            .join(format!("{}.partial", upgrade_copy_name(16, 0)));
+        std::fs::write(&foreign, b"another writer").unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let (one, two) = std::thread::scope(|scope| {
+            let copy = || {
+                barrier.wait();
+                copy_before_upgrade(&path, 0).unwrap().unwrap()
+            };
+            let other = scope.spawn(copy);
+            (copy(), other.join().unwrap())
+        });
+        assert_ne!(one, two);
+        for p in [one, two] {
+            assert_eq!(inspect_backup(&p).unwrap().schema_version, 16);
+        }
+        assert_eq!(std::fs::read(foreign).unwrap(), b"another writer");
+    }
+
+    #[test]
     fn a_copy_is_a_self_contained_archive_made_while_the_archive_is_open() {
         let dir = tempfile::tempdir().unwrap();
         let path = archive_with(dir.path(), "openply.sqlite", 1);
@@ -520,8 +582,17 @@ mod tests {
             "My backup.sqlite.partial",
             "download.partial",
         ];
+        let age = |path: &Path| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - Duration::from_secs(172_800))
+                .unwrap();
+        };
         for name in unfinished.iter().chain(&others) {
             std::fs::write(dir.path().join(name), "half a copy").unwrap();
+            age(&dir.path().join(name));
         }
         let folder = "openply-before-upgrade-v17-20261220-153005.sqlite.partial";
         std::fs::create_dir(dir.path().join(folder)).unwrap();
@@ -533,6 +604,7 @@ mod tests {
         host.execute_batch("BEGIN IMMEDIATE; CREATE TABLE t (x)")
             .unwrap();
 
+        age(&writing);
         let mut removed: Vec<_> = remove_partial_copies(&archive)
             .iter()
             .map(|path| file_name(path).unwrap().to_string())
@@ -547,6 +619,7 @@ mod tests {
         assert!(writing.exists());
         host.execute_batch("ROLLBACK").unwrap();
         drop(host);
+        age(&writing);
         assert_eq!(remove_partial_copies(&archive), [writing]);
     }
 

@@ -33,6 +33,8 @@ pub struct RestoreResult {
     pub games: Option<u64>,
     /// The archive as it was before the restore.
     pub safety_copy: Option<String>,
+    /// On an unsuccessful result, None means startup was interrupted and
+    /// the outcome is unknown. The UI must not promise the archive is unchanged.
     pub error: Option<String>,
 }
 
@@ -58,6 +60,24 @@ pub fn staged_path(archive: &Path) -> PathBuf {
     with_suffix(archive, ".restore")
 }
 
+fn attempted_path(archive: &Path) -> PathBuf {
+    with_suffix(archive, ".restore-attempted")
+}
+
+fn remove_if_present(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+// Never clear the guard while the original trigger could still be present.
+fn clear_attempt(archive: &Path) -> std::io::Result<()> {
+    remove_if_present(&staged_path(archive))?;
+    remove_if_present(&with_suffix(archive, ".restore-applying"))?;
+    remove_if_present(&attempted_path(archive))
+}
+
 fn result_path(archive: &Path) -> PathBuf {
     archive.with_file_name(RESULT_FILE)
 }
@@ -78,13 +98,7 @@ pub fn write_backup(archive: &Path, dest: &Path) -> Result<BackupSaved, AppError
             "choose a different file: that is the archive OpenPly is using".to_string(),
         ));
     }
-    let partial = with_suffix(dest, ".partial");
-    let _ = std::fs::remove_file(&partial);
-    if let Err(error) = backup::copy_database(archive, &partial) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(backup_error(error));
-    }
-    std::fs::rename(&partial, dest)?;
+    backup::copy_replacing(archive, dest).map_err(backup_error)?;
     Ok(BackupSaved {
         path: dest.display().to_string(),
         bytes: std::fs::metadata(dest)?.len(),
@@ -100,13 +114,10 @@ pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppErr
     }
     let info = backup::inspect_backup(source).map_err(backup_error)?;
     let staged = staged_path(archive);
-    let partial = with_suffix(&staged, ".partial");
-    let _ = std::fs::remove_file(&partial);
-    if let Err(error) = backup::copy_database(source, &partial) {
-        let _ = std::fs::remove_file(&partial);
-        return Err(backup_error(error));
+    if attempted_path(archive).try_exists()? {
+        clear_attempt(archive)?;
     }
-    std::fs::rename(&partial, &staged)?;
+    backup::copy_replacing(source, &staged).map_err(backup_error)?;
     Ok(info)
 }
 
@@ -128,10 +139,10 @@ pub fn status(archive: &Path) -> BackupStatus {
             .filter(|copy| !noticed.contains(&copy.name))
             .cloned(),
         upgrade_copies,
-        restore_pending: staged
-            .is_file()
-            .then(|| backup::inspect_backup(&staged).ok())
-            .flatten(),
+        restore_pending: (staged.is_file()
+            && !attempted_path(archive).try_exists().unwrap_or(true))
+        .then(|| backup::inspect_backup(&staged).ok())
+        .flatten(),
         last_restore: std::fs::read(result_path(archive))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
@@ -173,14 +184,60 @@ pub fn dismiss_result(archive: &Path) -> Result<(), AppError> {
 /// Restore a staged backup. Runs at startup before anything opens the archive and never stops the
 /// start: a failed restore leaves the archive as it was and is reported in Settings.
 pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult> {
+    restore_with_cleanup(archive, now_ms, |path| std::fs::remove_file(path))
+}
+
+fn restore_with_cleanup(
+    archive: &Path,
+    now_ms: i64,
+    cleanup: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Option<RestoreResult> {
     let staged = staged_path(archive);
+    let applying = with_suffix(archive, ".restore-applying");
+    let attempted = attempted_path(archive);
+    // The guard is independent of the result, which the user can dismiss.
+    // Even a Windows sharing violation on the first rename consumes this attempt.
+    if attempted.try_exists().ok()? || applying.is_file() {
+        let reported = std::fs::read(&attempted).is_ok_and(|bytes| bytes == b"reported");
+        let interrupted = (!reported).then_some(RestoreResult {
+            ok: false,
+            at_ms: now_ms,
+            games: None,
+            safety_copy: None,
+            error: None,
+        });
+        if let Some(result) = &interrupted {
+            record_result(archive, result);
+        }
+        if let Err(error) = clear_attempt(archive) {
+            tracing::warn!(%error, "could not clean up a consumed restore");
+        }
+        return interrupted;
+    }
     if !staged.is_file() {
         return None;
     }
+    // If even the guard cannot be created, leave the request pending. No
+    // restore has started and no terminal result can safely be announced.
+    if let Err(error) = std::fs::File::create_new(&attempted) {
+        tracing::warn!(%error, "could not claim the pending restore");
+        return None;
+    }
     let mut safety_copy = None;
-    let outcome = apply(archive, &staged, now_ms, &mut safety_copy);
+    let outcome = std::fs::rename(&staged, &applying)
+        .map_err(AppError::from)
+        .and_then(|()| {
+            let result = apply(archive, &applying, now_ms, &mut safety_copy);
+            if result.is_err() {
+                let _ = std::fs::rename(&applying, with_suffix(archive, ".restore-failed"));
+            }
+            result
+        });
     let result = match outcome {
         Ok(info) => {
+            if let Err(error) = cleanup(&applying) {
+                tracing::warn!(%error, "could not remove the consumed backup");
+            }
             tracing::info!(games = info.games, "restored the archive from a backup");
             RestoreResult {
                 ok: true,
@@ -192,8 +249,6 @@ pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult
         }
         Err(error) => {
             tracing::error!(%error, "could not restore the archive from a backup");
-            // Never retry a failed restore on every start.
-            let _ = std::fs::rename(&staged, with_suffix(archive, ".restore-failed"));
             RestoreResult {
                 ok: false,
                 at_ms: now_ms,
@@ -203,12 +258,22 @@ pub fn apply_staged_restore(archive: &Path, now_ms: i64) -> Option<RestoreResult
             }
         }
     };
-    if let Ok(json) = serde_json::to_vec_pretty(&result)
-        && let Err(error) = std::fs::write(result_path(archive), json)
-    {
-        tracing::warn!(%error, "could not record the restore result");
+    record_result(archive, &result);
+    if !staged.try_exists().unwrap_or(true) && !applying.try_exists().unwrap_or(true) {
+        let _ = std::fs::remove_file(attempted);
     }
     Some(result)
+}
+
+fn record_result(archive: &Path, result: &RestoreResult) {
+    if let Ok(json) = serde_json::to_vec_pretty(result) {
+        if let Err(error) = std::fs::write(result_path(archive), json) {
+            tracing::warn!(%error, "could not record the restore result");
+        } else {
+            // Preserve a known outcome across a failed cleanup or dismissal.
+            let _ = std::fs::write(attempted_path(archive), b"reported");
+        }
+    }
 }
 
 fn apply(
@@ -229,16 +294,7 @@ fn apply(
             _ => {}
         }
     }
-    let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
-    std::fs::remove_file(staged)?;
-    Ok(info)
-}
-
-/// Remove what an interrupted copy left behind (see [`backup::remove_partial_copies`]).
-pub fn remove_partial_copies(archive: &Path) {
-    for path in backup::remove_partial_copies(archive) {
-        tracing::info!(file = %path.display(), "removed an unfinished copy");
-    }
+    backup::restore_backup(archive, staged).map_err(backup_error)
 }
 
 /// Room to leave beside a copy, for the upgrade itself and the first start after it.
@@ -289,6 +345,13 @@ impl CopyFailure {
         use rusqlite::ErrorCode::{CannotOpen, DiskFull, PermissionDenied, ReadOnly};
         let code = match error {
             CoreError::Db(error) => error.sqlite_error_code(),
+            CoreError::BackupIo(error) => match error.kind() {
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
+                    Some(PermissionDenied)
+                }
+                std::io::ErrorKind::StorageFull => Some(DiskFull),
+                _ => None,
+            },
             _ => None,
         };
         let too_small = free.is_some_and(|free| free < archive_bytes);
@@ -482,6 +545,23 @@ mod tests {
         let read_only = failed(rusqlite::ffi::SQLITE_CANTOPEN, Some(900 * MB));
         assert_eq!(read_only.reason, CopyFailureReason::NotWritable);
         assert_eq!(read_only.missing_bytes, None);
+        for (kind, expected) in [
+            (
+                std::io::ErrorKind::PermissionDenied,
+                CopyFailureReason::NotWritable,
+            ),
+            (
+                std::io::ErrorKind::ReadOnlyFilesystem,
+                CopyFailureReason::NotWritable,
+            ),
+            (std::io::ErrorKind::StorageFull, CopyFailureReason::DiskFull),
+        ] {
+            let error = CoreError::BackupIo(kind.into());
+            assert_eq!(
+                CopyFailure::with_space(Path::new("/data"), &error, MB, None).reason,
+                expected
+            );
+        }
         let damaged = failed(rusqlite::ffi::SQLITE_CORRUPT, None);
         assert_eq!(damaged.reason, CopyFailureReason::Other);
     }
@@ -505,6 +585,72 @@ mod tests {
         cancel_restore(&archive).unwrap();
         cancel_restore(&archive).unwrap();
         assert_eq!(apply_staged_restore(&archive, 0), None);
+    }
+
+    #[test]
+    fn failed_rename_does_not_leave_an_armed_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        archive_with(&staged_path(&archive), 2);
+        let applying = with_suffix(&archive, ".restore-applying");
+        std::fs::create_dir(&applying).unwrap();
+        let failed = apply_staged_restore(&archive, 1).unwrap();
+        assert!(!failed.ok);
+        assert!(status(&archive).restore_pending.is_none());
+        dismiss_result(&archive).unwrap();
+        std::fs::remove_dir(applying).unwrap();
+        archive_with(&archive, 3);
+        assert_eq!(apply_staged_restore(&archive, 2), None);
+        assert_eq!(marker(&archive), Some(json!(3)));
+        assert!(!staged_path(&archive).exists());
+        let next = dir.path().join("next.sqlite");
+        archive_with(&next, 4);
+        stage_restore(&archive, &next).unwrap();
+        assert!(apply_staged_restore(&archive, 3).unwrap().ok);
+        assert_eq!(marker(&archive), Some(json!(4)));
+    }
+
+    #[test]
+    fn interrupted_restore_is_reported_once_without_replaying() {
+        for committed in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let archive = dir.path().join("openply.sqlite");
+            let applying = with_suffix(&archive, ".restore-applying");
+            archive_with(&archive, 1);
+            archive_with(&applying, 2);
+            if committed {
+                backup::restore_backup(&archive, &applying).unwrap();
+            }
+            let before = marker(&archive);
+            let result = apply_staged_restore(&archive, 1).unwrap();
+            assert!(!result.ok && result.error.is_none());
+            assert_eq!(status(&archive).last_restore, Some(result));
+            assert_eq!(marker(&archive), before);
+            assert!(!applying.exists());
+            dismiss_result(&archive).unwrap();
+            assert_eq!(apply_staged_restore(&archive, 2), None);
+        }
+    }
+
+    #[test]
+    fn cleanup_failure_cannot_replay_a_successful_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        archive_with(&staged_path(&archive), 2);
+        let result = restore_with_cleanup(&archive, 1, |_| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+        .unwrap();
+        assert!(result.ok);
+        assert_eq!(marker(&archive), Some(json!(2)));
+        assert!(with_suffix(&archive, ".restore-applying").exists());
+        archive_with(&archive, 3);
+        assert_eq!(apply_staged_restore(&archive, 2), None);
+        assert_eq!(marker(&archive), Some(json!(3)));
+        assert!(!with_suffix(&archive, ".restore-applying").exists());
+        assert_eq!(status(&archive).last_restore, Some(result));
     }
 
     #[test]

@@ -691,6 +691,17 @@ impl Archive {
         Ok(Archive { conn })
     }
 
+    /// Pin a read transaction immediately so parallel readers can verify they all
+    /// started between the same two commits. Dropping the archive releases it.
+    pub fn open_read_snapshot(path: &Path, map_bytes: u32) -> Result<Archive> {
+        let archive = Self::open_read_only(path, map_bytes)?;
+        // BEGIN alone is deferred until the first read.
+        archive
+            .conn
+            .execute_batch("BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;")?;
+        Ok(archive)
+    }
+
     pub fn open_in_memory() -> Result<Archive> {
         Archive::from_connection(Connection::open_in_memory()?)
     }

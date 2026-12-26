@@ -152,7 +152,12 @@ fn about(actor: &Actor, template: &'static str) -> Prose {
 fn turning_point(analysis: &GameAnalysis, white_ep: &[f64]) -> Option<(u16, String, String)> {
     let mut best: Option<(f64, usize)> = None;
     let mut best_key: Option<(f64, usize)> = None;
-    let mut previous = 0.5_f64;
+    let first = analysis.plies.first()?;
+    let mut previous = if first.color == Color::White {
+        first.ep_before
+    } else {
+        1.0 - first.ep_before
+    };
     for (index, ply) in analysis.plies.iter().enumerate() {
         let Some(&now) = white_ep.get(index) else {
             continue;
@@ -328,4 +333,19 @@ mod tests {
             );
         }
     }
+}
+
+#[test]
+fn an_existing_lead_is_not_a_turning_point() {
+    use crate::testkit::{Script, analysis_for, game_from_fen_san};
+    let game = game_from_fen_san(
+        "lead",
+        "6k1/8/8/8/8/8/3Q4/7K b - - 0 1",
+        &["Kf8", "Qe3", "Kg8", "Qe4"],
+    );
+    let analysis = analysis_for(
+        &game,
+        &[Script::new(1, openply_core::MoveClass::Best, 0.02, 0.02)],
+    );
+    assert_eq!(turning_ply(&analysis), None);
 }

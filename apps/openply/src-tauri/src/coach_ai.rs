@@ -1141,8 +1141,17 @@ fn game_facts(bundle: &crate::bundle::ReviewBundle, label: String) -> GameFacts 
 fn archive_facts(
     backend: &Backend,
     filter: Option<InsightsFilter>,
+    on_this_computer: bool,
 ) -> Result<(ArchiveFacts, Vec<String>), AppError> {
-    let report = backend.get_insights(filter)?;
+    let report = if on_this_computer {
+        backend.get_insights(filter)?
+    } else {
+        backend.insights_cache.remote_coach_report(
+            &filter.unwrap_or_default(),
+            backend.get_settings().accuracy_method,
+            crate::now_ms(),
+        )?
+    };
     let s = &report.summary;
     let mut summary = vec![format!(
         "{} wins, {} draws, {} losses",
@@ -1306,7 +1315,11 @@ pub async fn chat(
         }
         CoachChatScope::Game => GroundingContext::Game(Box::new(whole_game(backend, &request)?)),
         CoachChatScope::Archive => {
-            let (facts, names) = archive_facts(backend, request.insights_filter.clone())?;
+            let (facts, names) = archive_facts(
+                backend,
+                request.insights_filter.clone(),
+                config.answers_on_this_computer(),
+            )?;
             opponents = names;
             GroundingContext::Archive(facts)
         }
@@ -2607,6 +2620,41 @@ pub(crate) mod tests {
         assert!(raw.contains("[built-in] It opens the diagonal."), "{raw}");
         assert!(raw.contains("do not contradict them"), "{raw}");
         assert!(raw.contains(r#""The king is stuck.""#), "{raw}");
+    }
+
+    #[test]
+    fn remote_archive_excludes_local_games_even_after_a_local_report() {
+        let (dir, backend, mut game) = crate::commands::tests::with_fixture_game();
+        let public = archive_facts(&backend, None, false).unwrap().0;
+        assert_eq!(public.games_considered, 1);
+        game.id.0 = "chesscom:98765".into();
+        game.external_id = Some("98765".into());
+        game.alternate_ids.clear();
+        game.url = None;
+        game.black.name = "SyntheticOpponent".into();
+        game.pgn = openply_core::archive::mark_pgn_local_only(&game.pgn);
+        backend
+            .archive()
+            .lock()
+            .unwrap()
+            .upsert_game(&game)
+            .unwrap();
+        assert_eq!(
+            archive_facts(&backend, None, true)
+                .unwrap()
+                .0
+                .games_considered,
+            2
+        );
+        let remote = archive_facts(&backend, None, false).unwrap().0;
+        assert_eq!(remote.games_considered, 1);
+        assert_eq!(remote.summary, public.summary);
+        assert_eq!(backend.get_insights(None).unwrap().games_considered, 2);
+        rusqlite::Connection::open(dir.path().join("data/openply.sqlite"))
+            .unwrap()
+            .execute_batch("DROP TABLE local_only_identities")
+            .unwrap();
+        assert!(archive_facts(&backend, None, false).is_err());
     }
 
     #[tokio::test]
