@@ -97,6 +97,10 @@ pub const KEY_COACH_AI_PINNED: &str = "coach_ai.pinned";
 pub const KEY_COACH_AI_REWRITE_NOTES: &str = "coach_ai.rewrite_notes";
 /// Whether Ask Coach stays apart from the built-in coach while a model is configured.
 pub const KEY_COACH_AI_SEPARATE: &str = "coach_ai.separate";
+/// Whether the Analysis board offers to translate Wikibooks excerpts with the coach's model.
+pub const KEY_COACH_AI_TRANSLATE_OPENINGS: &str = "coach_ai.translate_openings";
+/// The model that translates; unset means the coach's own.
+pub const KEY_COACH_AI_TRANSLATE_MODEL: &str = "coach_ai.translate_model";
 pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -454,6 +458,13 @@ pub struct Settings {
     /// so both are one conversation.
     #[serde(default)]
     pub coach_ai_separate: Option<bool>,
+    /// Offer to translate Wikibooks opening excerpts with the coach's provider. Off by default.
+    #[serde(default)]
+    pub coach_ai_translate_openings: Option<bool>,
+    /// Model for those translations: the default or a pinned one of the active provider. An empty
+    /// string in an incoming payload goes back to the coach's own model.
+    #[serde(default)]
+    pub coach_ai_translate_model: Option<String>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
     /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
@@ -515,6 +526,8 @@ impl Default for Settings {
             coach_ai_pinned: Some(Vec::new()),
             coach_ai_rewrite_notes: Some(false),
             coach_ai_separate: Some(false),
+            coach_ai_translate_openings: Some(false),
+            coach_ai_translate_model: None,
             coach_ai_api_key: None,
         }
     }
@@ -579,6 +592,11 @@ impl std::fmt::Debug for Settings {
             .field("coach_ai_pinned", &self.coach_ai_pinned)
             .field("coach_ai_rewrite_notes", &self.coach_ai_rewrite_notes)
             .field("coach_ai_separate", &self.coach_ai_separate)
+            .field(
+                "coach_ai_translate_openings",
+                &self.coach_ai_translate_openings,
+            )
+            .field("coach_ai_translate_model", &self.coach_ai_translate_model)
             .field(
                 "coach_ai_api_key",
                 &self.coach_ai_api_key.as_ref().map(|_| "[redacted]"),
@@ -695,6 +713,9 @@ impl Settings {
         settings.coach_ai_rewrite_notes =
             Some(read(archive, KEY_COACH_AI_REWRITE_NOTES).unwrap_or_default());
         settings.coach_ai_separate = Some(read(archive, KEY_COACH_AI_SEPARATE).unwrap_or_default());
+        settings.coach_ai_translate_openings =
+            Some(read(archive, KEY_COACH_AI_TRANSLATE_OPENINGS).unwrap_or_default());
+        settings.coach_ai_translate_model = non_empty(read(archive, KEY_COACH_AI_TRANSLATE_MODEL));
         settings.coach_ai_api_key = non_empty(read(archive, KEY_COACH_AI_API_KEY));
         settings
     }
@@ -878,6 +899,14 @@ impl Settings {
                 serde_json::to_value(self.coach_ai_separate.unwrap_or_default())?,
             ),
             (
+                KEY_COACH_AI_TRANSLATE_OPENINGS,
+                serde_json::to_value(self.coach_ai_translate_openings.unwrap_or_default())?,
+            ),
+            (
+                KEY_COACH_AI_TRANSLATE_MODEL,
+                serde_json::to_value(&self.coach_ai_translate_model)?,
+            ),
+            (
                 KEY_COACH_AI_API_KEY,
                 serde_json::to_value(&self.coach_ai_api_key)?,
             ),
@@ -1009,6 +1038,18 @@ impl Settings {
     /// Whether the optional conversational coach is configured to contact a model (default off).
     pub fn coach_ai_provider(&self) -> CoachAiProvider {
         self.coach_ai_provider.unwrap_or_default()
+    }
+
+    /// The model picked for translations, while the active provider still offers it. `None` means
+    /// the coach's own model.
+    pub fn translation_model(&self) -> Option<String> {
+        let pinned = match self.coach_ai_provider() {
+            CoachAiProvider::Off => return None,
+            CoachAiProvider::Ollama => &self.coach_ai_ollama_pinned,
+            CoachAiProvider::Openai => &self.coach_ai_pinned,
+        };
+        let model = self.coach_ai_translate_model.as_ref()?;
+        pinned.as_ref()?.contains(model).then(|| model.clone())
     }
 }
 

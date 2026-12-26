@@ -106,6 +106,9 @@
 .an-opening[data-online='true'] .an-opening-body {
   height: 212px;
 }
+.an-opening[data-translatable='true'] .an-opening-body {
+  height: 272px;
+}
 .an-opening-body[hidden] {
   display: none;
 }
@@ -118,10 +121,36 @@
 .an-opening-text > p {
   margin: 0;
 }
-.an-opening-text > .an-opening-source {
-  margin-top: var(--sp-1);
+.an-opening-source {
+  flex: none;
+  margin: 0;
   color: var(--text-muted);
   font-size: var(--fs-xs);
+}
+.an-opening-source,
+.an-opening-error {
+  overflow-wrap: anywhere;
+}
+.an-opening-text > .an-opening-error {
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.an-opening-translation {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+/* One line, whatever the model is called. */
+.an-opening-translation > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .an-opening-body .opening-card-meta {
   flex: none;

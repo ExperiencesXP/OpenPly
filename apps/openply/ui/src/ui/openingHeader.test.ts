@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Opening } from '../data/types';
 import type { AnalysisOpeningSnapshot } from '../logic/analysisOpening';
+import type { TranslationView } from '../logic/openingTranslator';
 import { setLanguage } from '../i18n';
 import { openingAtPly, openingDescription } from '../logic/opening';
 import { analysisOpeningBody, analysisOpeningFrame, renderOpeningHeader } from './openingHeader';
@@ -111,7 +112,7 @@ describe('the opening review header', () => {
 
 describe('the analysis opening panel', () => {
   const NAMED: AnalysisOpeningSnapshot = {
-    opening: NAJDORF, ply: 10, exact: true, standardStart: true, currentPly: 10, pending: false, wikibooks: null,
+    opening: NAJDORF, ply: 10, moves: [], exact: true, standardStart: true, currentPly: 10, pending: false, wikibooks: null,
   };
   const UNNAMED: AnalysisOpeningSnapshot = { ...NAMED, opening: null, ply: null, exact: false };
 
@@ -158,5 +159,47 @@ describe('the analysis opening panel', () => {
     expect(hostile).not.toContain('javascript:');
     expect(hostile).not.toContain('Invented');
     expect(hostile).toContain('Najdorf');
+  });
+
+  describe('translations', () => {
+    const wikibooks = {
+      text: 'Invented English text.',
+      page_url: 'https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5',
+      license: 'CC BY-SA 4.0',
+      license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    };
+    const named = { ...NAMED, wikibooks };
+    const idle: TranslationView = { model: 'tiny', busy: false, error: null, translation: null, original: false };
+    const translation = { text: 'Erfundener <img src=x onerror=y> Text.', model: '<b>tiny</b>', source: wikibooks.text };
+    const actions = (html: string) => [...html.matchAll(/data-translation="(\w+)"/g)].map((m) => m[1]);
+
+    it('shows a button only beside a Wikibooks text that can be translated', () => {
+      expect(actions(analysisOpeningBody(named, null))).toEqual([]);
+      expect(actions(analysisOpeningBody(NAMED, idle))).toEqual([]);
+      expect(actions(analysisOpeningBody(named, idle))).toEqual(['translate']);
+      expect(actions(analysisOpeningBody(named, { ...idle, busy: true }))).toEqual(['cancel']);
+    });
+
+    it('labels a translation as made by a machine, with its model, source and licence, as plain text', () => {
+      for (const [language, label] of [['en', 'Machine translated with'], ['es', 'Traducción automática con'], ['de', 'Maschinell übersetzt mit']] as const) {
+        setLanguage(language);
+        const html = analysisOpeningBody(named, { ...idle, translation });
+        expect(html).toContain(`${label} &lt;b&gt;tiny&lt;/b&gt;`);
+        expect(html).toContain('<p class="opening-description">Erfundener &lt;img src=x onerror=y&gt; Text.</p>');
+        expect(html).toContain(wikibooks.page_url);
+        expect(html).toContain(wikibooks.license_url);
+        expect(actions(html)).toEqual(['toggle', 'translate']);
+      }
+      const back = analysisOpeningBody(named, { ...idle, translation, original: true });
+      expect(back).toContain('lang="en">Invented English text.');
+      expect(back).not.toContain('Maschinell');
+    });
+
+    it('keeps the English text beside an error', () => {
+      const html = analysisOpeningBody(named, { ...idle, error: 'Broken <b>.' });
+      expect(html).toContain('role="alert">Broken &lt;b&gt;.');
+      expect(html).toContain('lang="en">Invented English text.');
+      expect(actions(html)).toEqual(['translate']);
+    });
   });
 });

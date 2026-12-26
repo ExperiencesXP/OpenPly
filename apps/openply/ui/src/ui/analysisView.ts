@@ -6,6 +6,7 @@ import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../
 import { playUci } from '../data/chessutil';
 import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
 import { AnalysisOpeningTracker } from '../logic/analysisOpening';
+import { OpeningTranslator, translationModel } from '../logic/openingTranslator';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
@@ -123,6 +124,7 @@ export class AnalysisView {
   private explorer!: OpeningExplorer;
   private openingPanel: AnalysisOpeningPanel | null = null;
   private readonly openingTracker: AnalysisOpeningTracker;
+  private readonly openingTranslator: OpeningTranslator;
   private openingCollapsed = readAnalysisOpeningCollapsed();
   private comparePanel!: EngineComparePanel;
   private orientation: Color = 'w';
@@ -170,6 +172,7 @@ export class AnalysisView {
           : null,
       },
     );
+    this.openingTranslator = new OpeningTranslator(deps.source, () => this.renderOpening());
     this.chat = new CoachConversation(deps.source, () => this.paintChat());
     let language = documentLanguage();
     onLocaleChange(() => {
@@ -300,6 +303,7 @@ export class AnalysisView {
     this.openingPanel = new AnalysisOpeningPanel(
       this.$('anOpening'),
       () => this.toggleOpeningPanel(),
+      (action) => this.openingTranslator.act(action),
       this.deps.source.openWikibooksLink
         ? (url) => void this.deps.source.openWikibooksLink!(url).catch(() => this.deps.toast(tr('boardView.analysis.couldNotOpenTheBrowser')))
         : undefined,
@@ -381,6 +385,7 @@ export class AnalysisView {
       this.editor?.close();
       this.live.stop();
       this.openingTracker.cancelPending();
+      this.openingTranslator.sync(null);
       return;
     }
     if (!this.built) this.build();
@@ -1326,10 +1331,20 @@ export class AnalysisView {
   private renderOpening(): void {
     if (!this.active || !this.built || !this.openingPanel) return;
     const { snapshot } = this.openingTracker;
+    const online = this.settings().opening_wikibooks === true && !this.localOnly && snapshot.standardStart;
+    const language = documentLanguage();
+    const model = online ? translationModel(this.settings(), language, this.deps.source) : null;
+    this.openingTranslator.sync(model && snapshot.wikibooks ? {
+      request: { moves: snapshot.moves, fen: this.tree.current.fen, game_id: this.sourceGame?.gameId ?? null, language },
+      source: snapshot.wikibooks.text,
+      model,
+    } : null);
     this.openingPanel.update({
       snapshot,
       collapsed: this.openingCollapsed,
-      online: this.settings().opening_wikibooks === true && !this.localOnly && snapshot.standardStart,
+      online,
+      translatable: model !== null,
+      translation: this.openingTranslator.view,
     });
   }
 

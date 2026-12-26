@@ -137,7 +137,7 @@ export class SettingsView {
     this.sections = [
       { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals, st().opening_wikibooks]), html: () => cloudSection(st()) },
-      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
+      { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_translate_openings, st().coach_ai_translate_model, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) + queueSection(st()) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices().map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu()) },
@@ -652,6 +652,14 @@ export class SettingsView {
       if (t instanceof HTMLSelectElement && t.hasAttribute('data-update-branch-select')) {
         const picked = t.value.trim();
         if (picked) void this.saveUpdateBranch(picked);
+        return;
+      }
+      if (t instanceof HTMLSelectElement && t.hasAttribute('data-translate-model')) {
+        const model = t.selectedOptions[0]?.text ?? '';
+        void this.saveCoachAi({ coach_ai_translate_model: t.value }, tr('openingTranslation.modelSaved', { model })).then(() => {
+          // The repaint replaced the select: give the keyboard its place back.
+          if (document.activeElement === document.body) this.host.querySelector<HTMLElement>('[data-translate-model]')?.focus({ preventScroll: true });
+        });
         return;
       }
       if (t.classList?.contains('thr-range')) {

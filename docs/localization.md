@@ -55,6 +55,12 @@ bundled catalogs must pass exact key and placeholder checks.
   English, a missing value, other facts than the English and lost variety. Changing an English
   template means changing its `en` line too. [coach-samples.md](coach-samples.md) has conversations
   to read; the comment on `samples_for_native_speakers` says how to write it again.
+- Wikibooks opening texts are English and not part of the catalogs. With **Settings → Coach AI →
+  Offer to translate Wikibooks opening texts**, readers in Spanish or German can have their own
+  model translate one on request. Moves stay in English notation (`Nf3`), like everywhere else in
+  the app, and [opening_translation.rs](../apps/openply/src-tauri/src/opening_translation.rs)
+  refuses an answer whose moves differ. A new interface language needs an entry in
+  `coach_ai::language_name`, which names it to the model.
 - The facts and the coach's note sent to an AI model stay English (`Settings::coach_voice`). The
   conversation is sent as the reader saw it, with the built-in answers in their language.
 - `coach.copy.*` only serves text stored by older versions: the adapter in `i18n/coach.ts` matches

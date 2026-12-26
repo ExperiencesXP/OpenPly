@@ -284,6 +284,13 @@ pub fn merge_settings(next: &mut Settings, current: &Settings) -> Result<(), App
         .coach_ai_rewrite_notes
         .or(current.coach_ai_rewrite_notes);
     next.coach_ai_separate = next.coach_ai_separate.or(current.coach_ai_separate);
+    next.coach_ai_translate_openings = next
+        .coach_ai_translate_openings
+        .or(current.coach_ai_translate_openings);
+    next.coach_ai_translate_model = match next.coach_ai_translate_model.take() {
+        Some(model) => clean_model(&model),
+        None => current.coach_ai_translate_model.clone(),
+    };
     next.coach_ai_api_key = match next.coach_ai_api_key.take() {
         Some(key) => clean(Some(key)),
         None => current.coach_ai_api_key.clone(),
@@ -1249,7 +1256,7 @@ fn named_games(answer: &str, briefs: &[GroundedBrief], opponents: &[String]) -> 
 }
 
 /// The English name of a supported interface language other than English.
-fn language_name(code: Option<&str>) -> Option<&'static str> {
+pub(crate) fn language_name(code: Option<&str>) -> Option<&'static str> {
     match code? {
         "de" => Some("German"),
         "es" => Some("Spanish"),
@@ -1587,7 +1594,7 @@ pub async fn list_models(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1604,7 +1611,10 @@ mod tests {
 
     /// A one-shot local HTTP server standing in for the model: it records the raw request and
     /// answers with `status` and `body`. Loopback only; no request leaves the machine.
-    async fn mock_endpoint(status: u16, body: String) -> (String, tokio::task::JoinHandle<String>) {
+    pub(crate) async fn mock_endpoint(
+        status: u16,
+        body: String,
+    ) -> (String, tokio::task::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -1658,7 +1668,7 @@ mod tests {
         ]
     }
 
-    fn ollama_settings(url: &str) -> Settings {
+    pub(crate) fn ollama_settings(url: &str) -> Settings {
         Settings {
             coach_ai_provider: Some(CoachAiProvider::Ollama),
             coach_ai_ollama_url: Some(url.to_string()),

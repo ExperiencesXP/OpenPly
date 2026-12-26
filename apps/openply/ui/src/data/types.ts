@@ -474,6 +474,10 @@ export interface ReviewSettings {
   coach_ai_rewrite_notes?: boolean | null;
   /** Keep Ask Coach apart from the built-in coach. Off by default: both are one conversation. */
   coach_ai_separate?: boolean | null;
+  /** Offer to translate Wikibooks opening texts with the coach's provider. Off by default. */
+  coach_ai_translate_openings?: boolean | null;
+  /** Model for those translations; empty means the coach's own. */
+  coach_ai_translate_model?: string | null;
   /** API key for the OpenAI-compatible endpoint; write-only (the shell never sends it back). */
   coach_ai_api_key?: string | null;
   /** Desktop shell only, read-only: whether a Coach AI API key is saved. */

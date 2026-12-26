@@ -57,6 +57,7 @@ describe('AnalysisOpeningTracker', () => {
     tracker.sync(tree);
     await flush();
     expect(tracker.snapshot.opening?.name).toBe("King's Pawn Game");
+    expect(tracker.snapshot.moves).toEqual(['e4']);
     expect(tracker.snapshot.exact).toBe(true);
     expect(tracker.snapshot.ply).toBe(1);
 

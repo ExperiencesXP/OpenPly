@@ -13,6 +13,20 @@ describe('Settings → Coach AI', () => {
     expect(o.ok && 'coach_ai_api_key' in o.patch).toBe(false);
   });
 
+  it('offers opening translation only when set up, with the coach’s model unless another offered one is picked', () => {
+    const key = 'data-key="coach_ai_translate_openings"';
+    expect(coachAiSection(DEFAULT_SETTINGS, null, true)).not.toContain(key);
+    expect(coachAiSection({ ...remote, coach_ai_model: '' }, null, true)).not.toContain(key);
+    const off = coachAiSection(remote, null, true);
+    expect(off).toContain(`aria-checked="false" aria-label="Offer to translate Wikibooks opening texts" data-action="toggleSetting" ${key}`);
+    expect(off).toContain('which may be a remote one');
+    expect(off).not.toContain('data-translate-model');
+    const on: ReviewSettings = { ...remote, coach_ai_translate_openings: true, coach_ai_pinned: ['other'] };
+    expect(coachAiSection(on, null, true)).toContain('<option value="" selected>m (coach’s model)</option><option value="other">other</option>');
+    expect(coachAiSection({ ...on, coach_ai_translate_model: 'other' }, null, true)).toContain('<option value="other" selected>');
+    expect(coachAiSection({ ...on, coach_ai_translate_model: 'gone' }, null, true)).toContain('<option value="" selected>');
+  });
+
   it('validates URLs', () => {
     expect(coachAiPatch({ provider: 'ollama', url: 'ftp://host', apiKey: '' }).ok).toBe(false);
     expect(coachAiPatch({ provider: 'openai', url: 'https://u:p@api.test/v1', apiKey: '' })).toMatchObject({ ok: false, message: expect.stringContaining('API key') });
