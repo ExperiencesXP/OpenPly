@@ -433,11 +433,13 @@ pub fn compare_semver(a: &str, b: &str) -> Option<Ordering> {
         (Some(_), None) => Some(Ordering::Less),
         (Some(xa), Some(xb)) => {
             for (ia, ib) in xa.iter().zip(xb.iter()) {
-                let ord = match (ia.parse::<u64>(), ib.parse::<u64>()) {
-                    (Ok(na), Ok(nb)) => na.cmp(&nb),
-                    (Ok(_), Err(_)) => Ordering::Less,
-                    (Err(_), Ok(_)) => Ordering::Greater,
-                    (Err(_), Err(_)) => ia.cmp(ib),
+                // Numeric prerelease identifiers have no machine-word size limit.
+                let numeric = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+                let ord = match (numeric(ia), numeric(ib)) {
+                    (true, true) => ia.len().cmp(&ib.len()).then_with(|| ia.cmp(ib)),
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => ia.cmp(ib),
                 };
                 if ord != Ordering::Equal {
                     return Some(ord);
@@ -475,6 +477,15 @@ fn parse_semver(raw: &str) -> Option<SemVer> {
     } else {
         0
     };
+    if pre_raw.is_some_and(|pre| {
+        pre.split('.').any(|id| {
+            id.is_empty()
+                || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || (id.len() > 1 && id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit()))
+        })
+    }) {
+        return None;
+    }
     let pre = pre_raw.map(|p| p.split('.').map(str::to_string).collect());
     Some(SemVer {
         major,
@@ -3158,6 +3169,12 @@ mod tests {
 
     #[test]
     fn semver_ordering_handles_v_prefix_and_prereleases() {
+        assert_eq!(
+            compare_semver("0.3.0-99999999999999999999", "0.3.0-100000000000000000000"),
+            Some(Ordering::Less)
+        );
+        assert_eq!(compare_semver("0.3.0-rc.01", "0.3.0-rc.1"), None);
+        assert_eq!(compare_semver("0.3.0-rc..1", "0.3.0"), None);
         assert_eq!(compare_semver("v0.2.0", "0.1.0"), Some(Ordering::Greater));
         assert_eq!(compare_semver("0.1.0", "v0.1.0"), Some(Ordering::Equal));
         assert_eq!(
