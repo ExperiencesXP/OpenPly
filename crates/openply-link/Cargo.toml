@@ -28,6 +28,9 @@ regex = { workspace = true }
 # SAN/UCI handling for live sealed games (`live.ply` carries SAN).
 shakmaty = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+winreg = { workspace = true }
+
 [dev-dependencies]
 rusqlite = { workspace = true }
 tempfile = { workspace = true }

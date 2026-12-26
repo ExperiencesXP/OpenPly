@@ -472,16 +472,27 @@ impl Registry for RegExe {
     }
 
     fn default_value(&self, key: &str) -> Result<Option<String>, InstallError> {
-        // Exit code, not the localised error text, says whether the key exists.
-        let output = Command::new("reg.exe")
-            .args(["query", key, "/ve"])
-            .output()?;
-        if !output.status.success() {
-            return Ok(None);
+        // reg.exe writes in a local code page. Read the UTF-16 value directly instead.
+        #[cfg(windows)]
+        {
+            use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+            let path = key
+                .strip_prefix("HKCU\\")
+                .ok_or_else(|| InstallError::Registry("expected a per-user registry key".into()))?;
+            match RegKey::predef(HKEY_CURRENT_USER)
+                .open_subkey(path)
+                .and_then(|key| key.get_value(""))
+            {
+                Ok(value) => Ok(Some(value)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.into()),
+            }
         }
-        Ok(Some(
-            parse_reg_query_default(&String::from_utf8_lossy(&output.stdout)).unwrap_or_default(),
-        ))
+        #[cfg(not(windows))]
+        {
+            let _ = key;
+            Ok(None)
+        }
     }
 
     fn delete(&self, key: &str) -> Result<(), InstallError> {
@@ -505,17 +516,6 @@ impl Registry for RegExe {
         }
         Ok(())
     }
-}
-
-/// The default value from `reg query <key> /ve` output: the text after the type on the value
-/// line. The `(Default)` label is localised, the type names are not.
-pub fn parse_reg_query_default(stdout: &str) -> Option<String> {
-    stdout.lines().find_map(|line| {
-        ["REG_EXPAND_SZ", "REG_SZ"].iter().find_map(|kind| {
-            line.split_once(kind)
-                .map(|(_, value)| value.trim().to_string())
-        })
-    })
 }
 
 /// An in-memory registry, for tests on any OS.
@@ -1368,19 +1368,19 @@ mod tests {
         assert_eq!(parsed, manifest.to_json());
     }
 
+    #[cfg(windows)]
     #[test]
-    fn reg_query_output_yields_the_default_value() {
-        let stdout = "\r\nHKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\openply_link\r\n    (Standard)    REG_SZ    C:\\Users\\Me Too\\AppData\\openply_link.json\r\n\r\n";
-        assert_eq!(
-            parse_reg_query_default(stdout).as_deref(),
-            Some("C:\\Users\\Me Too\\AppData\\openply_link.json")
+    fn registry_preserves_unicode_manifest_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = format!(
+            r"HKCU\Software\OpenPlyTest-{}",
+            dir.path().file_name().unwrap().to_string_lossy()
         );
-        assert_eq!(
-            parse_reg_query_default("    (Default)    REG_EXPAND_SZ    %APPDATA%\\x.json\n")
-                .as_deref(),
-            Some("%APPDATA%\\x.json")
-        );
-        assert_eq!(parse_reg_query_default("nothing here"), None);
+        let path = r"C:\Users\Søren棋\AppData\openply_link.json";
+        RegExe.set_default(&key, path).unwrap();
+        let result = RegExe.default_value(&key);
+        RegExe.delete(&key).unwrap();
+        assert_eq!(result.unwrap().as_deref(), Some(path));
     }
 
     /// A temp layout with a host binary in it.
