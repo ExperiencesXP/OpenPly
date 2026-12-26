@@ -132,6 +132,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   measured again from the neighbouring searches, which corrects some Inaccuracies and Mistakes.
   See the [report](docs/grading-17-errors.md).
   Existing games can be regraded from saved evaluations.
+- **Move grading (`openply-grading-18`)** — Moving an attacked piece to the only square where it is
+  safe no longer earns Great. In a won position, a king step out of check can now earn Great when the
+  king had another square and the engine's next choice costs more than 0.20 expected points. A bad move
+  that costs a single pawn, and only later in a quiet line, is a Mistake or a Miss instead of a Blunder.
+  See the [report](docs/grading-18.md). Existing games can be regraded from saved evaluations.
 - **Archive format (schema 18):** The archive is upgraded the first time this version opens it, to
   record which games and positions came from screenshots and to store training results. 0.2.0 and earlier refuse to open an
   upgraded archive. OpenPly first saves a copy next to it, named like
