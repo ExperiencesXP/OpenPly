@@ -897,7 +897,7 @@ mod tests {
         assert!(Version::parse("19") > Version::parse("18"));
         assert!(Version::parse("17.1") > Version::parse("17"));
         assert!(Version::parse("20") > Version::parse("19.10"));
-        assert!(Version::parse("100") > Version::parse("19.1"));
+        assert!(Version::parse("100") > Version::parse("99"));
         for bad in [
             "", "dev", "19-rc1", "1.2.3", "019", "19.", ".1", "+1", "99999",
         ] {
