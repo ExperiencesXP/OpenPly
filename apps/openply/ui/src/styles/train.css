@@ -38,7 +38,7 @@
   #view-train .train-head, #view-train .train-tabs { grid-column: 1 / -1; }
   #view-train .train-body:has(+ .train-coach .coach-chat:not([hidden]) .cc-body:not([hidden])) {
     display: block;
-    container: train-conversation / inline-size;
+    container-name: train-conversation train-body;
   }
   #view-train .train-coach:has(.cc-body:not([hidden])) {
     max-height: none;
@@ -50,7 +50,6 @@
 /* Beside an open conversation there is no room for a board and its card in one row: the card goes under the board. */
 @container train-conversation (max-width: 780px) {
   #view-train .practice-board-layout { grid-template-columns: minmax(0, 1fr); }
-  #view-train .practice-board { max-width: min(100%, max(360px, 100dvh - 410px)); margin-inline: auto; }
   #view-train .practice-coach { max-height: none; }
 }
 
@@ -93,3 +92,94 @@
 }
 @media (max-width: 760px) { .trainer { padding: var(--sp-4); } }
 @media (max-width: 480px) { .trainer { padding: var(--sp-3); } }
+
+/* One board size for every section with a board: Today, Puzzles, Woodpecker, Blunder Shield, Practice,
+   Calculation and Clock. --train-board is the only place that sets it (tools/train-boards-smoke.mjs). */
+#view-train {
+  --train-gutter: var(--sp-6);
+  --train-side: clamp(300px, 34cqw, 400px);
+  /* Under each other: the frame's width on a phone, a readable size on a tablet or a tall monitor. */
+  --train-board: clamp(240px, max(min(520px, 100dvh - 120px), 100dvh - 520px), 900px);
+}
+#view-train .train-body { container: train-body / inline-size; }
+#view-train :is(.practice-board, .calc-board, .clock-board, .puzzle-board-box) { width: min(100%, var(--train-board)); max-width: none; margin-inline: auto; }
+#view-train :is(.practice-board-layout, .trainer-layout) { grid-template-columns: minmax(0, 1fr); }
+#view-train :is(.practice-board-column, .trainer-board-col) { width: 100%; max-width: none; }
+#view-train .puzzle-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#view-train .puzzle-side { width: 100%; }
+@media (max-width: 760px) {
+  #view-train :is(.practice-play, .trainer, .puzzle-stage) { padding-inline: var(--sp-3); }
+}
+
+/* Side by side: the board on the left and everything else in one column on the right, so no heading or
+   toolbar takes height from the board. A long card scrolls by itself; the page does not. */
+@media (min-aspect-ratio: 4/5) {
+  @container train-body (min-width: 781px) {
+    #view-train :is(.practice-play, .trainer, .puzzle-stage) {
+      /* 270px: the Train header and tabs, a clock above and below the board, and the closed coach. */
+      --train-board: clamp(280px, 100dvh - 270px, 680px);
+      display: grid;
+      grid-template-columns: min(100% - var(--train-side) - var(--sp-5), var(--train-board)) var(--train-side);
+      grid-template-rows: auto auto minmax(0, 1fr);
+      gap: var(--sp-3) var(--sp-5);
+      justify-content: center;
+      height: 100%;
+      min-height: 420px;
+      max-width: none;
+      margin: 0;
+      padding: var(--sp-3) var(--train-gutter);
+    }
+    #view-train .practice-play { grid-template-rows: auto minmax(0, 1fr); }
+    #view-train .puzzle-stage { height: auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: start; }
+    #view-train :is(.practice-board-layout, .trainer-layout) { display: contents; }
+    #view-train :is(.practice-board-column, .trainer-board-col, .practice-board-layout > .practice-board) { grid-column: 1; grid-row: 1 / -1; align-self: start; }
+    #view-train :is(.practice-goal-banner, .practice-home-head, .trainer-toolbar) { grid-column: 2; margin: 0; }
+    #view-train .practice-coach { grid-row: 2; }
+    #view-train .trainer-panel { grid-row: 3; }
+    #view-train :is(.practice-coach, .trainer-panel) { grid-column: 2; align-self: start; max-height: 100%; overflow-y: auto; }
+    #view-train .puzzle-side { max-height: 100%; }
+
+    #view-train .practice-goal-banner { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+    #view-train .practice-goal-banner > p { flex-basis: 100%; }
+    #view-train .practice-goal-banner.drill-banner > p { flex-basis: auto; }
+
+    #view-train .trainer .practice-home-head { align-items: center; gap: var(--sp-2); }
+    #view-train .trainer .practice-kicker { display: none; }
+    #view-train .trainer .practice-home-head h2 { margin: 0; font-size: var(--fs-xl); }
+    #view-train .trainer .practice-home-head p:not(.practice-kicker) { margin-top: var(--sp-1); font-size: var(--fs-sm); }
+    #view-train .trainer-stats { gap: var(--sp-1) var(--sp-3); }
+    #view-train .trainer-stat { display: flex; align-items: baseline; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; }
+    #view-train .trainer-stat strong { font-size: var(--fs-sm); }
+    #view-train .trainer-toolbar { gap: var(--sp-2); padding: 0; border: 0; }
+    #view-train .trainer-chip { padding-inline: var(--sp-2); font-size: var(--fs-xs); }
+    #view-train .trainer-picker { width: 100%; }
+    #view-train .trainer-picker select { flex: 1; max-width: none; }
+    #view-train .trainer-panel { gap: var(--sp-3); }
+    #view-train .trainer-panel > * { flex: none; }
+    #view-train .clock-bar { padding-block: 2px; }
+    #view-train .clock-readout { font-size: var(--fs-lg); padding-block: 0; }
+
+    #view-train .practice-controls .btn { flex: 1 1 auto; min-width: 0; padding-inline: var(--sp-2); }
+
+    /* The replay controls and the next step (score, then the next drill) stay in reach while the card scrolls between them. */
+    #view-train .calc-ply-list { max-height: none; }
+    #view-train .calc-replay-bar { position: sticky; top: calc(-1 * var(--sp-4)); z-index: 1; margin-top: calc(-1 * var(--sp-4)); padding-block: var(--sp-4) var(--sp-1); background: var(--surface); }
+    #view-train :is(.calc-input-actions, .clock-actions:has([data-action='submit'])) { position: sticky; bottom: calc(-1 * var(--sp-4)); margin-bottom: calc(-1 * var(--sp-3)); padding-block: var(--sp-1) var(--sp-4); background: var(--surface); }
+    #view-train .trainer-panel > :is(.calc-footer-actions, .clock-actions):last-child:has([data-action='retry']) { position: sticky; bottom: calc(-1 * var(--sp-4)); margin-bottom: calc(-1 * var(--sp-4)); padding-bottom: var(--sp-4); background: var(--surface); }
+    #view-train .calc-replay-bar ~ .calc-footer-actions { flex-wrap: nowrap; gap: 6px; }
+    #view-train .calc-replay-bar ~ .calc-footer-actions .btn { min-width: 0; padding-inline: 6px; font-size: var(--fs-xs); line-height: 1.2; white-space: normal; }
+    /* Room for two lines, so the move list holds still while stepping through the replay. */
+    #view-train .calc-replay-bar + .calc-replay-caption { min-height: calc(2.9em + 2 * var(--sp-2) + 2px); }
+  }
+}
+/* Up to about 900p the side column keeps to what the exercise needs. */
+@media (min-aspect-ratio: 4/5) and (max-height: 900px) {
+  @container train-body (min-width: 781px) {
+    #view-train .trainer .practice-home-head p:not(.practice-kicker) { display: none; }
+    /* Before scoring the note only repeats the banner above the board. */
+    #view-train .calc-replay-caption:first-child { display: none; }
+    #view-train .calc-textarea { min-height: 72px; }
+    #view-train .calc-replay-bar ~ .trainer-meta { padding-bottom: 0; border-bottom: 0; }
+    #view-train .calc-replay-bar ~ .trainer-meta > :not(h3) { display: none; }
+  }
+}

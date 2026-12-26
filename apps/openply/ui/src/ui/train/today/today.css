@@ -34,7 +34,6 @@
 .practice-coach .practice-kicker { letter-spacing: normal; text-transform: none; }
 .training-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-4); }
 .training-actions form { flex: 1 0 100%; }
-.training-today .practice-board { max-width: calc(100dvh - 260px); }
 .training-today .practice-coach p { margin-bottom: var(--sp-3); }
 /* The coach's word on the session: before, during and after. */
 .today-coach {
@@ -60,7 +59,6 @@
   .training-today { padding: var(--sp-3); }
   .today-grid { display: block; }
   .training-today .practice-panel { padding: var(--sp-3); }
-  .training-today .practice-board { max-width: 100%; }
   .training-today .practice-goal-banner { gap: var(--sp-2); }
   .today-route li { padding-block: var(--sp-2); }
 }

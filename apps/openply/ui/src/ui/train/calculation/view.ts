@@ -60,6 +60,7 @@ export class CalculationView {
   private replayMode: ReplayMode = 'engine_replay';
   /** 0 = starting position; k = after the k-th step in the active replay track. */
   private replayIndex = 0;
+  private paintKey = '';
   private autoplayTimer: number | null = null;
   private stats: TrainingTotals = emptyTotals();
   /** What went wrong with the saved results, shown next to the totals. */
@@ -349,6 +350,12 @@ export class CalculationView {
     this.board?.dispose();
     this.board = null;
 
+    // Every replay step repaints the section, so keep the reader's place in the card and its move list.
+    const paintKey = `${drill?.id ?? ''}|${this.report ? 'scored' : 'input'}|${this.replayMode}`;
+    const scrollers = ['.trainer-panel', '.calc-ply-list'];
+    const offsets = paintKey === this.paintKey ? scrollers.map((selector) => this.host.querySelector(selector)?.scrollTop ?? 0) : [];
+    this.paintKey = paintKey;
+
     this.host.innerHTML = `
       <section class="trainer">
         <header class="practice-home-head">
@@ -397,6 +404,10 @@ export class CalculationView {
         ${workspaceHtml}
       </section>
     `;
+    offsets.forEach((top, index) => {
+      const scroller = this.host.querySelector(scrollers[index]!);
+      if (scroller) scroller.scrollTop = top;
+    });
 
     if (drill) {
       const boardHost = this.host.querySelector<HTMLElement>('.calc-board');
@@ -470,11 +481,11 @@ export class CalculationView {
             <span class="calc-turn-pill">${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
           <div class="calc-board" data-locked="${locked}"></div>
-          ${replayBarHtml}
-          <div class="calc-replay-caption">${esc(view.caption)}</div>
         </div>
 
         <aside class="trainer-panel">
+          ${replayBarHtml}
+          <div class="calc-replay-caption">${esc(view.caption)}</div>
           <div class="trainer-meta">
             <div class="trainer-badges">
               <span class="trainer-badge trainer-badge--primary">${esc(drill.category)}</span>

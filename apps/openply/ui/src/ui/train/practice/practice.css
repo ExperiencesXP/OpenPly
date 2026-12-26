@@ -59,7 +59,7 @@
 .practice-goal-banner > .btn { margin-left: auto; flex: none; }
 .practice-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: start; gap: var(--sp-4); }
 .practice-board-column { min-width: 0; max-width: 680px; }
-.practice-board { position: relative; width: 100%; max-width: calc(100vh - 205px); aspect-ratio: 1; }
+.practice-board { position: relative; width: 100%; aspect-ratio: 1; }
 .practice-board .cg-host { width: 100%; height: 100%; }
 .practice-controls { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
 .btn { justify-content: center; }
@@ -130,7 +130,6 @@
 @media (min-width: 761px) and (max-aspect-ratio: 4/5) {
   .practice-board-layout { grid-template-columns: minmax(0, 900px); justify-content: center; }
   .practice-board-column { max-width: 100%; }
-  .practice-board { max-width: min(100%, calc(100dvh - 520px)); margin-inline: auto; }
   .practice-coach { max-height: none; }
 }
 @media (max-width: 760px) {
@@ -142,7 +141,6 @@
   .practice-goal-banner > .btn { order: 4; }
   .practice-board-layout { grid-template-columns: 1fr; }
   .practice-board-column { max-width: 100%; }
-  .practice-board { max-width: 100%; }
   .practice-coach { max-height: none; }
 }
 @media (max-width: 480px) {

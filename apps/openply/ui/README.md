@@ -163,6 +163,9 @@ is contacted. **Find Ollama on this computer** looks at `localhost:11434` when c
 After building, run `node tools/coach-smoke.mjs` with Playwright Chromium installed (or
 `CHROMIUM_PATH` set) to check every screen with a stand-in model at three window sizes.
 
+Run `node tools/train-boards-smoke.mjs` after building to check that every Train section with a board
+uses the same board size and fits common 16:9 windows without scrolling.
+
 ## Layout
 
 | Path | Role |

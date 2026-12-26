@@ -67,6 +67,7 @@ export class ClockTrainerView {
   private selectedBudgetMs = 10_000;
   private scoring = false;
   private report: ClockAttemptReport | null = null;
+  private paintKey = '';
   private stats: TrainingTotals = emptyTotals();
   /** What went wrong with the saved results, shown next to the totals. */
   private statsProblem = '';
@@ -242,6 +243,11 @@ export class ClockTrainerView {
     this.board?.dispose();
     this.board = null;
 
+    // Choosing a move or a budget repaints the section, so keep the reader's place in the card.
+    const paintKey = `${drill?.id ?? ''}|${this.report ? 'scored' : 'input'}`;
+    const panelTop = paintKey === this.paintKey ? (this.host.querySelector('.trainer-panel')?.scrollTop ?? 0) : 0;
+    this.paintKey = paintKey;
+
     this.host.innerHTML = `
       <section class="trainer">
         <header class="practice-home-head">
@@ -290,6 +296,8 @@ export class ClockTrainerView {
         ${drill ? this.workspaceHtml(drill) : `<div class="trainer-empty">${tr('training.clock.noClockManagementPositionsMatchThe')}</div>`}
       </section>
     `;
+    const panel = this.host.querySelector('.trainer-panel');
+    if (panel) panel.scrollTop = panelTop;
 
     if (drill) {
       const boardHost = this.host.querySelector<HTMLElement>('.clock-board');
