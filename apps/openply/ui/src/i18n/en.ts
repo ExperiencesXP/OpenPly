@@ -358,7 +358,7 @@ export const en = {
   'coachAi.isDefault': "{model} is the default model.",
   'coachAi.key': "API key",
   'coachAi.keyCleared': "API key cleared.",
-  'coachAi.keyEnv': "Leave empty to use {first} or {second}. A key saved here overrides the environment.",
+  'coachAi.keyEnv': "Leave empty to use {first}, or {second} with OpenAI’s own servers. A key saved here overrides the environment.",
   'coachAi.keyInArchive': "A pasted key is stored in your local archive because no system keychain is available.",
   'coachAi.keyMismatch': "The key in your keychain was saved for a different server and was not loaded. Restore the original server URL and restart OpenPly, or enter a replacement key.",
   'coachAi.keyInKeychain': "A pasted key is stored in your system keychain.",

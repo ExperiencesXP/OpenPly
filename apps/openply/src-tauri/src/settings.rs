@@ -490,7 +490,7 @@ pub struct Settings {
     pub coach_ai_translate_language: Option<String>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
-    /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
+    /// `OPENPLY_COACH_AI_API_KEY`, or `OPENAI_API_KEY` for OpenAI's own servers.
     #[serde(default)]
     pub coach_ai_api_key: Option<String>,
     /// Runtime warning only. Never read from the archive or IPC.
