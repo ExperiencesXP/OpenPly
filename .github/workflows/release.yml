@@ -342,7 +342,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-          sparse-checkout: tools/release
+          sparse-checkout: tools/release # and the files at the top, such as CHANGELOG.md
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: release-assets
@@ -399,7 +399,13 @@ jobs:
             done < "$RUNNER_TEMP/draft-assets"
             gh release upload "$TAG" release-assets/* --clobber
           else
-            ARGS=(--verify-tag --title "OpenPly $TAG" --generate-notes)
+            ARGS=(--verify-tag --title "OpenPly $TAG")
+            if bash tools/release/release-notes.sh "$TAG" CHANGELOG.md > "$RUNNER_TEMP/notes.md"; then
+              ARGS+=(--notes-file "$RUNNER_TEMP/notes.md")
+            else
+              echo "::warning::CHANGELOG.md has no section for $TAG; listing pull requests instead"
+              ARGS+=(--generate-notes)
+            fi
             if [[ "$PRERELEASE" == "true" ]]; then
               ARGS+=(--prerelease)
             fi
