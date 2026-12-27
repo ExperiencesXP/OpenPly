@@ -276,6 +276,7 @@ export function renderCoach(
   talk: CoachAskItem[] | null = null,
 ): { html: string; key: string } {
   if (!s.bundle) return { html: '', key: 'none' };
+  // The conversation decides when it has nothing to offer, so every state passes its questions on.
   const combinedAsk = renderCombinedAskMenu(talk);
 
   if (s.variation?.kind === 'preview') {
@@ -309,7 +310,7 @@ export function renderCoach(
     } else if (canShowBest) {
       main = footBtn('previewLine', icons.play(14), tr('coach.showBestLine'), { primary: true });
     }
-    return shell(s, 'intro', `<h2>${tr('coach.guessTheMove')}</h2>`, `<p>${message}</p>`, { main, moreMenu }, evalChip(s), 'guess');
+    return shell(s, 'intro', `<h2>${tr('coach.guessTheMove')}</h2>`, `<p>${message}</p>`, { main, askMenu: combinedAsk, moreMenu }, evalChip(s), 'guess');
   }
   if (isJournalBlind(s)) {
     const draft = s.decisionJournal?.draft;
@@ -321,7 +322,7 @@ export function renderCoach(
       'intro',
       `<span class="mode-ico">${icons.edit(20)}</span><h2>${tr('coach.decisionJournalEngineHidden')}</h2>`,
       `<p>${tr('coach.journalPrompt', { plyNum, side, picked: escapeHtml(picked) })}</p>`,
-      { main: footBtn('closeDecisionJournal', icons.close(14), tr('coach.closeJournal')) },
+      { main: footBtn('closeDecisionJournal', icons.close(14), tr('coach.closeJournal')), askMenu: combinedAsk },
       '',
       `journal-blind|${plyNum}|${draft?.candidateUci ?? ''}`,
     );
@@ -343,6 +344,7 @@ export function renderCoach(
       `<span class="mode-ico">${icons.eyeOff(20)}</span><h2>${tr('coach.spoilerFreeReplay')}</h2>`,
       `<p>${escapeHtml(status)}</p>`,
       {
+        askMenu: combinedAsk,
         main: footBtn('revealSpoilerFree', icons.eye(14), tr('coach.revealGameChoices'), { primary: true }),
         // Keep the full spoiler-warning label intact inside More (bottom controls also carry a 1-click Exit).
         moreMenu: menuBtn('data-action="exitSpoilerFree"', icons.back(15), tr('coach.exit')),
@@ -404,13 +406,12 @@ export function renderCoach(
           menuBtn('data-action="startExplore"', icons.explore(15), tr('coach.explore'), { kbd: 'E', shortcut: 'E' }),
         ].filter(Boolean).join('');
       }
-      const askMenu = r.status === 'solved' || r.status === 'revealed' ? combinedAsk : '';
       return shell(
         s,
         r.status === 'solved' ? 'best' : p.class,
         `<span class="mode-ico">${icons.retry(20)}</span><h2>${r.status === 'solved' ? tr('coach.wellFound') : tr('coach.findABetterMove')}</h2>`,
         body,
-        { main, askMenu, moreMenu },
+        { main, askMenu: combinedAsk, moreMenu },
         '',
         `retry|${r.ply}|${r.status}|${r.attempts}|${r.hintShown}`,
       );

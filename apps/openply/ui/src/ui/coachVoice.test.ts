@@ -76,6 +76,25 @@ describe('coach card dialogue', () => {
     expect(renderCoach(await setup(), true, true, true, null, []).html).not.toContain('id="coachAskMenu"');
   });
 
+  it('passes the questions of the conversation on in every state of the card', async () => {
+    const s = await setup();
+    const { ply } = s;
+    const retry = { ply, attempts: 0, lastWrong: null, hintShown: false } as unknown as NonNullable<AppState['retry']>;
+    const states: Record<string, Partial<AppState>> = {
+      note: {},
+      guess: { guess: { uci: null, after: null } as unknown as AppState['guess'] },
+      retry: { retry: { ...retry, status: 'try' } },
+      solved: { retry: { ...retry, status: 'solved' } },
+      spoiler: { spoilerFree: { active: true, choices: {}, revealed: false } as unknown as AppState['spoilerFree'] },
+      start: { ply: 0 },
+    };
+    for (const [name, patch] of Object.entries(states)) {
+      const html = renderCoach({ ...s, ...patch }, true, true, true, null, [{ kind: 'own', label: 'Ask something else…' }]).html;
+      expect(html, name).toContain('data-coach-menu="coachAskMenu"');
+      expect(html, name).toContain('data-cc-own');
+    }
+  });
+
   it('omits the Ask trigger and menu for notes without replies', async () => {
     const { html } = renderCoach(await setup({ aside: undefined, replies: undefined }));
     expect(html).not.toContain('data-coach-menu="coachAskMenu"');
