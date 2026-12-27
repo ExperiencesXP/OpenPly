@@ -25,20 +25,27 @@ const withResult = (state: AppState, result: TrainingAdd | 'busy'): AppState =>
 const added: TrainingAdd = { status: 'added', puzzle_id: 'game:x:1', solver_moves: 1 };
 
 describe('train handoff on the coach card', () => {
-  it('is offered on a reviewed error without opening the More menu', async () => {
+  it('is offered inside the coach More menu on a reviewed error, keeping the footer to one row', async () => {
     const { state, error } = await setup();
-    expect(card(state)).toContain(`data-action="addToTraining" data-ply="${error.ply}"`);
-    expect(card(state)).toContain('Train this position');
+    const html = card(state);
+    const [article, menus] = html.split('</article>') as [string, string];
+    expect(article).not.toContain('addToTraining');
+    expect(menus).toContain(`data-action="addToTraining" data-ply="${error.ply}"`);
+    expect(menus).toContain('Train this position');
     expect(renderReviewTools(state)).not.toContain('addToTraining');
   });
 
-  it('leads the scrolling footer of the stacked layout, so it is not off-screen', async () => {
+  it('keeps Train in the coach More menu on stacked layout and shows inline confirmation in the body once added', async () => {
     const { state } = await setup();
-    const footer = (html: string) => html.split('<footer class="coach-actions">')[1]!;
     const stacked = { ...state, layout: computeLayout(390, 844, false) };
     expect(stacked.layout.mode).toBe('stack');
-    expect(footer(card(stacked)).startsWith('<button class="chip-btn" data-action="addToTraining"')).toBe(true);
-    expect(footer(card(state)).indexOf('addToTraining')).toBeGreaterThan(footer(card(state)).indexOf('data-action="retry"'));
+    const [article, menus] = card(stacked).split('</article>') as [string, string];
+    expect(article).toContain('data-action="retry"');
+    expect(article).not.toContain('addToTraining');
+    expect(menus).toContain('data-action="addToTraining"');
+    const [afterBody] = card(withResult(stacked, added)).split('<footer class="coach-actions">') as [string, string];
+    expect(afterBody).toContain('class="coach-train-note"');
+    expect(afterBody).toContain('data-action="openExercise"');
   });
 
   it('is not offered on a sound move, without a backend, or while the engine is hidden', async () => {

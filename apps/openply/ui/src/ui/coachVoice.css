@@ -1,15 +1,4 @@
 /* The coach's look back at the game, the questions it answers, and the personality picker. */
-.coach-replies {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0 4px;
-}
-.coach-actions .coach-replies {
-  flex: none;
-  flex-wrap: nowrap;
-  margin: 0;
-}
 /* The stacked card is a line or two high: make room while an answer is open. */
 .app[data-layout='stack'] .coach:has(.coach-answer) {
   flex: none;
@@ -140,40 +129,14 @@
 .app .rail:has(.coach-body > .is-talking:not([hidden])) > #openingHeader .opening-description {
   display: none;
 }
-.app[data-layout='rail'] .coach-card:has(> .coach-body > .is-talking:not([hidden])) .coach-actions {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.coach-card:has(> .coach-body > .is-talking:not([hidden])) .coach-actions .chip-btn {
-  flex: none;
-}
 @media (max-height: 700px) {
   .app[data-layout='stack'] .stage:has(.coach-body > .is-talking:not([hidden])) .review-tools-bar {
     display: none;
   }
 }
-/* Until then the questions wait in the footer, on a row of their own that the move list pays for. */
+/* Until a question is picked, the inline chat stays hidden; the Ask menu in the footer holds its offers. */
 .coach-body > .coach-chat:not(.is-talking) {
   display: none;
-}
-.coach-asks {
-  flex: 1 0 100%;
-  min-width: 0;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.coach-asks .chip-btn {
-  flex: none;
-}
-.app[data-layout='rail'][data-tall='no'] .coach:has(.coach-asks):not(:has(.ge-card)) {
-  height: calc(var(--coach-h) + var(--pr-extra, 0px) + 38px);
-}
-.app[data-layout='stack'] .coach-asks {
-  flex: none;
-  overflow: visible;
 }
 /* Stacked: the card takes the rows that the talk does not need, and the board stays whole. */
 .app[data-layout='stack'] .stage:has(.coach-body > .is-talking:not([hidden])) :is(.under, .mstrip, #openingHeader) {

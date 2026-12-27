@@ -307,6 +307,7 @@ export class ReviewApp {
       this.live.stop();
       this.bookmarks?.dialog.close();
       this.exportDialog?.dialog.close();
+      this.coach?.closeMenus();
       this.ctl.stopAll();
     }
   }
@@ -735,6 +736,7 @@ export class ReviewApp {
           if (picked) menu.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
         }
       });
+      if (target.closest('details.tools-more > summary')) this.coach.closeMenus();
       const el = target.closest<HTMLElement>('[data-action]');
       if (!el || (el as HTMLButtonElement).disabled) return;
       this.dispatch(el);

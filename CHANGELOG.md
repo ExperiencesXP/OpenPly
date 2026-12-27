@@ -12,6 +12,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   For another server, save its key in Settings → Coach AI or set `OPENPLY_COACH_AI_API_KEY`.
 - **Clock exercises** accept typed moves, so they can be done with the keyboard alone.
 - **Release notes:** The GitHub release page now shows the changelog of the version.
+- **Review coach card:** The buttons below the coach take one row that keeps its height, which leaves more room
+  for the text. Retry, Best and Show stay one click away, the coach's questions are in the Ask menu, and Train
+  this position, Explore and the rest are in the menu beside it.
 
 ### Fixed
 - **Read aloud:** A coach note rewritten by your model is now read in its rewritten words. If the rewrite is

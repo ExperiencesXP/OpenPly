@@ -24,7 +24,8 @@ try {
   await click('.practice-row');
   await click('[data-action=retryHint]');
   await click('[data-action=retryReveal]');
-  await click('[data-action=studyLines]');
+  await click('[data-coach-menu=coachMoreMenu]');
+  await click('#coachMoreMenu [data-action=studyLines]');
   await checkBoard();
   await click('[data-line="1"]');
   await page.keyboard.press('End');

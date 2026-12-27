@@ -49,13 +49,18 @@ describe('review tool row', () => {
     expect(tools.find((t) => t.id === 'findInGames')!.disabled).toBe(false);
   });
 
-  it('keeps the coach footer to move actions only', async () => {
+  it('keeps the coach footer to move actions only and places Explore in the coach More menu', async () => {
     const s = await baseState();
     const ply = s.bundle!.analysis.plies.find((p) => p.class === 'blunder' || p.class === 'mistake')!.ply;
     const html = renderCoach({ ...s, ply }).html;
-    const footer = html.split('coach-actions')[1] ?? '';
-    for (const action of ['openCompare', 'openThreat', 'startPlayout']) expect(footer).not.toContain(action);
-    expect(footer).toContain('data-action="startExplore"');
+    const [card, menus] = html.split('</article>') as [string, string];
+    const footer = card.split('coach-actions')[1] ?? '';
+    for (const action of ['openCompare', 'openThreat', 'startPlayout']) {
+      expect(footer).not.toContain(action);
+      expect(menus).not.toContain(action);
+    }
+    expect(footer).toContain('data-coach-menu="coachMoreMenu"');
+    expect(menus).toContain('data-action="startExplore"');
   });
 });
 

@@ -540,7 +540,8 @@ async function runCoreSuite(browser, base, theme) {
       });
       if (ply == null) throw new Error('no coach note with replies found');
       await page.evaluate((p) => window.openply.review.ctl.goto(p), ply);
-      await page.locator('[data-cc-built]:visible').first().click({ timeout: READY_TIMEOUT });
+      await page.locator('#coach [data-coach-menu="coachAskMenu"]').click({ timeout: READY_TIMEOUT });
+      await page.locator('#coachAskMenu [data-cc-built]:visible').first().click({ timeout: READY_TIMEOUT });
       await page.locator('.cc-msg.is-coach:visible').first().waitFor({ timeout: READY_TIMEOUT });
       await auditCurrent(page, results, `coach answer open (${theme})`, { theme });
     } catch (error) {
@@ -762,6 +763,24 @@ async function runDialogsSuite(browser, base, theme) {
         triggerSelector: '#reviewTools details.tools-more > summary',
       });
 
+      // Coach card Ask & More popover menus.
+      await auditMenu(page, results, `menu: coach Ask (${theme})`, {
+        openAction: async () => {
+          await page.locator('#coach [data-coach-menu="coachAskMenu"]').focus();
+          await page.locator('#coach [data-coach-menu="coachAskMenu"]').click();
+        },
+        menuSelector: '#coachAskMenu:popover-open',
+        triggerSelector: '#coach [data-coach-menu="coachAskMenu"]',
+      });
+      await auditMenu(page, results, `menu: coach More (${theme})`, {
+        openAction: async () => {
+          await page.locator('#coach [data-coach-menu="coachMoreMenu"]').focus();
+          await page.locator('#coach [data-coach-menu="coachMoreMenu"]').click();
+        },
+        menuSelector: '#coachMoreMenu:popover-open',
+        triggerSelector: '#coach [data-coach-menu="coachMoreMenu"]',
+      });
+
       // Review settings drawer.
       await page.locator('#topbar [data-action="openSettings"]').focus();
       await page.locator('#topbar [data-action="openSettings"]').click();
@@ -814,15 +833,21 @@ async function runDialogsSuite(browser, base, theme) {
       if (studyPly != null) {
         await page.evaluate((p) => window.openply.review.ctl.goto(p), studyPly);
         await settle(page);
-        const studyBtn = page.locator('#coach [data-action="studyLines"]');
-        if (await studyBtn.count()) {
-          await studyBtn.first().focus();
-          await studyBtn.first().click();
-          await page.locator('dialog.line-study[open]').waitFor({ timeout: READY_TIMEOUT });
-          await auditDialog(page, results, `dialog: line study (${theme})`, {
-            dialogSelector: 'dialog.line-study[open]',
-            returnSelector: '#coach [data-action="studyLines"]',
-          });
+        const moreBtn = page.locator('#coach [data-coach-menu="coachMoreMenu"]');
+        if (await moreBtn.count()) {
+          await moreBtn.focus();
+          await moreBtn.click();
+          const studyBtn = page.locator('#coachMoreMenu [data-action="studyLines"]');
+          if (await studyBtn.count()) {
+            await studyBtn.first().click();
+            await page.locator('dialog.line-study[open]').waitFor({ timeout: READY_TIMEOUT });
+            await auditDialog(page, results, `dialog: line study (${theme})`, {
+              dialogSelector: 'dialog.line-study[open]',
+              returnSelector: '#coach [data-coach-menu="coachMoreMenu"]',
+            });
+          } else {
+            await page.keyboard.press('Escape');
+          }
         }
       }
 

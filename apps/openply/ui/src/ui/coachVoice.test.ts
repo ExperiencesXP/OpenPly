@@ -28,50 +28,171 @@ async function setup(over: Partial<CoachNote> = voice): Promise<AppState> {
 afterEach(() => setLanguage('en'));
 
 describe('coach card dialogue', () => {
-  it('shows the look back at the game and the questions, with every answer closed', async () => {
+  it('shows the look back at the game and places stored questions in the Ask menu, with every answer closed', async () => {
     const { html } = renderCoach(await setup());
-    expect(html).toContain('<p class="aside">This is where the game turned.</p>');
-    expect(html).toContain('data-coach-reply="why" aria-expanded="false"');
-    expect(html).toContain('data-coach-reply="plan" aria-expanded="false"');
-    expect(html).not.toContain('data-coach-reply="look_for"');
-    expect(html).not.toContain('coach-answer');
+    const [card, menus] = html.split('</article>') as [string, string];
+    expect(card).toContain('<p class="aside">This is where the game turned.</p>');
+    expect(card).toContain('data-coach-menu="coachAskMenu"');
+    expect(card).not.toContain('coach-answer');
+    expect(menus).toContain('id="coachAskMenu"');
+    expect(menus).toContain('data-coach-reply="why"');
+    expect(menus).toContain('data-coach-reply="plan"');
+    expect(menus).not.toContain('data-coach-reply="look_for"');
+    expect(menus).not.toContain('aria-current="true"');
   });
 
   it('opens one answer at a time, escaped and with live move links', async () => {
     const state = await setup();
     const why = renderCoach(state, true, true, true, 'why').html;
-    expect(why).toContain('data-coach-reply="why" aria-expanded="true"');
+    expect(why).toContain('data-coach-reply="why" aria-current="true"');
     expect(why).toContain('It leaves &lt;e5&gt; loose.');
     const plan = renderCoach(state, true, true, true, 'plan').html;
-    expect(plan).toContain('data-coach-reply="why" aria-expanded="false"');
+    expect(plan).not.toContain('data-coach-reply="why" aria-current="true"');
+    expect(plan).toContain('data-coach-reply="plan" aria-current="true"');
     expect(plan).toMatch(/coach-answer">Start with <span class="sp sp-move"[^>]*data-hover-uci="b8c6"/);
   });
 
-  it('asks from the scrolling footer when the card is stacked', async () => {
+  it('keeps stored questions in the Ask menu and the open answer in the body when stacked', async () => {
     const html = renderCoach({ ...(await setup()), layout: computeLayout(390, 844, false) }, true, true, true, 'why').html;
-    const [body, footer] = html.split('<footer class="coach-actions">') as [string, string];
+    const [body, rest] = html.split('<footer class="coach-actions">') as [string, string];
     expect(body).toContain('coach-answer');
     expect(body).not.toContain('data-coach-reply');
-    expect(footer).toContain('data-coach-reply="why" aria-expanded="true"');
+    expect(rest).toContain('data-coach-menu="coachAskMenu"');
+    expect(rest).toContain('data-coach-reply="why" aria-current="true"');
   });
 
-  it('leaves the answers to the conversation and offers its questions in the footer', async () => {
-    const html = renderCoach(await setup(), true, true, true, 'why', '<button data-cc-built="0">Q</button>').html;
+  it('leaves the answers to the conversation and offers structured questions in the Ask menu', async () => {
+    const html = renderCoach(await setup(), true, true, true, 'why', [
+      { kind: 'built', index: 0, label: 'Why?' },
+      { kind: 'own', label: 'Ask something else…' },
+    ]).html;
     expect(html).not.toContain('data-coach-reply');
     expect(html).not.toContain('coach-answer');
-    expect(html.split('<footer')[1]).toContain('data-cc-built="0"');
-    expect(renderCoach(await setup(), true, true, true, null, '').html).not.toContain('coach-asks');
+    const [, menus] = html.split('</article>') as [string, string];
+    expect(menus).toContain('id="coachAskMenu"');
+    expect(menus).toContain('data-cc-built="0"');
+    expect(menus).toContain('role="separator"');
+    expect(menus).toContain('data-cc-own');
+    expect(renderCoach(await setup(), true, true, true, null, []).html).not.toContain('id="coachAskMenu"');
   });
 
-  it('adds nothing for notes written before the coach could answer', async () => {
+  it('passes the questions of the conversation on in every state of the card', async () => {
+    const s = await setup();
+    const { ply } = s;
+    const retry = { ply, attempts: 0, lastWrong: null, hintShown: false } as unknown as NonNullable<AppState['retry']>;
+    const states: Record<string, Partial<AppState>> = {
+      note: {},
+      guess: { guess: { uci: null, after: null } as unknown as AppState['guess'] },
+      retry: { retry: { ...retry, status: 'try' } },
+      solved: { retry: { ...retry, status: 'solved' } },
+      spoiler: { spoilerFree: { active: true, choices: {}, revealed: false } as unknown as AppState['spoilerFree'] },
+      start: { ply: 0 },
+    };
+    for (const [name, patch] of Object.entries(states)) {
+      const html = renderCoach({ ...s, ...patch }, true, true, true, null, [{ kind: 'own', label: 'Ask something else…' }]).html;
+      expect(html, name).toContain('data-coach-menu="coachAskMenu"');
+      expect(html, name).toContain('data-cc-own');
+    }
+  });
+
+  it('omits the Ask trigger and menu for notes without replies', async () => {
     const { html } = renderCoach(await setup({ aside: undefined, replies: undefined }));
-    expect(html).not.toContain('coach-replies');
+    expect(html).not.toContain('data-coach-menu="coachAskMenu"');
+    expect(html).not.toContain('id="coachAskMenu"');
     expect(html).not.toContain('class="aside"');
   });
 
   it('asks in the chosen language', async () => {
     setLanguage('de');
-    expect(renderCoach(await setup()).html).toContain('Zeig mir den Plan');
+    const html = renderCoach(await setup()).html;
+    expect(html).toContain('Zeig mir den Plan');
+    expect(html).toContain('Fragen an den Trainer');
+    expect(html).toContain('Nochmal versuchen');
+  });
+
+  it('prioritises Retry on errors, Best on sound moves with a better move, and Show on best moves', async () => {
+    const base = await setup();
+    const footerOf = (html: string) => html.split('<footer class="coach-actions">')[1]?.split('</footer>')[0] ?? '';
+
+    const blunderFoot = footerOf(renderCoach(base, true, true, true).html);
+    expect(blunderFoot).toContain('class="chip-btn is-primary-step" data-action="retry"');
+    expect(blunderFoot).toContain('class="chip-btn ca-secondary" data-action="best"');
+    expect(blunderFoot).toContain('class="chip-btn is-icon" data-action="toggleShow"');
+    expect(blunderFoot).toContain('data-coach-menu="coachMoreMenu"');
+
+    const goodPly = base.bundle!.analysis.plies.find((p) => p.class === 'good' && p.best_uci && p.best_uci !== p.uci)!.ply;
+    const goodFoot = footerOf(renderCoach({ ...base, ply: goodPly }, true, true, true).html);
+    expect(goodFoot).toContain('class="chip-btn is-primary-step" data-action="best"');
+    expect(goodFoot).not.toContain('data-action="retry"');
+
+    const bestPly = base.bundle!.analysis.plies.find((p) => p.class === 'best')!.ply;
+    const bestFoot = footerOf(renderCoach({ ...base, ply: bestPly }, true, true, true).html);
+    expect(bestFoot).not.toContain('data-action="retry"');
+    expect(bestFoot).not.toContain('data-action="best"');
+    expect(bestFoot).toMatch(/class="chip-btn is-primary-step" data-action="(toggleShow|startExplore)"/);
+  });
+
+  it('places visual motif buttons, Study lines, Why not and Explore inside the More menu', async () => {
+    const state = await setup({
+      buttons: [
+        { action: 'show_threat', label: 'Show threat', line: ['e2e4'], from_before: false, arrows: [] },
+        { action: 'show_idea', label: 'Show idea', line: ['d2d4'], from_before: true, arrows: [] },
+      ],
+    });
+    const { html } = renderCoach(state, true, true, true);
+    const [card, menus] = html.split('</article>') as [string, string];
+    expect(card).not.toContain('data-action="visual"');
+    expect(card).not.toContain('data-action="studyLines"');
+    expect(card).not.toContain('data-action="openWhyNot"');
+    expect(menus).toContain('id="coachMoreMenu"');
+    expect(menus).toContain('On the board');
+    expect(menus).toContain('data-action="visual" data-index="0"');
+    expect(menus).toContain('data-action="visual" data-index="1"');
+    expect(menus).toContain('data-action="studyLines"');
+    expect(menus).toContain('data-action="openWhyNot"');
+    expect(menus).toContain('data-action="startExplore"');
+  });
+
+  it('keeps non-note card states to one row with overflow in the More menu and no duplicate Explore Pin', async () => {
+    const base = await setup();
+    const fen = base.bundle!.positions[base.ply - 1]!.fen_after;
+    const explore = renderCoach({
+      ...base,
+      explore: {
+        from: base.ply,
+        fen,
+        lastMove: null,
+        history: [
+          { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', lastMove: null, evaluation: null, feedback: null },
+          { fen, lastMove: ['e2', 'e4'], evaluation: null, feedback: null },
+        ],
+        feedback: null,
+        evaluation: null,
+      },
+    }).html;
+    expect(explore).toContain('data-action="exitExplore"');
+    expect(explore).toContain('data-action="exploreUndo"');
+    expect(explore).toContain('data-action="saveExploreBranch"');
+    expect(explore).not.toContain('data-action="pinBoard"');
+
+    const spoiler = renderCoach({
+      ...base,
+      spoilerFree: { side: 'both', revealed: false, choices: {} },
+    }).html;
+    const [spoilerCard, spoilerMenus] = spoiler.split('</article>') as [string, string];
+    expect(spoilerCard).toContain('data-action="revealSpoilerFree"');
+    expect(spoilerCard).not.toContain('data-action="exitSpoilerFree"');
+    expect(spoilerMenus).toContain('data-action="exitSpoilerFree"');
+
+    const unanalysed = renderCoach({
+      ...base,
+      bundle: unanalysedBundle(base.bundle!.game),
+      settings: { ...DEFAULT_SETTINGS, cloud_evals: true },
+    }, true, true, false).html;
+    const [unCard, unMenus] = unanalysed.split('</article>') as [string, string];
+    expect(unCard).toContain('data-action="analyseReviewPosition"');
+    expect(unMenus).toContain('data-action="guess"');
+    expect(unMenus).toContain('data-action="firstUncovered"');
   });
 });
 
@@ -170,7 +291,7 @@ describe('cloud-graded coach card before local engine analysis', () => {
     expect(html).toContain('class="coach-answer"');
     expect(html).toContain('Why this grade?');
     expect(html).toContain('class="ge-card"');
-    expect(html).toContain('class="coach-study"');
+    expect(html).toContain('class="coach-reply-hint"');
     expect(html).toContain('data-action="studyLines"');
     expect(html).toContain('data-action="toggleShow"');
     expect(html).toContain('class="coach-meta"');
