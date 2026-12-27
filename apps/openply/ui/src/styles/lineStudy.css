@@ -12,7 +12,7 @@
   line-height: var(--lh-body);
 }
 .line-study::backdrop { background: color-mix(in srgb, black 62%, transparent); }
-.line-study header, .ls-controls, .ls-moves, .ls-choices, .coach-study {
+.line-study header, .ls-controls, .ls-moves, .ls-choices {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -46,7 +46,6 @@
   background: var(--primary);
 }
 .ls-controls [aria-disabled="true"] { opacity: .55; cursor: default; }
-.coach-study { font-size: var(--fs-sm); }
 .practice-list { margin: var(--sp-2) 0 0; list-style: none; padding: 0; }
 .practice-row {
   display: grid;

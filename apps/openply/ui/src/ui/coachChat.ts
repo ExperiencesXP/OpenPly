@@ -116,6 +116,12 @@ export function settingsLinkHtml(): string {
   return `<a class="cc-settings-link" href="#/settings?section=coachai">${escapeHtml(tr('coachChat.settingsLink'))}</a>`;
 }
 
+export interface CoachAskItem {
+  kind: 'built' | 'ask' | 'own' | 'earlier';
+  index?: number;
+  label: string;
+}
+
 export class CoachChatDrawer {
   /** The conversation itself. The coach's card takes it in; elsewhere it stays on its host. */
   readonly root: HTMLElement;
@@ -150,6 +156,7 @@ export class CoachChatDrawer {
   private readonly earlierBtn: HTMLButtonElement;
   private readonly privacy: HTMLElement;
   private offers: BuiltInReply[] = [];
+  private askList: CoachAskItem[] = [];
   private last: Parameters<CoachChatDrawer['update']> | null = null;
   /** Folded turns that stay in view for now: a question on its way, or its answer just in. */
   private readonly kept = new Set<CoachChatMessage>();
@@ -314,11 +321,13 @@ export class CoachChatDrawer {
     if (this.root.parentElement !== this.host) this.host.append(this.root);
   }
 
-  /** The chips for the card's footer until the conversation starts there; '' once it has. */
-  footerHtml(): string {
-    if (this.root.hidden || this.root.classList.contains('is-talking')) return '';
-    const earlier = this.earlierBtn.hidden ? '' : `<button class="chip-btn" type="button" data-cc-earlier><span>${escapeHtml(this.earlierBtn.textContent ?? '')}</span></button>`;
-    return this.lastStarters + earlier;
+  /** Structured questions for the card's Ask menu until the conversation starts; [] once talking. */
+  askItems(): CoachAskItem[] {
+    if (this.root.hidden || this.root.classList.contains('is-talking')) return [];
+    const items = [...this.askList];
+    const earlier = this.earlierBtn.hidden ? '' : (this.earlierBtn.textContent ?? '').trim();
+    if (earlier) items.push({ kind: 'earlier', label: earlier });
+    return items;
   }
 
   private repaint(): void {
@@ -496,9 +505,17 @@ export class CoachChatDrawer {
     const about = view?.about;
     this.offers = view?.builtIn && about ? builtInOffers(state.messages, view.builtIn.replies, about.key) : [];
     const fresh = model && !state.busy && (!last || (!!about && last.about?.key !== about.key));
-    const questions = this.offers.length ? offersHtml(this.offers) : fresh ? startersHtml(view?.starters ?? []) : '';
-    const own = model && this.form.hidden ? `<button class="chip-btn" type="button" data-cc-own>${icons.edit(13)}<span>${escapeHtml(tr('oneCoach.own'))}</span></button>` : '';
+    const starterList = !this.offers.length && fresh ? (view?.starters ?? []) : [];
+    const questions = this.offers.length ? offersHtml(this.offers) : starterList.length ? startersHtml(starterList) : '';
+    const canOwn = model && this.form.hidden;
+    const own = canOwn ? `<button class="chip-btn" type="button" data-cc-own>${icons.edit(13)}<span>${escapeHtml(tr('oneCoach.own'))}</span></button>` : '';
     const starters = questions + own;
+    this.askList = [
+      ...(this.offers.length
+        ? this.offers.map((r, index): CoachAskItem => ({ kind: 'built', index, label: builtInQuestion(r) ?? '' })).filter((x) => x.label)
+        : starterList.map((label, index): CoachAskItem => ({ kind: 'ask', index, label }))),
+      ...(canOwn ? [{ kind: 'own' as const, label: tr('oneCoach.own') }] : []),
+    ];
     if (actions !== this.lastNext) this.swap(this.next, actions);
     if (starters !== this.lastStarters) this.swap(this.starters, starters);
     this.lastNext = actions;

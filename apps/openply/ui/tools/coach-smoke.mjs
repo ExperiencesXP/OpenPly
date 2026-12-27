@@ -56,11 +56,23 @@ async function fits(page, where, reach = '.cc-input') {
   assert.ok(await last.isVisible(), `${where}: ${reach}`);
 }
 
+/** Open the coach card's Ask popover when the conversation has not started yet. */
+async function openAskMenu(page) {
+  const trigger = page.locator('#coach [data-coach-menu="coachAskMenu"]:visible');
+  if (await trigger.count()) {
+    const expanded = await trigger.getAttribute('aria-expanded');
+    if (expanded !== 'true') await trigger.click();
+    await page.locator('#coachAskMenu:popover-open').waitFor();
+  }
+}
+
 async function askStarter(page, where) {
   const drawer = page.locator('.coach-chat:visible');
-  const inPlace = page.locator('.coach-chat:visible, [data-cc-own]:visible').first();
+  const inPlace = page.locator('.coach-chat:visible, [data-coach-menu="coachAskMenu"]:visible, [data-cc-own]:visible').first();
   await inPlace.waitFor();
   if (await page.locator('.cc-toggle:visible[aria-expanded=false]').count()) await drawer.locator('.cc-toggle').click();
+  // In Review the questions wait in the Ask menu until the conversation opens.
+  await openAskMenu(page);
   // In Review and on the summary the question box comes out when it is wanted.
   const own = page.locator('[data-cc-own]:visible');
   if (await own.count()) await own.click();
@@ -88,18 +100,63 @@ async function boardIsClear(page, where) {
 /** Without a model: every offered question gets its stored answer, by mouse and by keyboard. */
 async function talk(page) {
   const size = await page.evaluate(() => document.querySelector('#board').offsetWidth);
-  const ply = await page.evaluate(() => window.openply.review.store.state.bundle.coach.filter(n => n.replies?.length === 3 && n.class === 'mistake')[0].ply);
+  const { mistakePly, soundPly } = await page.evaluate(() => {
+    const notes = window.openply.review.store.state.bundle.coach;
+    const mistake = notes.find(n => n.replies?.length === 3 && n.class === 'mistake');
+    const sound = notes.find(n => n.class === 'good' || n.class === 'best');
+    return { mistakePly: mistake.ply, soundPly: sound.ply };
+  });
+  const ply = mistakePly;
   const goto = at => page.evaluate(p => window.openply.review.ctl.goto(p), at);
+  // Steady single-row footer height across error and sound moves, with zero horizontal overflow.
+  await goto(soundPly);
+  const soundFooter = await page.evaluate(() => {
+    const f = document.querySelector('#coach .coach-actions');
+    return { h: Math.round(f.getBoundingClientRect().height), overflow: f.scrollWidth > f.clientWidth + 1 };
+  });
+  assert.equal(soundFooter.overflow, false, 'sound move footer must not overflow');
   await goto(ply);
-  await page.locator('[data-cc-built]:visible').nth(1).waitFor();
-  await page.locator('[data-cc-built]:visible').first().click();
+  const mistakeFooter = await page.evaluate(() => {
+    const f = document.querySelector('#coach .coach-actions');
+    return { h: Math.round(f.getBoundingClientRect().height), overflow: f.scrollWidth > f.clientWidth + 1 };
+  });
+  assert.equal(mistakeFooter.overflow, false, 'mistake move footer must not overflow');
+  assert.equal(mistakeFooter.h, soundFooter.h, `footer height jumped between moves (${soundFooter.h}px vs ${mistakeFooter.h}px)`);
+
+  // Keyboard menu navigation: ArrowDown opens Ask, arrows stay out of Review navigation, Escape returns focus.
+  const askTrigger = page.locator('#coach [data-coach-menu="coachAskMenu"]');
+  await askTrigger.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.locator('#coachAskMenu:popover-open').waitFor();
+  assert.ok(await page.evaluate(() => document.activeElement?.closest('#coachAskMenu')), 'ArrowDown moves focus into Ask menu');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => window.openply.review.store.state.ply), ply, 'ArrowRight inside open menu must not step Review');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#coachAskMenu:popover-open').count(), 0, 'Escape closes Ask menu');
+  assert.ok(await page.evaluate(() => document.activeElement?.matches('[data-coach-menu="coachAskMenu"]')), 'Escape returns focus to Ask trigger');
+
+  // More menu click-through: open Explore via keyboard, verify steady footer, and return to review.
+  await page.locator('#coach [data-coach-menu="coachMoreMenu"]').click();
+  await page.locator('#coachMoreMenu:popover-open').waitFor();
+  await page.locator('#coachMoreMenu [data-action="startExplore"]').click();
+  await page.locator('#coach [data-action="exitExplore"]').waitFor();
+  const exploreFooterH = await page.locator('#coach .coach-actions').evaluate(el => Math.round(el.getBoundingClientRect().height));
+  assert.equal(exploreFooterH, mistakeFooter.h, `footer height jumped in Explore (${mistakeFooter.h}px vs ${exploreFooterH}px)`);
+  await page.locator('#coach [data-action="exitExplore"]').click();
+  await page.locator('#coach [data-coach-menu="coachMoreMenu"]').waitFor();
+
+  await openAskMenu(page);
+  await page.locator('#coachAskMenu [data-cc-built]:visible').nth(1).waitFor();
+  await page.locator('#coachAskMenu [data-cc-built]:visible').first().click();
   const said = page.locator('.cc-msg.is-coach:visible');
   assert.equal(await said.count(), 1);
   assert.ok(await page.getByText('Coach · built in').isVisible());
   assert.ok(await page.locator('.cc-setup:visible').count(), 'says once that typing needs a model');
+  const talkingFooterH = await page.locator('#coach .coach-actions').evaluate(el => Math.round(el.getBoundingClientRect().height));
+  assert.equal(talkingFooterH, mistakeFooter.h, `footer height jumped in talking state (${mistakeFooter.h}px vs ${talkingFooterH}px)`);
   await boardIsClear(page, 'talk');
   await shot(page, 'talk');
-  for (let n = 2; await page.locator('[data-cc-built]:visible').count(); n += 1) {
+  for (let n = 2; await page.locator('.coach-chat [data-cc-built]:visible').count(); n += 1) {
     assert.ok(await page.evaluate(() => document.activeElement.matches('[data-cc-built]')), 'focus moves to the next question');
     await page.keyboard.press('Enter');
     assert.equal(await said.count(), n, 'one question asked, one answered');
@@ -111,7 +168,8 @@ async function talk(page) {
   await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply - 1);
   await page.waitForTimeout(100);
   assert.equal(await said.count(), 0);
-  await page.locator('[data-cc-earlier]').click();
+  await openAskMenu(page);
+  await page.locator('#coachAskMenu [data-cc-earlier]:visible').click();
   assert.equal(await said.count(), total);
   await page.locator('[data-cc-about]').first().click();
   await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply);
@@ -170,7 +228,8 @@ async function failing(page) {
   // A move not talked about yet.
   await page.evaluate(() => window.openply.review.ctl.goto(window.openply.review.store.state.bundle.coach.filter(n => n.replies?.length === 3 && n.class === 'mistake')[1].ply));
   await page.waitForFunction(() => !document.querySelector('#coach .cc-msg'));
-  await page.locator('[data-cc-own]:visible').click();
+  await openAskMenu(page);
+  await page.locator('#coachAskMenu [data-cc-own]:visible').click();
   const input = page.locator('.cc-input:visible');
   await input.fill('And then?');
   await page.keyboard.press('Enter');
@@ -196,7 +255,8 @@ async function apart(page) {
   await page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_separate: true }));
   await page.locator('#coachChat .cc-toggle').waitFor();
   assert.equal(await page.locator('#coach .coach-chat').count(), 0);
-  await page.locator('[data-coach-reply]').first().click();
+  await openAskMenu(page);
+  await page.locator('#coachAskMenu [data-coach-reply]:visible').first().click();
   assert.ok(await page.locator('.coach-answer').isVisible());
   await page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_separate: false }));
   await page.locator('#coach .coach-chat').waitFor({ state: 'attached' });
