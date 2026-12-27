@@ -129,6 +129,18 @@ async function talk(page) {
   await page.keyboard.press('ArrowDown');
   await page.locator('#coachAskMenu:popover-open').waitFor();
   assert.ok(await page.evaluate(() => document.activeElement?.closest('#coachAskMenu')), 'ArrowDown moves focus into Ask menu');
+  // The card changes behind the open menu, as when a rewritten note arrives: the menu and its focus stay.
+  await page.keyboard.press('ArrowDown');
+  const focused = () => page.evaluate(() => document.activeElement?.closest('#coachAskMenu .tm-item')?.textContent);
+  const item = await focused();
+  await page.evaluate(() => window.openply.review.store.set({ deeperOpen: true }));
+  await page.locator('#coach .deeper').waitFor({ state: 'attached' });
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('#coachAskMenu:popover-open').count(), 1, 'the menu stays open when the card changes');
+  assert.ok(item);
+  assert.equal(await focused(), item, 'the focus stays on its item when the card changes');
+  await page.evaluate(() => window.openply.review.store.set({ deeperOpen: false }));
+  await page.locator('#coach .deeper').waitFor({ state: 'detached' });
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(() => window.openply.review.store.state.ply), ply, 'ArrowRight inside open menu must not step Review');
   await page.keyboard.press('Escape');

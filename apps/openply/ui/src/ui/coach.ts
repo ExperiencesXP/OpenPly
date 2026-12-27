@@ -964,8 +964,8 @@ export class CoachCard {
     }, { capture: true, signal });
 
     doc.addEventListener('scroll', (e) => {
-      // Scrolling inside a tall menu (e.g., at 200% text) must not dismiss it.
-      if (e.target instanceof Node && menu.contains(e.target)) return;
+      // Only a scroll that carries the trigger away leaves the menu behind; its own list or the note may scroll.
+      if (e.target instanceof Node && !e.target.contains(trigger)) return;
       this.closeMenus(menu.contains(doc.activeElement));
     }, { capture: true, signal });
 
@@ -1034,7 +1034,17 @@ export class CoachCard {
     const body = this.el.querySelector('.coach-body');
     const scroll = body && !noteChanged ? body.scrollTop : 0;
     const kept = noteChanged ? undefined : ['[data-train]', '[data-rich-note]'].find((part) => this.el.ownerDocument.activeElement?.matches(part));
+    // A rewritten note or a deeper grade of the same move must not shut a menu that is being read.
+    const menu = noteChanged ? null : this.openMenuId;
+    const label = menu ? this.el.ownerDocument.activeElement?.closest('.coach-menu .tm-item')?.textContent : null;
     this.swap(html);
+    if (menu) {
+      this.openMenu(menu, 'none');
+      if (label != null) {
+        const items = [...this.el.querySelectorAll<HTMLElement>(`#${menu} .tm-item`)];
+        (items.find((item) => item.textContent === label) ?? items[0])?.focus({ preventScroll: true });
+      }
+    }
     if (this.pendingStateFocus) {
       this.pendingStateFocus = false;
       const fallback = noteChanged
