@@ -1,10 +1,11 @@
-import { DEFAULT_VOICE_OPTIONS, type CoachNote, type ReviewSettings, type VoiceOptions } from '../data/types';
+import { DEFAULT_VOICE_OPTIONS, type CoachNote, type ReviewSettings, type Span, type VoiceOptions } from '../data/types';
 import {
   chunkForSpeech,
   clampPitch,
   clampRate,
   joinSentences,
   pickVoice,
+  proseToSpeech,
   rankVoices,
   spansToSpeech,
   type VoiceMenu,
@@ -14,6 +15,12 @@ import { documentLanguage } from '../i18n/locale';
 import { findModel, modelsFor } from '../tts/catalog';
 import { NeuralSpeaker, type RuntimeInfo } from '../tts/speaker';
 import { IDLE_DOWNLOAD, createVoiceStore, type VoiceModelStore, type VoiceModelsStatus } from '../tts/store';
+
+/** A note and the model's wording of it, if there is one. */
+export interface NoteInFull {
+  note: CoachNote;
+  rewrite: string | null;
+}
 
 /** The voice chosen for `language`, as if it were the only one: settings keep one per language. */
 export function optionsFor(options: VoiceOptions | null | undefined, language: SpeechLanguage): VoiceOptions {
@@ -62,6 +69,7 @@ export interface NeuralMenu {
  */
 export class Voice {
   private idleCallbacks: (() => void)[] = [];
+  private next: (() => void) | null = null;
   private listeners: (() => void)[] = [];
   private speaking = false;
   /** Told once when the current speech ends, is stopped or is replaced. */
@@ -265,10 +273,32 @@ export class Voice {
     return defaultVoiceSpeaks(language) ? this.supported : !!this.resolvedVoice(options, language);
   }
 
-  speakNote(note: CoachNote, settings: ReviewSettings): void {
-    const better = settings.voice_skip_better ? [] : note.better;
-    const parts = [note.headline, note.why, better, note.aside ?? [], note.time].map((s) => spansToSpeech(s, note.class, settings));
-    this.speak(joinSentences(parts), settings.voice_options);
+  /**
+   * Read a note as its card shows it. `rewrite` is the model's wording of it, which stands in for the
+   * note's own sentences. While that may still come only the headline is read, and the rest follows
+   * from the note the card shows by then, or nothing (undefined) when it has left the screen.
+   */
+  speakNote(note: CoachNote, settings: ReviewSettings, rewrite: string | null | Promise<NoteInFull | undefined> = null): void {
+    const headline = (of: CoachNote) => spansToSpeech(of.headline, of.class, settings);
+    const rest = (of: CoachNote, rewritten: string | null) => {
+      const say = (spans: Span[]) => spansToSpeech(spans, of.class, settings);
+      return [
+        ...(rewritten ? [proseToSpeech(rewritten)] : [say(of.why), settings.voice_skip_better ? '' : say(of.better)]),
+        say(of.aside ?? []),
+        say(of.time),
+      ];
+    };
+    const options = settings.voice_options;
+    if (!(rewrite instanceof Promise)) return this.speak(joinSentences([headline(note), ...rest(note, rewrite)]), options);
+    this.speak(joinSentences([headline(note)]), options, documentLanguage(), null, () => {
+      const gen = this.generation;
+      void rewrite.then((full) => {
+        if (gen !== this.generation) return;
+        // A deeper search may have graded the move anew meanwhile.
+        const anew = full && headline(full.note) !== headline(note) ? [headline(full.note)] : [];
+        this.speak(full ? joinSentences([...anew, ...rest(full.note, full.rewrite)]) : '', options);
+      });
+    });
   }
 
   /** Read a short sample with these options, for the settings' Test button. */
@@ -277,12 +307,23 @@ export class Voice {
   }
 
   /** `onEnd` runs once: when the text has been read, was stopped, or gave way to another. */
-  speak(text: string, options?: VoiceOptions | null, language: SpeechLanguage = documentLanguage(), onEnd: (() => void) | null = null): void {
+  speak(
+    text: string,
+    options?: VoiceOptions | null,
+    language: SpeechLanguage = documentLanguage(),
+    onEnd: (() => void) | null = null,
+    /** More of the same speech follows: run instead of falling idle. */
+    next: (() => void) | null = null,
+  ): void {
     this.stopAll();
     const gen = ++this.generation;
     this.end();
     this.ended = onEnd;
-    if (!text) return this.flushIdle();
+    this.next = next;
+    if (!text) {
+      this.speaking = false;
+      return this.flushIdle();
+    }
     const model = this.activeModel(options, language);
     if (model && this.store) {
       this.speaking = true;
@@ -371,6 +412,7 @@ export class Voice {
     this.generation++;
     this.stopAll();
     this.speaking = false;
+    this.next = null;
     this.idleCallbacks = [];
     this.end();
   }
@@ -383,6 +425,12 @@ export class Voice {
   }
 
   private flushIdle(): void {
+    const { next } = this;
+    if (next) {
+      this.next = null;
+      this.speaking = true;
+      return next();
+    }
     this.end();
     const cbs = this.idleCallbacks;
     this.idleCallbacks = [];
