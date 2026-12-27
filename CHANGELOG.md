@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-2] - 2026-12-27
+
 ### Changed
 - **Coach AI and `OPENAI_API_KEY`:** This environment variable is now only used with OpenAI's own servers.
   For another server, save its key in Settings → Coach AI or set `OPENPLY_COACH_AI_API_KEY`.
