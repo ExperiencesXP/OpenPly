@@ -17,6 +17,8 @@ export interface InsightsFilterWire {
   until_ms?: number | null;
   /** JavaScript's `getTimezoneOffset()` (minutes west of UTC), so hour-of-day splits use local time. */
   tz_offset_min?: number | null;
+  /** Sorted [effective Unix ms, minutes west of UTC] pairs from the local time zone. */
+  tz_transitions?: [number, number][];
 }
 
 export type ClaimFamily = 'openings' | 'phases' | 'errors' | 'time' | 'conversion' | 'splits' | 'trends';

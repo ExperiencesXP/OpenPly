@@ -1,4 +1,4 @@
-import { documentLanguage, t as tr } from '../i18n';
+import { documentLanguage, t as tr, tKnown } from '../i18n';
 /**
  * The Voice settings: read-aloud on/off, which engine (the system's voices or a downloadable neural
  * model), which voice, speed, and the downloads themselves.
@@ -8,7 +8,7 @@ import { documentLanguage, t as tr } from '../i18n';
  * review's drawer shows the compact form (voice, speed, Test) with a link to the rest.
  */
 import { DEFAULT_VOICE_OPTIONS, type ReviewSettings, type VoiceOptions } from '../data/types';
-import { PITCH_RANGE, QUALITY_LABEL, RATE_RANGE, clampPitch, clampRate, voiceQuality, type VoiceLike, type VoiceMenu } from '../logic/speech';
+import { PITCH_RANGE, RATE_RANGE, clampPitch, clampRate, voiceQuality, type VoiceLike, type VoiceMenu } from '../logic/speech';
 import { speechLanguage, speechLanguageName, type SpeechLanguage } from '../logic/speechLanguage';
 import { ENGINE_INFO, findModel, modelsFor, formatMB, missingBytes, modelBytes, type CatalogVoice, type TtsEngine, type VoiceModel } from '../tts/catalog';
 import type { Controller } from '../state/actions';
@@ -43,11 +43,46 @@ function toggleRow(on: boolean, key: string, label: string, hint: string): strin
 }
 
 function systemVoiceLabel(v: VoiceLike): string {
-  return `${v.name} — ${QUALITY_LABEL[voiceQuality(v)]}${v.localService ? '' : ', online'}`;
+  return `${v.name} — ${tr(`voiceSettings.${voiceQuality(v)}`)}${v.localService ? '' : `, ${tr('voiceSettings.online')}`}`;
+}
+
+function accentLabel(v: CatalogVoice): string {
+  if (v.accent === 'US') return tr('voiceSettings.american');
+  if (v.accent === 'UK') return tr('voiceSettings.british');
+  if (v.accent === 'Scottish') return tr('voiceSettings.scottish');
+  const region = /^[a-z]+_([A-Z]{2})-/.exec(v.id)?.[1];
+  return region ? new Intl.DisplayNames(documentLanguage(), { type: 'region' }).of(region) ?? v.accent : v.accent;
+}
+
+function genderLabel(v: CatalogVoice): string {
+  return tr(v.gender === 'female' ? 'voiceSettings.female' : 'voiceSettings.male');
+}
+
+function modelLabel(m: VoiceModel): string {
+  if (m.engine === 'piper') return m.voices[0]?.name ?? m.label;
+  return tKnown(`voiceSettings.${m.id}Label`) ?? m.label;
+}
+
+function piperLicense(m: VoiceModel): string {
+  const license = m.license.replace(/^Voice data: /, '');
+  return tr('voiceSettings.voiceData', {
+    license: license === 'see model card' ? tr('voiceSettings.seeModelCard')
+      : license === 'public domain' ? tr('voiceSettings.publicDomain') : license,
+  });
+}
+
+function modelDescription(m: VoiceModel): string {
+  const v = m.voices[0];
+  if (m.engine !== 'piper' || !v) return tKnown(`voiceSettings.${m.id}`) ?? m.blurb;
+  return tr('voiceSettings.piperVoice', {
+    accent: accentLabel(v),
+    gender: genderLabel(v),
+    quality: tr(m.quality === 'high' ? 'voiceSettings.highQuality' : 'voiceSettings.mediumQuality'),
+  });
 }
 
 function neuralVoiceLabel(v: CatalogVoice): string {
-  const bits = [v.accent === 'US' ? tr('voiceSettings.american') : v.accent === 'UK' ? tr('voiceSettings.british') : v.accent, v.gender];
+  const bits = [accentLabel(v), genderLabel(v)];
   if (v.grade) bits.push(tr('voiceSettings.grade', { grade: v.grade }));
   return `${v.name} — ${bits.join(', ')}`;
 }
@@ -128,18 +163,18 @@ function modelRow(m: VoiceModel, opts: VoiceOptions, n: NeuralMenu | undefined):
   const total = modelBytes(m);
   let action: string;
   if (prog) {
-    action = `<div class="vm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prog.pct}" aria-label="${tr('voiceSettings.downloading', { label: esc(m.label) })}"><i style="width:${prog.pct}%"></i></div><span class="vm-size">${prog.text}</span><button class="chip-btn" data-action="voiceCancel">${tr('coach.cancel')}</button>`;
+    action = `<div class="vm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${prog.pct}" aria-label="${tr('voiceSettings.downloading', { label: esc(modelLabel(m)) })}"><i style="width:${prog.pct}%"></i></div><span class="vm-size">${prog.text}</span><button class="chip-btn" data-action="voiceCancel">${tr('coach.cancel')}</button>`;
   } else if (inUse) {
-    action = `<span class="vm-state is-on">${tr('voiceSettings.activeIndicator', { value: icons.check(14) })}</span><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(m.label) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
+    action = `<span class="vm-state is-on">${tr('voiceSettings.activeIndicator', { value: icons.check(14) })}</span><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(modelLabel(m)) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
   } else if (installed) {
-    action = `<button class="chip-btn" data-primary data-action="voiceUse" data-model="${m.id}">${tr('voiceSettings.use')}</button><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(m.label) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
+    action = `<button class="chip-btn" data-primary data-action="voiceUse" data-model="${m.id}">${tr('voiceSettings.use')}</button><button class="icon-btn vm-del" data-action="voiceDelete" data-model="${m.id}" aria-label="${tr('voiceSettings.delete', { family: esc(m.family), label: esc(modelLabel(m)) })}" title="${tr('voiceSettings.deleteSize', { value: formatMB(total) })}">${icons.trash(15)}</button>`;
   } else {
     const label = need < total ? tr('voiceSettings.downloadRemaining', { value: formatMB(need) }) : tr('voiceSettings.downloadSize', { value: formatMB(need) });
     action = `<button class="chip-btn" data-action="voiceDownload" data-model="${m.id}"${busy ? ` disabled title="${tr('voiceSettings.anotherVoiceIsDownloading')}"` : ''}>${icons.download(14)}<span>${label}</span></button>`;
   }
   const failed = st?.download.model_id === m.id && (st.download.phase === 'failed') && st.download.error;
   return `<li class="vm-row${inUse ? ' is-active' : ''}" data-model-row="${m.id}">
-    <div class="vm-text"><span class="vm-name">${esc(m.label)}</span><span class="vm-blurb">${esc(m.blurb)}</span>${m.engine === 'piper' ? `<span class="vm-meta">${esc(m.license)} · <a href="${esc(m.modelCard ?? m.source)}" target="_blank" rel="noreferrer">${tr('voiceSettings.modelCard')}</a></span>` : ''}${failed ? `<span class="vm-error" role="alert">${esc(failed)}</span>` : ''}</div>
+    <div class="vm-text"><span class="vm-name">${esc(modelLabel(m))}</span><span class="vm-blurb">${esc(modelDescription(m))}</span>${m.engine === 'piper' ? `<span class="vm-meta">${esc(piperLicense(m))} · <a href="${esc(m.modelCard ?? m.source)}" target="_blank" rel="noreferrer">${tr('voiceSettings.modelCard')}</a></span>` : ''}${failed ? `<span class="vm-error" role="alert">${esc(failed)}</span>` : ''}</div>
     <div class="vm-action">${action}</div></li>`;
 }
 
@@ -148,7 +183,7 @@ function voicePicker(m: VoiceModel, opts: VoiceOptions): string {
   const chosen = opts.neural_voice && m.voices.some((v) => v.id === opts.neural_voice) ? opts.neural_voice : m.defaultVoice;
   const groups = new Map<string, CatalogVoice[]>();
   for (const v of m.voices) {
-    const g = `${v.accent === 'US' ? tr('voiceSettings.american') : v.accent === 'UK' ? tr('voiceSettings.british') : v.accent} ${v.gender === 'female' ? 'women' : 'men'}`;
+    const g = tr(v.gender === 'female' ? 'voiceSettings.women' : 'voiceSettings.men', { accent: accentLabel(v) });
     groups.set(g, [...(groups.get(g) ?? []), v]);
   }
   const optionsHtml = [...groups]
@@ -178,7 +213,7 @@ function enginePanel(engine: TtsEngine, language: SpeechLanguage, opts: VoiceOpt
   const licence = engine === 'piper'
     ? tr('voiceSettings.eachPiperVoiceIsIts')
     : `${first.license} · <a href="${esc(first.source)}" target="_blank" rel="noreferrer">${esc(first.source.replace('https://', ''))}</a>`;
-  return `<p class="set-hint pad">${esc(ENGINE_INFO[engine].summary)}</p>
+  return `<p class="set-hint pad">${esc(tr(ENGINE_INFO[engine].summary))}</p>
     <ul class="vm-list" aria-label="${tr('voiceSettings.downloads', { value: esc(ENGINE_INFO[engine].name) })}">${models.map((m) => modelRow(m, opts, n)).join('')}</ul>
     ${showVoices ? voicePicker(showVoices, opts) : ''}
     ${runtimeLine(n, inUse)}
@@ -204,7 +239,7 @@ export function voiceSection(st: ReviewSettings, menu: FullVoiceMenu, compact = 
   if (compact) {
     const model = active === 'system' ? null : findModel(opts.model);
     const picker = model
-      ? voicePicker(model, opts) || `<p class="set-hint pad">${esc(model.family)} · ${esc(model.label)}</p>`
+      ? voicePicker(model, opts) || `<p class="set-hint pad">${esc(model.family)} · ${esc(modelLabel(model))}</p>`
       : systemPanel(opts, menu, true);
     return `<section class="voice-sec">${head}
       ${picker}

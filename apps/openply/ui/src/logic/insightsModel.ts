@@ -1,3 +1,4 @@
+import { hourKey, localClock } from './insightsTime';
 import type { AnalysisProgress, RequestOutcome } from '../data/appTypes';
 import type {
   Claim,
@@ -56,7 +57,7 @@ export function calendarPeriods(now: Date): InsightsFilters['period'][] {
 }
 
 /** The wire filter for the screen's filters. `now` and the timezone offset are explicit for tests. */
-export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin: number): InsightsFilterWire {
+export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin?: number): InsightsFilterWire {
   const [kind, year, month] = f.period.split('-');
   // Local calendar boundaries can have different UTC offsets across DST.
   const range = kind === 'year' || kind === 'month' ? {
@@ -68,7 +69,7 @@ export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin: number)
     color: f.colour || null,
     platform: null,
     ...range,
-    tz_offset_min: tzOffsetMin,
+    ...(tzOffsetMin == null ? localClock(now) : { tz_offset_min: tzOffsetMin }),
   };
 }
 
@@ -279,12 +280,6 @@ export function accuracyChange(s: Pick<InsightsReport['summary'], 'recent_accura
 
 const OUTCOME_ORDER = { loss: 0, draw: 1, win: 2 } as const;
 
-/** The same fixed UTC offset the report counted with, so a slice lists the games it counted. */
-function hourKey(t: number, tzOffsetMin: number): string {
-  const h = new Date(t - tzOffsetMin * 60_000).getUTCHours();
-  return h < 6 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
-}
-
 /** Games of one slice (a colour, speed, time of day or platform), losses first, then newest. */
 export function splitGames(r: Pick<InsightsReport, 'games' | 'filter'>, dimension: string, key: string, limit = 5): string[] {
   const matches = (g: GameBrief): boolean => {
@@ -294,7 +289,7 @@ export function splitGames(r: Pick<InsightsReport, 'games' | 'filter'>, dimensio
       case 'speed':
         return g.speed === key;
       case 'hour':
-        return g.started_at != null && hourKey(g.started_at, r.filter.tz_offset_min ?? 0) === key;
+        return g.started_at != null && hourKey(g.started_at, r.filter) === key;
       case 'platform':
         if (g.platform != null) return g.platform === key;
         // Older reports lack a platform field. The report names a platform (`chess.com`); a game id starts with its code (`chesscom:`).

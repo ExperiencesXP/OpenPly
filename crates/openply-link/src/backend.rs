@@ -453,6 +453,11 @@ impl LiveBackend {
         let mut results = Vec::new();
         for entry in entries {
             let result = match entry {
+                Ok(game) if game.result == openply_core::GameResult::Unknown => PushResult {
+                    game_id: Some(game.id.to_string()),
+                    status: protocol::UpsertStatus::Failed,
+                    error: Some("the game has no final result".to_string()),
+                },
                 Ok(game) => match self.with_archive(|archive| archive.import_game(&game, mode))? {
                     Some(result) => PushResult {
                         game_id: Some(result.game_id.to_string()),
@@ -1447,6 +1452,11 @@ impl Backend for LiveBackend {
                 ),
             ));
         };
+        if game.result == openply_core::GameResult::Unknown || game.result.as_pgn() != result {
+            return Err(RequestError::invalid(
+                "result must match the finished game in the archive",
+            ));
+        }
         let engine = match &self.default_profile {
             Some(id) => self.engine_for(id)?,
             None => self.engines.engines.first().cloned().ok_or_else(|| {
@@ -1703,6 +1713,41 @@ mod tests {
     }
 
     fn push_game(backend: &LiveBackend, id: &str) -> protocol::UpsertStatus {
+        push_with_result(backend, id, "1-0")
+    }
+
+    #[test]
+    fn push_refuses_unfinished_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        assert_eq!(
+            push_with_result(&backend, "chesscom:1234", "*"),
+            protocol::UpsertStatus::Failed
+        );
+    }
+
+    #[test]
+    fn live_end_checks_the_archive_before_consuming_the_live_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
+        let game = openply_import::pgn::parse_pgn("1. e4 *", None, 0)
+            .remove(0)
+            .unwrap();
+        backend
+            .with_archive(|archive| {
+                archive.set_setting(SETTING_SEALED_LIVE, &serde_json::json!(true))?;
+                archive.upsert_game(&game)
+            })
+            .unwrap();
+        backend.live_begin("live", openply_core::START_FEN).unwrap();
+        let err = backend
+            .live_end("live", game.id.as_str(), "1-0")
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidRequest);
+        assert!(backend.live.positions.lock().unwrap().contains_key("live"));
+    }
+
+    fn push_with_result(backend: &LiveBackend, id: &str, result: &str) -> protocol::UpsertStatus {
         let envelope = serde_json::json!({
             "format": "openskak.games.v1",
             "exportedAt": 1735689600000_i64,
@@ -1715,7 +1760,7 @@ mod tests {
                 "userColor": "w",
                 "timeControl": {"initial": 180, "increment": 2, "family": "blitz"},
                 "rated": true,
-                "result": "1-0",
+                "result": result,
                 "ratedAt": 1735689600000_i64,
                 "initialFen": openply_core::START_FEN,
                 "moves": [{

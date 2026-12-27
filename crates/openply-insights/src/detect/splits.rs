@@ -44,7 +44,7 @@ struct Row {
 }
 
 fn rows(ctx: &Ctx<'_>) -> Vec<Row> {
-    let tz = ctx.filter.tz_offset_min.unwrap_or(0);
+    let changes = &ctx.filter.tz_transitions;
     let mut by: BTreeMap<(&'static str, String), (String, String, Vec<usize>)> = BTreeMap::new();
     for (i, g) in ctx.games.iter().enumerate() {
         if g.outcome.is_none() {
@@ -71,6 +71,10 @@ fn rows(ctx: &Ctx<'_>) -> Vec<Row> {
             .2
             .push(i);
         if let Some(t) = g.started_at {
+            let tz = match changes.partition_point(|&(start, _)| start <= t) {
+                0 => ctx.filter.tz_offset_min.unwrap_or(0),
+                n => changes[n - 1].1,
+            };
             let (k, l, ph) = hour_bucket(t, tz);
             by.entry(("hour", k.into()))
                 .or_insert_with(|| (l.into(), ph.into(), vec![]))

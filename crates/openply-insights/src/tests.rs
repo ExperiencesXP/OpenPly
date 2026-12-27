@@ -806,6 +806,36 @@ fn every_claim_is_traceable_and_its_examples_come_from_its_games() {
 }
 
 #[test]
+fn hour_splits_use_the_offset_at_game_time() {
+    let filter: InsightsFilter = serde_json::from_value(serde_json::json!({
+        "tz_offset_min": -60, "tz_transitions": [[10 * DAY, -120], [20 * DAY, -60]]
+    }))
+    .unwrap();
+    let games = [5, 15, 25]
+        .into_iter()
+        .map(|day| {
+            let mut g = game(
+                &format!("g{day}"),
+                day,
+                Color::White,
+                Outcome::Win,
+                "Italian Game",
+            );
+            g.started_at = Some(day * DAY + 270 * 60_000);
+            g
+        })
+        .collect();
+    let report = crate::compute(games, &filter, crate::Meta::default());
+    assert!(
+        report
+            .trends
+            .splits
+            .iter()
+            .any(|row| row.dimension == "hour" && row.key == "morning" && row.games == 1)
+    );
+}
+
+#[test]
 fn the_filter_is_echoed_and_the_timezone_moves_the_hour_buckets() {
     // 30 evening games lost, 30 morning games won, all UTC-evening; Copenhagen (UTC+1) shifts nothing here
     // but a +10 h zone moves "evening" into the next morning.

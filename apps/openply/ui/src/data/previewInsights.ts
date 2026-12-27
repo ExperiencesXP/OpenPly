@@ -1,3 +1,4 @@
+import { hourKey } from '../logic/insightsTime';
 import type {
   BrilliantMove,
   Claim,
@@ -437,12 +438,6 @@ export function buildPreviewInsights(
     const accs = list.map((f) => accOf.get(f.id)).filter((x): x is number => x != null);
     return { dimension, key, label, games: d.length, wins: w, draws: dr, losses: d.length - w - dr, score: pts / d.length, score_low: lo, score_high: hi, accuracy: accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null };
   };
-  const tz = filter.tz_offset_min ?? 0;
-  const hourKey = (t: number): string => {
-    const h = Math.floor((t / 1000 - tz * 60) / 3600) % 24;
-    const hh = (h + 24) % 24;
-    return hh < 6 ? 'night' : hh < 12 ? 'morning' : hh < 18 ? 'afternoon' : 'evening';
-  };
   const splits: SplitRow[] = [];
   const push = (r: SplitRow | null): void => {
     if (r) splits.push(r);
@@ -450,7 +445,7 @@ export function buildPreviewInsights(
   push(splitRow('color', 'w', 'White', facts.filter((f) => f.color === 'w')));
   push(splitRow('color', 'b', 'Black', facts.filter((f) => f.color === 'b')));
   for (const sp of [...new Set(facts.map((f) => f.speed).filter(Boolean))] as string[]) push(splitRow('speed', sp, sp, facts.filter((f) => f.speed === sp)));
-  for (const k of ['night', 'morning', 'afternoon', 'evening']) push(splitRow('hour', k, k, facts.filter((f) => hourKey(f.t) === k)));
+  for (const k of ['night', 'morning', 'afternoon', 'evening']) push(splitRow('hour', k, k, facts.filter((f) => hourKey(f.t, filter) === k)));
   for (const p of [...new Set(facts.map((f) => f.platform))]) push(splitRow('platform', p, p === 'chesscom' ? 'chess.com' : p === 'lichess' ? 'Lichess' : p, facts.filter((f) => f.platform === p)));
 
   const meanAcc = nA ? [...accOf.values()].reduce((a, b) => a + b, 0) / nA : null;

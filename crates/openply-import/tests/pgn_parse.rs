@@ -5,6 +5,21 @@ use openply_core::{Color, GameResult, Platform, START_FEN, Source, Speed, SpeedO
 use openply_import::ImportError;
 use openply_import::pgn::{edit_game_pgn, parse_pgn};
 
+#[test]
+fn multiline_comment_after_result_preserves_the_next_headerless_game() {
+    let text = "1. e4 e5 1-0 {first\ncomment}\n1. d4 d5 0-1";
+    let mut streamed = Vec::new();
+    openply_import::pgn::parse_pgn_reader(text.as_bytes(), None, NOW_MS, |game| {
+        streamed.push(game)
+    })
+    .unwrap();
+    for games in [parse_pgn(text, None, NOW_MS), streamed] {
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].as_ref().unwrap().result, GameResult::WhiteWins);
+        assert_eq!(games[1].as_ref().unwrap().result, GameResult::BlackWins);
+    }
+}
+
 const NOW_MS: i64 = 1_800_000_000_000;
 
 const LICHESS: &str = include_str!("fixtures/lichess/thibault.pgn");

@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, type CoachNote, type ReviewSettings } from '../data/t
 import type { Controller } from '../state/actions';
 import type { NeuralSpeaker } from '../tts/speaker';
 import type { VoiceModelStore, VoiceModelsStatus } from '../tts/store';
+import { modelsFor } from '../tts/catalog';
 import { IDLE_DOWNLOAD } from '../tts/store';
 import { handleSettingsAction } from './settings';
 import { Voice, withVoice, type NeuralMenu } from './voice';
@@ -32,6 +33,25 @@ const menu = (n: Partial<NeuralMenu> = {}): FullVoiceMenu => ({ supported: true,
 const settings = (voice_options: ReviewSettings['voice_options']): ReviewSettings => ({ ...DEFAULT_SETTINGS, voice: true, voice_options });
 
 describe('voice settings', () => {
+  it.each(['de', 'es'] as const)('translates engine and voice descriptions in %s', language => {
+    setLanguage(language);
+    try {
+      const html = voiceSection(settings({ name: null, rate: 1, pitch: 1, model: 'kokoro-q8' }),
+        menu({ status: status({ installed: ['kokoro-q8'] }) }));
+      expect(html).toContain('vm-blurb');
+      expect(html).not.toMatch(/most natural open voice|reference weights|Smallest Kokoro|\b(women|men|female|male)\b/);
+      expect(html).toContain(language === 'de' ? 'Frauenstimmen' : 'voces femeninas');
+      const model = modelsFor('en').find(m => m.engine === 'piper')!.id;
+      const piper = voiceSection(settings({ name: null, rate: 1, pitch: 1, model }),
+        menu({ status: status({ installed: [model] }) }));
+      expect(piper).toContain('CC BY-NC-SA 4.0');
+      expect(piper).toContain(language === 'de' ? 'gemeinfrei' : 'dominio público');
+      expect(piper).not.toMatch(/Voice data|high quality|medium quality/);
+    } finally {
+      setLanguage('en');
+    }
+  });
+
   it('shows the four engines with the system voice in use by default', () => {
     const html = voiceSection(settings(null), menu());
     for (const p of ['system', 'kokoro', 'kitten', 'piper']) expect(html).toContain(`data-panel="${p}"`);
