@@ -14,7 +14,7 @@ export const emptyBackupState = (): BackupSectionState => ({ status: null, busy:
 
 /**
  * Settings → Backup & restore. `available` is false outside the desktop app; `secretsInKeychain`
- * says whether saved keys and tokens live outside the archive (and so outside every backup).
+ * indicates whether the system keychain is available for new secrets.
  */
 export function backupSection(state: BackupSectionState, available: boolean, secretsInKeychain: boolean): string {
   const head = `<h3>${tr('settings.backup')}</h3><p class="set-hint pad">${tr('backup.intro')}</p>`;

@@ -49,11 +49,53 @@ pub fn copy_database(source: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Check that `path` is an intact OpenPly archive this build can open, without writing to it.
+/// Read what the backup at `path` holds, after checking that it is intact and not from a newer
+/// build. [`validate_backup`] also proves that this build can open it.
 pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
+    let conn = open_read_only(path)?;
+    let snapshot = conn.unchecked_transaction()?;
+    inspect_snapshot(path, &snapshot)
+}
+
+/// [`inspect_backup`], then open and migrate a disposable copy. The copy is as large as the
+/// backup, so it goes in `scratch` rather than the system's temporary folder, which can be a
+/// small one in memory.
+pub fn validate_backup(path: &Path, scratch: &Path) -> Result<BackupInfo> {
+    let conn = open_read_only(path)?;
+    let snapshot = conn.unchecked_transaction()?;
+    validate_snapshot(path, &snapshot, scratch)
+}
+
+fn validate_snapshot(path: &Path, conn: &Connection, scratch: &Path) -> Result<BackupInfo> {
     let not_archive =
         || CoreError::Invalid(format!("{} is not an OpenPly archive", path.display()));
-    let conn = open_read_only(path)?;
+    let info = inspect_snapshot(path, conn)?;
+    // Named like other unfinished copies, so one left by a crash is removed at a later start.
+    let copy = tempfile::Builder::new()
+        .prefix(COPY_PREFIX)
+        .suffix(PARTIAL)
+        .rand_bytes(RANDOM_CHARS)
+        .tempfile_in(scratch)
+        .map_err(CoreError::BackupIo)?
+        .into_temp_path();
+    conn.backup(MAIN_DB, &copy, rusqlite::backup::NO_PROGRESS)?;
+    // Current-version databases skip migrations. Exercise the queries that load
+    // Settings and Library too, even for an empty archive.
+    let archive = crate::archive::Archive::open(&copy).map_err(|_| not_archive())?;
+    archive.get_setting("language").map_err(|_| not_archive())?;
+    archive
+        .list_games_with_revisions(&crate::archive::GameQuery {
+            limit: Some(1),
+            ..Default::default()
+        })
+        .map_err(|_| not_archive())?;
+    drop(archive);
+    Ok(info)
+}
+
+fn inspect_snapshot(path: &Path, conn: &Connection) -> Result<BackupInfo> {
+    let not_archive =
+        || CoreError::Invalid(format!("{} is not an OpenPly archive", path.display()));
     let check: String = conn
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
         .map_err(|_| not_archive())?;
@@ -83,12 +125,18 @@ pub fn inspect_backup(path: &Path) -> Result<BackupInfo> {
 }
 
 /// Replace the contents of the archive at `archive` with the backup at `backup`, after checking
-/// the backup with [`inspect_backup`]. The archive is migrated the next time it is opened.
+/// the backup with [`validate_backup`]. The archive is migrated the next time it is opened.
 pub fn restore_backup(archive: &Path, backup: &Path) -> Result<BackupInfo> {
-    let info = inspect_backup(backup)?;
-    let mut conn = Connection::open(archive)?;
-    conn.busy_timeout(BUSY_TIMEOUT)?;
-    conn.restore(MAIN_DB, backup, rusqlite::backup::NO_PROGRESS)?;
+    // Pin the original snapshot through validation and replacement. The normal
+    // startup path can still make a pre-upgrade copy of an older backup.
+    let conn = open_read_only(backup)?;
+    let snapshot = conn.unchecked_transaction()?;
+    let scratch = archive
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let info = validate_snapshot(backup, &snapshot, scratch)?;
+    snapshot.backup(MAIN_DB, archive, rusqlite::backup::NO_PROGRESS)?;
     Ok(info)
 }
 
@@ -543,6 +591,40 @@ mod tests {
                 .get_setting("test.marker")
                 .unwrap(),
             Some(json!(7))
+        );
+    }
+
+    #[test]
+    fn plausible_foreign_database_cannot_replace_the_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_with(dir.path(), "openply.sqlite", 1);
+        let foreign = dir.path().join("foreign.sqlite");
+        Connection::open(&foreign)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE games(id INTEGER); PRAGMA user_version={SCHEMA_VERSION};"
+            ))
+            .unwrap();
+        assert!(restore_backup(&path, &foreign).is_err());
+        Connection::open(&foreign)
+            .unwrap()
+            .execute_batch("CREATE TABLE settings(key TEXT, value TEXT); PRAGMA user_version=1;")
+            .unwrap();
+        assert!(validate_backup(&foreign, dir.path()).is_err());
+        assert!(
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .flatten()
+                .all(|entry| !entry.file_name().to_string_lossy().starts_with(COPY_PREFIX)),
+            "the disposable copy is removed"
+        );
+        assert_eq!(pending_upgrade(&foreign).unwrap(), Some(1));
+        assert_eq!(
+            Archive::open(&path)
+                .unwrap()
+                .get_setting("test.marker")
+                .unwrap(),
+            Some(json!(1))
         );
     }
 

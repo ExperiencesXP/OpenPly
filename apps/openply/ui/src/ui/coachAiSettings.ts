@@ -333,6 +333,7 @@ export function coachAiSection(
       { value: 'openai', label: tr('coachAi.openai'), title: tr('coachAi.openaiHint') },
     ], tr('coachAi.providerLabel')))}
     <p class="set-hint pad" data-coach-ai-privacy>${escapeHtml(privacy)}</p>
+    ${st.coach_ai_key_mismatch ? `<p class="set-hint pad is-wrong">${escapeHtml(tr('coachAi.keyMismatch'))}</p>` : ''}
     ${status}
     ${provider === 'openai' ? '' : findBlock(st, setup, desktop)}
     ${fields}

@@ -490,9 +490,15 @@ pub struct Settings {
     pub coach_ai_translate_language: Option<String>,
     /// API key for the OpenAI-compatible endpoint. `None` in an incoming payload means "leave the
     /// stored key alone"; an empty string clears it. With no stored key, the runtime falls back to
-    /// `OPENPLY_COACH_AI_API_KEY` or `OPENAI_API_KEY`.
+    /// `OPENPLY_COACH_AI_API_KEY`, or `OPENAI_API_KEY` for OpenAI's own servers.
     #[serde(default)]
     pub coach_ai_api_key: Option<String>,
+    /// Runtime warning only. Never read from the archive or IPC.
+    #[serde(skip_deserializing)]
+    pub coach_ai_key_mismatch: bool,
+    /// Archive secrets that could not be migrated. Never accepted from IPC.
+    #[serde(skip)]
+    pub(crate) archived_secrets: Vec<&'static str>,
 }
 
 impl Default for Settings {
@@ -554,6 +560,8 @@ impl Default for Settings {
             coach_ai_translate_model: None,
             coach_ai_translate_language: None,
             coach_ai_api_key: None,
+            coach_ai_key_mismatch: false,
+            archived_secrets: Vec::new(),
         }
     }
 }

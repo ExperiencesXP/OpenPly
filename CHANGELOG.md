@@ -7,6 +7,32 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Coach AI and `OPENAI_API_KEY`:** This environment variable is now only used with OpenAI's own servers.
+  For another server, save its key in Settings → Coach AI or set `OPENPLY_COACH_AI_API_KEY`.
+- **Clock exercises** accept typed moves, so they can be done with the keyboard alone.
+- **Release notes:** The GitHub release page now shows the changelog of the version.
+
+### Fixed
+- **PGN import:** A comment over several lines after a result, or an extremely long line, no longer makes
+  the import skip the next game.
+- **Saved Coach AI key:** The key is stored together with its server, so restoring a backup made for another
+  server no longer sends it there. Settings says when a key was left out for this reason. Going back to an
+  earlier version means entering the key again.
+- **Keys and tokens** are no longer lost when moving them into the system keychain fails. Settings now also
+  says that copies made before an upgrade can contain them.
+- **Restoring the wrong file:** A database that OpenPly cannot open is refused before anything is replaced.
+- **Ratings that arrive during an analysis:** The game is now graded with them.
+- **Insights by time of day** uses the clock that applied when each game was played, summer or winter time.
+- **Ply Link** accepts only finished games for the archive and for review after a live game.
+- **Stockfish releases** found by a check can still be installed when the list has been open for over an hour.
+- **Updates:** An interrupted download no longer leaves a partial installer behind.
+- **PGN links** may contain apostrophes.
+- **Small windows:** The coach's explanation, the player names and the buttons after an import are no longer
+  cut off or covered.
+- **Train tabs** keep keyboard focus when you move between them with the arrow keys.
+- **Voice settings:** The descriptions of engines and voices are now translated into Spanish and German.
+
 ## [0.3.0-1] - 2026-12-26
 
 ### Added

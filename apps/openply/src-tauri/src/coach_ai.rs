@@ -42,7 +42,8 @@ const THINKING_INTERVAL: Duration = Duration::from_millis(200);
 const THINKING_TAIL_CHARS: usize = 240;
 /// Depth of the engine search when a position has no stored lines.
 const CONTEXT_DEPTH: u16 = 14;
-/// App-specific environment key, preferred over the conventional OpenAI variable.
+/// App-specific environment key for whichever server is configured. The conventional OpenAI
+/// variable is usually set for other tools, so only OpenAI's own servers get that one.
 pub(crate) const COACH_AI_API_KEY_ENV: &str = "OPENPLY_COACH_AI_API_KEY";
 pub(crate) const OPENAI_API_KEY_ENV: &str = "OPENAI_API_KEY";
 
@@ -52,12 +53,26 @@ fn clean_api_key(value: Option<String>) -> Option<String> {
         .filter(|key| !key.is_empty())
 }
 
-fn environment_api_key_from(openply: Option<String>, openai: Option<String>) -> Option<String> {
-    clean_api_key(openply).or_else(|| clean_api_key(openai))
+fn is_openai(base: Option<&str>) -> bool {
+    base.and_then(|raw| check_url(raw).ok()).is_some_and(|url| {
+        url.scheme() == "https"
+            && url
+                .host_str()
+                .is_some_and(|host| host == "api.openai.com" || host.ends_with(".api.openai.com"))
+    })
 }
 
-fn environment_api_key() -> Option<String> {
+fn environment_api_key_from(
+    base: Option<&str>,
+    openply: Option<String>,
+    openai: Option<String>,
+) -> Option<String> {
+    clean_api_key(openply).or_else(|| clean_api_key(openai).filter(|_| is_openai(base)))
+}
+
+fn environment_api_key(base: Option<&str>) -> Option<String> {
     environment_api_key_from(
+        base,
         std::env::var(COACH_AI_API_KEY_ENV).ok(),
         std::env::var(OPENAI_API_KEY_ENV).ok(),
     )
@@ -173,9 +188,13 @@ impl CoachAiConfig {
     }
 
     /// The configured endpoint, or why there is none. `Ok(None)` means the coach is off. A saved
-    /// API key takes precedence over `OPENPLY_COACH_AI_API_KEY` and `OPENAI_API_KEY`.
+    /// API key takes precedence over `OPENPLY_COACH_AI_API_KEY`, and that over `OPENAI_API_KEY`,
+    /// which only OpenAI's own servers get.
     pub fn from_settings(settings: &Settings) -> Result<Option<CoachAiConfig>, AppError> {
-        Self::from_settings_with_env(settings, environment_api_key())
+        Self::from_settings_with_env(
+            settings,
+            environment_api_key(settings.coach_ai_base_url.as_deref()),
+        )
     }
 
     fn from_settings_with_env(
@@ -1592,7 +1611,7 @@ pub async fn test_connection(
             );
             trial.coach_ai_api_key = key.or_else(|| trial.coach_ai_api_key.filter(|_| same));
             if same {
-                environment_key = environment_api_key();
+                environment_key = environment_api_key(trial.coach_ai_base_url.as_deref());
             }
         }
     }
@@ -1898,14 +1917,33 @@ pub(crate) mod tests {
     #[test]
     fn environment_api_keys_are_trimmed_and_saved_keys_take_precedence() {
         assert_eq!(
-            environment_api_key_from(Some(" sk-app ".into()), Some("sk-openai".into())).as_deref(),
+            environment_api_key_from(
+                Some("https://llm.example/v1"),
+                Some(" sk-app ".into()),
+                Some("sk-openai".into())
+            )
+            .as_deref(),
             Some("sk-app")
         );
+        for (base, sent) in [
+            (Some("https://api.openai.com/v1"), true),
+            (Some("https://eu.api.openai.com/v1"), true),
+            (Some("http://api.openai.com/v1"), false),
+            (Some("https://notapi.openai.com.example/v1"), false),
+            (Some("https://fakeapi.openai.com/v1"), false),
+            (Some("https://llm.example/v1"), false),
+            (None, false),
+        ] {
+            assert_eq!(
+                environment_api_key_from(base, None, Some(" sk-openai ".into())).as_deref(),
+                sent.then_some("sk-openai"),
+                "{base:?}"
+            );
+        }
         assert_eq!(
-            environment_api_key_from(None, Some(" sk-openai ".into())).as_deref(),
-            Some("sk-openai")
+            environment_api_key_from(None, Some("  ".into()), None),
+            None
         );
-        assert_eq!(environment_api_key_from(Some("  ".into()), None), None);
 
         let settings = Settings {
             coach_ai_provider: Some(CoachAiProvider::Openai),

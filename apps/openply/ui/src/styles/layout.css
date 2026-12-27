@@ -472,7 +472,15 @@
 .app[data-layout='stack'] .controls { order: 7; }
 .app[data-layout='stack'] .moves { display: none; }
 
-.app[data-layout='stack'] .pbar,
+.app[data-layout='stack'] .pbar {
+  width: 100%;
+  margin-inline: 0;
+  flex: none;
+}
+@media (max-width: 420px) {
+  .app[data-layout='stack'] .pl-avatar { display: none; }
+  .app[data-layout='stack'] .pl-id { gap: 3px; }
+}
 .app[data-layout='stack'] .boardwrap {
   width: calc(var(--board) + var(--eb-w) + 6px);
   flex: none;

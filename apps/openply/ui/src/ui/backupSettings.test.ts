@@ -23,7 +23,7 @@ describe('backupSection', () => {
     const inKeychain = backupSection(emptyBackupState(), true, true);
     expect(inKeychain).toContain('data-action="backupArchive"');
     expect(inKeychain).toContain('data-action="restoreArchive"');
-    expect(inKeychain).toContain('stay in your system keychain and are not part of a backup');
+    expect(inKeychain).toContain('Copies made before an upgrade may contain keys');
     const inArchive = backupSection(emptyBackupState(), true, false);
     expect(inArchive).toContain('saved keys and tokens are part of a backup');
   });

@@ -179,6 +179,7 @@ export function settingsForShell(settings: ReviewSettings): ReviewSettings {
     delete out[flag];
   }
   delete out.secrets_in_keychain;
+  delete out.coach_ai_key_mismatch;
   return out;
 }
 

@@ -486,13 +486,16 @@ impl SettingsCache {
     /// secrets the keychain holds.
     pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
         crate::diagnostics::protect_secrets(&settings);
-        let for_archive = self.vault.persist(&self.get(), &settings)?;
+        let previous = self.get();
+        let for_archive = self.vault.persist(&previous, &settings)?;
         let stored = {
             let archive = lock(&self.archive);
             for_archive.save(&archive)?;
             Settings::load(&archive)
         };
-        let stored = self.vault.restore(stored, &settings);
+        let mut stored = self.vault.restore(stored, &settings);
+        stored.coach_ai_key_mismatch =
+            previous.coach_ai_key_mismatch && stored.coach_ai_api_key.is_none();
         *self
             .inner
             .write()

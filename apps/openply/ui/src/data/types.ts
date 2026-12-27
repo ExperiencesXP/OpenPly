@@ -494,6 +494,7 @@ export interface ReviewSettings {
    * `false` means they are in the local archive (no keychain answered).
    */
   secrets_in_keychain?: boolean;
+  coach_ai_key_mismatch?: boolean;
 }
 
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
