@@ -42,6 +42,7 @@ import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { evaluateRetry } from '../logic/retry';
 import { createBranchFromUcis, flattenBranchPath } from '../logic/variationTree';
 import { Voice } from '../ui/voice';
+import { richNoteKey, type NoteRewriter, type RichNote } from './noteRewriter';
 import {
   START_FEN,
   activeFen,
@@ -150,12 +151,17 @@ function trainingMessage(status: TrainingStatus, solverMoves: number): string {
   }
 }
 
+/** How long the voice waits for a rewritten note before it reads the built-in one. */
+export const REWRITE_SPEECH_WAIT_MS = 15_000;
+
 /** All user intents. The DOM layer calls these; they only touch the store. */
 export class Controller {
   private autoplayTimer: number | null = null;
   private variationTimer: number | null = null;
   private toastTimer: number | null = null;
   readonly voice = new Voice();
+  /** Set by the review screen: the model's rewrite of a note, see `NoteRewriter.expect`. */
+  expectRewrite: NoteRewriter['expect'] | null = null;
   private loadToken = 0;
   /** A ply from a link, applied once the game's summary has loaded. */
   private openPly: number | null = null;
@@ -3222,7 +3228,31 @@ export class Controller {
     if (!this.s.settings.voice || this.s.screen !== 'review' || isReplayHidden(this.s)) return;
     const note = effectivePlyNote(this.s);
     if (!note) return;
-    this.voice.speakNote(note, this.s.settings);
+    this.voice.speakNote(note, this.s.settings, this.noteRewrite());
+  }
+
+  /** The words that stand in for the note on the card, or will once the model has answered. */
+  private noteRewrite(): string | null | Promise<string | null | undefined> {
+    const text = (note: RichNote) => note.segments.map((seg) => (seg.kind === 'move' ? seg.san ?? seg.text : seg.text)).join('');
+    const expected = () => {
+      const key = this.s.richNotesHidden ? null : richNoteKey(this.s);
+      return key ? this.expectRewrite?.(key) ?? null : null;
+    };
+    const first = expected();
+    if (!(first instanceof Promise)) return first && text(first);
+    const { gameId, ply } = this.s;
+    const words = async () => {
+      let note = await first;
+      // A deeper search or another setting asks for the same move again.
+      while (note === undefined) {
+        if (this.s.screen !== 'review' || this.s.gameId !== gameId || this.s.ply !== ply) return undefined;
+        note = await expected();
+      }
+      return note && text(note);
+    };
+    // A model that takes too long must not leave the coach silent or hold up autoplay.
+    const late = new Promise<null>((done) => globalThis.setTimeout(() => done(null), REWRITE_SPEECH_WAIT_MS));
+    return Promise.race([words(), late]);
   }
 
   toast(msg: string): void {

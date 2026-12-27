@@ -5,7 +5,7 @@ import type { ReviewSettings } from '../data/types';
 import { setLanguage } from '../i18n';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { renderCoach } from '../ui/coach';
-import { Controller } from './actions';
+import { Controller, REWRITE_SPEECH_WAIT_MS } from './actions';
 import { LiveModel } from './live';
 import { NoteRewriter, REWRITE_DELAY_MS, richNoteKey } from './noteRewriter';
 import { initialState, Store } from './store';
@@ -27,7 +27,7 @@ async function setup(settings: Partial<ReviewSettings>) {
     rewriter.follow(store.state);
   };
   const card = () => renderCoach(store.state, true, true, true).html;
-  return { store, coachChat, rewriter, ply, at, card };
+  return { ctl, store, coachChat, rewriter, ply, at, card };
 }
 
 describe('rewritten notes', () => {
@@ -75,6 +75,84 @@ describe('rewritten notes', () => {
     await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
     expect(coachChat).toHaveBeenCalledTimes(1);
     expect(store.state.richNotes[richNoteKey(store.state)!]).toBeDefined();
+  });
+
+  describe('read aloud', () => {
+    async function spoken(settings: Partial<ReviewSettings> = ON) {
+      const all = await setup({ ...settings, voice: true });
+      const { ctl, rewriter, store, ply } = all;
+      ctl.expectRewrite = (key) => rewriter.expect(key);
+      const texts: string[] = [];
+      let idle = false;
+      const speaker = { speak: vi.fn(async (text: string) => void texts.push(text)), cancel: vi.fn(), info: null };
+      Object.assign(ctl.voice, { neural: speaker, store: { source: () => null }, activeModel: () => 'kokoro-q8' });
+      vi.useFakeTimers();
+      const read = () => {
+        all.at(ply);
+        ctl.speakCard();
+        ctl.voice.onIdle(() => { idle = true; });
+      };
+      const why = (store.state.bundle!.coach[ply - 1]!.why.find((s) => s.kind === 'text') as { text: string }).text.trim().split(' ').slice(0, 2).join(' ');
+      return { ...all, texts, read, why, idle: () => idle, heard: () => texts.join(' ') };
+    }
+
+    it('reads the headline, then the rewrite once it is there, and stays busy in between', async () => {
+      const { read, texts, heard, why, idle } = await spoken();
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS / 2);
+      expect(texts).toHaveLength(1);
+      expect(idle()).toBe(false);
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS);
+      expect(texts[1]).toMatch(/^Richer words\./);
+      expect(heard()).not.toContain(why);
+      expect(idle()).toBe(true);
+    });
+
+    it('reads a rewrite it already has in one go', async () => {
+      const { read, texts } = await spoken();
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
+      texts.length = 0;
+      read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toContain('Richer words.');
+    });
+
+    it('reads the original when that is what the card shows', async () => {
+      const { read, store, heard, why, texts } = await spoken();
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
+      texts.length = 0;
+      store.set({ richNotesHidden: true });
+      read();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heard()).toContain(why);
+      expect(heard()).not.toContain('Richer words.');
+    });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('offline'))],
+      ['takes too long', () => new Promise<CoachChatReply>(() => undefined)],
+    ])('reads the original when the model %s', async (_, reply) => {
+      const { read, coachChat, heard, why, idle } = await spoken();
+      coachChat.mockImplementation(reply);
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_SPEECH_WAIT_MS + 50);
+      expect(heard()).toContain(why);
+      expect(idle()).toBe(true);
+    });
+
+    it('says nothing more about a move the user has left', async () => {
+      const { read, at, store, texts, idle } = await spoken();
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS / 2);
+      const last = store.state.bundle!.coach.findLastIndex((note) => note && note.why.length > 0) + 1;
+      at(last);
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 3);
+      expect(texts).toHaveLength(1);
+      expect(idle()).toBe(true);
+    });
   });
 
   it('asks only about the move the user stops at', async () => {

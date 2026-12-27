@@ -1,10 +1,11 @@
-import { DEFAULT_VOICE_OPTIONS, type CoachNote, type ReviewSettings, type VoiceOptions } from '../data/types';
+import { DEFAULT_VOICE_OPTIONS, type CoachNote, type ReviewSettings, type Span, type VoiceOptions } from '../data/types';
 import {
   chunkForSpeech,
   clampPitch,
   clampRate,
   joinSentences,
   pickVoice,
+  proseToSpeech,
   rankVoices,
   spansToSpeech,
   type VoiceMenu,
@@ -62,6 +63,7 @@ export interface NeuralMenu {
  */
 export class Voice {
   private idleCallbacks: (() => void)[] = [];
+  private next: (() => void) | null = null;
   private listeners: (() => void)[] = [];
   private speaking = false;
   /** Told once when the current speech ends, is stopped or is replaced. */
@@ -265,10 +267,28 @@ export class Voice {
     return defaultVoiceSpeaks(language) ? this.supported : !!this.resolvedVoice(options, language);
   }
 
-  speakNote(note: CoachNote, settings: ReviewSettings): void {
-    const better = settings.voice_skip_better ? [] : note.better;
-    const parts = [note.headline, note.why, better, note.aside ?? [], note.time].map((s) => spansToSpeech(s, note.class, settings));
-    this.speak(joinSentences(parts), settings.voice_options);
+  /**
+   * Read a note as its card shows it. `rewrite` is the model's wording of it, which stands in for the
+   * note's own sentences. While that may still come only the headline is read, and the rest follows;
+   * a rewrite of undefined means the note has left the screen.
+   */
+  speakNote(note: CoachNote, settings: ReviewSettings, rewrite: string | null | Promise<string | null | undefined> = null): void {
+    const say = (spans: Span[]) => spansToSpeech(spans, note.class, settings);
+    const headline = say(note.headline);
+    const rest = (rewritten: string | null) => [
+      ...(rewritten ? [proseToSpeech(rewritten)] : [say(note.why), settings.voice_skip_better ? '' : say(note.better)]),
+      say(note.aside ?? []),
+      say(note.time),
+    ];
+    const options = settings.voice_options;
+    if (!(rewrite instanceof Promise)) return this.speak(joinSentences([headline, ...rest(rewrite)]), options);
+    this.speak(joinSentences([headline]), options, documentLanguage(), null, () => {
+      const gen = this.generation;
+      void rewrite.catch(() => null).then((text) => {
+        if (gen !== this.generation) return;
+        this.speak(text === undefined ? '' : joinSentences(rest(text)), options);
+      });
+    });
   }
 
   /** Read a short sample with these options, for the settings' Test button. */
@@ -277,12 +297,23 @@ export class Voice {
   }
 
   /** `onEnd` runs once: when the text has been read, was stopped, or gave way to another. */
-  speak(text: string, options?: VoiceOptions | null, language: SpeechLanguage = documentLanguage(), onEnd: (() => void) | null = null): void {
+  speak(
+    text: string,
+    options?: VoiceOptions | null,
+    language: SpeechLanguage = documentLanguage(),
+    onEnd: (() => void) | null = null,
+    /** More of the same speech follows: run instead of falling idle. */
+    next: (() => void) | null = null,
+  ): void {
     this.stopAll();
     const gen = ++this.generation;
     this.end();
     this.ended = onEnd;
-    if (!text) return this.flushIdle();
+    this.next = next;
+    if (!text) {
+      this.speaking = false;
+      return this.flushIdle();
+    }
     const model = this.activeModel(options, language);
     if (model && this.store) {
       this.speaking = true;
@@ -371,6 +402,7 @@ export class Voice {
     this.generation++;
     this.stopAll();
     this.speaking = false;
+    this.next = null;
     this.idleCallbacks = [];
     this.end();
   }
@@ -383,6 +415,12 @@ export class Voice {
   }
 
   private flushIdle(): void {
+    const { next } = this;
+    if (next) {
+      this.next = null;
+      this.speaking = true;
+      return next();
+    }
     this.end();
     const cbs = this.idleCallbacks;
     this.idleCallbacks = [];

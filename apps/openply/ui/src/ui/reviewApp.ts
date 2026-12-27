@@ -288,6 +288,7 @@ export class ReviewApp {
     this.store.subscribe((s, prev) => this.render(s, prev));
     const rewriter = new NoteRewriter(this.store, this.source);
     this.store.subscribe((s) => rewriter.follow(this.active ? s : null));
+    this.ctl.expectRewrite = (key) => (this.active ? rewriter.expect(key) : null);
     bindLabels(this.host, () => this.render(this.store.state));
     this.resizeObserver = new ResizeObserver(() => this.onResize());
     this.resizeObserver.observe(this.host);
