@@ -41,7 +41,7 @@ import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { evaluateRetry } from '../logic/retry';
 import { createBranchFromUcis, flattenBranchPath } from '../logic/variationTree';
-import { Voice } from '../ui/voice';
+import { Voice, type NoteInFull } from '../ui/voice';
 import { richNoteKey, type NoteRewriter, type RichNote } from './noteRewriter';
 import {
   START_FEN,
@@ -3232,7 +3232,7 @@ export class Controller {
   }
 
   /** The words that stand in for the note on the card, or will once the model has answered. */
-  private noteRewrite(): string | null | Promise<string | null | undefined> {
+  private noteRewrite(): string | null | Promise<NoteInFull | undefined> {
     const text = (note: RichNote) => note.segments.map((seg) => (seg.kind === 'move' ? seg.san ?? seg.text : seg.text)).join('');
     const expected = () => {
       const key = this.s.richNotesHidden ? null : richNoteKey(this.s);
@@ -3241,18 +3241,22 @@ export class Controller {
     const first = expected();
     if (!(first instanceof Promise)) return first && text(first);
     const { gameId, ply } = this.s;
+    const here = () => this.s.screen === 'review' && this.s.gameId === gameId && this.s.ply === ply;
     const words = async () => {
       let note = await first;
       // A deeper search or another setting asks for the same move again.
       while (note === undefined) {
-        if (this.s.screen !== 'review' || this.s.gameId !== gameId || this.s.ply !== ply) return undefined;
+        if (!here()) return null;
         note = await expected();
       }
       return note && text(note);
     };
     // A model that takes too long must not leave the coach silent or hold up autoplay.
     const late = new Promise<null>((done) => globalThis.setTimeout(() => done(null), REWRITE_SPEECH_WAIT_MS));
-    return Promise.race([words(), late]);
+    return Promise.race([words(), late]).catch(() => null).then((rewrite) => {
+      const note = here() && !isReplayHidden(this.s) ? effectivePlyNote(this.s) : null;
+      return note ? { note, rewrite } : undefined;
+    });
   }
 
   toast(msg: string): void {

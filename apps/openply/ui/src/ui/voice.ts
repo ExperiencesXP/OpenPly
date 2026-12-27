@@ -16,6 +16,12 @@ import { findModel, modelsFor } from '../tts/catalog';
 import { NeuralSpeaker, type RuntimeInfo } from '../tts/speaker';
 import { IDLE_DOWNLOAD, createVoiceStore, type VoiceModelStore, type VoiceModelsStatus } from '../tts/store';
 
+/** A note and the model's wording of it, if there is one. */
+export interface NoteInFull {
+  note: CoachNote;
+  rewrite: string | null;
+}
+
 /** The voice chosen for `language`, as if it were the only one: settings keep one per language. */
 export function optionsFor(options: VoiceOptions | null | undefined, language: SpeechLanguage): VoiceOptions {
   const all = { ...DEFAULT_VOICE_OPTIONS, ...options };
@@ -269,24 +275,28 @@ export class Voice {
 
   /**
    * Read a note as its card shows it. `rewrite` is the model's wording of it, which stands in for the
-   * note's own sentences. While that may still come only the headline is read, and the rest follows;
-   * a rewrite of undefined means the note has left the screen.
+   * note's own sentences. While that may still come only the headline is read, and the rest follows
+   * from the note the card shows by then, or nothing (undefined) when it has left the screen.
    */
-  speakNote(note: CoachNote, settings: ReviewSettings, rewrite: string | null | Promise<string | null | undefined> = null): void {
-    const say = (spans: Span[]) => spansToSpeech(spans, note.class, settings);
-    const headline = say(note.headline);
-    const rest = (rewritten: string | null) => [
-      ...(rewritten ? [proseToSpeech(rewritten)] : [say(note.why), settings.voice_skip_better ? '' : say(note.better)]),
-      say(note.aside ?? []),
-      say(note.time),
-    ];
+  speakNote(note: CoachNote, settings: ReviewSettings, rewrite: string | null | Promise<NoteInFull | undefined> = null): void {
+    const headline = (of: CoachNote) => spansToSpeech(of.headline, of.class, settings);
+    const rest = (of: CoachNote, rewritten: string | null) => {
+      const say = (spans: Span[]) => spansToSpeech(spans, of.class, settings);
+      return [
+        ...(rewritten ? [proseToSpeech(rewritten)] : [say(of.why), settings.voice_skip_better ? '' : say(of.better)]),
+        say(of.aside ?? []),
+        say(of.time),
+      ];
+    };
     const options = settings.voice_options;
-    if (!(rewrite instanceof Promise)) return this.speak(joinSentences([headline, ...rest(rewrite)]), options);
-    this.speak(joinSentences([headline]), options, documentLanguage(), null, () => {
+    if (!(rewrite instanceof Promise)) return this.speak(joinSentences([headline(note), ...rest(note, rewrite)]), options);
+    this.speak(joinSentences([headline(note)]), options, documentLanguage(), null, () => {
       const gen = this.generation;
-      void rewrite.catch(() => null).then((text) => {
+      void rewrite.then((full) => {
         if (gen !== this.generation) return;
-        this.speak(text === undefined ? '' : joinSentences(rest(text)), options);
+        // A deeper search may have graded the move anew meanwhile.
+        const anew = full && headline(full.note) !== headline(note) ? [headline(full.note)] : [];
+        this.speak(full ? joinSentences([...anew, ...rest(full.note, full.rewrite)]) : '', options);
       });
     });
   }

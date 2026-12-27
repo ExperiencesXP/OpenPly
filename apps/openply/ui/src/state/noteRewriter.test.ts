@@ -143,6 +143,20 @@ describe('rewritten notes', () => {
       expect(idle()).toBe(true);
     });
 
+    it('reads the note as it is by then when a deeper search changed it meanwhile', async () => {
+      const { read, at, store, ply, texts } = await spoken();
+      read();
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS / 2);
+      const bundle = store.state.bundle!;
+      const coach = bundle.coach.map((note, i) => (i === ply - 1 && note
+        ? { ...note, headline: [{ kind: 'text' as const, text: 'New headline' }], time: [{ kind: 'text' as const, text: 'New time' }] }
+        : note));
+      at(ply, { bundle: { ...bundle, coach } });
+      await vi.advanceTimersByTimeAsync(REWRITE_DELAY_MS * 2);
+      expect(texts).toHaveLength(2);
+      expect(texts[1]).toMatch(/^New headline\. Richer words\..*New time\.$/);
+    });
+
     it('says nothing more about a move the user has left', async () => {
       const { read, at, store, texts, idle } = await spoken();
       read();
