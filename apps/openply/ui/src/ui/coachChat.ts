@@ -167,7 +167,7 @@ export class CoachChatDrawer {
   constructor(
     private readonly host: HTMLElement,
     private readonly callbacks: CoachChatCallbacks,
-    private readonly opts: { scope: 'position' | 'archive'; /** Function form follows the interface language. */ placeholder: string | (() => string); /** Remembers this box's model pick. */ box: string },
+    private readonly opts: { scope: 'position' | 'archive'; /** Function form follows the interface language. */ placeholder: string | (() => string); /** Remembers this box's model pick. */ box: string; /** Once shown, stays, so that nothing around it moves. */ steady?: boolean },
   ) {
     const id = opts.box;
     host.innerHTML = `
@@ -556,7 +556,8 @@ export class CoachChatDrawer {
     const shown = this.visible(state, topics);
     // Without a model there must be something to ask or to read.
     const offers = view?.builtIn && view.about ? builtInOffers(state.messages, view.builtIn.replies, view.about.key).length : 0;
-    this.root.hidden = !visible || (!model && !offers && !state.messages.length);
+    const nothing = !model && !offers && !state.messages.length;
+    this.root.hidden = !visible || (nothing && !(this.opts.steady && !this.root.hidden));
     if (this.root.hidden) return;
     this.view = view;
     this.settings = settings;

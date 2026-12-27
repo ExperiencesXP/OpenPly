@@ -157,6 +157,12 @@ export class AnalysisView {
   private readonly talks = new Map<string, PositionReply[]>();
   private talkKey = '';
   private talkBusy = false;
+  /** Whether the last talk about a position had its search to go by. */
+  private readonly talkSearched = new Map<string, boolean>();
+  /** What the chat shows now: a move keeps it until the coach has something about the new position. */
+  private chatPainted: { key: string; state: CoachConversation['state'] } | null = null;
+  /** The board each card last had a result for. Only that board's next result may be waited for. */
+  private readonly painted: Partial<Record<'anEngineCard' | 'anCoach' | 'anTablebase' | 'anEvalbar', AnalysisTree>> = {};
 
   constructor(
     private readonly host: HTMLElement,
@@ -186,6 +192,7 @@ export class AnalysisView {
   private async retellCoach(): Promise<void> {
     this.grades.clear();
     this.talks.clear();
+    this.talkSearched.clear();
     this.talkKey = '';
     const ask = this.deps.source.positionTalk?.bind(this.deps.source);
     const { messages } = this.chat.state;
@@ -210,6 +217,7 @@ export class AnalysisView {
   private async hear(node: AnalysisNode, ask: NonNullable<AppSource['positionTalk']>): Promise<void> {
     const evaluation = this.searched(node.fen);
     const before = node.parent ? this.searched(node.parent.fen) : null;
+    this.talkSearched.set(node.id, !!evaluation);
     this.talks.set(node.id, await ask(evaluation ?? { fen: node.fen, depth: 0, lines: [] }, before, before ? node.uci : null));
   }
 
@@ -264,7 +272,7 @@ export class AnalysisView {
             <section class="an-card an-engine" id="anEngineCard" ${label('summary.evaluation', 'aria-label')} aria-live="polite"></section>
             <div class="an-coach-chat" id="anCoachChat"></div>
             <section class="an-card an-compare" id="anCompare" hidden></section>
-            <section class="an-card an-coach" id="anCoach" aria-live="polite" hidden></section>
+            <section class="an-card an-coach" id="anCoach" tabindex="0" ${label('oneCoach.title', 'aria-label')} aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" ${label('boardView.analysis.moves', 'aria-label')}></section>
             <div class="an-opening-host" id="anOpening"></div>
             <section class="an-card an-stability" id="anStability" hidden></section>
@@ -356,7 +364,7 @@ export class AnalysisView {
           else this.deps.toast(tr('boardView.analysis.thatLineStartsFromAPosition'));
         },
       },
-      { scope: 'position', box: 'analysis', placeholder: () => tr('boardView.analysis.askAboutThisPositionEG') },
+      { scope: 'position', box: 'analysis', steady: true, placeholder: () => tr('boardView.analysis.askAboutThisPositionEG') },
     );
     this.host.addEventListener('click', (e) => this.onClick(e));
     this.host.addEventListener('change', (e) => this.onChange(e));
@@ -521,8 +529,15 @@ export class AnalysisView {
     const about = this.coachAbout();
     const { fen } = this.tree.current;
     const canAsk = !!this.deps.source.coachChat;
+    const shown = this.chatPainted;
+    const waiting = !!shown && shown.key !== about.key && shown.state === chat.state && !!this.deps.source.positionTalk
+      && (this.settling(fen) || this.talkSearched.get(about.key) !== !!this.searched(fen));
+    // The questions on screen are about the position before: not to be pressed any more.
+    for (const part of this.$('anCoachChat').querySelectorAll('.cc-starters, .cc-next')) part.toggleAttribute('inert', waiting);
+    if (waiting) return;
+    this.chatPainted = { key: about.key, state: chat.state };
     this.chatDrawer.update(chat.state, settings, canAsk,
-      analysisCoachView(chat.state, this.talks.get(about.key), about, fen, this.searched(fen), settings, canAsk));
+      analysisCoachView(chat.state, this.talks.get(about.key) ?? (shown ? [] : undefined), about, fen, this.searched(fen), settings, canAsk));
   }
 
   /** The search of a position, when a search it is: a tablebase result has no line to explain. */
@@ -1101,6 +1116,24 @@ export class AnalysisView {
     }
   }
 
+  /** A search of this position is running or about to: its result will replace what is on screen. */
+  private settling(fen: string): boolean {
+    if (this.displayedEval(fen)) return false;
+    return this.inFlight === fen || this.queue.some((job) => job.fen === fen) || (this.live.running && this.tree.current.fen === fen);
+  }
+
+  /**
+   * Between a move and its result a card keeps what it shows instead of emptying, so the panel stays
+   * still. It cannot be used meanwhile, as its moves belong to the position before.
+   */
+  private hold(id: keyof AnalysisView['painted'], waiting: boolean): boolean {
+    const held = waiting && this.painted[id] === this.tree;
+    const el = this.$(id);
+    el.toggleAttribute('data-held', held);
+    el.toggleAttribute('inert', held);
+    return held;
+  }
+
   private grade(node: AnalysisNode): Grade | null {
     if (!node.parent) return null;
     const before = this.evals.get(node.parent.fen);
@@ -1158,6 +1191,8 @@ export class AnalysisView {
     const toggle = this.host.querySelector<HTMLInputElement>('#anInfinite');
     if (toggle) toggle.checked = this.infinite;
     this.live.follow(this.deps.source, this.infinite ? node.fen : null, () => this.refreshLive());
+    // Before painting, so that the cards know a result is on its way.
+    if (schedule) this.schedule();
     this.comparePanel.setFen(node.fen);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
@@ -1183,7 +1218,6 @@ export class AnalysisView {
     this.paintChat();
     void this.hearCoach();
     this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
-    if (schedule) this.schedule();
   }
 
   private whiteScore(ev: NodeEval | undefined): Score | null {
@@ -1197,6 +1231,8 @@ export class AnalysisView {
     const score = this.whiteScore(ev);
     const pct = score ? whiteWinPct(score) : 50;
     bar.dataset['flip'] = String(this.orientation === 'b');
+    if (this.hold('anEvalbar', !ev && this.settling(this.tree.current.fen))) return;
+    if (ev) this.painted.anEvalbar = this.tree;
     (bar.querySelector('i') as HTMLElement).style.setProperty('--white', `${pct}%`);
     (bar.querySelector('span') as HTMLElement).textContent = score ? formatScore(score) : '';
   }
@@ -1206,6 +1242,12 @@ export class AnalysisView {
     const node = this.tree.current;
     const ev = this.displayedEval(node.fen);
     const busy = this.inFlight === node.fen;
+    if (this.hold('anEngineCard', !ev && this.settling(node.fen))) {
+      const status = el.querySelector('.an-engine-status');
+      if (status) status.textContent = tr('boardView.analysis.evaluating');
+      return;
+    }
+    if (ev) this.painted.anEngineCard = this.tree;
     const score = this.whiteScore(ev);
     const depth = ev && ev.source !== 'tablebase' && ev.evaluation.depth > 0 ? ` ${tr('boardView.analysis.depth', { value: ev.evaluation.depth })}` : '';
     const chip = ev ? `<span class="an-src is-${ev.source}">${SOURCE_LABEL[ev.source]}${depth}</span>` : '';
@@ -1220,16 +1262,16 @@ export class AnalysisView {
         }).join('')
       : '';
     const status = this.infinite
-      ? `<p class="an-muted">${this.live.running ? tr('boardView.analysis.analysingContinuously') : escapeHtml(this.live.error || tr('boardView.analysis.searchFinished'))}</p>`
+      ? `${this.live.running ? tr('boardView.analysis.analysingContinuously') : escapeHtml(this.live.error || tr('boardView.analysis.searchFinished'))}`
       : busy
-        ? `<p class="an-muted">${tr('boardView.analysis.evaluating')}</p>`
+        ? tr('boardView.analysis.evaluating')
         : !ev && this.failed.has(node.fen)
-          ? `<p class="an-muted">${this.engineOn ? tr('boardView.analysis.noEvaluationAvailableForThisPosition') : tr('boardView.analysis.notInTheCloudTurnThe')}</p>`
+          ? this.engineOn ? tr('boardView.analysis.noEvaluationAvailableForThisPosition') : tr('boardView.analysis.notInTheCloudTurnThe')
           : !ev && !this.engineOn && !this.settings().cloud_evals
-            ? `<p class="an-muted">${tr('boardView.analysis.turnOnTheEngineOrCloud')}</p>`
+            ? tr('boardView.analysis.turnOnTheEngineOrCloud')
             : '';
     const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
-    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header>${lines ? `<ol class="an-lines">${lines}</ol><button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}${status}`;
+    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`;
   }
 
   private tablebaseLabel(fen: string): string {
@@ -1244,11 +1286,13 @@ export class AnalysisView {
     const node = this.tree.current;
     el.hidden = !this.reviewMode;
     if (!this.reviewMode) return;
+    const grade = this.grade(node);
+    if (this.hold('anCoach', !!node.parent && !grade && (this.settling(node.fen) || this.settling(node.parent.fen)))) return;
+    delete el.dataset['cls'];
     if (!node.parent) {
       el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.playOrStepToAMove')}</p>`;
       return;
     }
-    const grade = this.grade(node);
     if (!grade) {
       el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) })}</p>`;
       return;
@@ -1263,6 +1307,7 @@ export class AnalysisView {
     const best = p.best_uci && p.best_uci !== p.uci && node.parent ? playUci(node.parent.fen, p.best_uci)?.move.san : null;
     if (best && !note?.better.length) parts.push(`<p class="better">${tr('boardView.analysis.bestWas', { value: escapeHtml(best) })}</p>`);
     el.dataset['cls'] = p.class;
+    this.painted.anCoach = this.tree;
     el.innerHTML = `<header class="an-coach-head">${classBadge(p.class, 24, classLabel(s, p.class))}<h2>${head}</h2></header>${parts.join('')}`;
   }
 
@@ -1308,15 +1353,22 @@ export class AnalysisView {
       }
       return out.join('');
     };
-    const body = tree.root.children.length
-      ? `<div class="an-movetext">${line(tree.root, true, 0)}</div>`
-      : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`;
+    const body = `<div class="an-movetext"${tree.root.children.length ? '' : ' tabindex="0"'}>${tree.root.children.length
+      ? line(tree.root, true, 0)
+      : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`}</div>`;
     const inSide = current.parent && current.parent.children[0] !== current;
-    const tools = current.parent
-      ? `<div class="an-move-tools">${inSide ? `<button class="chip-btn" data-an="promote">${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button>` : ''}<button class="chip-btn" data-an="delete">${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button></div>`
-      : '';
+    // Always there, so that the first move or a side line does not push the cards below down.
+    const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button></div>`;
+    const scroll = el.querySelector('.an-movetext')?.scrollTop ?? 0;
     el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`;
-    el.querySelector<HTMLElement>('.is-current')?.scrollIntoView({ block: 'nearest' });
+    // Only the list scrolls: scrollIntoView would move the whole panel along with it.
+    const list = el.querySelector<HTMLElement>('.an-movetext')!;
+    list.scrollTop = scroll;
+    const move = list.querySelector('.is-current')?.getBoundingClientRect();
+    if (!move) return;
+    const box = list.getBoundingClientRect();
+    if (move.top < box.top) list.scrollTop -= box.top - move.top;
+    else if (move.bottom > box.bottom) list.scrollTop += move.bottom - box.bottom;
   }
 
   private toggleOpeningPanel(): void {
@@ -1354,8 +1406,10 @@ export class AnalysisView {
     }
     el.hidden = false;
     const report = this.tablebase.get(fen);
+    const held = this.hold('anTablebase', !report);
+    if (report) this.painted.anTablebase = this.tree;
     if (!report) {
-      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.checkingTheSyzygyTablebase')}</p>`;
+      if (!held) el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.checkingTheSyzygyTablebase')}</p>`;
       if (!this.queue.some((j) => j.fen === fen) && this.inFlight !== fen) void this.readTablebase(fen).then(() => this.render(false));
       return;
     }

@@ -244,9 +244,12 @@
 .ox-source:hover {
   color: var(--primary-text);
 }
+/* Out of the flow, so that it does not push the lists down and up again. */
 .ox-loading {
-  display: block;
-  margin: 0 0 var(--sp-1);
+  position: absolute;
+  top: calc(var(--sp-2) + 6px);
+  left: 50%;
+  z-index: 3;
   color: var(--text-faint);
   font-size: var(--fs-2xs);
 }
