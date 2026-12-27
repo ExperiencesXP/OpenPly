@@ -112,8 +112,9 @@ pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppErr
             "that is the archive OpenPly is using; choose a backup file".to_string(),
         ));
     }
-    let info = backup::inspect_backup(source).map_err(backup_error)?;
     let staged = staged_path(archive);
+    let scratch = staged.parent().unwrap_or(Path::new("."));
+    let info = backup::validate_backup(source, scratch).map_err(backup_error)?;
     if attempted_path(archive).try_exists()? {
         clear_attempt(archive)?;
     }
