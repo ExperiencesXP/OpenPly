@@ -100,6 +100,48 @@
 }
 .an-load-actions { display: flex; gap: var(--sp-2); }
 
+/*
+ * The panel stays still while the board moves: cards that change with the position have a fixed
+ * height, and keep their last result until the next one is there. It fades only when that takes a
+ * while.
+ */
+.analysis [data-held] > * {
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) 400ms;
+}
+.analysis .an-evalbar[data-held] > * { opacity: 1; }
+.an-engine .an-card-head { min-height: 32px; }
+.an-engine .an-lines { min-height: 80px; align-content: start; }
+.an-engine .an-pv {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.an-engine .an-pv-move { flex: none; }
+.an-engine-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 40px;
+  margin-top: var(--sp-1);
+}
+.an-engine-foot > .chip-btn { flex: none; }
+.an-coach {
+  height: 150px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.an-coach-chat .cc-starters {
+  align-content: flex-start;
+  height: 102px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.an-coach-chat .cc-starters[hidden] { display: flex; visibility: hidden; }
+.an-coach-chat .cc-now[hidden] { display: block; visibility: hidden; }
+.an-coach-chat .cc-now { min-height: 1.4em; }
+.an-explorer .opening-explorer { height: min(58vh, 560px); }
+
 /* ---- Body: board column and side panel ---- */
 .an-body {
   display: grid;
@@ -296,9 +338,9 @@
 .an-coach-head h2 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-bold); }
 .an-coach p { margin: 4px 0 0; font-size: var(--fs-sm); line-height: var(--lh-body); }
 
-.an-moves { display: flex; flex-direction: column; min-height: 120px; }
+.an-moves { display: flex; flex-direction: column; }
 .an-movetext {
-  max-height: 34dvh;
+  height: clamp(84px, 16dvh, 220px);
   overflow-y: auto;
   line-height: 1.9;
   font-size: var(--fs-sm);
@@ -334,7 +376,7 @@
 .an-var .an-var::after { content: ')'; color: var(--text-faint); }
 .an-move-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 
-.an-tb .po-table-wrap { max-height: 220px; overflow-y: auto; }
+.an-tb .po-table-wrap { height: 220px; overflow-y: auto; }
 .an-explorer .opening-explorer { margin: 0; }
 .an-fen {
   display: flex;
@@ -375,7 +417,6 @@
   }
   .an-boardwrap { width: min(100%, 62dvh); }
   .an-side { overflow: visible; max-width: 900px; width: 100%; margin: 0 auto; }
-  .an-movetext { max-height: none; }
 }
 @container analysis (max-width: 560px) {
   .an-head { padding: var(--sp-2) var(--sp-4); }

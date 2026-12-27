@@ -14,6 +14,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Release notes:** The GitHub release page now shows the changelog of the version.
 
 ### Fixed
+- **Analysis board:** The panel beside the board stays still when a piece moves. Each card keeps its size and
+  its last result until the new one is there, and the panel no longer scrolls by itself.
 - **PGN import:** A comment over several lines after a result, or an extremely long line, no longer makes
   the import skip the next game.
 - **Saved Coach AI key:** The key is stored together with its server, so restoring a backup made for another

@@ -20,6 +20,9 @@ export interface OpeningExplorerRenderState {
   loading: boolean;
   database: ExplorerDatabase;
   tokenSaved: boolean;
+  /** These still belong to the position before, until their own answer arrives. */
+  heldLocal?: boolean;
+  heldRemote?: boolean;
 }
 
 const pct = (value: number, total: number): string => total > 0 ? `${Math.round((value / total) * 100)}%` : '–';
@@ -43,13 +46,15 @@ function remoteMove(move: RemoteMove): string {
   return `<button class="ox-move-main ox-remote-move" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="${tr('boardView.openingExplorer.playOnTheBoard', { value: escapeHtml(move.san) })}"><b>${escapeHtml(move.san)}</b><span>${tr('boardView.openingExplorer.games', { value: formatNumber(total) })}</span><span class="ox-wdb"><i style="--w:${pct(move.white, total)};--d:${pct(move.draws, total)};--b:${pct(move.black, total)}"></i><small>W ${pct(move.white, total)} · D ${pct(move.draws, total)} · B ${pct(move.black, total)}</small></span>${move.average_rating == null ? '' : `<small>Ø ${move.average_rating}</small>`}</button>`;
 }
 
-function bookSection(local: ArchiveExplorer | null): string {
+const heldAttributes = (held: boolean | undefined): string => held ? ' data-held inert' : '';
+
+function bookSection(local: ArchiveExplorer | null, held: boolean | undefined): string {
   const moves = local?.book_moves;
   if (!moves) return '';
   const list = moves.map((move) => (
     `<button class="chip-btn" data-action="playOpeningMove" data-uci="${escapeHtml(move.uci)}" title="${tr('boardView.openingExplorer.playOnTheBoard', { value: escapeHtml(move.san) })}">${escapeHtml(move.san)}</button>`
   )).join('');
-  return `<section class="ox-book"><h3>${tr('boardView.openingExplorer.bookContinuations')}</h3>${list
+  return `<section class="ox-book"${heldAttributes(held)}><h3>${tr('boardView.openingExplorer.bookContinuations')}</h3>${list
     ? `<div class="ox-book-moves">${list}</div>`
     : `<p class="ox-message">${tr('boardView.openingExplorer.noBookContinuationsFromThisPosition')}</p>`}</section>`;
 }
@@ -75,7 +80,7 @@ function remoteSection(state: OpeningExplorerRenderState): string {
 /** Pure markup for the explorer panel; the class below owns only its request lifecycle. */
 export function renderOpeningExplorer(state: OpeningExplorerRenderState): string {
   const tab = (database: ExplorerDatabase, label: string) => `<button class="ox-tab" data-action="explorerDatabase" data-database="${database}" aria-pressed="${state.database === database}">${label}</button>`;
-  return `<section class="opening-explorer" aria-label="${tr('boardView.openingExplorer.openingExplorer')}"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="${tr('boardView.openingExplorer.explorerDatabase')}">${tab('masters', tr('boardView.openingExplorer.masters'))}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="${tr('boardView.openingExplorer.lichessOpeningExplorerAPI')}">${tr('boardView.openingExplorer.lichessData')}</a></header>${state.loading ? `<span class="ox-loading" role="status">${tr('boardView.openingExplorer.updating')}</span>` : ''}${bookSection(state.local)}<div class="ox-columns"><section><h3>${tr('boardView.opening.yourGames')}</h3>${ownSection(state)}</section><section><h3>${state.database === 'masters' ? tr('boardView.openingExplorer.mastersDatabase') : tr('boardView.openingExplorer.lichessDatabase')}</h3>${remoteSection(state)}</section></div><p class="ox-hint">${tr('boardView.openingExplorer.selectAMoveToPlayIt')}</p></section>`;
+  return `<section class="opening-explorer" aria-label="${tr('boardView.openingExplorer.openingExplorer')}"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="${tr('boardView.openingExplorer.explorerDatabase')}">${tab('masters', tr('boardView.openingExplorer.masters'))}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="${tr('boardView.openingExplorer.lichessOpeningExplorerAPI')}">${tr('boardView.openingExplorer.lichessData')}</a></header>${state.loading ? `<span class="ox-loading" role="status">${tr('boardView.openingExplorer.updating')}</span>` : ''}${bookSection(state.local, state.heldLocal)}<div class="ox-columns"><section${heldAttributes(state.heldLocal)}><h3>${tr('boardView.opening.yourGames')}</h3>${ownSection(state)}</section><section${heldAttributes(state.heldRemote)}><h3>${state.database === 'masters' ? tr('boardView.openingExplorer.mastersDatabase') : tr('boardView.openingExplorer.lichessDatabase')}</h3>${remoteSection(state)}</section></div><p class="ox-hint">${tr('boardView.openingExplorer.selectAMoveToPlayIt')}</p></section>`;
 }
 
 interface Update {
@@ -100,6 +105,8 @@ export class OpeningExplorer {
   private localError: string | null = null;
   private remoteError: string | null = null;
   private loading = false;
+  private heldLocal = false;
+  private heldRemote = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -113,6 +120,8 @@ export class OpeningExplorer {
     const gameId = input.gameId === undefined ? this.gameId : input.gameId;
     const key = `${input.fen}|${input.open}|${database}|${input.tokenSaved}|${gameId ?? ''}`;
     this.tokenSaved = input.tokenSaved;
+    const sameGame = gameId === this.gameId;
+    const sameDatabase = database === this.database;
     if (key === this.key) return;
     this.key = key;
     this.fen = input.fen;
@@ -126,6 +135,9 @@ export class OpeningExplorer {
       this.remote = null;
       return;
     }
+    // Emptying both lists on every move would make the panel jump: keep them until the answers come.
+    if (!sameGame) this.local = null;
+    if (!sameGame || !sameDatabase) this.remote = null;
     void this.load();
   }
 
@@ -151,8 +163,8 @@ export class OpeningExplorer {
     const ticket = ++this.version;
     const fen = this.fen;
     const database = this.database;
-    this.local = null;
-    this.remote = null;
+    this.heldLocal = this.local !== null;
+    this.heldRemote = this.remote !== null;
     this.localError = null;
     this.remoteError = null;
     this.loading = true;
@@ -164,18 +176,24 @@ export class OpeningExplorer {
     void local.then((value) => {
       if (ticket !== this.version) return;
       this.local = value;
+      this.heldLocal = false;
       this.paint();
     }).catch((error: unknown) => {
       if (ticket !== this.version) return;
+      this.local = null;
+      this.heldLocal = false;
       this.localError = error instanceof Error ? error.message : String(error);
       this.paint();
     });
     void remote.then((value) => {
       if (ticket !== this.version) return;
       this.remote = value;
+      this.heldRemote = false;
       this.paint();
     }).catch((error: unknown) => {
       if (ticket !== this.version) return;
+      this.remote = null;
+      this.heldRemote = false;
       this.remoteError = error instanceof Error ? error.message : String(error);
       this.paint();
     });
@@ -190,6 +208,7 @@ export class OpeningExplorer {
   }
 
   private paint(): void {
+    const scroll = this.host.firstElementChild?.scrollTop ?? 0;
     this.host.innerHTML = renderOpeningExplorer({
       local: this.local,
       remote: this.remote,
@@ -198,6 +217,9 @@ export class OpeningExplorer {
       loading: this.loading,
       database: this.database,
       tokenSaved: this.tokenSaved,
+      heldLocal: this.heldLocal,
+      heldRemote: this.heldRemote,
     });
+    if (scroll) this.host.firstElementChild!.scrollTop = scroll;
   }
 }
