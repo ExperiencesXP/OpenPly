@@ -986,6 +986,67 @@ fn a_game_known_only_by_its_date_takes_the_time_of_day() {
 }
 
 #[test]
+fn two_server_games_with_the_same_moves_stay_two_games() {
+    let (_dir, archive) = open_temp();
+    let with_content_ids = |id: &str| {
+        let mut game = game(id);
+        game.alternate_ids = openply_core::ids::content_ids_for_game(&game);
+        game
+    };
+    let first = with_content_ids("chesscom:600");
+    let second = with_content_ids("chesscom:601");
+    assert_eq!(first.alternate_ids, second.alternate_ids);
+
+    for game in [&first, &second] {
+        let stored = archive.upsert_game(game).unwrap();
+        assert_eq!(stored.outcome, UpsertOutcome::Inserted);
+        assert_eq!(stored.game_id, game.id);
+    }
+    for game in [&first, &second] {
+        let again = archive.upsert_game(game).unwrap();
+        assert_eq!(again.outcome, UpsertOutcome::Duplicate);
+        assert_eq!(again.game_id, game.id);
+    }
+
+    // Deleting one keeps neither the other nor a third one out.
+    archive
+        .delete_games(std::slice::from_ref(&first.id))
+        .unwrap();
+    for (id, expected) in [
+        ("chesscom:600", UpsertOutcome::Duplicate),
+        ("chesscom:601", UpsertOutcome::Duplicate),
+        ("chesscom:602", UpsertOutcome::Inserted),
+    ] {
+        let result = archive.import_game(
+            &with_content_ids(id),
+            openply_core::archive::ImportMode::Automatic,
+        );
+        assert_eq!(result.unwrap().outcome, expected, "{id}");
+    }
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+}
+
+#[test]
+fn a_game_filed_under_another_one_comes_back_when_imported() {
+    let (_dir, archive) = open_temp();
+    let mut other = game("chesscom:610");
+    other.alternate_ids = vec!["chesscom:611".into()];
+    archive.upsert_game(&other).unwrap();
+
+    let missing = game("chesscom:611");
+    let stored = archive.upsert_game(&missing).unwrap();
+    assert_eq!(stored.outcome, UpsertOutcome::Inserted);
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+    // The other game no longer claims it, so deleting that one leaves this one alone.
+    let kept = archive.get_game(&other.id).unwrap().unwrap();
+    assert!(!kept.alternate_ids.contains(&"chesscom:611".to_string()));
+    assert_eq!(
+        archive.resolve_id("chesscom:611").unwrap(),
+        Some(missing.id)
+    );
+}
+
+#[test]
 fn get_game_accepts_any_known_id() {
     let (_dir, archive) = open_temp();
     let mut stored = game("chesscom:500");
