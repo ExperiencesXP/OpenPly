@@ -1119,11 +1119,13 @@ export class PreviewSource extends FixtureSource implements AppSource {
         const dupe = this.games.find((g) => g.white.name === white && g.black.name === black && g.startedAt === when);
         if (dupe) {
           outcome.duplicates += 1;
+          outcome.game_id = dupe.id;
           continue;
         }
         const result = previewPgnResult(h['Result']);
         const platform = platformFromHeaders(h, platformHint);
         const id = `${platform}:import-${this.extraSeed++}`;
+        outcome.game_id = id;
         const game = this.importedGame(id, h, white, black, result, when, chess, platform);
         this.games.push({
           id,

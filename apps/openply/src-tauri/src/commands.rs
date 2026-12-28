@@ -21,7 +21,7 @@ use openply_coach::{
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
     ImportMode, OwnerSide, ReviewBookmark, ReviewProgress, ReviewStatus, StaleAnalysisRow,
-    TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals, UpsertOutcome,
+    TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals, UpsertOutcome, UpsertResult,
     mark_pgn_local_only,
 };
 use openply_core::{
@@ -205,6 +205,8 @@ pub struct ImportOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub duplicates: usize,
+    /// The game in the archive the last one was stored as, or was recognised as.
+    pub game_id: Option<String>,
     /// Retry an interrupted stream or failed write, even if the error list was truncated.
     #[serde(skip)]
     pub(crate) incomplete: bool,
@@ -2031,9 +2033,14 @@ impl Backend {
         for result in parsed {
             match result {
                 Ok(game) => match self.store_game(&game, mode) {
-                    Ok(UpsertOutcome::Inserted) => outcome.inserted += 1,
-                    Ok(UpsertOutcome::Updated) => outcome.updated += 1,
-                    Ok(UpsertOutcome::Duplicate) => outcome.duplicates += 1,
+                    Ok(stored) => {
+                        match stored.outcome {
+                            UpsertOutcome::Inserted => outcome.inserted += 1,
+                            UpsertOutcome::Updated => outcome.updated += 1,
+                            UpsertOutcome::Duplicate => outcome.duplicates += 1,
+                        }
+                        outcome.game_id = Some(stored.game_id.0);
+                    }
                     Err(error) => {
                         outcome.incomplete = true;
                         outcome.errors.push(error.to_string());
@@ -2724,15 +2731,17 @@ impl Backend {
         }))
     }
 
-    fn store_game(&self, game: &Game, mode: ImportMode) -> CoreResult<UpsertOutcome> {
-        let archive = lock(&self.archive);
-        Ok(archive.import_game(game, mode)?.outcome)
+    fn store_game(&self, game: &Game, mode: ImportMode) -> CoreResult<UpsertResult> {
+        lock(&self.archive).import_game(game, mode)
     }
 
     fn store_games(&self, games: &[Game]) -> StoreCounts {
         let mut counts = StoreCounts::default();
         for game in games {
-            match self.store_game(game, ImportMode::Automatic) {
+            match self
+                .store_game(game, ImportMode::Automatic)
+                .map(|stored| stored.outcome)
+            {
                 Ok(UpsertOutcome::Inserted) => counts.inserted += 1,
                 Ok(UpsertOutcome::Updated) => counts.updated += 1,
                 Ok(UpsertOutcome::Duplicate) => counts.duplicates += 1,
@@ -4640,7 +4649,15 @@ pub(crate) mod tests {
         assert_eq!(outcome.duplicates, 1);
         assert_eq!(outcome.updated, 0);
         assert_eq!(outcome.errors.len(), 1);
+        assert_eq!(outcome.game_id.as_deref(), Some(game.id.as_str()));
         assert_eq!(backend.list_games(None).unwrap().len(), 1);
+
+        // A copy known under another id names the game that is in the archive.
+        let mut copy = game.clone();
+        copy.id = GameId("pgn:another-copy".into());
+        copy.alternate_ids = vec![game.id.0.clone()];
+        let outcome = backend.store_parsed(vec![Ok(copy)]);
+        assert_eq!(outcome.game_id.as_deref(), Some(game.id.as_str()));
     }
 
     #[test]
