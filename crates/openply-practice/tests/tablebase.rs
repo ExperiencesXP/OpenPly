@@ -263,6 +263,30 @@ fn an_unknown_mate_distance_is_not_a_mate_in_zero() {
 }
 
 #[test]
+fn a_best_move_chosen_by_dtz_is_not_called_the_fastest_win() {
+    let mut before = response();
+    before.moves = vec![
+        tb_move(serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-30,"dtz":-2})),
+        tb_move(
+            serde_json::json!({"uci":"a1b1","san":"Rb1","category":"loss","dtm":-10,"dtz":-10}),
+        ),
+        tb_move(
+            serde_json::json!({"uci":"a1a2","san":"Ra2","category":"loss","dtm":null,"dtz":-20}),
+        ),
+    ];
+    let judged = judge_move(&before, "a1e1", Goal::Win).unwrap();
+    assert_eq!(judged.best_uci.as_deref(), Some("a1e1"));
+    assert_eq!((judged.dtm_cost, judged.dtz_cost), (None, Some(0)));
+    assert!(!judged.feedback.contains("fastest"), "{}", judged.feedback);
+
+    // With every distance known the comparison stands.
+    before.moves.pop();
+    let judged = judge_move(&before, "a1e1", Goal::Win).unwrap();
+    assert_eq!(judged.best_uci.as_deref(), Some("a1b1"));
+    assert_eq!(judged.dtm_cost, Some(20));
+}
+
+#[test]
 fn the_result_comes_before_the_distance() {
     let mut before = response();
     before.moves = vec![

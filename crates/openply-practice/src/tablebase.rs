@@ -256,7 +256,17 @@ pub fn judge_move(
         let extra = distance(played)? - distance(best)?;
         Some(extra.clamp(0, i64::from(i32::MAX)) as i32)
     };
-    let dtm_cost = cost(plies_to_mate);
+    // Without a mate distance for every move of that result, the best one was chosen by DTZ. Its own
+    // mate may be further away than another's, so it is no measure of the fastest win.
+    let by_mate = best.is_some_and(|best| {
+        best.checkmate
+            || before
+                .moves
+                .iter()
+                .filter(|mv| keeps_goal(mv, goal) && result_rank(mv) == result_rank(best))
+                .all(|mv| plies_to_mate(mv).is_some())
+    });
+    let dtm_cost = cost(plies_to_mate).filter(|_| by_mate);
     let dtz_cost = cost(|candidate| candidate.dtz.map(magnitude));
     let best_san = best.map(|candidate| candidate.san.clone());
     let drawing_move = is_drawn(&played.category).then(|| played.san.clone());

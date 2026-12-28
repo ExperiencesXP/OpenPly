@@ -46,6 +46,16 @@ describe('Puzzle Rush', () => {
     expect(survival.snapshot(999_999_999).status).toBe('running');
   });
 
+  it('fills the run with playable puzzles when hundreds are broken', () => {
+    const broken = Array.from({ length: 250 }, (_, i) => puzzle({ id: `broken${i}`, rating: 2000, fen: 'broken' }));
+    const session = PuzzleRushSession.start({ puzzles: [...broken, ...Array.from({ length: 5 }, (_, i) => puzzle({ id: `good${i}`, rating: 2000 }))], seed: 3, now: 0, minutes: null });
+    for (let i = 0; i < 5; i += 1) {
+      const current = session.snapshot(0).current!;
+      expect(current.puzzle.id).toMatch(/^good/);
+      session.playMove(current.remaining[0]!, 0);
+    }
+  });
+
   it('climbs from easy to hard and differs between runs', () => {
     const many = Array.from({ length: 300 }, (_, i) => puzzle({ id: `p${i}`, rating: 900 + (i % 30) * 50 }));
     const run = (seed: number) => {

@@ -164,6 +164,9 @@ export class PracticePreviewStore {
     if (!played) throw new Error('Illegal tablebase move');
     const keeps = goal.kind === 'draw' ? isDrawn(played) : resultRank(played) === 4;
     const best = bestDefence({ ...before, category: goal.kind === 'draw' ? 'draw' : 'win' });
+    // As in tablebase.rs: a best move chosen by DTZ says nothing about the fastest mate.
+    const byMate = !!best && (best.checkmate
+      || before.moves.every((move) => resultRank(move) !== resultRank(best) || pliesToMate(move) !== null));
     const cost = (distance: (move: TablebaseMove) => number | null) => {
       const from = best && resultRank(best) === resultRank(played) ? distance(best) : null;
       const to = distance(played);
@@ -176,7 +179,7 @@ export class PracticePreviewStore {
       best_uci: best?.uci ?? null,
       best_san: best?.san ?? null,
       drawing_move: isDrawn(played) ? played.san : null,
-      dtm_cost: cost(pliesToMate),
+      dtm_cost: byMate ? cost(pliesToMate) : null,
       dtz_cost: cost((move) => magnitude(move.dtz)),
       feedback: keeps ? `${played.san} keeps the required result.` : goal.kind === 'draw' ? `${played.san} throws away the draw. ${best?.san ?? ''} holds it.` : isDrawn(played) ? `${played.san} throws away the win. ${best?.san ?? ''} keeps it.` : `${played.san} loses the position. ${best?.san ?? ''} keeps the win.`,
     };

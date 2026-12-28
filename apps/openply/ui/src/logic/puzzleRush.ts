@@ -89,7 +89,7 @@ function ladder(puzzles: readonly Puzzle[], random: () => number): Puzzle[] {
   return [
     ...climb.flatMap((rung) => rung.slice(0, PER_RUNG)),
     ...climb.reverse().flatMap((rung) => rung.slice(PER_RUNG)),
-  ].slice(0, MAX_RUN);
+  ];
 }
 
 class RushFace {
@@ -133,14 +133,17 @@ export class PuzzleRushSession {
   }
 
   static start(input: RushStartInput): PuzzleRushSession {
-    const usable = ladder(input.puzzles, mulberry32(input.seed)).filter((puzzle) => {
+    const usable: Puzzle[] = [];
+    // A puzzle that cannot be played makes room for the next one.
+    for (const puzzle of ladder(input.puzzles, mulberry32(input.seed))) {
+      if (usable.length === MAX_RUN) break;
       try {
         startPuzzle(puzzle);
-        return true;
+        usable.push(puzzle);
       } catch {
-        return false;
+        /* a broken line */
       }
-    });
+    }
     if (usable.length === 0) throw new Error(tr('training.puzzleRush.puzzleRushNeedsAtLeastOne'));
     return new PuzzleRushSession(usable, input.now, input.minutes);
   }
