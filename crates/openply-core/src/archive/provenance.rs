@@ -15,6 +15,7 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, Position};
 
 use super::{AnalysisStudy, Archive, StudyTree, table_exists};
 use crate::ids::content_ids_for_game;
+use crate::pgn_tags::parse_tag_pair;
 use crate::{Game, Result, START_FEN};
 
 /// PGN header that carries the mark through an export and a later import into any archive.
@@ -26,16 +27,19 @@ pub(super) const SCHEMA_V17: &str = "
     CREATE TABLE IF NOT EXISTS local_only_identities (identity TEXT PRIMARY KEY NOT NULL);
     CREATE TABLE IF NOT EXISTS local_only_positions (position TEXT PRIMARY KEY NOT NULL);";
 
-/// Other programs may write the header with other spacing or letter case, which still counts.
+/// Whether a line starts with tag pairs that include the mark. Several tags may share a line, lines
+/// may end in LF, CRLF or a lone CR, and other programs may write other spacing or letter case:
+/// whatever the importer reads as this header counts. `logic/pgnExport.ts` follows the same rule.
 pub fn pgn_is_local_only(pgn: &str) -> bool {
-    pgn.lines().any(|line| {
-        let line = line.trim_start_matches('\u{feff}').trim();
-        line.strip_prefix('[')
-            .and_then(|tag| tag.strip_suffix(']'))
-            .and_then(|tag| tag.split_once('"'))
-            .is_some_and(|(name, value)| {
-                name.trim().eq_ignore_ascii_case("OpenPlyLocalOnly") && value.trim_end() == "1\""
-            })
+    pgn.split(['\n', '\r']).any(|line| {
+        let mut rest = line.trim_start_matches('\u{feff}').trim_start();
+        while let Some(((name, value), used)) = parse_tag_pair(rest) {
+            if name.eq_ignore_ascii_case("OpenPlyLocalOnly") && value.trim() == "1" {
+                return true;
+            }
+            rest = rest[used..].trim_start();
+        }
+        false
     })
 }
 
@@ -46,11 +50,23 @@ pub fn mark_pgn_local_only(pgn: &str) -> String {
         return pgn.to_string();
     }
     match pgn.split_once('\n') {
-        Some((first, rest)) if first.starts_with('[') => {
+        Some((first, rest)) if holds_only_tags(first) => {
             format!("{first}\n{LOCAL_ONLY_PGN_MARKER}\n{rest}")
         }
-        _ => format!("{LOCAL_ONLY_PGN_MARKER}\n\n{pgn}"),
+        _ => {
+            let pgn = pgn.trim_start_matches('\u{feff}');
+            format!("{LOCAL_ONLY_PGN_MARKER}\n\n{pgn}")
+        }
     }
+}
+
+/// Moves may follow the tags on one line. A header after those would start another game.
+fn holds_only_tags(line: &str) -> bool {
+    let mut rest = line;
+    while let Some((_, used)) = parse_tag_pair(rest) {
+        rest = rest[used..].trim_start();
+    }
+    line.starts_with('[') && rest.is_empty()
 }
 
 /// Piece placement and side to move. Castling, en passant and move counters are written
@@ -305,10 +321,22 @@ mod tests {
             "[OpenPlyLocalOnly  \"1\"]",
             "[openplylocalonly\t\"1\"]",
             "\u{feff}[ OpenPlyLocalOnly \"1\" ]\r\n\r\n1. e4 *",
+            "[Event \"x\"] [OpenPlyLocalOnly \"1\"] [White \"a\"]\n\n1. e4 *",
+            "[OpenPlyLocalOnly \"1\"] 1. e4 *",
+            "[Event \"x\"]\r[OpenPlyLocalOnly \"1\"]\r\r1. e4 *",
+            "[Event \"a \\\"b\\\" ]\"][OpenPlyLocalOnly \" 1 \"",
         ] {
             assert!(pgn_is_local_only(other), "{other}");
         }
         assert!(!pgn_is_local_only("[OpenPlyLocalOnly \"0\"]"));
+        assert!(!pgn_is_local_only(
+            "[Event \"[OpenPlyLocalOnly \\\"1\\\"]\"]\n\n1. e4 *"
+        ));
+        // Moves on the tag line: the mark may not land after them.
+        assert_eq!(
+            mark_pgn_local_only("[Event \"x\"] 1. e4\ne5 *"),
+            "[OpenPlyLocalOnly \"1\"]\n\n[Event \"x\"] 1. e4\ne5 *"
+        );
         assert!(!pgn_is_local_only("{ [OpenPlyLocalOnly \"1\"] } 1. e4 *"));
     }
 }

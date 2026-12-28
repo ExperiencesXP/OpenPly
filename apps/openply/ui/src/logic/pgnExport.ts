@@ -36,18 +36,41 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 const LOCAL_ONLY_MARKER = '[OpenPlyLocalOnly "1"]';
 
+/** The tag pairs a line starts with, and whether nothing follows them. The closing `]` is optional. */
+function leadingTags(line: string): { tags: [name: string, value: string][]; onlyTags: boolean } {
+  const pair = /[\s\u0085]*\[[\s\u0085]*(\w+)[\s\u0085]*"((?:[^"\\]|\\[^])*)"(?:[\s\u0085]*\])?/y;
+  const tags: [string, string][] = [];
+  let end = 0;
+  for (let match = pair.exec(line); match; match = pair.exec(line)) {
+    tags.push([match[1]!, match[2]!]);
+    end = pair.lastIndex;
+  }
+  return { tags, onlyTags: tags.length > 0 && line.slice(end).trim() === '' };
+}
+
+/**
+ * Whether the mark is among the headers, read as the importer reads them: several tags may share a
+ * line, and lines may end in LF, CRLF or a lone CR. Keep in step with `pgn_is_local_only` in
+ * openply-core.
+ */
 export function pgnIsLocalOnly(pgn: string): boolean {
-  // Other programs may write the header with other spacing or letter case. trim() drops a BOM too.
-  return pgn.split('\n').some((line) => /^\[\s*OpenPlyLocalOnly\s*"1"\s*\]$/i.test(line.trim()));
+  return pgn
+    .split(/[\r\n]/)
+    .some((line) =>
+      leadingTags(line).tags.some(
+        ([name, value]) => name.toLowerCase() === 'openplylocalonly' && value.trim() === '1',
+      ),
+    );
 }
 
 /** `pgn` with the header that keeps screenshot positions on this computer after a later import. */
 export function markPgnLocalOnly(pgn: string): string {
   if (pgnIsLocalOnly(pgn)) return pgn;
   const end = pgn.indexOf('\n');
-  return pgn.startsWith('[') && end >= 0
+  // Moves may follow the tags on one line. A header after those would start another game.
+  return pgn.startsWith('[') && end >= 0 && leadingTags(pgn.slice(0, end)).onlyTags
     ? `${pgn.slice(0, end)}\n${LOCAL_ONLY_MARKER}${pgn.slice(end)}`
-    : `${LOCAL_ONLY_MARKER}\n\n${pgn}`;
+    : `${LOCAL_ONLY_MARKER}\n\n${pgn.replace(/^\uFEFF+/, '')}`;
 }
 
 function sanitizeComment(raw: string): string {
