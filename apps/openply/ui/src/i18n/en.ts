@@ -4102,6 +4102,21 @@ export const en = {
   'exportPgn.verifiedReimportable': { one: "Verified reimportable ({count} ply)", other: "Verified reimportable ({count} plies)" },
   'exportPgn.verifyImporter': "Verify in archive importer",
 
+  // Library batch PGN export
+  'libraryExport.cancelled': "Export cancelled. No file was written.",
+  'libraryExport.cancelling': "Cancelling…",
+  'libraryExport.exported': { one: "Exported {count} game to PGN.", other: "Exported {count} games to PGN." },
+  'libraryExport.exportedPlain': { one: "{count} game was not analysed and was exported as plain PGN.", other: "{count} games were not analysed and were exported as plain PGN." },
+  'libraryExport.exportedWithErrors': { one: "PGN exported. {count} game was left out.", other: "PGN exported. {count} games were left out." },
+  'libraryExport.exporting': "Exporting {done} of {total}…",
+  'libraryExport.failedTitle': { one: "{count} game could not be exported and was left out:", other: "{count} games could not be exported and were left out:" },
+  'libraryExport.noneExported': "No games could be exported.",
+  'libraryExport.plainNote': "Games that are not analysed are exported as plain PGN.",
+  'libraryExport.progressLabel': "Export progress",
+  'libraryExport.saveDialogTitle': "Export selected games as PGN",
+  'libraryExport.selected': { one: "{count} game selected.", other: "{count} games selected." },
+  'libraryExport.title': "Export selected games",
+
   // Stockfish installer & settings
   'engineInstall.browse': "Browse…",
   'engineInstall.checkingUci': "Checking the UCI connection…",

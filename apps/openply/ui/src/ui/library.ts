@@ -42,6 +42,7 @@ import type { LiveModel } from '../state/live';
 import type { QueueModel } from '../state/queue';
 import { captureDialogOpener, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
+import { LibraryExportDialog } from './libraryExport';
 import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
@@ -130,6 +131,7 @@ export class LibraryView {
   private resizeObserver: ResizeObserver | null = null;
   private readonly pgnEditor: PgnEditDialog;
   private readonly tagsEditor: LibraryTagsDialog;
+  private readonly exportDialog: LibraryExportDialog;
   private libraryTags: string[] = [];
   private tagRequest = 0;
   private collections = new Map<string, Partial<LibraryFilters>>();
@@ -186,6 +188,19 @@ export class LibraryView {
       deps.onGameEdited(id);
     }, () => this.focusTitle());
     this.tagsEditor = new LibraryTagsDialog(deps.source, () => this.reload(), () => this.focusTitle());
+    this.exportDialog = new LibraryExportDialog(
+      this.host.querySelector<HTMLDialogElement>('#libExportDialog') as HTMLDialogElement,
+      deps.source,
+      {
+        getSettings: () => this.deps.getSettings(),
+        titleOf: (id) => this.titleOf(id),
+        onToast: (message) => this.deps.toast(message),
+        onBusy: (busy) => {
+          this.busy = busy;
+          this.renderBatch();
+        },
+      },
+    );
     deps.live.on((p) => this.onProgress(p));
     deps.queue.subscribe(() => this.scheduleQueue());
     this.renderSyncButton();
@@ -276,6 +291,7 @@ export class LibraryView {
         </div>
         <div class="lib-overlay" id="libOverlay"></div>
       </div>
+      <dialog class="export-pgn lib-export-dialog" id="libExportDialog" aria-labelledby="libExportTitle"></dialog>
       <dialog class="lib-pgn-dialog lib-organization-dialog" id="libCollectionDialog" aria-labelledby="libCollectionTitle">
         <form>
           <h2 id="libCollectionTitle" ${label('libraryView.library.saveFilters')}></h2>
@@ -391,6 +407,7 @@ export class LibraryView {
     if (!active) {
       this.pgnEditor.close();
       this.tagsEditor.close();
+      this.exportDialog.close();
       if (!this.savingCollection) this.collectionDialog.close();
       return;
     }
@@ -1292,6 +1309,10 @@ export class LibraryView {
   private async exportSelected(): Promise<void> {
     if (this.selected.size === 0 || this.busy) return;
     const ids = [...this.selected];
+    if (this.deps.source.exportLibraryPgn) {
+      this.exportDialog.open(ids);
+      return;
+    }
     const games: string[] = [];
     this.busy = true;
     this.renderBatch();

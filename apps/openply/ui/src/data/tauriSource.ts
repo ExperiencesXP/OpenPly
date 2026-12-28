@@ -77,6 +77,8 @@ import type {
   PositionLookupResult,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  LibraryPgnExportRequest,
+  LibraryPgnExportResult,
   UpdaterStatus,
   BranchPrerequisites,
   RemoteBranch,
@@ -87,6 +89,7 @@ import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
 import { enrichBranchGrade, headlineWithClass, withBookExplanations } from './coachGen';
 import { documentLanguage, type Language } from '../i18n/locale';
+import { t as tr } from '../i18n';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -191,6 +194,7 @@ export function settingsForShell(settings: ReviewSettings): ReviewSettings {
 export class TauriSource implements AppSource {
   readonly kind = 'tauri' as const;
   private coachAddressing: CoachAddressing = 'you';
+  private libraryExportId = 0;
 
   async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     const rows = await call<LibraryRow[]>('list_games', { query: wireQuery({ limit: 200 }) });
@@ -903,6 +907,39 @@ export class TauriSource implements AppSource {
 
   async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
     return call<AnnotatedPgnExport>('export_annotated_pgn', { options, language: documentLanguage() });
+  }
+
+  async exportLibraryPgn(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult> {
+    const cancelled: LibraryPgnExportResult = { exported: 0, plain: 0, failed: [], cancelled: true };
+    if (signal?.aborted) return cancelled;
+    const path = await call<string | null>('pick_pgn_export_path', {
+      default_name: request.filename,
+      title: tr('libraryExport.saveDialogTitle'),
+    });
+    if (!path || signal?.aborted) return cancelled;
+    const id = ++this.libraryExportId;
+    const progress = new Channel<{ done: number; total: number }>();
+    if (onProgress) progress.onmessage = ({ done, total }) => onProgress(done, total);
+    const cancel = () => {
+      void call<void>('cancel_library_pgn_export', { id }).catch(() => {});
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      return await call<LibraryPgnExportResult>('export_library_pgn', {
+        id,
+        ids: request.ids,
+        options: request.options,
+        path,
+        language: documentLanguage(),
+        progress,
+      });
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
   }
 
   async updaterStatus(): Promise<UpdaterStatus> {
