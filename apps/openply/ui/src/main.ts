@@ -25,6 +25,7 @@ import './styles/guide.css';
 import type { AppSource } from './data/appTypes';
 import { TauriSource, isTauri } from './data/tauriSource';
 import { documentLanguage } from './i18n';
+import { applyWebPreferences } from './data/webPrefs';
 import { exposeDebugGlobals } from './ui/debugGlobals';
 import { installIconTooltips } from './ui/iconTooltips';
 import { Shell } from './ui/shell';
@@ -55,6 +56,8 @@ async function createSource(): Promise<AppSource> {
 
 void createSource().then(async (source) => {
   await passStartGate(host, source);
+  const restored = await source.takeRestoredWebPreferences?.().catch(() => null);
+  if (restored) applyWebPreferences(restored);
   const shell = new Shell(host, source);
   void shell.start();
   // Handy for the browser console while reviewing the design; the preview also feeds deep links here.

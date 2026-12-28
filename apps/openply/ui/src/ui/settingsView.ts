@@ -17,6 +17,7 @@ import { DiagnosticsPanel } from './diagnosticsSettings';
 import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
 import { openConfirmModal, openWarningModal } from './modal';
 import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
+import { collectWebPreferences } from '../data/webPrefs';
 import {
   analysisSection,
   appearanceSection,
@@ -47,6 +48,7 @@ interface Deps {
   accounts: AccountsModel;
   live: LiveModel;
   go(route: Route): void;
+  openShortcuts(): void;
 }
 
 interface Section {
@@ -128,7 +130,9 @@ export class SettingsView {
     });
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
-      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
+      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div>
+        <button class="chip-btn" id="setShortcuts" type="button" data-action="openShortcuts" aria-keyshortcuts="?" aria-label="${tr('shortcuts.title')}" title="${tr('shortcuts.title')}"><kbd aria-hidden="true">?</kbd><span data-shortcuts-label>${tr('shortcuts.title')}</span></button>
+      </header>
       <div class="view-body set-body">
         <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
         <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
@@ -181,6 +185,13 @@ export class SettingsView {
     ];
     onLocaleChange(() => {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
+      const shortcutsButton = host.querySelector<HTMLElement>('#setShortcuts');
+      if (shortcutsButton) {
+        shortcutsButton.title = tr('shortcuts.title');
+        shortcutsButton.setAttribute('aria-label', shortcutsButton.title);
+        const label = shortcutsButton.querySelector<HTMLElement>('[data-shortcuts-label]');
+        if (label) label.textContent = tr('shortcuts.title');
+      }
       host.querySelector('.set-nav')!.setAttribute('aria-label', tr('settings.settingsSections'));
       for (const [id, label] of sections()) {
         host.querySelector(`[data-jump="${id}"]`)!.textContent = label;
@@ -538,6 +549,9 @@ export class SettingsView {
       if (!el || (el as HTMLButtonElement).disabled) return;
       if (handleSettingsAction(ctl, el, this.host)) return;
       switch (el.dataset['action']) {
+        case 'openShortcuts':
+          this.deps.openShortcuts();
+          break;
         case 'pickEngine':
           void this.pickEngine();
           break;
@@ -689,6 +703,10 @@ export class SettingsView {
     });
     this.host.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t instanceof HTMLInputElement && t.hasAttribute('data-backup-prefs')) {
+        this.backup = { ...this.backup, includePreferences: t.checked };
+        return;
+      }
       if (t instanceof HTMLSelectElement && t.hasAttribute('data-language')) {
         setLanguage(t.value);
         return;
@@ -1073,7 +1091,10 @@ export class SettingsView {
     this.backup = { ...this.backup, busy: 'backup', msg: null };
     this.render();
     try {
-      const saved = await this.deps.source.backupArchive!();
+      const saved = await this.deps.source.backupArchive!({
+        includePreferences: this.backup.includePreferences,
+        webPreferences: collectWebPreferences(),
+      });
       const msg = saved ? { ok: true, text: tr('backup.saved', { size: formatBytes(saved.bytes), path: saved.path }) } : null;
       this.backup = { ...this.backup, busy: null, msg };
     } catch (e) {
@@ -1093,7 +1114,17 @@ export class SettingsView {
     this.backup = { ...this.backup, busy: 'restore', msg: null };
     this.render();
     try {
-      await this.deps.source.stageArchiveRestore!();
+      const info = await this.deps.source.stageArchiveRestore!();
+      if (info?.has_preferences) {
+        // Separate question: the backup's preferences are not restored unless asked for.
+        const usePreferences = await openConfirmModal({
+          title: tr('backup.prefsTitle'),
+          text: tr('backup.prefsText'),
+          confirmLabel: tr('backup.prefsUse'),
+          cancelLabel: tr('backup.prefsKeep'),
+        });
+        await this.deps.source.setArchiveRestorePreferences?.(usePreferences);
+      }
       this.backup = { ...this.backup, busy: null };
     } catch (e) {
       this.backup = { ...this.backup, busy: null, msg: { ok: false, text: localizeError(e) } };
