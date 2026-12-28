@@ -601,7 +601,7 @@ impl Backend {
         mode: String,
         rated: bool,
     ) -> Result<AttemptOutcome, AppError> {
-        let miss_delay = self.settings.get().missed_puzzle_delay.unwrap_or_default();
+        let miss_delay = self.get_settings().missed_puzzle_delay.unwrap_or_default();
         Ok(self.puzzles.record_attempt(
             &puzzle_id,
             solved,
