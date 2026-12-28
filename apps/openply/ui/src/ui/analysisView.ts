@@ -1,5 +1,6 @@
 import { bindLabels, label } from '../i18n/labels';
 import { documentLanguage, onLocaleChange, t as tr } from '../i18n';
+import { localizeError } from '../i18n/errors';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../data/analysisPrefs';
@@ -8,9 +9,11 @@ import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionR
 import { AnalysisOpeningTracker } from '../logic/analysisOpening';
 import { OpeningTranslator, translationTarget } from '../logic/openingTranslator';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
-import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame } from '../logic/analysisStudy';
+import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame, type StudyTree } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
 import { makeBranchFeedback } from '../logic/branch';
+import { isTextEntry } from '../logic/keyboard';
+import { hasPgnTags, isForTheBoard, ownSide, readPastedText, type PastedGame } from '../logic/pastedGame';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import { formatRoute, type Route } from '../logic/router';
 import { checkTablebaseEligibility } from '../logic/tablebase';
@@ -58,6 +61,10 @@ export interface AnalysisDeps {
   toast(message: string): void;
   getSettings(): ReviewSettings;
   saveExplorerToken(token: string): Promise<boolean>;
+  /** Names of the user's own linked accounts, in lower case. */
+  ownNames(): ReadonlySet<string>;
+  /** A pasted game was saved to the library. */
+  gamesChanged(): void;
 }
 
 const SOURCE_LABEL: Record<EvalSource, string> = {
@@ -147,6 +154,10 @@ export class AnalysisView {
   private studyId: string | null = null;
   private sourceGame: StudySourceGame | null = null;
   private studyBusy = false;
+  /** The pasted game on the board and whether it is in the library. It is only stored on request. */
+  private pasted: (PastedGame & { more: boolean; state: 'unsaved' | 'saving' | 'saved' | 'duplicate'; error: string }) | null = null;
+  /** The tree as it was loaded, to tell the user's own moves from the ones that came with it. */
+  private loadedTree: StudyTree | null = null;
   private stabilityPanel: DepthStabilityPanel | null = null;
   private stabilityMarks = new Map<string, StabilityStatus>();
   private editor: BoardEditor | null = null;
@@ -237,11 +248,11 @@ export class AnalysisView {
             ${this.deps.source.analyseInfinite ? `<label class="an-switch" ${label('boardView.analysis.keepAnalysingTheCurrentPositionLocally', 'title')}>
               <input type="checkbox" id="anInfinite"><span class="an-switch-track" aria-hidden="true"></span><span ${label('boardView.analysis.infinite')}></span>
             </label>` : ''}
+            <button class="chip-btn" data-an="load" aria-expanded="false" aria-controls="anLoad" ${label('boardView.analysis.pasteAFENOrPGN', 'title')}>${icons.file(14)}<span ${label('boardView.analysis.pastePGN')}></span></button>
             <button class="chip-btn" data-an="image" ${label('boardView.analysis.dropAPNGOrJPEGOr', 'title')} ${label('boardView.analysis.fromScreenshotPasteImage')}></button>
             <button class="icon-btn" data-an="compare" ${label('boardView.analysis.compareEngines', 'aria-label')} ${label('boardView.analysis.compareEngines', 'title')}>${icons.columns(20)}</button>
             <button class="icon-btn" data-an="flip" ${label('boardView.analysis.flipTheBoard', 'aria-label')} ${label('boardView.analysis.flipTheBoard', 'title')}>${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" ${label('boardView.analysis.editBoard', 'aria-label')} ${label('boardView.analysis.editBoard', 'title')}>${icons.edit(20)}</button>
-            <button class="icon-btn" data-an="load" ${label('boardView.analysis.pasteAFENOrPGN', 'aria-label')} ${label('boardView.analysis.pasteAFENOrPGN', 'title')}>${icons.file(20)}</button>
             <button class="icon-btn" data-an="copyPgn" ${label('boardView.analysis.copyThePGN', 'aria-label')} ${label('boardView.analysis.copyThePGN', 'title')}>${icons.download(20)}</button>
             <button class="icon-btn" data-an="stability" ${label('boardView.analysis.depthStability', 'aria-label')} ${label('boardView.analysis.depthStability', 'title')}>${icons.clock(20)}</button>
             <button class="icon-btn" data-an="reset" ${label('boardView.analysis.newBoardFromTheStartingPosition', 'aria-label')} ${label('boardView.analysis.newBoard', 'title')}>${icons.retry(20)}</button>
@@ -249,12 +260,19 @@ export class AnalysisView {
         </header>
         <div class="an-load" id="anLoad" hidden>
           <label for="anLoadText" ${label('boardView.analysis.pasteAFENOrAPGN')}></label>
-          <textarea id="anLoadText" rows="3" spellcheck="false" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
+          <textarea id="anLoadText" rows="6" spellcheck="false" aria-describedby="anLoadHint" ${label('libraryView.import.example', 'placeholder')}></textarea>
+          <p class="an-muted" id="anLoadHint" ${label('boardView.analysis.pasteHint')}></p>
           <label for="anLoadFile" ${label('boardView.analysis.openAFENOrPGNFile')}></label>
           <input type="file" id="anLoadFile" accept=".fen,.pgn,.txt">
           <p class="an-muted" id="anLoadError" role="alert"></p>
           <div class="an-load-actions"><button class="chip-btn" data-primary data-an="loadApply" ${label('boardView.analysis.load')}></button><button class="chip-btn" data-an="openEditor" ${label('boardView.analysis.openBoardEditor')}></button><button class="chip-btn" data-an="load" ${label('modal.cancel')}></button></div>
         </div>
+        <section class="an-game" id="anGame" ${label('boardView.analysis.pastedGame', 'aria-label')} hidden>
+          <b class="an-game-who" id="anGameWho"></b>
+          <span class="an-muted" id="anGameState"></span>
+          <button class="chip-btn" data-an="saveGame" ${label('boardView.analysis.savesTheGameAsPasted', 'title')} ${label('settings.saveToLibrary')}></button>
+        </section>
+        <p class="sr-only" id="anGameStatus" role="status"></p>
         <div class="an-body">
           <section class="an-board-col" ${label('boardView.analysis.board', 'aria-label')}>
             <div class="an-boardwrap">
@@ -341,6 +359,7 @@ export class AnalysisView {
       },
     });
     bindImagePaste(this.host, file => this.openEditor(file));
+    document.addEventListener('paste', (e) => this.onPaste(e));
     this.host.addEventListener('dragover', e => {
       if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
     });
@@ -468,7 +487,10 @@ export class AnalysisView {
     this.lastRoutePosition = '';
     this.studyId = null;
     this.sourceGame = null;
+    this.pasted = null;
+    this.loadedTree = null;
     if (this.built) {
+      this.$('anGameStatus').textContent = '';
       (this.$('anStudyName') as HTMLInputElement).value = '';
       this.studyStatus('');
     }
@@ -478,6 +500,130 @@ export class AnalysisView {
     this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
     if (!localOnly) void this.inheritProvenance();
+  }
+
+  /* ------------------------------------------------------------ pasted games */
+
+  /** Ctrl+V on the board. Fields, open dialogs, files and text that is not chess keep their paste. */
+  private onPaste(e: ClipboardEvent): void {
+    if (!this.active || e.defaultPrevented || e.clipboardData?.files.length) return;
+    if (isTextEntry(e.target as HTMLInputElement | null)) return;
+    const dialogs = document.querySelectorAll('dialog[open], [aria-modal="true"], .eng-pop');
+    if ([...dialogs].some((el) => el.getClientRects().length)) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!isForTheBoard(text)) return;
+    if (readPastedText(text)) {
+      e.preventDefault();
+      void this.loadText(text);
+    } else if (hasPgnTags(text)) {
+      this.deps.toast(tr('boardView.analysis.couldNotReadAFENOr'));
+    }
+  }
+
+  /** Put a pasted game or position on the board, without storing it. False when it cannot be read. */
+  private async loadText(pasted: string): Promise<boolean> {
+    const read = readPastedText(pasted);
+    if (!read) return false;
+    const before = this.tree;
+    if (this.hasEdits() && !(await openConfirmModal({
+      title: tr('boardView.analysis.discardUnsavedChanges'),
+      text: tr('boardView.analysis.loadingDiscardsTheUnsaved'),
+      confirmLabel: tr('boardView.analysis.discardAndLoad'),
+      danger: true,
+    }))) return true;
+    if (before !== this.tree) return true;
+    const { tree, text, game, more } = read;
+    // An exported screenshot game says so in its header.
+    this.reset(tree, pgnIsLocalOnly(text));
+    this.loadedTree = snapshotStudyTree(tree);
+    if (game) {
+      this.pasted = { ...game, more, state: 'unsaved', error: '' };
+      this.orientation = ownSide(game, this.deps.ownNames()) ?? this.orientation;
+    }
+    if (!this.built) return true;
+    const panel = this.$('anLoad');
+    const focused = panel.contains(document.activeElement);
+    (this.$('anLoadText') as HTMLTextAreaElement).value = '';
+    this.showLoadPanel(false);
+    if (focused) this.focusTitle();
+    this.render();
+    this.$('anGameStatus').textContent = this.pasted
+      ? `${this.pastedWho()}. ${this.pastedState()}`
+      : tr('boardView.analysis.positionLoaded');
+    return true;
+  }
+
+  private showLoadPanel(open: boolean): void {
+    this.$('anLoad').hidden = !open;
+    this.host.querySelector('.an-tools [data-an="load"]')!.setAttribute('aria-expanded', String(open));
+  }
+
+  /** Whether the board holds moves, comments or a name that the user added and did not save. */
+  private hasEdits(): boolean {
+    const saved = this.studies.find((item) => item.id === this.studyId);
+    const draft = snapshotStudyTree(this.tree);
+    const name = this.built ? this.studyName() : '';
+    if (name !== (saved?.name ?? '')) return true;
+    const start = saved?.tree ?? this.loadedTree;
+    if (!start) return !!(draft.moves.length || draft.comment);
+    return JSON.stringify({ ...draft, selected: 0 }) !== JSON.stringify({ ...start, selected: 0 });
+  }
+
+  /** Store the pasted game, as it was pasted, through the normal import. Only the button calls this. */
+  private async savePasted(): Promise<void> {
+    const game = this.pasted;
+    if (!game || game.state !== 'unsaved') return;
+    game.state = 'saving';
+    game.error = '';
+    this.renderPasted();
+    try {
+      // A board that turned out to come from a screenshot keeps that restriction in the library.
+      const outcome = await this.deps.source.importPgn(this.localOnly ? markPgnLocalOnly(game.pgn) : game.pgn);
+      if (outcome.inserted) game.state = 'saved';
+      else if (outcome.updated + outcome.duplicates) game.state = 'duplicate';
+      else throw new Error(outcome.errors[0] ?? tr('libraryView.import.noGamesWereImported'));
+      this.deps.gamesChanged();
+    } catch (error) {
+      game.state = 'unsaved';
+      game.error = localizeError(error);
+    }
+    if (game !== this.pasted || !this.built) return;
+    // The button goes away once the game is saved.
+    if (game.state !== 'unsaved' && document.activeElement?.matches('[data-an="saveGame"]')) this.focusTitle();
+    this.renderPasted();
+    this.$('anGameStatus').textContent = this.pastedState();
+  }
+
+  private pastedWho(): string {
+    const game = this.pasted!;
+    const player = (name: string, elo: number | null) => (elo ? `${name} (${elo})` : name);
+    const players = `${player(game.white ?? tr('summary.white'), game.whiteElo)} – ${player(game.black ?? tr('summary.black'), game.blackElo)}`;
+    return game.result ? `${players} · ${game.result}` : players;
+  }
+
+  private pastedState(): string {
+    const game = this.pasted!;
+    const state = {
+      unsaved: tr('boardView.analysis.notSavedToYourLibrary'),
+      saving: tr('boardView.analysis.savingToYourLibrary'),
+      saved: tr('boardView.analysis.savedToYourLibrary'),
+      duplicate: tr('boardView.analysis.alreadyInYourLibrary'),
+    }[game.state];
+    return [game.error, state, game.more ? tr('boardView.analysis.onlyTheFirstGame') : ''].filter(Boolean).join(' · ');
+  }
+
+  private renderPasted(): void {
+    if (!this.built) return;
+    const el = this.$('anGame');
+    el.hidden = !this.pasted;
+    if (!this.pasted) return;
+    const who = this.$('anGameWho');
+    who.textContent = who.title = this.pastedWho();
+    const state = this.$('anGameState');
+    state.textContent = state.title = this.pastedState();
+    const save = el.querySelector<HTMLButtonElement>('[data-an="saveGame"]')!;
+    save.hidden = this.pasted.state === 'saved' || this.pasted.state === 'duplicate';
+    save.setAttribute('aria-disabled', String(this.pasted.state === 'saving'));
   }
 
   /* -------------------------------------------------------------- provenance */
@@ -696,7 +842,7 @@ export class AnalysisView {
         this.openEditor();
         return;
       case 'openEditor':
-        this.$('anLoad').hidden = true;
+        this.showLoadPanel(false);
         this.openEditor();
         return;
       case 'copyFen':
@@ -706,26 +852,24 @@ export class AnalysisView {
         );
         return;
       case 'load': {
-        const panel = this.$('anLoad');
-        panel.hidden = !panel.hidden;
-        if (!panel.hidden) {
+        const open = Boolean(this.$('anLoad').hidden);
+        this.showLoadPanel(open);
+        if (open) {
           this.$('anLoadError').textContent = '';
           this.$('anLoadText').focus();
+        } else {
+          this.host.querySelector<HTMLElement>('.an-tools [data-an="load"]')!.focus();
         }
         return;
       }
-      case 'loadApply': {
-        const text = (this.$('anLoadText') as HTMLTextAreaElement).value;
-        const tree = treeFromText(text);
-        if (!tree) {
-          this.$('anLoadError').textContent = tr('boardView.analysis.couldNotReadAFENOr');
-          return;
-        }
-        // An exported screenshot game says so in its header.
-        this.reset(tree, pgnIsLocalOnly(text));
-        this.$('anLoad').hidden = true;
-        break;
-      }
+      case 'loadApply':
+        void this.loadText((this.$('anLoadText') as HTMLTextAreaElement).value).then((read) => {
+          this.$('anLoadError').textContent = read ? '' : tr('boardView.analysis.couldNotReadAFENOr');
+        });
+        return;
+      case 'saveGame':
+        void this.savePasted();
+        return;
       case 'copyPgn':
         void this.copyText(this.studyPgn(), 'PGN');
         return;
@@ -859,12 +1003,7 @@ export class AnalysisView {
       this.studyStatus(tr('boardView.analysis.thisStudyCouldNotBeOpened'));
       return;
     }
-    const saved = this.studies.find((item) => item.id === this.studyId);
-    const draft = snapshotStudyTree(this.tree);
-    const hasEdits = saved
-      ? JSON.stringify({ ...draft, selected: 0 }) !== JSON.stringify({ ...saved.tree, selected: 0 }) || this.studyName() !== saved.name
-      : !!(draft.moves.length || draft.comment || this.studyName());
-    if (hasEdits) {
+    if (this.hasEdits()) {
       const discard = await openConfirmModal({
         title: tr('boardView.analysis.discardUnsavedChanges'),
         text: tr('boardView.analysis.openingAnotherStudyDiscardsTheUnsaved'),
@@ -1204,6 +1343,7 @@ export class AnalysisView {
     const ev = this.displayedEval(node.fen);
     this.board.arrows(ev ? ev.evaluation.lines.slice(0, 2).map((l) => l.uci) : []);
     this.renderEvalBar(ev);
+    this.renderPasted();
     this.renderEngine();
     this.renderCoach();
     this.renderMoves();
