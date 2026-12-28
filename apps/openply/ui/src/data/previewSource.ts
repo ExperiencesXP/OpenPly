@@ -79,6 +79,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
+import { normaliseFen, pgnTags } from '../logic/analysisTree';
 import { openingAtPly, previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
   type AnalysisDepth,
@@ -1108,21 +1109,31 @@ export class PreviewSource extends FixtureSource implements AppSource {
     for (const chunk of chunks) {
       outcome.parsed += 1;
       try {
+        // Parse headers with our own unescaping reader because chess.js rejects `\"` in tags.
+        const { tags, rest } = pgnTags(chunk);
+        const h = headerMap(tags);
+        const setup = h['FEN'] ? normaliseFen(h['FEN']) : null;
+        if (h['FEN'] && !setup) throw new Error(`game ${outcome.parsed}: invalid FEN tag`);
         const chess = new Chess();
-        chess.loadPgn(chunk);
-        const h = chess.getHeaders() as Record<string, string>;
+        chess.loadPgn(setup ? `[SetUp "1"]\n[FEN "${setup}"]\n\n${rest}` : rest);
         const moves = chess.history({ verbose: true });
         if (moves.length === 0) throw new Error(`game ${outcome.parsed}: no moves`);
         const white = h['White'] ?? '?';
         const black = h['Black'] ?? '?';
         const when = parsePgnDate(h['UTCDate'] ?? h['Date'], h['UTCTime']);
-        const dupe = this.games.find((g) => g.white.name === white && g.black.name === black && g.startedAt === when);
+        const result = previewPgnResult(h['Result']);
+        const initialFen = moves[0]?.before ?? chess.fen();
+        const sans = moves.map((m) => m.san).join(' ');
+        const dupe = this.games.find((g) => {
+          if (g.white.name !== white || g.black.name !== black || g.startedAt !== when) return false;
+          if (!g.imported) return true;
+          return g.result === result && g.imported.initial_fen === initialFen && g.imported.moves.map((m) => m.san).join(' ') === sans;
+        });
         if (dupe) {
           outcome.duplicates += 1;
           outcome.game_id = dupe.id;
           continue;
         }
-        const result = previewPgnResult(h['Result']);
         const platform = platformFromHeaders(h, platformHint);
         const id = `${platform}:import-${this.extraSeed++}`;
         outcome.game_id = id;
@@ -2384,6 +2395,19 @@ export function splitPgn(text: string): string[] {
 function num(v: string | undefined): number | null {
   const n = v ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
+}
+
+const CANONICAL_PGN_HEADERS: Record<string, string> = {
+  WHITE: 'White', BLACK: 'Black', RESULT: 'Result', EVENT: 'Event', SITE: 'Site',
+  LINK: 'Link', DATE: 'Date', UTCDATE: 'UTCDate', UTCTIME: 'UTCTime',
+  WHITEELO: 'WhiteElo', BLACKELO: 'BlackElo', WHITETITLE: 'WhiteTitle', BLACKTITLE: 'BlackTitle',
+  TIMECONTROL: 'TimeControl', TERMINATION: 'Termination', OPENING: 'Opening', ECO: 'ECO', FEN: 'FEN',
+};
+
+function headerMap(tags: Map<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of tags) out[CANONICAL_PGN_HEADERS[key] ?? key] = value;
+  return out;
 }
 
 function previewPgnResult(result: string | undefined): GameResult {

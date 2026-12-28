@@ -504,6 +504,35 @@ describe('PreviewSource import and accounts', () => {
     expect(splitPgn('')).toEqual([]);
   });
 
+  it('imports escaped headers, setup FEN, variations, notes and distinguishes games on the same day', async () => {
+    const src = new PreviewSource(5, 0);
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const gameA = `[Event "Club \\"A\\" \\\\ 2026"]\n[Site "OpenPly"]\n[Date "2026.12.28"]\n[Round "-"]\n[White "Alice \\"Ace\\""]\n[Black "Bob \\\\ Jr"]\n[Result "1-0"]\n[SetUp "1"]\n[FEN "${fen}"]\n[OpenPlyLocalOnly "1"]\n\n1... e5 (1... c5 {sicilian}) 2. Qh5 1-0`;
+    const gameB = gameA.replace('2. Qh5', '2. Nf3');
+
+    const first = await src.importPgn(gameA);
+    expect(first.errors).toEqual([]);
+    expect(first.inserted).toBe(1);
+    const stored = await src.getGame(first.game_id!);
+    expect(stored.white.name).toBe('Alice "Ace"');
+    expect(stored.black.name).toBe('Bob \\ Jr');
+    expect(stored.initial_fen).toBe(fen);
+    expect(stored.moves.map((m) => m.san)).toEqual(['e5', 'Qh5']);
+
+    await src.setGameOwnerOverride(first.game_id!, 'white');
+    const row = (await src.listLibrary({ player: 'Ace', limit: 5 }))[0]!;
+    expect(row.owner_side).toBe('white');
+    expect(row.user_color).toBe('w');
+
+    const dup = await src.importPgn(gameA);
+    expect(dup.duplicates).toBe(1);
+    expect(dup.game_id).toBe(first.game_id);
+
+    const second = await src.importPgn(gameB);
+    expect(second.inserted).toBe(1);
+    expect(second.game_id).not.toBe(first.game_id);
+  });
+
   it('links, lists and removes accounts', async () => {
     const src = new PreviewSource(5, 0);
     const before = await src.listAccounts();
