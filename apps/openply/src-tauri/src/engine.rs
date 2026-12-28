@@ -436,9 +436,14 @@ impl SharedPool {
         total_threads: u16,
         path: Option<&Path>,
     ) -> EngineResult<()> {
-        if slot_guard.is_some() {
+        // An engine killed because it ignored a cancel is still in its slot: start a new one.
+        if slot_guard
+            .as_ref()
+            .is_some_and(|engine| !engine.is_poisoned())
+        {
             return Ok(());
         }
+        *slot_guard = None;
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
         })?;
