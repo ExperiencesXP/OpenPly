@@ -276,6 +276,10 @@ fn estimate_seconds(tc: &TimeControl, increment_factor: u64) -> Option<u64> {
 /// time. `clocks[i]` is the mover's remaining clock after ply i+1 (None when absent); a missing
 /// reading yields None but does not reset that colour's pointer. `first` is the colour of ply 1.
 ///
+/// Every entry is `None` for daily and correspondence games, whose clock restarts with each move,
+/// and for a control that states no time. In a control with several periods, a clock that gained
+/// more than the increment was given the next period's time, so that move's think time is unknown.
+///
 /// The `%clk` convention is "after the move and after that move's increment, including the first
 /// captured move" (R4 §1.5, `pgn-clock-ledger`), and lila's `computeMoveTimes` keeps one pointer per
 /// colour (`Game.scala`, R4 §1.2) — a single pointer over the alternating series biases every
@@ -287,7 +291,33 @@ fn estimate_seconds(tc: &TimeControl, increment_factor: u64) -> Option<u64> {
 /// move of the game is assumed to have had its increment (lila detects this case instead of
 /// assuming it; without the finished/ply-count state this function cannot).
 pub fn think_times(clocks: &[Option<u64>], first: Color, tc: &TimeControl) -> Vec<Option<u64>> {
-    let mut previous = [tc.initial_ms, tc.initial_ms];
+    if tc.is_correspondence() || !tc.is_known() {
+        return vec![None; clocks.len()];
+    }
+    let mut out = clock_differences(clocks, first, tc.initial_ms, tc.increment_ms);
+    if !tc.periods.is_empty() {
+        let mut previous = [tc.initial_ms; 2];
+        for (index, after) in clocks.iter().enumerate() {
+            // Alternate plies belong to alternate colours, whichever colour began.
+            if let Some(after) = after {
+                if *after > previous[index % 2].saturating_add(tc.increment_ms) {
+                    out[index] = None;
+                }
+                previous[index % 2] = *after;
+            }
+        }
+    }
+    out
+}
+
+/// The clock arithmetic of [`think_times`], without asking whether the control supports it.
+pub(crate) fn clock_differences(
+    clocks: &[Option<u64>],
+    first: Color,
+    initial_ms: u64,
+    increment_ms: u64,
+) -> Vec<Option<u64>> {
+    let mut previous = [initial_ms, initial_ms];
     let mut out = Vec::with_capacity(clocks.len());
     for (index, clock) in clocks.iter().enumerate() {
         let color = if index % 2 == 0 { first } else { first.other() };
@@ -297,8 +327,8 @@ pub fn think_times(clocks: &[Option<u64>], first: Color, tc: &TimeControl) -> Ve
         };
         match clock {
             Some(after) => {
-                let past = previous.get(slot).copied().unwrap_or(tc.initial_ms);
-                let with_increment = past.saturating_add(tc.increment_ms);
+                let past = previous.get(slot).copied().unwrap_or(initial_ms);
+                let with_increment = past.saturating_add(increment_ms);
                 out.push(Some(with_increment.saturating_sub(*after)));
                 if let Some(slot_ref) = previous.get_mut(slot) {
                     *slot_ref = *after;
@@ -639,6 +669,39 @@ mod tests {
         assert_eq!(thinks[2], Some(20_000));
         // Black's first move that has a reading measures from the initial 300 s: 300 - 280 = 20 s.
         assert_eq!(thinks[3], Some(20_000));
+    }
+
+    #[test]
+    fn think_times_are_unknown_without_a_running_clock() {
+        let clocks = [Some(86_000_000), Some(80_000_000), Some(70_000_000)];
+        for raw in ["1/86400", "-", "?", "", "nonsense"] {
+            let tc = parse_pgn_time_control(raw);
+            assert_eq!(
+                think_times(&clocks, Color::White, &tc),
+                vec![None; 3],
+                "{raw}"
+            );
+        }
+        // The platform's word is enough, even when the control itself reads like a clock.
+        let mut stated = parse_pgn_time_control("600");
+        stated.speed = Some(Speed::Daily);
+        assert_eq!(think_times(&clocks, Color::White, &stated), vec![None; 3]);
+    }
+
+    #[test]
+    fn the_move_that_earns_the_next_period_has_no_think_time() {
+        let tc = parse_pgn_time_control("40/5400+30:1800+30");
+        let clocks = [
+            Some(60_000),
+            Some(5_000_000),
+            Some(1_800_000),
+            None,
+            Some(1_790_000),
+        ];
+        let thinks = think_times(&clocks, Color::White, &tc);
+        assert_eq!(thinks[0], Some(5_370_000));
+        assert_eq!(thinks[2], None);
+        assert_eq!(thinks[4], Some(40_000));
     }
 
     #[test]

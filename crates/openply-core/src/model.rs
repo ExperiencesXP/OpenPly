@@ -153,6 +153,11 @@ pub struct TimeControl {
 }
 
 impl TimeControl {
+    /// Whether it states a clock or a daily allowance. `-`, `?` and unreadable controls do not.
+    pub fn is_known(&self) -> bool {
+        self.initial_ms > 0 || self.increment_ms > 0 || self.daily_seconds_per_move.is_some()
+    }
+
     pub fn is_correspondence(&self) -> bool {
         self.daily_seconds_per_move.is_some()
             || matches!(self.speed, Some(Speed::Daily) | Some(Speed::Correspondence))
