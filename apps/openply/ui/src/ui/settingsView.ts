@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { languageChoice, languages, onLocaleChange, setLanguage, t as tr } from '../i18n';
 import { keepTabInView } from './tabs';
 import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
@@ -282,7 +283,10 @@ export class SettingsView {
 
   private markCurrentSection(id: string): void {
     this.host.querySelectorAll('.set-nav a').forEach((a) => {
-      a.classList.toggle('is-current', (a as HTMLElement).dataset['jump'] === id);
+      const current = (a as HTMLElement).dataset['jump'] === id;
+      a.classList.toggle('is-current', current);
+      if (current) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
     });
     keepTabInView(this.host.querySelector<HTMLElement>('.set-nav'));
   }
@@ -428,7 +432,7 @@ export class SettingsView {
   showInstalledEngine(status: EngineStatus): void {
     this.engine = status;
     this.engineError = null;
-    this.engineMsg = { ok: true, text: `${status.name ?? 'Stockfish'} is ready for analysis.` };
+    this.engineMsg = { ok: true, text: tr('settings.engineReady', { name: status.name ?? 'Stockfish' }) };
     this.render();
   }
 
@@ -441,7 +445,7 @@ export class SettingsView {
         input.focus();
       }
     } catch {
-      this.engineMsg = { ok: false, text: 'Could not open the file picker. Paste the full path instead.' };
+      this.engineMsg = { ok: false, text: tr('settings.filePickerFailed') };
       this.render();
     }
   }
@@ -459,7 +463,7 @@ export class SettingsView {
       this.engine = await this.deps.source.engineStatus();
       this.engineError = null;
     } catch (e) {
-      this.engineError = tr('settings.couldNotReadTheEngine', { value: e instanceof Error ? e.message : String(e) });
+      this.engineError = tr('settings.couldNotReadTheEngine', { value: localizeError(e) });
     }
     this.render();
   }
@@ -794,7 +798,7 @@ export class SettingsView {
       const status = await this.deps.source.updaterStatus();
       this.update = { ...this.update, status, error: null };
     } catch (e) {
-      this.update = { ...this.update, error: tr('settings.couldNotReadUpdaterState', { value: e instanceof Error ? e.message : String(e) }) };
+      this.update = { ...this.update, error: tr('settings.couldNotReadUpdaterState', { value: localizeError(e) }) };
     }
     this.render();
     if (!this.prereqsChecked && this.deps.source.updaterCheckPrerequisites) {
@@ -904,7 +908,7 @@ export class SettingsView {
       this.update = {
         ...this.update,
         loadingBranches: false,
-        error: e instanceof Error ? e.message : String(e),
+        error: localizeError(e),
       };
     }
     this.render();
@@ -954,7 +958,7 @@ export class SettingsView {
       this.update = {
         ...this.update,
         checking: false,
-        error: e instanceof Error ? e.message : String(e),
+        error: localizeError(e),
       };
     }
     this.render();
@@ -972,7 +976,7 @@ export class SettingsView {
       const status = await this.deps.source.updaterStart(mode, branch);
       this.update = { ...this.update, status };
     } catch (e) {
-      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+      this.update = { ...this.update, error: localizeError(e) };
     }
     this.render();
   }
@@ -983,7 +987,7 @@ export class SettingsView {
       await this.deps.source.updaterCancel();
       await this.refreshUpdater();
     } catch (e) {
-      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+      this.update = { ...this.update, error: localizeError(e) };
       this.render();
     }
   }
@@ -995,7 +999,7 @@ export class SettingsView {
     try {
       await this.deps.source.updaterInstallAndRestart();
     } catch (e) {
-      this.update = { ...this.update, error: e instanceof Error ? e.message : String(e) };
+      this.update = { ...this.update, error: localizeError(e) };
       this.render();
     }
   }
@@ -1020,7 +1024,7 @@ export class SettingsView {
       const status = await this.deps.source.archiveBackupStatus!();
       this.backup = { ...this.backup, status };
     } catch (e) {
-      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+      this.backup = { ...this.backup, msg: { ok: false, text: localizeError(e) } };
     }
     this.render();
   }
@@ -1033,7 +1037,7 @@ export class SettingsView {
       const msg = saved ? { ok: true, text: tr('backup.saved', { size: formatBytes(saved.bytes), path: saved.path }) } : null;
       this.backup = { ...this.backup, busy: null, msg };
     } catch (e) {
-      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: localizeError(e) } };
     }
     this.render();
   }
@@ -1052,7 +1056,7 @@ export class SettingsView {
       await this.deps.source.stageArchiveRestore!();
       this.backup = { ...this.backup, busy: null };
     } catch (e) {
-      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+      this.backup = { ...this.backup, busy: null, msg: { ok: false, text: localizeError(e) } };
     }
     await this.refreshBackup();
   }
@@ -1062,7 +1066,7 @@ export class SettingsView {
       await this.deps.source.cancelArchiveRestore?.();
       this.backup = { ...this.backup, msg: { ok: true, text: tr('backup.cancelled') } };
     } catch (e) {
-      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+      this.backup = { ...this.backup, msg: { ok: false, text: localizeError(e) } };
     }
     await this.refreshBackup();
   }
@@ -1088,7 +1092,7 @@ export class SettingsView {
       await this.deps.source.deleteUpgradeCopy?.(name);
       this.backup = { ...this.backup, msg: { ok: true, text: tr('upgrade.deleted') } };
     } catch (e) {
-      this.backup = { ...this.backup, msg: { ok: false, text: e instanceof Error ? e.message : String(e) } };
+      this.backup = { ...this.backup, msg: { ok: false, text: localizeError(e) } };
     }
     await this.refreshBackup();
   }
@@ -1098,7 +1102,7 @@ export class SettingsView {
       const report = await this.deps.source.linkHostStatus();
       this.link = { ...this.link, report, busy: null, error: null, extensionId: this.link.extensionId || knownChromiumExtensionId(report) };
     } catch (e) {
-      this.link = { ...this.link, error: tr('settings.couldNotReadThePly', { value: e instanceof Error ? e.message : String(e) }) };
+      this.link = { ...this.link, error: tr('settings.couldNotReadThePly', { value: localizeError(e) }) };
     }
     this.render();
   }
@@ -1130,7 +1134,7 @@ export class SettingsView {
         this.link = { ...this.link, report, busy: null };
       }
     } catch (e) {
-      this.link = { ...this.link, busy: null, error: `${status?.label ?? browser}: ${e instanceof Error ? e.message : String(e)}` };
+      this.link = { ...this.link, busy: null, error: `${status?.label ?? browser}: ${localizeError(e)}` };
     }
     this.render();
     // The pressed button was replaced while the job ran; keep the keyboard where it was.
@@ -1147,7 +1151,7 @@ export class SettingsView {
       try {
         await ctl.setSealedLive(false, false);
       } catch (e) {
-        this.liveError = e instanceof Error ? e.message : String(e);
+        this.liveError = localizeError(e);
       }
       this.liveBusy = false;
       this.render();
@@ -1163,7 +1167,7 @@ export class SettingsView {
     try {
       warning = (await this.deps.source.sealedLiveWarning()).warning;
     } catch (e) {
-      this.liveError = tr('settings.couldNotLoadTheWarning', { value: e instanceof Error ? e.message : String(e) });
+      this.liveError = tr('settings.couldNotLoadTheWarning', { value: localizeError(e) });
       this.render();
       return;
     }

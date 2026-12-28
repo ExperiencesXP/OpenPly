@@ -4,6 +4,7 @@ import { formatScore, toWhitePov } from '../logic/evalmath';
 import { explainGrade } from '../logic/gradeExplain';
 import { formatPlayed } from '../logic/library';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
+import { tablebaseOutcome } from '../logic/tablebase';
 import type { ThreatTab } from '../logic/threat';
 import { KIND_LABEL, SCOPE_LABEL, type SessionKind, type SessionScope } from '../logic/session';
 import {
@@ -346,11 +347,11 @@ export function renderTablebasePanel(s: AppState): string {
         <button class="chip-btn" data-primary data-action="enableTablebase">${tr('boardView.analysis.enableTablebaseLookup')}</button>`;
     } else {
       const outcomeBadge = r.outcome
-        ? `<span class="tb-outcome is-${escapeHtml(r.outcome)}">${escapeHtml(r.outcome.toUpperCase())}${r.fifty_move_draw ? ` ${tr('boardView.reviewPanels.50MoveRule')}` : ''}</span>`
+        ? `<span class="tb-outcome is-${escapeHtml(r.outcome)}">${escapeHtml(tablebaseOutcome(r.outcome).toUpperCase())}${r.fifty_move_draw ? ` ${tr('boardView.reviewPanels.50MoveRule')}` : ''}</span>`
         : '';
       const row = (m: ReviewTablebaseMove) => `<tr>
         <td><button class="link" data-action="playTablebaseMove" data-uci="${escapeHtml(m.uci)}">${escapeHtml(m.san)}</button></td>
-        <td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(m.outcome)}</span>${m.fifty_move_draw ? ` <span class="tb-50">${tr('boardView.reviewPanels.50Move')}</span>` : ''}${m.zeroing ? ` <span class="tb-zero" title="${tr('boardView.reviewPanels.resets50MoveClock')}">${tr('boardView.reviewPanels.0Clock')}</span>` : ''}</td>
+        <td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(tablebaseOutcome(m.outcome))}</span>${m.fifty_move_draw ? ` <span class="tb-50">${tr('boardView.reviewPanels.50Move')}</span>` : ''}${m.zeroing ? ` <span class="tb-zero" title="${tr('boardView.reviewPanels.resets50MoveClock')}">${tr('boardView.reviewPanels.0Clock')}</span>` : ''}</td>
         <td>${m.dtz != null ? m.dtz : '–'}</td>
         <td>${m.dtm != null ? m.dtm : '–'}</td>
       </tr>`;

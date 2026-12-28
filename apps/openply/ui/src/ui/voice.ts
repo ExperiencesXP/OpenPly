@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { DEFAULT_VOICE_OPTIONS, type CoachNote, type ReviewSettings, type Span, type VoiceOptions } from '../data/types';
 import {
   chunkForSpeech,
@@ -444,7 +445,7 @@ function defaultVoiceSpeaks(language: SpeechLanguage): boolean {
 }
 
 function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return localizeError(e);
 }
 
 function preferredLang(): string {

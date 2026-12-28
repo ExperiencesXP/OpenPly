@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr, tn } from '../i18n';
 import type { AppSource, ImportOutcome, Platform } from '../data/appTypes';
@@ -349,7 +350,7 @@ export class ImportView {
       await run(outcome);
       this.result = { outcome, elapsedMs: performance.now() - started };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = localizeError(error);
       if (outcome.parsed > 0) {
         this.result = { outcome, elapsedMs: performance.now() - started };
         this.note = tr('libraryView.import.importStopped', { value: message });

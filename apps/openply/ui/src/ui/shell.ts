@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { connectTrainingResults } from '../data/trainingResults';
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth } from '../logic/engine';
@@ -451,7 +452,7 @@ export class Shell {
     store.set({ settings: { ...store.state.settings, engine_path: status.path } });
     this.engine = status;
     this.settings.showInstalledEngine(status);
-    this.review.ctl.toast(`${status.name ?? 'Stockfish'} is ready for analysis.`);
+    this.review.ctl.toast(t('settings.engineReady', { name: status.name ?? 'Stockfish' }));
     this.renderInstaller();
     await this.refreshEngine();
   };
@@ -579,7 +580,7 @@ export class Shell {
           return;
       }
     } catch (e) {
-      toast(t('engine.error', { message: e instanceof Error ? e.message : String(e) }));
+      toast(t('engine.error', { message: localizeError(e) }));
     }
     await this.queue.refresh();
     await this.refreshEngine();
@@ -656,6 +657,7 @@ export class Shell {
     this.unlistenUpdater?.();
     this.settings.dispose();
     this.queue.dispose();
+    this.accounts.dispose();
     this.live.dispose();
   }
 }

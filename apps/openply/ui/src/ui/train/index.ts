@@ -37,7 +37,7 @@ export class TrainView {
     this.host.innerHTML = `
       <header class="view-head train-head"><div class="vh-title"><h1 id="trainTitle" tabindex="-1">${tr('nav.train')}</h1></div></header>
       <nav class="tabs train-tabs" aria-label="${tr('training.index.trainingSections')}" role="tablist"></nav>
-      <div class="train-body"></div>
+      <div class="train-body" id="trainPanel" role="tabpanel"></div>
       <div class="train-coach"></div>`;
     this.body = this.host.querySelector<HTMLElement>('.train-body') as HTMLElement;
     this.host.setAttribute('aria-labelledby', 'trainTitle');
@@ -97,7 +97,7 @@ export class TrainView {
       .map((section) => {
         const selected = section.id === this.activeId;
         const icon = typeof section.icon === 'function' ? section.icon(18) : section.icon;
-        return `<a id="train-tab-${section.id}" class="tab" role="tab" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
+        return `<a id="train-tab-${section.id}" class="tab" role="tab" aria-selected="${selected}"${selected ? ' aria-controls="trainPanel"' : ''} tabindex="${selected ? 0 : -1}" href="#/train/${section.id}">${icon}<span>${section.label}</span></a>`;
       })
       .join('');
     if (hadFocus) tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });

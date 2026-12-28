@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import type { AnalysisProgress, AppSource } from '../data/appTypes';
 import type { InsightsReport } from '../data/insightsTypes';
 import type { AccuracyMethod, ReviewSettings } from '../data/types';
@@ -358,7 +359,7 @@ export class InsightsView {
       this.pickTabs(report);
     } catch (e) {
       if (ticket !== this.version) return;
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = localizeError(e);
     }
     this.loading = false;
     this.refreshing = false;

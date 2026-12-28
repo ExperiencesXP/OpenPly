@@ -276,6 +276,7 @@ export class ReviewApp {
       this.source,
       () => this.ctl.openExportPgn(false),
       (msg) => this.store.set({ toast: msg }),
+      () => this.store.state.settings,
     );
     this.openingHeader = new OpeningHeader(this.$('openingHeader'));
     this.openingExplorer = new OpeningExplorer(
