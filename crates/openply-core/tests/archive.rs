@@ -1056,6 +1056,25 @@ fn a_game_filed_under_another_one_comes_back_when_imported() {
 }
 
 #[test]
+fn a_richer_copy_names_the_players_and_the_platform() {
+    let (_dir, archive) = open_temp();
+    let rich = game("chesscom:460");
+    let mut poor = rich.clone();
+    poor.white.name = "?".into();
+    poor.platform = Platform::Unknown;
+    archive.upsert_game(&poor).unwrap();
+    archive.upsert_game(&rich).unwrap();
+    let found = archive
+        .list_games(&GameQuery {
+            player: Some(rich.white.name.clone()),
+            platform: Some(Platform::ChessCom),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
 fn get_game_accepts_any_known_id() {
     let (_dir, archive) = open_temp();
     let mut stored = game("chesscom:500");

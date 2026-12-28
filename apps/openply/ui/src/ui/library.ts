@@ -416,7 +416,8 @@ export class LibraryView {
     const version = this.version;
     const total = await this.deps.source.countLibrary(this.query).catch(() => null);
     if (total === null || version !== this.version || this.selected.size > 0) return;
-    if (total !== this.total) this.reload();
+    // The list and its count are read apart, so a game stored in between is only in the count.
+    if (total !== this.total || (this.done && this.items.length < total)) this.reload();
   }
 
   /** Games were added or changed elsewhere (import, sync): start over, keep the filters. */

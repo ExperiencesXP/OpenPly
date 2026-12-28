@@ -2980,6 +2980,26 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         changed = true;
     }
 
+    if same_game {
+        // Without its players or platform a game cannot be found by searching or filtering.
+        let unnamed = |name: &str| matches!(name.trim(), "" | "?");
+        for (old, new) in [
+            (&mut stored.white, &incoming.white),
+            (&mut stored.black, &incoming.black),
+        ] {
+            if unnamed(&old.name) && !unnamed(&new.name) {
+                old.name = new.name.clone();
+                changed = true;
+            }
+        }
+        if stored.platform == Platform::Unknown
+            && matches!(incoming.platform, Platform::ChessCom | Platform::Lichess)
+        {
+            stored.platform = incoming.platform;
+            changed = true;
+        }
+    }
+
     if stored.white.rating.is_none() && incoming.white.rating.is_some() {
         stored.white.rating = incoming.white.rating;
         changed = true;
