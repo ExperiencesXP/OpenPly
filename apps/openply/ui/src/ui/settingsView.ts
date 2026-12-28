@@ -16,6 +16,7 @@ import { DiagnosticsPanel } from './diagnosticsSettings';
 import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
 import { openConfirmModal, openWarningModal } from './modal';
 import { backupSection, emptyBackupState, type BackupSectionState } from './backupSettings';
+import { collectWebPreferences } from '../data/webPrefs';
 import {
   analysisSection,
   appearanceSection,
@@ -651,6 +652,10 @@ export class SettingsView {
     });
     this.host.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement | HTMLSelectElement;
+      if (t instanceof HTMLInputElement && t.hasAttribute('data-backup-prefs')) {
+        this.backup = { ...this.backup, includePreferences: t.checked };
+        return;
+      }
       if (t instanceof HTMLSelectElement && t.hasAttribute('data-language')) {
         setLanguage(t.value);
         return;
@@ -1033,7 +1038,10 @@ export class SettingsView {
     this.backup = { ...this.backup, busy: 'backup', msg: null };
     this.render();
     try {
-      const saved = await this.deps.source.backupArchive!();
+      const saved = await this.deps.source.backupArchive!({
+        includePreferences: this.backup.includePreferences,
+        webPreferences: collectWebPreferences(),
+      });
       const msg = saved ? { ok: true, text: tr('backup.saved', { size: formatBytes(saved.bytes), path: saved.path }) } : null;
       this.backup = { ...this.backup, busy: null, msg };
     } catch (e) {
@@ -1053,7 +1061,17 @@ export class SettingsView {
     this.backup = { ...this.backup, busy: 'restore', msg: null };
     this.render();
     try {
-      await this.deps.source.stageArchiveRestore!();
+      const info = await this.deps.source.stageArchiveRestore!();
+      if (info?.has_preferences) {
+        // Separate question: the backup's preferences are not restored unless asked for.
+        const usePreferences = await openConfirmModal({
+          title: tr('backup.prefsTitle'),
+          text: tr('backup.prefsText'),
+          confirmLabel: tr('backup.prefsUse'),
+          cancelLabel: tr('backup.prefsKeep'),
+        });
+        await this.deps.source.setArchiveRestorePreferences?.(usePreferences);
+      }
       this.backup = { ...this.backup, busy: null };
     } catch (e) {
       this.backup = { ...this.backup, busy: null, msg: { ok: false, text: localizeError(e) } };

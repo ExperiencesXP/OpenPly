@@ -648,12 +648,19 @@ export class TauriSource implements AppSource {
     return call<void>('quit_app');
   }
 
-  backupArchive(): Promise<BackupSaved | null> {
-    return call<BackupSaved | null>('backup_archive');
+  backupArchive(options: import('./appTypes').BackupOptions = {}): Promise<BackupSaved | null> {
+    return call<BackupSaved | null>('backup_archive', {
+      include_preferences: options.includePreferences ?? true,
+      web_preferences: options.webPreferences ?? null,
+    });
   }
 
   stageArchiveRestore(): Promise<BackupInfo | null> {
     return call<BackupInfo | null>('stage_archive_restore');
+  }
+
+  setArchiveRestorePreferences(usePreferences: boolean): Promise<void> {
+    return call<void>('set_archive_restore_preferences', { use_preferences: usePreferences });
   }
 
   cancelArchiveRestore(): Promise<void> {
@@ -662,6 +669,11 @@ export class TauriSource implements AppSource {
 
   archiveBackupStatus(): Promise<ArchiveBackupStatus> {
     return call<ArchiveBackupStatus>('archive_backup_status');
+  }
+
+  async takeRestoredWebPreferences(): Promise<import('./webPrefs').WebPreferences | null> {
+    const value = await call<import('./webPrefs').WebPreferences | null>('take_restored_web_preferences');
+    return value ?? null;
   }
 
   dismissRestoreResult(): Promise<void> {

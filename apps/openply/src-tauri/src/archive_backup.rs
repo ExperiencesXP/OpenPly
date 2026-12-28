@@ -6,17 +6,302 @@
 //! the archive, after saving the current archive as a safety copy in the same folder. The outcome
 //! is kept in `restore-result.json` until the user dismisses it in Settings.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use openply_core::CoreError;
-use openply_core::backup::{self, BackupInfo, UpgradeCopy};
+use openply_core::archive::Archive;
+use openply_core::backup::{self, BACKUP_PREFERENCES_KEY, BackupInfo, UpgradeCopy};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::error::AppError;
+use crate::settings::{self, Settings};
 
 const RESULT_FILE: &str = "restore-result.json";
 /// The names of the upgrade copies the user has been told about.
 const NOTICED_FILE: &str = "upgrade-copies-noticed.json";
+/// Preferences a restore from the backup will apply, written after the user has chosen.
+const RESTORE_PREFERENCES_FILE: &str = "restore-preferences.json";
+/// Webview preferences a restore brought back, read once by the interface at the next start.
+const RESTORED_WEB_PREFERENCES_FILE: &str = "restored-web-preferences.json";
+/// Engine paths a restore brought back, kept inactive until the user chooses an engine.
+const RESTORED_ENGINE_FILE: &str = "restored-engine-pending.json";
+
+const PREFERENCES_VERSION: u32 = 1;
+
+/// A setting field as serialized on the wire, the archive key it is stored under, and how a
+/// backup treats it. Anything not listed here fails the tests in this module until classified.
+#[derive(Debug, Clone, Copy)]
+struct SettingField {
+    field: &'static str,
+    key: &'static str,
+}
+
+/// Portable preferences: safe to carry to another computer and allowed in a backup's preference
+/// block. Keep this an allow-list; secret, machine-specific and server-address fields never enter.
+const PORTABLE_SETTINGS: &[SettingField] = &[
+    SettingField {
+        field: "analysis_depth",
+        key: settings::KEY_ANALYSIS_DEPTH,
+    },
+    SettingField {
+        field: "arrows",
+        key: settings::KEY_ARROWS,
+    },
+    SettingField {
+        field: "arrow_style",
+        key: settings::KEY_ARROW_STYLE,
+    },
+    SettingField {
+        field: "show_class_on_board",
+        key: settings::KEY_SHOW_CLASS_ON_BOARD,
+    },
+    SettingField {
+        field: "highlight_key_moves_for",
+        key: settings::KEY_HIGHLIGHT_KEY_MOVES_FOR,
+    },
+    SettingField {
+        field: "pause_on_move_types",
+        key: settings::KEY_PAUSE_ON_MOVE_TYPES,
+    },
+    SettingField {
+        field: "show_time_per_move",
+        key: settings::KEY_SHOW_TIME_PER_MOVE,
+    },
+    SettingField {
+        field: "eval_bar_location",
+        key: settings::KEY_EVAL_BAR_LOCATION,
+    },
+    SettingField {
+        field: "coach_avatar",
+        key: settings::KEY_COACH_AVATAR,
+    },
+    SettingField {
+        field: "coach_addressing",
+        key: settings::KEY_COACH_ADDRESSING,
+    },
+    SettingField {
+        field: "coach_persona",
+        key: settings::KEY_COACH_PERSONA,
+    },
+    SettingField {
+        field: "coach_detail",
+        key: settings::KEY_COACH_DETAIL,
+    },
+    SettingField {
+        field: "game_owner_scope",
+        key: settings::KEY_GAME_OWNER_SCOPE,
+    },
+    SettingField {
+        field: "voice",
+        key: settings::KEY_VOICE,
+    },
+    SettingField {
+        field: "voice_skip_better",
+        key: settings::KEY_VOICE_SKIP_BETTER,
+    },
+    SettingField {
+        field: "voice_options",
+        key: settings::KEY_VOICE_OPTIONS,
+    },
+    SettingField {
+        field: "theme",
+        key: settings::KEY_THEME,
+    },
+    SettingField {
+        field: "accuracy_method",
+        key: settings::KEY_ACCURACY_METHOD,
+    },
+    SettingField {
+        field: "turning_point_layer",
+        key: settings::KEY_TURNING_POINT_LAYER,
+    },
+    SettingField {
+        field: "risky_layer",
+        key: settings::KEY_RISKY_LAYER,
+    },
+    SettingField {
+        field: "class_labels",
+        key: settings::KEY_CLASS_LABELS,
+    },
+    SettingField {
+        field: "queue_on_pause",
+        key: settings::KEY_QUEUE_ON_PAUSE,
+    },
+    SettingField {
+        field: "queue_prioritise_paused",
+        key: settings::KEY_QUEUE_PRIORITISE_PAUSED,
+    },
+    SettingField {
+        field: "queue_on_open",
+        key: settings::KEY_QUEUE_ON_OPEN,
+    },
+    SettingField {
+        field: "queue_on_start",
+        key: settings::KEY_QUEUE_ON_START,
+    },
+    SettingField {
+        field: "engine_depths",
+        key: settings::KEY_ENGINE_DEPTHS,
+    },
+    SettingField {
+        field: "engine_threads",
+        key: settings::KEY_ENGINE_THREADS,
+    },
+    SettingField {
+        field: "sealed_live",
+        key: settings::KEY_SEALED_LIVE,
+    },
+    SettingField {
+        field: "cloud_evals",
+        key: settings::KEY_CLOUD_EVALS,
+    },
+    SettingField {
+        field: "cloud_cdb_evals",
+        key: settings::KEY_CDB_EVALS,
+    },
+    SettingField {
+        field: "cloud_import_evals",
+        key: settings::KEY_CLOUD_IMPORT_EVALS,
+    },
+    SettingField {
+        field: "opening_wikibooks",
+        key: settings::KEY_OPENING_WIKIBOOKS,
+    },
+    SettingField {
+        field: "boundary_margin_pct",
+        key: settings::KEY_BOUNDARY_MARGIN,
+    },
+    SettingField {
+        field: "update_mode",
+        key: settings::KEY_UPDATE_MODE,
+    },
+    SettingField {
+        field: "update_channel",
+        key: settings::KEY_UPDATE_CHANNEL,
+    },
+    SettingField {
+        field: "update_branch",
+        key: settings::KEY_UPDATE_BRANCH,
+    },
+    SettingField {
+        field: "update_check_on_startup",
+        key: settings::KEY_UPDATE_CHECK_ON_STARTUP,
+    },
+    SettingField {
+        field: "update_allow_unprotected",
+        key: settings::KEY_UPDATE_ALLOW_UNPROTECTED,
+    },
+    SettingField {
+        field: "coach_ai_provider",
+        key: settings::KEY_COACH_AI_PROVIDER,
+    },
+    SettingField {
+        field: "coach_ai_ollama_model",
+        key: settings::KEY_COACH_AI_OLLAMA_MODEL,
+    },
+    SettingField {
+        field: "coach_ai_model",
+        key: settings::KEY_COACH_AI_MODEL,
+    },
+    SettingField {
+        field: "coach_ai_ollama_pinned",
+        key: settings::KEY_COACH_AI_OLLAMA_PINNED,
+    },
+    SettingField {
+        field: "coach_ai_pinned",
+        key: settings::KEY_COACH_AI_PINNED,
+    },
+    SettingField {
+        field: "coach_ai_rewrite_notes",
+        key: settings::KEY_COACH_AI_REWRITE_NOTES,
+    },
+    SettingField {
+        field: "coach_ai_separate",
+        key: settings::KEY_COACH_AI_SEPARATE,
+    },
+    SettingField {
+        field: "coach_ai_reasoning",
+        key: settings::KEY_COACH_AI_REASONING,
+    },
+    SettingField {
+        field: "coach_ai_translate_openings",
+        key: settings::KEY_COACH_AI_TRANSLATE_OPENINGS,
+    },
+    SettingField {
+        field: "coach_ai_translate_model",
+        key: settings::KEY_COACH_AI_TRANSLATE_MODEL,
+    },
+    SettingField {
+        field: "coach_ai_translate_language",
+        key: settings::KEY_COACH_AI_TRANSLATE_LANGUAGE,
+    },
+];
+
+/// Paths, folders and server addresses that belong to one computer. Never carried over.
+const MACHINE_SETTINGS: &[SettingField] = &[
+    SettingField {
+        field: "engine_path",
+        key: settings::KEY_ENGINE_PATH,
+    },
+    SettingField {
+        field: "engine_compare_path",
+        key: settings::KEY_ENGINE_COMPARE_PATH,
+    },
+    SettingField {
+        field: "update_build_dir",
+        key: settings::KEY_UPDATE_BUILD_DIR,
+    },
+    SettingField {
+        field: "coach_ai_ollama_url",
+        key: settings::KEY_COACH_AI_OLLAMA_URL,
+    },
+    SettingField {
+        field: "coach_ai_base_url",
+        key: settings::KEY_COACH_AI_BASE_URL,
+    },
+];
+
+/// Secrets live in the system keychain and never enter a backup or its preference block.
+const SECRET_SETTINGS: &[SettingField] = &[
+    SettingField {
+        field: "coach_ai_api_key",
+        key: settings::KEY_COACH_AI_API_KEY,
+    },
+    SettingField {
+        field: "update_github_token",
+        key: settings::KEY_UPDATE_GITHUB_TOKEN,
+    },
+    SettingField {
+        field: "lichess_explorer_token",
+        key: settings::KEY_LICHESS_EXPLORER_TOKEN,
+    },
+];
+
+/// Runtime-only fields of `Settings`, never stored in the archive.
+#[cfg(test)]
+const RUNTIME_FIELDS: &[&str] = &["coach_ai_key_mismatch"];
+
+/// Non-`Settings` rows that are machine paths or backup metadata, never carried in an archive copy.
+const EXTRA_SCRUB_KEYS: &[&str] = &["import.watched_folder", BACKUP_PREFERENCES_KEY];
+
+const WEB_BOOL_KEYS: &[&str] = &[
+    "library_spoiler_free",
+    "analysis_opening_collapsed",
+    "coach_deeper_pinned",
+    "coach_model_hint_seen",
+    "today_coach",
+    "puzzle_sounds",
+];
+const WEB_MODEL_KEYS: &[&str] = &[
+    "coach_model_review",
+    "coach_model_analysis",
+    "coach_model_insights",
+];
+const WEB_LANGUAGES: &[&str] = &["auto", "en", "es", "de"];
+const WEB_MISTAKE_TARGETS: &[&str] = &["improve", "good", "excellent"];
 
 /// A backup written by [`write_backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,17 +321,127 @@ pub struct RestoreResult {
     /// On an unsuccessful result, None means startup was interrupted and
     /// the outcome is unknown. The UI must not promise the archive is unchanged.
     pub error: Option<String>,
+    /// `Some(true)` applied the backup's preferences, `Some(false)` kept the current ones,
+    /// `None` for an older backup without a separate preference block.
+    #[serde(default)]
+    pub preferences: Option<bool>,
+    /// The backup had an engine program path; it stays inactive until the user chooses it.
+    #[serde(default)]
+    pub engine_choice_needed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupStatus {
     /// The backup that the next start will restore.
     pub restore_pending: Option<BackupInfo>,
+    /// Whether a pending restore with preferences will use them (`false`: keep the current ones).
+    pub restore_preferences: Option<bool>,
     pub last_restore: Option<RestoreResult>,
     /// Copies kept before an upgrade, newest first. The app or the link host may have made them.
     pub upgrade_copies: Vec<UpgradeCopy>,
     /// The newest of them, until the user has been told about it.
     pub upgrade_notice: Option<UpgradeCopy>,
+}
+
+/// What a backup carries for preferences, stored as JSON under [`BACKUP_PREFERENCES_KEY`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct PreferencesSnapshot {
+    #[serde(default)]
+    version: u32,
+    #[serde(default)]
+    included: bool,
+    #[serde(default)]
+    settings: Map<String, Value>,
+    #[serde(default)]
+    web: Map<String, Value>,
+}
+
+impl PreferencesSnapshot {
+    fn new(settings: &Settings, include: bool, web: Option<&Value>) -> PreferencesSnapshot {
+        if !include {
+            return PreferencesSnapshot {
+                version: PREFERENCES_VERSION,
+                included: false,
+                ..PreferencesSnapshot::default()
+            };
+        }
+        let all = serde_json::to_value(settings).unwrap_or(Value::Null);
+        let all = all.as_object();
+        let mut portable = Map::new();
+        for entry in PORTABLE_SETTINGS {
+            if let Some(value) = all.and_then(|object| object.get(entry.field)) {
+                portable.insert(entry.key.to_string(), value.clone());
+            }
+        }
+        PreferencesSnapshot {
+            version: PREFERENCES_VERSION,
+            included: true,
+            settings: portable,
+            web: clean_web_preferences(web),
+        }
+    }
+}
+
+/// Only known webview preferences with a valid value; anything else is dropped.
+fn clean_web_preferences(raw: Option<&Value>) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(object) = raw.and_then(Value::as_object) else {
+        return out;
+    };
+    for key in WEB_BOOL_KEYS {
+        if let Some(value) = object.get(*key).and_then(Value::as_bool) {
+            out.insert((*key).to_string(), Value::Bool(value));
+        }
+    }
+    if let Some(language) = object
+        .get("language")
+        .and_then(Value::as_str)
+        .filter(|language| WEB_LANGUAGES.contains(language))
+    {
+        out.insert("language".to_string(), Value::String(language.to_string()));
+    }
+    if let Some(target) = object
+        .get("mistake_drill_target")
+        .and_then(Value::as_str)
+        .filter(|target| WEB_MISTAKE_TARGETS.contains(target))
+    {
+        out.insert(
+            "mistake_drill_target".to_string(),
+            Value::String(target.to_string()),
+        );
+    }
+    for key in WEB_MODEL_KEYS {
+        if let Some(model) = object
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|model| {
+                !model.is_empty() && model.len() <= 200 && !model.chars().any(char::is_control)
+            })
+        {
+            out.insert((*key).to_string(), Value::String(model.to_string()));
+        }
+    }
+    out
+}
+
+fn setting_keys() -> impl Iterator<Item = &'static str> {
+    PORTABLE_SETTINGS
+        .iter()
+        .chain(MACHINE_SETTINGS)
+        .chain(SECRET_SETTINGS)
+        .map(|entry| entry.key)
+        .chain(EXTRA_SCRUB_KEYS.iter().copied())
+}
+
+fn backed_setting_keys() -> Vec<&'static str> {
+    setting_keys()
+        .filter(|key| *key != BACKUP_PREFERENCES_KEY)
+        .collect()
+}
+
+fn secret_keys() -> Vec<&'static str> {
+    SECRET_SETTINGS.iter().map(|entry| entry.key).collect()
 }
 
 /// `name` with `suffix` appended, next to it: `openply.sqlite` → `openply.sqlite.restore`.
@@ -64,6 +459,18 @@ fn attempted_path(archive: &Path) -> PathBuf {
     with_suffix(archive, ".restore-attempted")
 }
 
+fn choice_path(archive: &Path) -> PathBuf {
+    archive.with_file_name(RESTORE_PREFERENCES_FILE)
+}
+
+fn restored_web_path(archive: &Path) -> PathBuf {
+    archive.with_file_name(RESTORED_WEB_PREFERENCES_FILE)
+}
+
+fn restored_engine_path(archive: &Path) -> PathBuf {
+    archive.with_file_name(RESTORED_ENGINE_FILE)
+}
+
 fn remove_if_present(path: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -75,11 +482,77 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
 fn clear_attempt(archive: &Path) -> std::io::Result<()> {
     remove_if_present(&staged_path(archive))?;
     remove_if_present(&with_suffix(archive, ".restore-applying"))?;
-    remove_if_present(&attempted_path(archive))
+    remove_if_present(&attempted_path(archive))?;
+    remove_if_present(&choice_path(archive))
 }
 
 fn result_path(archive: &Path) -> PathBuf {
     archive.with_file_name(RESULT_FILE)
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PreferenceChoice {
+    use_preferences: bool,
+}
+
+fn read_restore_choice(archive: &Path) -> Option<bool> {
+    std::fs::read(choice_path(archive))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<PreferenceChoice>(&bytes).ok())
+        .map(|choice| choice.use_preferences)
+}
+
+/// Record whether a pending restore should use the preferences in the backup.
+pub fn set_restore_preferences(archive: &Path, use_preferences: bool) -> Result<(), AppError> {
+    if !staged_path(archive).is_file() {
+        return Err(AppError::Invalid(
+            "there is no staged restore to choose preferences for".to_string(),
+        ));
+    }
+    let choice = PreferenceChoice { use_preferences };
+    let bytes =
+        serde_json::to_vec(&choice).map_err(|error| AppError::Settings(error.to_string()))?;
+    std::fs::write(choice_path(archive), bytes)?;
+    Ok(())
+}
+
+/// The webview preferences brought back by a restore, once; the interface applies them at startup.
+pub fn take_restored_web_preferences(archive: &Path) -> Option<Value> {
+    let path = restored_web_path(archive);
+    let bytes = std::fs::read(&path).ok();
+    let _ = remove_if_present(&path);
+    bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok())
+}
+
+/// Engine paths restored from a backup that have not been chosen by the user on this computer.
+pub fn restored_engine_paths(archive: &Path) -> Vec<String> {
+    std::fs::read(restored_engine_path(archive))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Whether a restored engine path is waiting for the user to choose it.
+pub fn restored_engine_pending(archive: &Path) -> bool {
+    !restored_engine_paths(archive).is_empty()
+}
+
+/// Keep a restored engine path inactive until the user explicitly chooses it.
+pub fn mark_restored_engine_pending(archive: &Path, paths: &[String]) -> Result<(), AppError> {
+    if paths.is_empty() {
+        clear_restored_engine_pending(archive);
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec(paths).map_err(|error| AppError::Settings(error.to_string()))?;
+    std::fs::write(restored_engine_path(archive), bytes)?;
+    Ok(())
+}
+
+/// The user has chosen or saved settings after a restore: restored paths no longer wait.
+pub fn clear_restored_engine_pending(archive: &Path) {
+    if let Err(error) = remove_if_present(&restored_engine_path(archive)) {
+        tracing::warn!(%error, "could not clear the pending restored engine choice");
+    }
 }
 
 fn backup_error(error: CoreError) -> AppError {
@@ -91,18 +564,79 @@ fn backup_error(error: CoreError) -> AppError {
 }
 
 /// Copy the archive to `dest`, replacing a file the user chose to overwrite only once the copy
-/// is complete.
+/// is complete. Preferences are included and no secret or computer-specific setting is kept.
 pub fn write_backup(archive: &Path, dest: &Path) -> Result<BackupSaved, AppError> {
+    write_backup_with(archive, dest, true, None)
+}
+
+/// Copy the archive to `dest`, optionally storing an allow-listed preferences snapshot and the
+/// webview preferences `web_preferences` (validated here). Secret settings, machine paths and
+/// server addresses are scrubbed from the copy even when preferences are not included.
+pub fn write_backup_with(
+    archive: &Path,
+    dest: &Path,
+    include_preferences: bool,
+    web_preferences: Option<&Value>,
+) -> Result<BackupSaved, AppError> {
     if same_file(archive, dest) {
         return Err(AppError::Invalid(
             "choose a different file: that is the archive OpenPly is using".to_string(),
         ));
     }
     backup::copy_replacing(archive, dest).map_err(backup_error)?;
+    let settings = {
+        let copy = Archive::open_read_only(dest, 0)
+            .map_err(|error| AppError::Archive(error.to_string()))?;
+        Settings::load(&copy)
+    };
+    let snapshot = PreferencesSnapshot::new(&settings, include_preferences, web_preferences);
+    let json =
+        serde_json::to_string(&snapshot).map_err(|error| AppError::Settings(error.to_string()))?;
+    sanitize_backup(dest, &json)?;
     Ok(BackupSaved {
         path: dest.display().to_string(),
         bytes: std::fs::metadata(dest)?.len(),
     })
+}
+
+fn sql_error(error: rusqlite::Error) -> AppError {
+    AppError::Archive(error.to_string())
+}
+
+fn placeholders(count: usize) -> String {
+    std::iter::repeat_n("?", count)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Remove every preference, secret and machine-specific row from the backup copy, put the
+/// preference snapshot back, and rebuild the file so scrubbed values do not linger in free pages.
+fn sanitize_backup(path: &Path, snapshot: &str) -> Result<(), AppError> {
+    let mut conn = Connection::open(path).map_err(sql_error)?;
+    conn.execute_batch("PRAGMA secure_delete = ON")
+        .map_err(sql_error)?;
+    {
+        let tx = conn.transaction().map_err(sql_error)?;
+        let keys: Vec<&str> = setting_keys().collect();
+        let sql = format!(
+            "DELETE FROM settings WHERE key IN ({})",
+            placeholders(keys.len())
+        );
+        tx.execute(&sql, rusqlite::params_from_iter(keys.iter()))
+            .map_err(sql_error)?;
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![BACKUP_PREFERENCES_KEY, snapshot],
+        )
+        .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)?;
+    }
+    conn.execute_batch("VACUUM; PRAGMA journal_mode = DELETE;")
+        .map_err(sql_error)?;
+    conn.execute_batch("PRAGMA secure_delete = OFF")
+        .map_err(sql_error)?;
+    Ok(())
 }
 
 /// Check `source` and copy it next to the archive, ready for the next start to restore.
@@ -118,12 +652,14 @@ pub fn stage_restore(archive: &Path, source: &Path) -> Result<BackupInfo, AppErr
     if attempted_path(archive).try_exists()? {
         clear_attempt(archive)?;
     }
+    remove_if_present(&choice_path(archive))?;
     backup::copy_replacing(source, &staged).map_err(backup_error)?;
     Ok(info)
 }
 
 /// Forget a staged restore.
 pub fn cancel_restore(archive: &Path) -> Result<(), AppError> {
+    remove_if_present(&choice_path(archive))?;
     match std::fs::remove_file(staged_path(archive)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
@@ -134,16 +670,17 @@ pub fn status(archive: &Path) -> BackupStatus {
     let staged = staged_path(archive);
     let upgrade_copies = backup::upgrade_copies(archive);
     let noticed = noticed_copies(archive);
+    let pending = staged.is_file() && !attempted_path(archive).try_exists().unwrap_or(true);
     BackupStatus {
         upgrade_notice: upgrade_copies
             .first()
             .filter(|copy| !noticed.contains(&copy.name))
             .cloned(),
         upgrade_copies,
-        restore_pending: (staged.is_file()
-            && !attempted_path(archive).try_exists().unwrap_or(true))
-        .then(|| backup::inspect_backup(&staged).ok())
-        .flatten(),
+        restore_pending: pending
+            .then(|| backup::inspect_backup(&staged).ok())
+            .flatten(),
+        restore_preferences: pending.then(|| read_restore_choice(archive)).flatten(),
         last_restore: std::fs::read(result_path(archive))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
@@ -206,6 +743,8 @@ fn restore_with_cleanup(
             games: None,
             safety_copy: None,
             error: None,
+            preferences: None,
+            engine_choice_needed: false,
         });
         if let Some(result) = &interrupted {
             record_result(archive, result);
@@ -235,17 +774,22 @@ fn restore_with_cleanup(
             result
         });
     let result = match outcome {
-        Ok(info) => {
+        Ok(applied) => {
             if let Err(error) = cleanup(&applying) {
                 tracing::warn!(%error, "could not remove the consumed backup");
             }
-            tracing::info!(games = info.games, "restored the archive from a backup");
+            tracing::info!(
+                games = applied.info.games,
+                "restored the archive from a backup"
+            );
             RestoreResult {
                 ok: true,
                 at_ms: now_ms,
-                games: Some(info.games),
+                games: Some(applied.info.games),
                 safety_copy: safety_copy.map(|p| p.display().to_string()),
                 error: None,
+                preferences: applied.preferences,
+                engine_choice_needed: applied.engine_choice_needed,
             }
         }
         Err(error) => {
@@ -256,12 +800,14 @@ fn restore_with_cleanup(
                 games: None,
                 safety_copy: safety_copy.map(|p| p.display().to_string()),
                 error: Some(error.to_string()),
+                preferences: None,
+                engine_choice_needed: false,
             }
         }
     };
     record_result(archive, &result);
     if !staged.try_exists().unwrap_or(true) && !applying.try_exists().unwrap_or(true) {
-        let _ = std::fs::remove_file(attempted);
+        let _ = std::fs::remove_file(&attempted);
     }
     Some(result)
 }
@@ -277,12 +823,256 @@ fn record_result(archive: &Path, result: &RestoreResult) {
     }
 }
 
+struct AppliedRestore {
+    info: BackupInfo,
+    preferences: Option<bool>,
+    engine_choice_needed: bool,
+}
+
+/// A backup with the preference marker row: either older archives (no row) or a new backup whose
+/// preference block may be damaged.
+enum BackupPreferences {
+    Legacy,
+    New(PreferencesSnapshot),
+}
+
+fn read_backup_preferences(conn: &Connection) -> BackupPreferences {
+    let present: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM settings WHERE key = ?1",
+            params![BACKUP_PREFERENCES_KEY],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if present == 0 {
+        return BackupPreferences::Legacy;
+    }
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![BACKUP_PREFERENCES_KEY],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    BackupPreferences::New(
+        raw.and_then(|raw| serde_json::from_str::<PreferencesSnapshot>(&raw).ok())
+            .unwrap_or_default(),
+    )
+}
+
+/// Preference rows of the archive being replaced, kept unchanged when the restore keeps them.
+fn capture_settings(archive: &Path) -> BTreeMap<String, String> {
+    let mut rows = BTreeMap::new();
+    if !archive.is_file() {
+        return rows;
+    }
+    let Ok(conn) = Connection::open(archive) else {
+        return rows;
+    };
+    // An engine path still awaiting the user's choice is not a current preference to keep.
+    let engine_pending = restored_engine_pending(archive);
+    let mut keys = backed_setting_keys();
+    if engine_pending {
+        keys.retain(|key| {
+            *key != settings::KEY_ENGINE_PATH && *key != settings::KEY_ENGINE_COMPARE_PATH
+        });
+    }
+    let sql = format!(
+        "SELECT key, value FROM settings WHERE key IN ({})",
+        placeholders(keys.len())
+    );
+    let Ok(mut statement) = conn.prepare(&sql) else {
+        return rows;
+    };
+    let Ok(found) = statement.query_map(rusqlite::params_from_iter(keys.iter()), |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }) else {
+        return rows;
+    };
+    for row in found.flatten() {
+        rows.insert(row.0, row.1);
+    }
+    rows
+}
+
+fn delete_keys(conn: &Connection, keys: &[&str]) -> Result<(), AppError> {
+    let sql = format!(
+        "DELETE FROM settings WHERE key IN ({})",
+        placeholders(keys.len())
+    );
+    conn.execute(&sql, rusqlite::params_from_iter(keys.iter()))
+        .map_err(sql_error)?;
+    Ok(())
+}
+
+fn insert_settings(conn: &Connection, rows: &BTreeMap<String, String>) -> Result<(), AppError> {
+    for (key, value) in rows {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(sql_error)?;
+    }
+    Ok(())
+}
+
+/// Write the allow-listed values of `snapshot`, each checked against today's `Settings`. Unknown
+/// keys are ignored and a damaged value is left out, so it falls back to its default.
+fn apply_snapshot_settings(
+    conn: &Connection,
+    snapshot: &PreferencesSnapshot,
+) -> Result<(), AppError> {
+    let defaults = serde_json::to_value(Settings::default())
+        .map_err(|error| AppError::Settings(error.to_string()))?;
+    let default_object = defaults.as_object().cloned().unwrap_or_default();
+    for entry in PORTABLE_SETTINGS {
+        let Some(value) = snapshot.settings.get(entry.key) else {
+            continue;
+        };
+        let mut candidate = default_object.clone();
+        candidate.insert(entry.field.to_string(), value.clone());
+        let Ok(parsed) = serde_json::from_value::<Settings>(Value::Object(candidate)) else {
+            continue;
+        };
+        let Ok(serialized) = serde_json::to_value(&parsed) else {
+            continue;
+        };
+        let Some(canonical) = serialized.get(entry.field) else {
+            continue;
+        };
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![
+                entry.key,
+                serde_json::to_string(canonical)
+                    .map_err(|error| AppError::Settings(error.to_string()))?
+            ],
+        )
+        .map_err(sql_error)?;
+    }
+    Ok(())
+}
+
+/// The engine paths stored in an archive, without opening (and migrating) it.
+fn stored_engine_paths(conn: &Connection) -> Result<Vec<String>, AppError> {
+    let mut paths = Vec::new();
+    for key in [settings::KEY_ENGINE_PATH, settings::KEY_ENGINE_COMPARE_PATH] {
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_error)?;
+        let Some(raw) = raw else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        if let Some(path) = value
+            .as_str()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+        {
+            paths.push(path.to_string());
+        }
+    }
+    Ok(paths)
+}
+
+/// Keep restored engine paths inactive and tell the interface to ask the user. If the marker
+/// cannot be written, clear the paths from the archive instead; neither can start a program.
+fn protect_engine_paths(
+    archive: &Path,
+    conn: &Connection,
+    paths: &[String],
+) -> Result<bool, AppError> {
+    if paths.is_empty() {
+        clear_restored_engine_pending(archive);
+        return Ok(false);
+    }
+    if let Err(error) = mark_restored_engine_pending(archive, paths) {
+        tracing::warn!(%error, "could not mark restored engine paths; clearing them instead");
+        delete_keys(
+            conn,
+            &[settings::KEY_ENGINE_PATH, settings::KEY_ENGINE_COMPARE_PATH],
+        )?;
+        clear_restored_engine_pending(archive);
+    }
+    Ok(true)
+}
+
+fn write_restored_web_preferences(archive: &Path, web: &Map<String, Value>) {
+    let path = restored_web_path(archive);
+    if let Err(error) = std::fs::write(
+        &path,
+        serde_json::to_vec(&Value::Object(web.clone())).unwrap_or_default(),
+    ) {
+        tracing::warn!(%error, "could not keep restored webview preferences");
+    }
+}
+
+/// Apply or keep preferences after the archive has been replaced. New backups carry a marker row
+/// even when preferences were left out; older backups have none and are restored as they were.
+fn apply_preferences(
+    archive: &Path,
+    conn: &Connection,
+    current: &BTreeMap<String, String>,
+    use_backup_preferences: bool,
+) -> Result<(Option<bool>, bool), AppError> {
+    let removed = remove_if_present(&restored_web_path(archive));
+    if let Err(error) = removed {
+        tracing::warn!(%error, "could not remove an old restored preferences file");
+    }
+    let kind = read_backup_preferences(conn);
+    match kind {
+        BackupPreferences::Legacy => {
+            let paths = stored_engine_paths(conn)?;
+            let engine_choice_needed = protect_engine_paths(archive, conn, &paths)?;
+            Ok((None, engine_choice_needed))
+        }
+        BackupPreferences::New(snapshot) => {
+            delete_keys(conn, &backed_setting_keys())?;
+            delete_keys(conn, &[BACKUP_PREFERENCES_KEY])?;
+            let use_backup = snapshot.included && use_backup_preferences;
+            if use_backup {
+                apply_snapshot_settings(conn, &snapshot)?;
+                // Secrets belong to this computer's archive or keychain and are never in a backup.
+                let secrets: BTreeMap<String, String> = secret_keys()
+                    .into_iter()
+                    .filter_map(|key| {
+                        current
+                            .get(key)
+                            .map(|value| (key.to_string(), value.clone()))
+                    })
+                    .collect();
+                insert_settings(conn, &secrets)?;
+                let web = clean_web_preferences(Some(&Value::Object(snapshot.web.clone())));
+                write_restored_web_preferences(archive, &web);
+                let paths = stored_engine_paths(conn)?;
+                let engine_choice_needed = protect_engine_paths(archive, conn, &paths)?;
+                Ok((Some(true), engine_choice_needed))
+            } else {
+                insert_settings(conn, current)?;
+                clear_restored_engine_pending(archive);
+                Ok((Some(false), false))
+            }
+        }
+    }
+}
+
 fn apply(
     archive: &Path,
     staged: &Path,
     now_ms: i64,
     safety_copy: &mut Option<PathBuf>,
-) -> Result<BackupInfo, AppError> {
+) -> Result<AppliedRestore, AppError> {
+    let current = capture_settings(archive);
+    let use_backup_preferences = read_restore_choice(archive).unwrap_or(false);
     if archive.is_file() {
         *safety_copy = Some(backup::copy_before_restore(archive, now_ms).map_err(backup_error)?);
     }
@@ -295,7 +1085,19 @@ fn apply(
             _ => {}
         }
     }
-    backup::restore_backup(archive, staged).map_err(backup_error)
+    let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
+    let conn = Connection::open(archive).map_err(sql_error)?;
+    let (preferences, engine_choice_needed) =
+        apply_preferences(archive, &conn, &current, use_backup_preferences)?;
+    drop(conn);
+    if let Err(error) = remove_if_present(&choice_path(archive)) {
+        tracing::warn!(%error, "could not remove the restore preference choice");
+    }
+    Ok(AppliedRestore {
+        info,
+        preferences,
+        engine_choice_needed,
+    })
 }
 
 /// Room to leave beside a copy, for the upgrade itself and the first start after it.
@@ -416,6 +1218,7 @@ mod tests {
     use super::*;
     use openply_core::archive::Archive;
     use serde_json::json;
+    use std::collections::BTreeSet;
 
     fn archive_with(path: &Path, marker: i64) {
         Archive::open(path)
@@ -652,6 +1455,410 @@ mod tests {
         assert_eq!(marker(&archive), Some(json!(3)));
         assert!(!with_suffix(&archive, ".restore-applying").exists());
         assert_eq!(status(&archive).last_restore, Some(result));
+    }
+
+    fn set_secret(settings: &mut Settings, key: &str, value: &str) {
+        match key {
+            settings::KEY_COACH_AI_API_KEY => settings.coach_ai_api_key = Some(value.to_string()),
+            settings::KEY_UPDATE_GITHUB_TOKEN => {
+                settings.update_github_token = Some(value.to_string())
+            }
+            settings::KEY_LICHESS_EXPLORER_TOKEN => {
+                settings.lichess_explorer_token = Some(value.to_string())
+            }
+            other => panic!("classify the new secret field {other} in this test"),
+        }
+    }
+
+    fn secret_settings(settings: &mut Settings, marker: &str) {
+        for key in crate::secrets::SECRET_KEYS {
+            set_secret(settings, key, &format!("{marker}{key}"));
+        }
+    }
+
+    fn custom_settings(marker: &str) -> Settings {
+        let mut settings = Settings {
+            theme: settings::ThemeName::Light,
+            arrows: settings::ArrowMode::Off,
+            show_class_on_board: false,
+            update_check_on_startup: Some(true),
+            engine_path: Some(format!("C:/{marker}/stockfish.exe")),
+            engine_compare_path: Some(format!("C:/{marker}/lc0.exe")),
+            update_build_dir: Some(format!("C:/{marker}/build")),
+            coach_ai_ollama_url: Some(format!("http://{marker}.local:11434")),
+            coach_ai_base_url: Some(format!("https://{marker}.example/v1")),
+            ..Settings::default()
+        };
+        secret_settings(&mut settings, marker);
+        settings
+    }
+
+    fn snapshot_of(path: &Path) -> PreferencesSnapshot {
+        let raw: String = Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![BACKUP_PREFERENCES_KEY],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    fn set_snapshot(path: &Path, value: &serde_json::Value) {
+        Connection::open(path)
+            .unwrap()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params![value.to_string(), BACKUP_PREFERENCES_KEY],
+            )
+            .unwrap();
+    }
+
+    fn file_contains(path: &Path, text: &str) -> bool {
+        String::from_utf8_lossy(&std::fs::read(path).unwrap()).contains(text)
+    }
+
+    #[test]
+    fn every_setting_field_is_classified_and_secrets_or_machine_values_never_enter_a_backup() {
+        // A new field in Settings fails here until it is put in the allow-list or excluded.
+        let serialized = serde_json::to_value(Settings::default()).unwrap();
+        let fields: BTreeSet<String> = serialized.as_object().unwrap().keys().cloned().collect();
+        let classified: BTreeSet<String> = PORTABLE_SETTINGS
+            .iter()
+            .chain(MACHINE_SETTINGS)
+            .chain(SECRET_SETTINGS)
+            .map(|entry| entry.field.to_string())
+            .chain(RUNTIME_FIELDS.iter().map(|field| (*field).to_string()))
+            .collect();
+        assert_eq!(fields, classified);
+
+        // A secret added to secrets.rs fails here until this module treats it as a secret.
+        for key in crate::secrets::SECRET_KEYS {
+            assert!(
+                SECRET_SETTINGS.iter().any(|entry| entry.key == key),
+                "{key} must be classified as a secret"
+            );
+            assert!(!PORTABLE_SETTINGS.iter().any(|entry| entry.key == key));
+            assert!(!MACHINE_SETTINGS.iter().any(|entry| entry.key == key));
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        let marker = "MACHINE_MARKER_42";
+        let settings = custom_settings(marker);
+        settings.save(&Archive::open(&archive).unwrap()).unwrap();
+        Archive::open(&archive)
+            .unwrap()
+            .set_setting(
+                "import.watched_folder",
+                &json!({"watching": true, "folder": format!("C:/{marker}/games")}),
+            )
+            .unwrap();
+
+        for include in [true, false] {
+            let backup = dir.path().join(format!("backup-{include}.sqlite"));
+            let web = json!({"language": "de", "library_spoiler_free": true});
+            write_backup_with(&archive, &backup, include, Some(&web)).unwrap();
+            let snapshot = snapshot_of(&backup);
+            assert_eq!(snapshot.included, include);
+            let copy = Archive::open(&backup).unwrap();
+            let loaded = Settings::load(&copy);
+            assert_eq!(
+                loaded,
+                Settings::default(),
+                "no preference stays in the copy"
+            );
+
+            for key in crate::secrets::SECRET_KEYS {
+                let secret = format!("{marker}{key}");
+                assert!(!file_contains(&backup, &secret), "backup leaked {key}");
+            }
+            for forbidden in [
+                format!("C:/{marker}/stockfish.exe"),
+                format!("C:/{marker}/build"),
+                format!("http://{marker}.local"),
+                format!("https://{marker}.example"),
+                format!("C:/{marker}/games"),
+                "import.watched_folder".to_string(),
+            ] {
+                assert!(
+                    !file_contains(&backup, &forbidden),
+                    "backup leaked {forbidden}"
+                );
+            }
+            for entry in SECRET_SETTINGS.iter().chain(MACHINE_SETTINGS) {
+                assert!(
+                    !snapshot.settings.contains_key(entry.key),
+                    "{entry:?} in snapshot"
+                );
+                assert!(
+                    copy.get_setting(entry.key)
+                        .unwrap()
+                        .is_none_or(|v| v.is_null()),
+                    "{} kept in the archive copy",
+                    entry.key
+                );
+            }
+            if include {
+                assert_eq!(snapshot.settings.get("theme"), Some(&json!("light")));
+                assert_eq!(snapshot.web.get("language"), Some(&json!("de")));
+                assert!(!snapshot.web.contains_key("unknown"));
+            } else {
+                assert!(snapshot.settings.is_empty());
+                assert!(snapshot.web.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_backup_with_preferences_applies_them_only_when_the_user_chooses() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        let backup_source = custom_settings("BACKUP");
+        backup_source
+            .save(&Archive::open(&archive).unwrap())
+            .unwrap();
+        let web = json!({
+            "language": "de",
+            "library_spoiler_free": true,
+            "today_coach": false,
+            "mistake_drill_target": "good",
+            "coach_model_review": "model-x",
+            "unknown": "ignored",
+        });
+        let backup = dir.path().join("backup.sqlite");
+        write_backup_with(&archive, &backup, true, Some(&web)).unwrap();
+
+        // The current archive has different preferences, secrets and an engine already chosen.
+        Archive::open(&archive)
+            .unwrap()
+            .set_setting("test.marker", &json!(2))
+            .unwrap();
+        let mut current = Settings {
+            theme: settings::ThemeName::Dark,
+            arrows: settings::ArrowMode::Both,
+            engine_path: Some("C:/current/stockfish.exe".into()),
+            update_build_dir: Some("C:/current/build".into()),
+            ..Settings::default()
+        };
+        secret_settings(&mut current, "CURRENT_");
+        current.save(&Archive::open(&archive).unwrap()).unwrap();
+
+        stage_restore(&archive, &backup).unwrap();
+        assert_eq!(status(&archive).restore_preferences, None);
+        set_restore_preferences(&archive, true).unwrap();
+        assert_eq!(status(&archive).restore_preferences, Some(true));
+        let result = apply_staged_restore(&archive, 1).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert_eq!(result.preferences, Some(true));
+        assert!(!result.engine_choice_needed);
+        assert_eq!(marker(&archive), Some(json!(1)));
+
+        let restored = Settings::load(&Archive::open(&archive).unwrap());
+        assert_eq!(restored.theme, settings::ThemeName::Light);
+        assert_eq!(restored.arrows, settings::ArrowMode::Off);
+        assert!(!restored.show_class_on_board);
+        assert_eq!(restored.update_check_on_startup, Some(true));
+        // Machine paths, server addresses and secrets from the backup were not carried over.
+        assert_eq!(restored.engine_path, None);
+        assert_eq!(restored.engine_compare_path, None);
+        assert_eq!(restored.update_build_dir, None);
+        assert_eq!(
+            restored.coach_ai_ollama_url.as_deref(),
+            Some(settings::DEFAULT_OLLAMA_URL)
+        );
+        assert_eq!(restored.coach_ai_base_url, None);
+        // The backup's own secrets are gone; this computer's secrets are kept.
+        assert!(!file_contains(&archive, "BACKUP_coach_ai.api_key"));
+        assert_eq!(
+            restored.coach_ai_api_key.as_deref(),
+            Some("CURRENT_coach_ai.api_key")
+        );
+        assert_eq!(
+            restored.update_github_token.as_deref(),
+            Some("CURRENT_updater.github_token")
+        );
+        assert_eq!(
+            restored.lichess_explorer_token.as_deref(),
+            Some("CURRENT_lichess.explorer_token")
+        );
+        assert_eq!(restored.engine_path, None);
+        assert!(!restored.coach_ai_key_mismatch);
+
+        let web_restored = take_restored_web_preferences(&archive).unwrap();
+        assert_eq!(web_restored.get("language"), Some(&json!("de")));
+        assert_eq!(web_restored.get("library_spoiler_free"), Some(&json!(true)));
+        assert_eq!(web_restored.get("today_coach"), Some(&json!(false)));
+        assert_eq!(
+            web_restored.get("coach_model_review"),
+            Some(&json!("model-x"))
+        );
+        assert_eq!(web_restored.get("unknown"), None);
+        assert_eq!(take_restored_web_preferences(&archive), None);
+    }
+
+    #[test]
+    fn restoring_without_using_the_backup_preferences_keeps_the_current_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        let backup_source = Settings {
+            theme: settings::ThemeName::Light,
+            arrows: settings::ArrowMode::Off,
+            engine_path: Some("C:/backup/stockfish.exe".into()),
+            ..Settings::default()
+        };
+        backup_source
+            .save(&Archive::open(&archive).unwrap())
+            .unwrap();
+        let backup = dir.path().join("backup.sqlite");
+        write_backup_with(&archive, &backup, true, Some(&json!({"language": "es"}))).unwrap();
+
+        let current = Settings {
+            theme: settings::ThemeName::Dark,
+            arrows: settings::ArrowMode::Both,
+            engine_path: Some("C:/current/stockfish.exe".into()),
+            ..Settings::default()
+        };
+        current.save(&Archive::open(&archive).unwrap()).unwrap();
+        Archive::open(&archive)
+            .unwrap()
+            .set_setting("test.marker", &json!(2))
+            .unwrap();
+        // Also check a backup made without preferences keeps the current ones.
+        let bare_backup = dir.path().join("bare.sqlite");
+        write_backup_with(&archive, &bare_backup, false, None).unwrap();
+        let bare_info = stage_restore(&archive, &bare_backup).unwrap();
+        assert!(!bare_info.has_preferences);
+        let result = apply_staged_restore(&archive, 1).unwrap();
+        assert!(result.ok);
+        assert_eq!(result.preferences, Some(false));
+        assert_eq!(marker(&archive), Some(json!(2)));
+        let after_bare = Settings::load(&Archive::open(&archive).unwrap());
+        assert_eq!(after_bare.theme, settings::ThemeName::Dark);
+        assert_eq!(
+            after_bare.engine_path.as_deref(),
+            Some("C:/current/stockfish.exe")
+        );
+        assert_eq!(take_restored_web_preferences(&archive), None);
+
+        stage_restore(&archive, &backup).unwrap();
+        set_restore_preferences(&archive, false).unwrap();
+        let result = apply_staged_restore(&archive, 2).unwrap();
+        assert!(result.ok);
+        assert_eq!(result.preferences, Some(false));
+        assert_eq!(marker(&archive), Some(json!(1)));
+        let after = Settings::load(&Archive::open(&archive).unwrap());
+        assert_eq!(after.theme, settings::ThemeName::Dark);
+        assert_eq!(after.arrows, settings::ArrowMode::Both);
+        assert_eq!(
+            after.engine_path.as_deref(),
+            Some("C:/current/stockfish.exe")
+        );
+        assert_eq!(take_restored_web_preferences(&archive), None);
+    }
+
+    #[test]
+    fn damaged_or_unknown_preferences_fall_back_and_never_block_the_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        Settings::default()
+            .save(&Archive::open(&archive).unwrap())
+            .unwrap();
+        let backup = dir.path().join("backup.sqlite");
+        write_backup_with(&archive, &backup, true, Some(&json!({"language": "xx"}))).unwrap();
+        set_snapshot(
+            &backup,
+            &json!({
+                "version": 1,
+                "included": true,
+                "settings": {
+                    "theme": "ultraviolet",
+                    "arrows": "off",
+                    "show_class_on_board": "yes",
+                    "future_setting": 17,
+                    "update_branch": ["not", "a", "string"]
+                },
+                "web": {"language": 42}
+            }),
+        );
+        Archive::open(&archive)
+            .unwrap()
+            .set_setting("test.marker", &json!(2))
+            .unwrap();
+        let info = stage_restore(&archive, &backup).unwrap();
+        assert!(info.has_preferences);
+        set_restore_preferences(&archive, true).unwrap();
+        let result = apply_staged_restore(&archive, 1).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert_eq!(result.games, Some(0));
+        assert_eq!(marker(&archive), Some(json!(1)));
+        let after = Settings::load(&Archive::open(&archive).unwrap());
+        assert_eq!(after.theme, settings::ThemeName::Dark);
+        assert_eq!(after.arrows, settings::ArrowMode::Off);
+        assert!(after.show_class_on_board);
+        assert_eq!(after.update_branch.as_deref(), Some("main"));
+        assert_eq!(take_restored_web_preferences(&archive), Some(json!({})));
+
+        // A completely unreadable preference block still restores the archive and its games.
+        Connection::open(&backup)
+            .unwrap()
+            .execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2",
+                params!["{not json", BACKUP_PREFERENCES_KEY],
+            )
+            .unwrap();
+        Archive::open(&archive)
+            .unwrap()
+            .set_setting("test.marker", &json!(4))
+            .unwrap();
+        let info = stage_restore(&archive, &backup).unwrap();
+        assert!(!info.has_preferences);
+        let result = apply_staged_restore(&archive, 2).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert_eq!(result.preferences, Some(false));
+        assert_eq!(marker(&archive), Some(json!(1)));
+    }
+
+    #[test]
+    fn an_old_backup_without_preferences_restores_as_before_and_keeps_its_engine_path_inactive() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("openply.sqlite");
+        archive_with(&archive, 1);
+        let old = dir.path().join("old.sqlite");
+        let old_source = Archive::open(&old).unwrap();
+        old_source.set_setting("test.marker", &json!(7)).unwrap();
+        let mut old_settings = Settings {
+            theme: settings::ThemeName::Light,
+            engine_path: Some("C:/old/stockfish.exe".into()),
+            ..Settings::default()
+        };
+        secret_settings(&mut old_settings, "OLD_");
+        old_settings.save(&old_source).unwrap();
+        drop(old_source);
+        // An old backup has no preference marker row.
+        let info = stage_restore(&archive, &old).unwrap();
+        assert!(!info.has_preferences);
+        let result = apply_staged_restore(&archive, 1).unwrap();
+        assert!(result.ok, "{result:?}");
+        assert_eq!(result.preferences, None);
+        assert!(result.engine_choice_needed);
+        assert_eq!(marker(&archive), Some(json!(7)));
+        assert_eq!(
+            Settings::load(&Archive::open(&archive).unwrap()).theme,
+            settings::ThemeName::Light,
+            "old backups keep restoring their archive settings"
+        );
+        assert_eq!(
+            restored_engine_paths(&archive),
+            vec!["C:/old/stockfish.exe".to_string()]
+        );
+        assert!(restored_engine_pending(&archive));
+        clear_restored_engine_pending(&archive);
+        assert!(!restored_engine_pending(&archive));
     }
 
     #[test]

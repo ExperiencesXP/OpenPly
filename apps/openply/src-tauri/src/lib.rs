@@ -222,6 +222,7 @@ fn open_app(
 
     // ---- engine discovery (once, in the background) -------------------------------
     let discovery = backend.clone();
+    let pending_restored = archive_backup::restored_engine_paths(archive_path);
     let (done, ready) = tokio::sync::watch::channel(false);
     app.manage(ready);
     tauri::async_runtime::spawn(async move {
@@ -239,6 +240,13 @@ fn open_app(
             explicit.as_deref(),
             exe_dir.as_deref(),
             |path| {
+                if pending_restored
+                    .iter()
+                    .any(|saved| std::path::Path::new(saved) == path)
+                {
+                    tracing::warn!(path = %path.display(), "ignored a restored engine path until the user chooses it");
+                    return false;
+                }
                 engine_path::check_path(path, &data_dir)
                     .inspect_err(|error| tracing::warn!(%error, "ignored engine path"))
                     .is_ok()
@@ -437,6 +445,8 @@ pub fn run() {
             ipc::stage_archive_restore,
             ipc::cancel_archive_restore,
             ipc::archive_backup_status,
+            ipc::set_archive_restore_preferences,
+            ipc::take_restored_web_preferences,
             ipc::dismiss_restore_result,
             ipc::dismiss_upgrade_notice,
             ipc::delete_upgrade_copy,

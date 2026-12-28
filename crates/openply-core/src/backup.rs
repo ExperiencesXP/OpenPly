@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 use crate::archive::SCHEMA_VERSION;
 use crate::error::{CoreError, Result};
 
+/// The setting row in a backup that holds the preferences chosen when it was made.
+/// Archives made before it exists have no separate preference block.
+pub const BACKUP_PREFERENCES_KEY: &str = "backup.preferences";
+
 /// How long a restore waits for another connection (the link host) to finish writing.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -30,6 +34,9 @@ pub struct BackupInfo {
     /// Schema version of the backup. Older ones are migrated when OpenPly next opens them.
     pub schema_version: i64,
     pub games: u64,
+    /// Whether the backup offers preferences to apply separately from the archive.
+    #[serde(default)]
+    pub has_preferences: bool,
 }
 
 /// Write a consistent copy of the database at `source` to `dest`, which must not exist yet. The
@@ -118,9 +125,20 @@ fn inspect_snapshot(path: &Path, conn: &Connection) -> Result<BackupInfo> {
     let games: i64 = conn
         .query_row("SELECT COUNT(*) FROM games", [], |row| row.get(0))
         .map_err(|_| not_archive())?;
+    let has_preferences = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [BACKUP_PREFERENCES_KEY],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value.get("included").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false);
     Ok(BackupInfo {
         schema_version,
         games: u64::try_from(games).unwrap_or(0),
+        has_preferences,
     })
 }
 

@@ -497,6 +497,17 @@ impl SettingsCache {
             .clone()
     }
 
+    /// A restored engine path waits for the user's choice: hide it until settings are saved or
+    /// the user picks an engine on this computer.
+    pub fn hide_restored_engine_paths(&self) {
+        let mut inner = self
+            .inner
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        inner.engine_path = None;
+        inner.engine_compare_path = None;
+    }
+
     /// Persist and cache. Returns the effective settings read back from the archive, with the
     /// secrets the keychain holds.
     pub fn apply(
@@ -652,6 +663,10 @@ impl Backend {
         let mut resume = crate::link_queue::saved_resume_state(&archive);
         let archive = Arc::new(Mutex::new(archive));
         let settings = Arc::new(SettingsCache::load(archive.clone()));
+        if crate::archive_backup::restored_engine_pending(path) {
+            settings.hide_restored_engine_paths();
+            tracing::info!("restored engine paths wait for the user's choice");
+        }
         match settings.get().queue_on_start {
             QueueOnStart::Keep => {}
             QueueOnStart::Resume => resume.paused = false,
@@ -1696,6 +1711,7 @@ impl Backend {
             .engine_threads
             .map(|threads| resolve_threads(Some(threads), max_threads()));
         let stored = self.settings.apply(&save, next)?;
+        crate::archive_backup::clear_restored_engine_pending(&self.database_path);
         // Picked up by the engine at the start of the next game (see `EngineRunner`).
         self.engine.set_threads(resolve_threads(
             stored.engine_threads.or(Some(self.threads)),
@@ -2308,8 +2324,11 @@ impl Backend {
             }
         } else if let Some(chosen) = self.engine.chosen() {
             settings.engine_path = Some(chosen.to_string_lossy().into_owned());
-            if let Err(error) = self.settings.apply(&save, settings) {
-                tracing::warn!(%error, "could not record the discovered engine path");
+            match self.settings.apply(&save, settings) {
+                Ok(_) => crate::archive_backup::clear_restored_engine_pending(&self.database_path),
+                Err(error) => {
+                    tracing::warn!(%error, "could not record the discovered engine path");
+                }
             }
         }
         self.engine.chosen()
@@ -2344,6 +2363,7 @@ impl Backend {
             let mut settings = self.get_settings();
             settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
             self.settings.apply(&save, settings)?;
+            crate::archive_backup::clear_restored_engine_pending(&self.database_path);
         }
         self.engine.activate(candidate);
         Ok(self.engine_status())
@@ -3817,6 +3837,37 @@ pub(crate) mod tests {
                 .is_err()
         );
         assert!(!missing.exists());
+    }
+
+    #[test]
+    fn a_restored_engine_path_waits_for_the_users_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        let restored = "C:/restored/stockfish.exe";
+        {
+            let backend = backend_at(&path);
+            let mut settings = backend.get_settings();
+            settings.engine_path = Some(restored.to_string());
+            backend.set_settings(settings, None).unwrap();
+        }
+        crate::archive_backup::mark_restored_engine_pending(&path, &[restored.to_string()])
+            .unwrap();
+        let backend = backend_at(&path);
+        assert_eq!(backend.get_settings().engine_path, None);
+        assert_eq!(
+            backend.get_settings().engine_compare_path,
+            None,
+            "restored paths are not exposed as configured engines"
+        );
+        // The archive still has the row until settings are saved, but nothing uses it meanwhile.
+        let stored = Settings::load(&Archive::open(&path).unwrap());
+        assert_eq!(stored.engine_path.as_deref(), Some(restored));
+        // Saving settings (or picking an engine) discards the restored path and the guard.
+        backend.set_settings(backend.get_settings(), None).unwrap();
+        assert!(!crate::archive_backup::restored_engine_pending(&path));
+        drop(backend);
+        let stored = Settings::load(&Archive::open(&path).unwrap());
+        assert_eq!(stored.engine_path, None);
     }
 
     #[tokio::test]

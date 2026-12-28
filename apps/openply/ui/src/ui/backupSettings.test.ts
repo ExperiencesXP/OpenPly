@@ -19,21 +19,63 @@ describe('backupSection', () => {
     expect(html).not.toContain('data-action="backupArchive"');
   });
 
-  it('offers backup and restore, and says where saved keys live', () => {
+  it('offers backup and restore, preferences and says keys are never included', () => {
     const inKeychain = backupSection(emptyBackupState(), true, true);
     expect(inKeychain).toContain('data-action="backupArchive"');
     expect(inKeychain).toContain('data-action="restoreArchive"');
-    expect(inKeychain).toContain('Copies made before an upgrade may contain keys');
+    expect(inKeychain).toContain('data-backup-prefs checked');
+    expect(inKeychain).toContain('Include my preferences');
+    expect(inKeychain).toContain('never included in backups');
+    expect(inKeychain).toContain('Copies made before an upgrade may still contain keys');
     const inArchive = backupSection(emptyBackupState(), true, false);
-    expect(inArchive).toContain('saved keys and tokens are part of a backup');
+    expect(inArchive).toContain('never included in backups, even without a system keychain');
+    const without = backupSection({ ...emptyBackupState(), includePreferences: false }, true, true);
+    expect(without).not.toContain('data-backup-prefs checked');
   });
 
-  it('offers a restart while a restore waits for the next start', () => {
-    const state = { ...emptyBackupState(), status: { restore_pending: { schema_version: 14, games: 1 }, last_restore: null, ...noCopies } };
+  it('offers a restart while a restore waits for the next start and says what happens to preferences', () => {
+    const state = {
+      ...emptyBackupState(),
+      status: {
+        restore_pending: { schema_version: 14, games: 1, has_preferences: true },
+        restore_preferences: true,
+        last_restore: null,
+        ...noCopies,
+      },
+    };
     const html = backupSection(state, true, true);
     expect(html).toContain('A backup with 1 game will be restored the next time OpenPly starts.');
+    expect(html).toContain('The preferences in the backup will be used.');
     expect(html).toContain('data-action="restartApp"');
     expect(html).toContain('data-action="cancelRestore"');
+    const kept = backupSection({ ...state, status: { ...state.status, restore_preferences: false } }, true, true);
+    expect(kept).toContain('Your current preferences will be kept.');
+  });
+
+  it('reports whether the restored backup preferences were used and whether an engine must be chosen', () => {
+    const html = backupSection({
+      ...emptyBackupState(),
+      status: {
+        restore_pending: null,
+        last_restore: {
+          ok: true, at_ms: 1, games: 3, safety_copy: null, error: null,
+          preferences: true, engine_choice_needed: true,
+        },
+        ...noCopies,
+      },
+    }, true, true);
+    expect(html).toContain('The preferences from the backup were used.');
+    expect(html).toContain('The backup’s engine program was not enabled.');
+    const kept = backupSection({
+      ...emptyBackupState(),
+      status: {
+        restore_pending: null,
+        last_restore: { ok: true, at_ms: 1, games: 3, safety_copy: null, error: null, preferences: false },
+        ...noCopies,
+      },
+    }, true, true);
+    expect(kept).toContain('Your current preferences were kept.');
+    expect(kept).not.toContain('engine program was not enabled');
   });
 
   it('reports the last restore until it is dismissed, escaping what the shell sent', () => {
@@ -105,7 +147,7 @@ describe('the notice after an upgrade', () => {
   it('stays away when there is nothing new to say', async () => {
     const open = vi.fn();
     await showUpgradeNotice({} as AppSource, open);
-    await showUpgradeNotice({ archiveBackupStatus: async () => ({ restore_pending: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: null }) } as unknown as AppSource, open);
+    await showUpgradeNotice({ archiveBackupStatus: async () => ({ restore_pending: null, restore_preferences: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: null }) } as unknown as AppSource, open);
     expect(open).not.toHaveBeenCalled();
   });
 });

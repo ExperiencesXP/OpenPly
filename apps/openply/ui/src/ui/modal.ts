@@ -8,6 +8,8 @@ export interface WarningModalOptions {
   /** The policy text, shown verbatim. Blank lines separate paragraphs. */
   text: string;
   confirmLabel: string;
+  /** Label of the second button. Defaults to Cancel. */
+  cancelLabel?: string;
   /** A box the user must tick before confirming. Omit for a plain yes/no question. */
   checkLabel?: string;
   /** Read-only: no checkbox and no cancel, the button just closes. */
@@ -36,7 +38,7 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
         ${hasCheck ? `<label class="modal-check"><input type="checkbox" id="mdCheck" /><span>${escapeHtml(opts.checkLabel ?? '')}</span></label>` : ''}
         <p class="modal-err" id="mdErr" role="alert" hidden></p>
         <footer class="modal-foot">
-          ${opts.readOnly ? '' : `<button class="chip-btn" id="mdCancel" type="button">${tr('modal.cancel')}</button>`}
+          ${opts.readOnly ? '' : `<button class="chip-btn" id="mdCancel" type="button">${opts.cancelLabel ? escapeHtml(opts.cancelLabel) : tr('modal.cancel')}</button>`}
           <button class="btn-primary${warn ? ' is-warn' : ''}" id="mdOk" type="button" ${hasCheck ? 'disabled' : ''}>${escapeHtml(opts.confirmLabel)}</button>
         </footer>
       </div>`;
@@ -91,6 +93,8 @@ export interface ConfirmModalOptions {
   /** Shown as text. Blank lines separate paragraphs. */
   text: string;
   confirmLabel: string;
+  /** The second choice. Defaults to Cancel. */
+  cancelLabel?: string;
   /** Style the confirm button as a warning, for an action that loses data. */
   danger?: boolean;
 }
