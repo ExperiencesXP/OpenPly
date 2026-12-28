@@ -2473,6 +2473,7 @@ export const es = {
   'libraryView.pgnEditDialog.keptMoves': "PGN guardado. Vuelve a analizar la partida para actualizar la revisión. No se volverán a calcular las primeras {count} jugadas porque no han cambiado.",
   'nav.library': "Biblioteca",
   'shortcuts.title': "Atajos de teclado",
+  'shortcuts.nav': "Atajos",
   'shortcuts.key.rightClickDrag': "Clic derecho y arrastrar",
   'shortcuts.key.rightClick': "Clic derecho",
   'shortcuts.key.click': "Clic",

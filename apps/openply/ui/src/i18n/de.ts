@@ -2473,6 +2473,7 @@ export const de = {
   'libraryView.pgnEditDialog.keptMoves': "PGN gespeichert. Analysiere die Partie erneut, um die Besprechung zu aktualisieren. Die ersten {count} unveränderten Züge werden übersprungen.",
   'nav.library': "Bibliothek",
   'shortcuts.title': "Tastenkürzel",
+  'shortcuts.nav': "Kürzel",
   'shortcuts.key.rightClickDrag': "Rechtsklick und ziehen",
   'shortcuts.key.rightClick': "Rechtsklick",
   'shortcuts.key.click': "Klick",

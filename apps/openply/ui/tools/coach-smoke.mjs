@@ -107,7 +107,11 @@ async function talk(page) {
     return { mistakePly: mistake.ply, soundPly: sound.ply };
   });
   const ply = mistakePly;
-  const goto = at => page.evaluate(p => window.openply.review.ctl.goto(p), at);
+  // The move changes on the next frame, which a busy machine can draw late.
+  const goto = async at => {
+    await page.evaluate(p => window.openply.review.ctl.goto(p), at);
+    await page.waitForFunction(p => window.openply.review.store.state.ply === p, at);
+  };
   // Steady single-row footer height across error and sound moves, with zero horizontal overflow.
   await goto(soundPly);
   const soundFooter = await page.evaluate(() => {

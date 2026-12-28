@@ -2473,6 +2473,7 @@ export const en = {
   'libraryView.pgnEditDialog.keptMoves': "PGN saved. Analyse the game again to refresh its review; the unchanged first {count} moves are not searched again.",
   'nav.library': "Library",
   'shortcuts.title': "Keyboard shortcuts",
+  'shortcuts.nav': "Shortcuts",
   'shortcuts.key.rightClickDrag': "Right-click drag",
   'shortcuts.key.rightClick': "Right-click",
   'shortcuts.key.click': "Click",
