@@ -7,6 +7,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { ARROW_COLORS, ARROW_LAYER_OPACITY, LICHESS_COLORS } from '../logic/boardAnnotations';
+import { BOARD_COLORS } from '../logic/boardTheme';
 
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 
@@ -124,6 +126,55 @@ describe.each(Object.entries(themes))('%s theme move list', (_theme, vars) => {
   ])('%s reaches 4.5:1 on every row it appears on', (selector, rows) => {
     for (const row of rows) expect(contrast(colorOf(selector), row), row).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+/** CIE76 distance: arrows and highlights differ from their square in hue as much as in lightness. */
+function distance(a: string, b: string): number {
+  const lab = (hex: string): number[] => {
+    const [r, g, b] = rgb(hex).map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)) as Rgb;
+    const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+    const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const to = lab(b);
+  return Math.hypot(...lab(a).map((v, i) => v - to[i]!));
+}
+
+describe.each(Object.entries(BOARD_COLORS))('%s board', (theme, { light, dark }) => {
+  const overlay = readFileSync(new URL('../ui/boardOverlay.ts', import.meta.url), 'utf8');
+  const [, colour, alpha] = /class: 'op-last-move'[^}]*fill: '(#\w+)',\s*'fill-opacity': ([\d.]+)/.exec(overlay)!;
+  const lit = (square: string) => blend(rgb(colour!), Number(alpha), rgb(square));
+  const squares = [light, dark, lit(light), lit(dark)];
+
+  it('keeps the coordinates readable', () => {
+    // The first board's colours are older than this check: 2.84. A new board has to reach 3.
+    expect(contrast(light, dark)).toBeGreaterThanOrEqual(theme === 'green' ? 2.8 : 3);
+    // On a highlighted square the letter keeps this contrast to its halo.
+    expect(contrast(dark, lit(light))).toBeGreaterThanOrEqual(2.8);
+  });
+
+  it('shows the last move on light and dark squares', () => {
+    for (const square of [light, dark]) expect(distance(square, lit(square))).toBeGreaterThanOrEqual(28);
+  });
+
+  it.each([
+    ['openply', ARROW_COLORS, 0.82],
+    ['lichess', LICHESS_COLORS, ARROW_LAYER_OPACITY.lichess],
+  ] as const)('shows %s arrows on every square', (_style, colors, opacity) => {
+    for (const [name, color] of Object.entries(colors)) {
+      for (const square of squares) {
+        const seen = distance(blend(rgb(color), opacity, rgb(square)), square);
+        // The first board's weakest pairs are 15, and 13 for the yellow only the user draws.
+        expect(seen, `${name} on ${square}`).toBeGreaterThanOrEqual(name === 'yellow' ? 12 : 14.5);
+      }
+    }
+  });
+});
+
+it('starts with the colours of the default board', () => {
+  expect([base['board-light'], base['board-dark']]).toEqual([BOARD_COLORS.green.light, BOARD_COLORS.green.dark]);
 });
 
 describe('contrast()', () => {

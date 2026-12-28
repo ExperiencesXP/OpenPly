@@ -8,6 +8,7 @@ import { needsPromotion } from '../../../logic/retry';
 import { bindPromotionDialog } from '../../dialogFocus';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
+import { BoardSounds } from '../../../logic/sounds';
 import { boardAnimation } from '../../motion';
 
 export interface ClockBoardArrow {
@@ -32,6 +33,7 @@ export interface ClockBoardState {
 export class ClockBoard {
   private readonly cg: Api;
   private readonly overlay: BoardOverlay;
+  private readonly sounds: BoardSounds;
   private readonly fit: BoardFit;
   private fen = new Chess().fen();
   private lastFen = '';
@@ -63,6 +65,7 @@ export class ClockBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
+    this.sounds = new BoardSounds(host);
     this.fit = fitBoard(this.cg, root);
     const promoLayer = root.querySelector<HTMLElement>('.promo-layer') as HTMLElement;
     this.promoDialog = bindPromotionDialog(promoLayer, () => {
@@ -84,6 +87,7 @@ export class ClockBoard {
       this.paintPromotion();
       return;
     }
+    this.sounds.userMove(`${orig}${dest}`);
     this.onSelectMove(`${orig}${dest}`);
   }
 
@@ -156,6 +160,7 @@ export class ClockBoard {
     }
     this.overlay.setOrientation(state.orientation);
     this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
+    this.sounds.show(state.fen, state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     this.overlay.setAutoShapes(
       (state.arrows ?? []).map((arrow) => ({
         orig: arrow.orig as never,

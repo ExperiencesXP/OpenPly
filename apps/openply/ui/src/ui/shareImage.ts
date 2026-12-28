@@ -4,34 +4,20 @@ import type { RecapCardModel, ShareCardModel } from '../logic/shareCard';
 import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { classBadge, escapeHtml, icons } from './icons';
 import { ARROW_LAYER_OPACITY, arrowShape } from '../logic/boardAnnotations';
-import wP from '../assets/pieces/cburnett/wP.svg';
-import wN from '../assets/pieces/cburnett/wN.svg';
-import wB from '../assets/pieces/cburnett/wB.svg';
-import wR from '../assets/pieces/cburnett/wR.svg';
-import wQ from '../assets/pieces/cburnett/wQ.svg';
-import wK from '../assets/pieces/cburnett/wK.svg';
-import bP from '../assets/pieces/cburnett/bP.svg';
-import bN from '../assets/pieces/cburnett/bN.svg';
-import bB from '../assets/pieces/cburnett/bB.svg';
-import bR from '../assets/pieces/cburnett/bR.svg';
-import bQ from '../assets/pieces/cburnett/bQ.svg';
-import bK from '../assets/pieces/cburnett/bK.svg';
+import { boardLook } from './boardLook';
 
 /**
  * "Share as image": one move drawn as a 1200×675 PNG (a 16:9 card that previews well in chats):
  * the board after the move with the move highlighted and the better move as a green arrow, the
  * class badge, the coach's headline and sentences, the players and a small OpenPly credit.
- * Drawn on a canvas from the same piece set as the board; nothing leaves the machine unless the
+ * Drawn on a canvas with the board colours and pieces from Settings; nothing leaves the machine unless the
  * user copies or saves it.
  */
-export const PIECES: Record<string, string> = { P: wP, N: wN, B: wB, R: wR, Q: wQ, K: wK, p: bP, n: bN, b: bB, r: bR, q: bQ, k: bK };
 
 const W = 1200;
 const H = 675;
 const PAD = 40;
 const BOARD = H - PAD * 2;
-const LIGHT = '#eeeed2';
-const DARK = '#769656';
 const BG = '#262522';
 const TEXT = '#ffffff';
 const MUTED = '#bab9b6';
@@ -114,9 +100,10 @@ async function drawBoard(
 ): Promise<void> {
   const sq = size / 8;
   const white = model.orientation === 'w';
+  const look = boardLook();
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      ctx.fillStyle = (r + c) % 2 === 0 ? LIGHT : DARK;
+      ctx.fillStyle = (r + c) % 2 === 0 ? look.light : look.dark;
       ctx.fillRect(left + c * sq, top + r * sq, sq, sq);
     }
   }
@@ -130,7 +117,7 @@ async function drawBoard(
   const placement = model.fen.split(' ')[0] ?? '';
   const images = new Map<string, HTMLImageElement>();
   await Promise.all(
-    [...new Set(placement.replace(/[0-9/]/g, ''))].map(async (ch) => images.set(ch, await loadImage(PIECES[ch]!))),
+    [...new Set(placement.replace(/[0-9/]/g, ''))].map(async (ch) => images.set(ch, await loadImage(look.pieces[ch]!))),
   );
   placement.split('/').forEach((rankText, i) => {
     let file = 0;
@@ -412,7 +399,7 @@ export async function drawRecapCard(card: RecapCardModel): Promise<HTMLCanvasEle
       ctx.fillStyle = '#2c4b40';
       ctx.fillRect(742 + (i % 6) * 64, 222 + Math.floor(i / 6) * 64, 64, 64);
     }
-    ctx.drawImage(await loadImage(PIECES.N), 788, 259, 292, 292);
+    ctx.drawImage(await loadImage(boardLook().pieces['N']!), 788, 259, 292, 292);
     text(tr('shareImage.score'), 742, 663, 18, sage, 380);
     const [wins, draws] = card.record;
     text(total ? `${((wins + draws / 2) / total * 100).toFixed(1)}%` : '—', 742, 725, 52, cream, 380);

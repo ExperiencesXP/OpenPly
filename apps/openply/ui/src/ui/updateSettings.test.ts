@@ -296,6 +296,19 @@ describe('updateSettings', () => {
     expect(validateBranchName('foo.lock').ok).toBe(false);
   });
 
+  it('shows the build folder Browse button only on desktop and disables it while updating', () => {
+    const preview = updaterSection(settings(), baseState());
+    expect(preview).not.toContain('data-action="pickUpdateBuildDir"');
+
+    const desktop = updaterSection(settings(), baseState(), true);
+    expect(desktop).toContain('data-action="pickUpdateBuildDir"');
+    expect(desktop).toContain('Browse…');
+    expect(desktop).not.toMatch(/data-action="pickUpdateBuildDir"[^>]*disabled/);
+
+    const busy = updaterSection(settings(), baseState({ checking: true }), true);
+    expect(busy).toMatch(/data-action="pickUpdateBuildDir"[^>]*disabled/);
+  });
+
   it('formats byte sizes and identifies active phases', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');
