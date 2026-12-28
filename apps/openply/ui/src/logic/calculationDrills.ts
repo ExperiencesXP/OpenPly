@@ -4,6 +4,7 @@ import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Puzzle } from '../data/puzzleTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Score } from '../data/types';
+import { reviewGrade } from './clockTrainer';
 import { scoreToEp, toWhitePov } from './evalmath';
 
 export type CalculationCategory = 'tactical' | 'strategic';
@@ -32,6 +33,8 @@ export interface CalculationDrill {
   referencePvSan: string[];
   /** Engine score before the move, from the side-to-move's point of view. */
   referenceScore: Score | null;
+  /** The mover's rating as Review graded the game with it; absent in other drills. */
+  rating?: number | null;
   themes: string[];
   origin?: CalculationDrillOrigin;
 }
@@ -59,6 +62,8 @@ export interface EvaluatedVariationPly extends ParsedVariationPly {
   cpLoss?: number;
   /** Expected-points lost by the user on this move (0..1). */
   epLoss?: number;
+  /** Whether Review would grade the user's move Good or better. */
+  accurate?: boolean;
   bestUci?: string | null;
   bestSan?: string | null;
   matchedEngine?: boolean;
@@ -113,8 +118,8 @@ export interface CalculationScoreReport {
 }
 
 const ENGINE_DEPTH = 14;
-const ACCURATE_CP_THRESHOLD = 75;
-const ACCURATE_EP_THRESHOLD = 0.08;
+/** Without an engine score there is only a material count, too rough for Review's grades. */
+const ACCURATE_MATERIAL_CP = 75;
 
 /** Convert a UCI move string into SAN + resulting FEN using chess.js. */
 export function uciToMove(chess: Chess, uci: string): Move | null {
@@ -501,6 +506,11 @@ function moveLoss(beforeWhite: Score, afterWhite: Score, color: Color): { cpLoss
   return { cpLoss, epLoss };
 }
 
+function isAccurate(beforeWhite: Score, afterWhite: Score, color: Color, rating: number | null): boolean {
+  const cls = reviewGrade(fromWhitePov(beforeWhite, color), fromWhitePov(afterWhite, color), rating);
+  return cls === 'best' || cls === 'excellent' || cls === 'good';
+}
+
 /** Extract White-POV score and best UCI/PV from a PositionEvaluation. */
 function whiteEvalFromPosition(
   fen: string,
@@ -617,6 +627,7 @@ export async function scoreCalculationVariation(
 
     let cpLoss: number | undefined;
     let epLoss: number | undefined;
+    let accurate: boolean | undefined;
 
     if (ply.isUserMove) {
       const loss = matchedEngine ? { cpLoss: 0, epLoss: 0 } : moveLoss(evalBefore, evalAfter, ply.color);
@@ -627,7 +638,9 @@ export async function scoreCalculationVariation(
       maxUserCpLoss = Math.max(maxUserCpLoss, cpLoss);
       totalUserEpLoss += epLoss;
 
-      if (accuracyStreakOpen && cpLoss <= ACCURATE_CP_THRESHOLD && epLoss <= ACCURATE_EP_THRESHOLD) {
+      accurate = matchedEngine
+        || (evalSource === 'heuristic' ? cpLoss <= ACCURATE_MATERIAL_CP : isAccurate(evalBefore, evalAfter, ply.color, drill.rating ?? null));
+      if (accuracyStreakOpen && accurate) {
         accuratePlies += 1;
       } else {
         accuracyStreakOpen = false;
@@ -644,6 +657,7 @@ export async function scoreCalculationVariation(
       evalAfter,
       cpLoss,
       epLoss,
+      accurate,
       bestUci,
       bestSan,
       matchedEngine,
@@ -766,7 +780,7 @@ async function buildEngineReplay(
         fenBefore,
         fenAfter: chess.fen(),
         note:
-          userPly.cpLoss != null && userPly.cpLoss > ACCURATE_CP_THRESHOLD
+          userPly.cpLoss != null && userPly.accurate === false
             ? tr('training.calculationDrills.yourMoveLostPawns', { value: move.san, value2: (userPly.cpLoss / 100).toFixed(2), value3: userPly.bestSan ? tr('training.calculationDrills.enginePreferred', { value: userPly.bestSan }) : '' })
             : tr('training.calculationDrills.yourMoveKeepsTheLineOn', { value: move.san }),
       });
@@ -911,6 +925,7 @@ export function mineCalculationDrillsFromGame(game: Game, analysis: GameAnalysis
       referencePvUci: pvSteps.map((s) => s.uci),
       referencePvSan: pvSteps.map((s) => s.san),
       referenceScore: plyAnalysis.score_before,
+      rating: plyAnalysis.color === 'w' ? analysis.grading.white_rating : analysis.grading.black_rating,
       themes: plyAnalysis.motifs.length > 0 ? [...plyAnalysis.motifs] : [plyAnalysis.phase, category],
       origin: {
         gameId: game.id,

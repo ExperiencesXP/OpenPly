@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { classPoints, lossBand } from './grading';
 import { describe, expect, it } from 'vitest';
 import type { Game, GameAnalysis, MoveRecord, PlyAnalysis, PositionEvaluation } from '../data/types';
 import {
@@ -141,6 +142,25 @@ describe('clockTrainer', () => {
     expect(report.timeVerdict).toBe('too_fast');
     expect(report.timeAllocationScore).toBeLessThan(70);
     expect(report.combinedScore).toBeLessThan(55);
+  });
+
+  it('grades a move as Review does, for the rating of the game', async () => {
+    const curated = CURATED_CLOCK_DRILLS.find((d) => d.id === 'curated:clock-overthought-quiet-castle')!;
+    const label = async (after: number, rating: number | null, uci = 'a2a3') => (await scoreClockDecision(
+      { ...curated, rating }, uci, 5_000,
+      async (fen) => ({ fen, depth: 14, lines: [{ uci: 'a7a6', depth: 14, nodes: null, score: { kind: 'cp', value: -after }, pv: ['a7a6'] }] }),
+    )).moveLabel;
+    for (const after of [25, 10, 0, -20, -60, -150]) {
+      for (const rating of [null, 1200]) {
+        const loss = classPoints({ kind: 'cp', value: 25 }, rating) - classPoints({ kind: 'cp', value: after }, rating);
+        expect((await label(after, rating)).toLowerCase(), `${after} at ${rating}`).toBe(after === 25 ? 'best' : lossBand(loss));
+      }
+    }
+    // The old bands called half a pawn "Good".
+    expect(await label(-30, null)).toBe('Inaccuracy');
+    // The move played in the game keeps its grade from the review.
+    const played = { ...curated, originalMoveUci: 'a2a3', originalClass: 'mistake' as const };
+    expect((await scoreClockDecision(played, 'a2a3', 5_000)).moveLabel).toBe('Mistake');
   });
 
   it('penalizes over-allocated time budgets', () => {

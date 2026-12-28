@@ -5,11 +5,13 @@ import type { AppSource } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure, Score, Speed } from '../data/types';
 import { clocksAtPly, describeTimeControl, evenPaceBudget, formatClock, formatThink, hasClockData } from './clock';
 import { scoreToEp, toWhitePov } from './evalmath';
+import { classPoints, tiesForBest } from './grading';
+import { grade } from './mistakeDrills';
 
 export type ClockDrillCategory = 'time_trouble' | 'excessive_think' | 'impulsive';
 export type ClockDrillSourceKind = 'game' | 'curated';
 export type PositionCriticality = 'routine' | 'moderate' | 'critical';
-export type MoveQualityLabel = 'Best' | 'Excellent' | 'Good' | 'Inaccuracy' | 'Mistake' | 'Blunder';
+export type MoveQualityLabel = Capitalize<MoveClass>;
 export type TimeVerdict = 'well_paced' | 'too_fast' | 'too_slow' | 'flagged';
 
 export interface ClockDrillTimeControl {
@@ -49,6 +51,8 @@ export interface ClockDrill {
   bestPvUci: string[];
   /** Mover-POV score before the move. */
   scoreBefore: Score;
+  /** The mover's rating as Review graded the game with it; absent in curated drills. */
+  rating?: number | null;
   idealBudgetRangeMs: [number, number];
   contextNote: string;
   coachingHint: string;
@@ -471,13 +475,15 @@ function fromWhitePov(white: Score, color: Color): Score {
   return color === 'w' ? white : { kind: white.kind, value: -white.value };
 }
 
-function classifyMoveQuality(cpLoss: number, epLoss: number, matchedBest: boolean): MoveQualityLabel {
-  if (matchedBest || (cpLoss <= 10 && epLoss <= 0.01)) return 'Best';
-  if (epLoss <= 0.03 && cpLoss <= 30) return 'Excellent';
-  if (epLoss <= 0.06 && cpLoss <= 65) return 'Good';
-  if (epLoss <= 0.12 && cpLoss <= 130) return 'Inaccuracy';
-  if (epLoss <= 0.22 && cpLoss <= 250) return 'Mistake';
-  return 'Blunder';
+/** Review's grade for a move, from the mover's scores before and after it in separate searches. */
+export function reviewGrade(before: Score, after: Score, rating: number | null): MoveClass {
+  if (tiesForBest(before, after, false)) return 'best';
+  const points = classPoints(after, rating);
+  return grade(before, after, Math.max(0, classPoints(before, rating) - points), points);
+}
+
+function qualityLabel(cls: MoveClass): MoveQualityLabel {
+  return (cls[0]!.toUpperCase() + cls.slice(1)) as MoveQualityLabel;
 }
 
 /** Score a chosen time budget (0..100) against the position's ideal budget window and remaining clock. */
@@ -558,6 +564,8 @@ export async function scoreClockDecision(
   let usedExactEngine = false;
   let cpLoss = 0;
   let epLoss = 0;
+  // The move from the game keeps the grade it has in Review.
+  let cls: MoveClass = matchedBest ? 'best' : drill.originalClass;
 
   if (matchedBest) {
     cpLoss = 0;
@@ -582,6 +590,7 @@ export async function scoreClockDecision(
       const afterMover = fromWhitePov(afterWhite, drill.sideToMove);
       cpLoss = Math.max(0, scoreToClampedCp(beforeMover) - scoreToClampedCp(afterMover));
       epLoss = Math.max(0, scoreToEp(beforeMover) - scoreToEp(afterMover));
+      if (!matchedOriginal) cls = reviewGrade(beforeMover, afterMover, drill.rating ?? null);
     } else if (matchedOriginal) {
       epLoss = Math.max(0, drill.originalEpLoss);
       cpLoss = Math.round(epLoss * 600);
@@ -590,10 +599,14 @@ export async function scoreClockDecision(
       const afterMover = fromWhitePov(afterWhite, drill.sideToMove);
       cpLoss = Math.max(20, scoreToClampedCp(beforeMover) - scoreToClampedCp(afterMover));
       epLoss = Math.max(0.02, scoreToEp(beforeMover) - scoreToEp(afterMover));
+      // Counting material cannot tell that a move is as good as the best one.
+      cls = reviewGrade(beforeMover, afterMover, drill.rating ?? null);
+      if (cls === 'best') cls = 'excellent';
     }
   }
 
-  const moveLabel = classifyMoveQuality(cpLoss, epLoss, matchedBest);
+  const moveLabel = qualityLabel(cls);
+  // Lichess's accuracy curve, as in Review.
   const moveQualityScore = matchedBest
     ? 100
     : Math.max(0, Math.min(100, Math.round(103.1668 * Math.exp(-4.354 * epLoss) - 3.1669)));
@@ -772,6 +785,7 @@ export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): Clo
       bestSan,
       bestPvUci: plyAnalysis.best_pv.length > 0 ? [...plyAnalysis.best_pv] : [bestUci],
       scoreBefore: plyAnalysis.score_before,
+      rating: plyAnalysis.color === 'w' ? analysis.grading.white_rating : analysis.grading.black_rating,
       idealBudgetRangeMs,
       contextNote: tr('training.clockTrainer.moveVsMore', { value: moveNum, value2: tcDesc, value3: opponent }),
       coachingHint,
