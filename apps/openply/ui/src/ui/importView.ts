@@ -30,6 +30,7 @@ function addOutcome(total: ImportOutcome, batch: ImportOutcome): void {
   total.inserted += batch.inserted;
   total.updated += batch.updated;
   total.duplicates += batch.duplicates;
+  total.game_id = batch.game_id ?? total.game_id;
   total.errors.push(...batch.errors.slice(0, Math.max(0, 100 - total.errors.length)));
 }
 
@@ -169,7 +170,10 @@ export class ImportView {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       if (!b) return;
       if (b.dataset['act'] === 'library') this.deps.go({ name: 'library' });
-      if (b.dataset['act'] === 'again') {
+      if (b.dataset['act'] === 'game') {
+        const id = this.result && 'outcome' in this.result ? this.result.outcome.game_id : null;
+        if (id) this.deps.go({ name: 'review', gameId: id });
+      } else if (b.dataset['act'] === 'again') {
         this.result = null;
         this.render();
         text.focus();
@@ -276,11 +280,15 @@ export class ImportView {
         : o.duplicates > 0 && o.errors.length === 0
           ? tr('libraryView.import.everythingWasAlreadyInTheArchive')
           : tr('libraryView.import.noGamesWereImported');
+    // "Already in the archive" is only useful with a way to see which game was meant.
+    const open = o.parsed === 1 && o.game_id
+      ? `<button class="chip-btn" data-act="game"${stored > 0 ? '' : ' data-primary'}>${icons.play(12)}<span>${tr('engine.openGame')}</span></button>`
+      : '';
     return `<div class="imp-result ${stored > 0 ? 'is-ok' : o.errors.length ? 'is-warn' : ''}" role="status">
       <div class="ir-head">${stored > 0 ? icons.check(18) : icons.info(18)}<h3>${head}</h3><span class="muted">${(r.elapsedMs / 1000).toFixed(1)} s</span></div>
       <div class="ir-tiles">${tile(o.parsed, tr('libraryView.import.found'))}${tile(o.inserted, tr('libraryView.import.new'), o.inserted ? 'is-good' : '')}${tile(o.updated, tr('libraryView.import.updated'))}${tile(o.duplicates, tr('libraryView.import.duplicates'))}${tile(failed, tr('libraryView.import.failed'), failed ? 'is-bad' : '')}</div>
       ${errors}
-      <div class="ir-actions">${stored > 0 ? `<button class="chip-btn" data-act="library" data-primary>${icons.library(14)}<span>${tr('libraryView.import.viewInTheLibrary')}</span></button>` : ''}<button class="chip-btn" data-act="again">${tr('libraryView.import.importMore')}</button></div>
+      <div class="ir-actions">${stored > 0 ? `<button class="chip-btn" data-act="library" data-primary>${icons.library(14)}<span>${tr('libraryView.import.viewInTheLibrary')}</span></button>` : ''}${open}<button class="chip-btn" data-act="again">${tr('libraryView.import.importMore')}</button></div>
     </div>`;
   }
 

@@ -27,6 +27,7 @@ pub(crate) fn import_reader(
         outcome.inserted += single.inserted;
         outcome.updated += single.updated;
         outcome.duplicates += single.duplicates;
+        outcome.game_id = single.game_id.or(outcome.game_id.take());
         if outcome.errors.len() < 100 {
             outcome.errors.extend(single.errors);
         }

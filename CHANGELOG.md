@@ -13,6 +13,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   side if you linked your account, and is not saved. A line above the board shows whose game it is and has a
   Save to library button. The board asks before a paste replaces moves you have not saved.
 
+### Changed
+- **Import:** After importing a single game, "Open game" opens it, also when it was already in the archive.
+
 ### Fixed
 - **Games that seemed to be missing from the Library:** A PGN copied from Chess.com has no start time and was
   sorted below every other game of its day. It now takes its place by the time it ended. Import the PGN again,
