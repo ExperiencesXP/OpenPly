@@ -453,7 +453,12 @@ pub struct SettingsCache {
     archive: Arc<Mutex<Archive>>,
     vault: crate::secrets::SecretVault,
     inner: RwLock<Settings>,
+    saving: Mutex<()>,
 }
+
+/// Held from reading the current settings to saving the changed ones, so that two saves at once
+/// cannot overwrite each other. See [`SettingsCache::begin_save`].
+pub struct SettingsSave<'a>(#[allow(dead_code)] MutexGuard<'a, ()>);
 
 impl SettingsCache {
     pub fn load(archive: Arc<Mutex<Archive>>) -> SettingsCache {
@@ -475,7 +480,13 @@ impl SettingsCache {
             archive,
             vault,
             inner: RwLock::new(settings),
+            saving: Mutex::new(()),
         }
+    }
+
+    /// Start a save: read the settings to change only after this.
+    pub fn begin_save(&self) -> SettingsSave<'_> {
+        SettingsSave(lock(&self.saving))
     }
 
     pub fn get(&self) -> Settings {
@@ -487,7 +498,11 @@ impl SettingsCache {
 
     /// Persist and cache. Returns the effective settings read back from the archive, with the
     /// secrets the keychain holds.
-    pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+    pub fn apply(
+        &self,
+        _save: &SettingsSave<'_>,
+        settings: Settings,
+    ) -> Result<Settings, AppError> {
         crate::diagnostics::protect_secrets(&settings);
         let previous = self.get();
         let for_archive = self.vault.persist(&previous, &settings)?;
@@ -1583,6 +1598,7 @@ impl Backend {
         incoming: Settings,
         acknowledged_warning: Option<bool>,
     ) -> Result<Settings, AppError> {
+        let save = self.settings.begin_save();
         let current = self.settings.get();
         let stored_live = current.sealed_live_enabled();
         let requested_live = incoming.sealed_live.unwrap_or(stored_live);
@@ -1643,7 +1659,7 @@ impl Backend {
         next.engine_threads = next
             .engine_threads
             .map(|threads| resolve_threads(Some(threads), max_threads()));
-        let stored = self.settings.apply(next)?;
+        let stored = self.settings.apply(&save, next)?;
         // Picked up by the engine at the start of the next game (see `EngineRunner`).
         self.engine.set_threads(resolve_threads(
             stored.engine_threads.or(Some(self.threads)),
@@ -2242,6 +2258,7 @@ impl Backend {
     /// next launch, so the first available alternative is a session-only fallback.
     pub fn adopt_engine(&self, candidates: Vec<Candidate>) -> Option<PathBuf> {
         self.engine.set_candidates(candidates);
+        let save = self.settings.begin_save();
         let mut settings = self.get_settings();
         if let Some(path) = settings.engine_path.as_deref().filter(|s| !s.is_empty()) {
             if self.engine.is_candidate(Path::new(path)) {
@@ -2249,7 +2266,7 @@ impl Backend {
             }
         } else if let Some(chosen) = self.engine.chosen() {
             settings.engine_path = Some(chosen.to_string_lossy().into_owned());
-            if let Err(error) = self.settings.apply(settings) {
+            if let Err(error) = self.settings.apply(&save, settings) {
                 tracing::warn!(%error, "could not record the discovered engine path");
             }
         }
@@ -2280,9 +2297,12 @@ impl Backend {
     }
 
     fn activate_installed(&self, candidate: Candidate) -> Result<EngineReport, AppError> {
-        let mut settings = self.get_settings();
-        settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
-        self.settings.apply(settings)?;
+        {
+            let save = self.settings.begin_save();
+            let mut settings = self.get_settings();
+            settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
+            self.settings.apply(&save, settings)?;
+        }
         self.engine.activate(candidate);
         Ok(self.engine_status())
     }

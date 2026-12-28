@@ -499,7 +499,7 @@ mod tests {
             .unwrap();
         let archive = Arc::new(Mutex::new(archive));
         let cache = crate::commands::SettingsCache::load_with(archive.clone(), vault);
-        assert!(cache.apply(next).is_err());
+        assert!(cache.apply(&cache.begin_save(), next).is_err());
         assert!(store.value(KEY_COACH_AI_API_KEY).is_some());
         let reopened = crate::commands::SettingsCache::load_with(
             archive,
@@ -655,7 +655,7 @@ mod tests {
         let mut next = cache.get();
         next.update_github_token = Some("ghp_new".into());
         next.lichess_explorer_token = None;
-        let stored = cache.apply(next).unwrap();
+        let stored = cache.apply(&cache.begin_save(), next).unwrap();
 
         assert_eq!(stored.update_github_token.as_deref(), Some("ghp_new"));
         assert_eq!(stored.lichess_explorer_token, None);
