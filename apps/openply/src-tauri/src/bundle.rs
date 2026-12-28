@@ -19,6 +19,8 @@ use shakmaty::san::SanPlus;
 use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Position};
 
+use crate::error::AppError;
+
 /// How many engine alternatives per position the UI can use (the retry drill compares them).
 pub const MAX_ALTERNATIVES: usize = 3;
 
@@ -76,11 +78,12 @@ pub struct PositionLine {
 
 /// Build the bundle from the stored pieces. `evals` is optional: a game analysed earlier may have
 /// lost its raw evals, and then the alternatives come from the analysis' own best line instead.
+/// A game whose moves cannot be replayed is an error, not a review with empty boards.
 pub fn build_bundle(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-) -> ReviewBundle {
+) -> Result<ReviewBundle, AppError> {
     build_bundle_with_voice(game, analysis, evals, CoachVoice::default())
 }
 
@@ -90,18 +93,18 @@ pub fn build_bundle_with_voice(
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
     voice: CoachVoice,
-) -> ReviewBundle {
-    ReviewBundle {
+) -> Result<ReviewBundle, AppError> {
+    Ok(ReviewBundle {
         game: game.clone(),
         repertoire_deviation: None,
         analysis: analysis.clone(),
         coach: coach_notes_with_evals(game, analysis, evals, voice),
         summary_line: game_summary_line_with_voice(game, analysis, voice),
         talk: game_talk_with_voice(game, analysis, voice),
-        positions: build_positions(game, analysis, evals),
+        positions: build_positions(game, analysis, evals)?,
         openings: opening_history(game),
         principles: openply_principles::evaluate(game, analysis),
-    }
+    })
 }
 
 /// Opening at the start and after each ply, including unnamed positions in known lines.
@@ -119,25 +122,23 @@ pub fn build_positions(
     game: &Game,
     analysis: &GameAnalysis,
     evals: Option<&GameEvals>,
-) -> Vec<PlyPosition> {
-    let fens = openply_engine::analyze::game_positions(game).unwrap_or_default();
+) -> Result<Vec<PlyPosition>, AppError> {
+    let fens = openply_engine::analyze::game_positions(game)?;
     let positions: &[PositionEval] = evals
         .map(|stored| stored.positions.as_slice())
         .filter(|stored| !stored.is_empty())
         .unwrap_or(&[]);
 
-    game.moves
+    Ok(game
+        .moves
         .iter()
         .enumerate()
         .map(|(index, record)| {
             let ply = record.ply.max(index as u16 + 1);
-            let fen_before = fens
-                .get(index)
-                .cloned()
-                .or_else(|| (index == 0).then(|| game.initial_fen.clone()))
-                .unwrap_or_default();
+            // One position before every move, plus the final one.
+            let fen_before = fens[index].clone();
             let fen_after = if record.fen_after.trim().is_empty() {
-                fens.get(index + 1).cloned().unwrap_or_default()
+                fens[index + 1].clone()
             } else {
                 record.fen_after.clone()
             };
@@ -190,7 +191,7 @@ pub fn build_positions(
                 sacrifice: candidate_sacrifice,
             }
         })
-        .collect()
+        .collect())
 }
 
 /// The UCI line as SAN from `fen`. Stops at the first move the position cannot play.
@@ -238,7 +239,7 @@ mod tests {
     fn the_bundle_has_exactly_the_keys_the_ui_type_declares() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         let json = serde_json::to_value(&bundle).unwrap();
         let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
         keys.sort();
@@ -284,7 +285,7 @@ mod tests {
     fn the_conversations_take_less_than_a_third_of_the_bundle() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let mut bundle = build_bundle(&game, &analysis, Some(&evals));
+        let mut bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         let whole = serde_json::to_string(&bundle).unwrap().len();
         bundle.talk.clear();
         for note in &mut bundle.coach {
@@ -298,7 +299,7 @@ mod tests {
     fn the_bundle_principles_have_the_shape_the_ui_type_declares() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         let json = serde_json::to_value(&bundle).unwrap();
         let principles = &json["principles"];
         let mut keys: Vec<&String> = principles.as_object().unwrap().keys().collect();
@@ -353,7 +354,7 @@ mod tests {
         blunder.class = MoveClass::Blunder;
         blunder.ep_loss = 0.5;
         blunder.phase = openply_core::Phase::Opening;
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         let json = serde_json::to_value(&bundle).unwrap();
         let violations: Vec<&serde_json::Value> = json["principles"]["white"]
             .as_array()
@@ -390,7 +391,7 @@ mod tests {
     fn the_game_and_analysis_pass_through_unchanged() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(bundle.game, game);
         assert_eq!(bundle.analysis, analysis);
         assert_eq!(
@@ -403,7 +404,7 @@ mod tests {
     fn the_bundle_names_each_position_from_the_opening_book() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(bundle.openings.len(), game.moves.len() + 1);
         assert_eq!(bundle.openings[0], None);
         let first = bundle.openings[1].as_ref().expect("1.f3 is Barnes Opening");
@@ -422,7 +423,7 @@ mod tests {
     fn one_position_per_ply_with_the_position_before_and_after() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(bundle.positions.len(), game.moves.len());
         for (position, record) in bundle.positions.iter().zip(game.moves.iter()) {
             assert_eq!(position.ply, record.ply);
@@ -446,7 +447,7 @@ mod tests {
     fn positions_carry_engine_alternatives_with_san() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         let first = &bundle.positions[0];
         assert!(!first.lines.is_empty());
         assert!(first.lines.len() <= MAX_ALTERNATIVES);
@@ -466,7 +467,7 @@ mod tests {
         evals.positions[0].source = Some(openply_core::Backend::Lichess);
         evals.positions[0].depth = 60;
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(
             bundle.positions[0].source,
             Some(openply_core::Backend::Lichess)
@@ -479,8 +480,8 @@ mod tests {
     fn without_evals_the_best_line_falls_back_to_the_analysis() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, None);
-        let with_evals = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, None).unwrap();
+        let with_evals = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(bundle.positions.len(), with_evals.positions.len());
         assert!(
             !bundle.positions[0].lines.is_empty(),
@@ -498,10 +499,21 @@ mod tests {
     }
 
     #[test]
+    fn a_game_that_cannot_be_replayed_is_an_error_not_empty_boards() {
+        let (mut game, evals) = testing::analysed_fixture();
+        let analysis = testing::grade(&game, &evals);
+        game.moves[1].uci = "e7e2".into();
+        assert!(matches!(
+            build_bundle(&game, &analysis, Some(&evals)),
+            Err(AppError::Engine(_))
+        ));
+    }
+
+    #[test]
     fn the_summary_line_is_a_span_list() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert!(!bundle.summary_line.is_empty());
         let json = serde_json::to_value(&bundle.summary_line).unwrap();
         assert!(json.is_array());
@@ -512,7 +524,7 @@ mod tests {
     fn coach_notes_cover_every_ply() {
         let (game, evals) = testing::analysed_fixture();
         let analysis = testing::grade(&game, &evals);
-        let bundle = build_bundle(&game, &analysis, Some(&evals));
+        let bundle = build_bundle(&game, &analysis, Some(&evals)).unwrap();
         assert_eq!(bundle.coach.len(), game.moves.len());
         for (note, record) in bundle.coach.iter().zip(game.moves.iter()) {
             assert_eq!(note.ply, record.ply);

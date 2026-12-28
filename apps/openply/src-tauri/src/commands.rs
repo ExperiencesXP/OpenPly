@@ -1220,7 +1220,11 @@ impl Backend {
         language: CoachLanguage,
     ) -> Result<crate::review_tools::AnnotatedPgnExport, AppError> {
         let game = self.game(&options.game_id)?;
-        let analysis = self.analysis(&options.game_id).ok();
+        let analysis = match self.analysis(&options.game_id) {
+            Ok(analysis) => Some(analysis),
+            Err(AppError::NotAnalysed(_)) => None,
+            Err(error) => return Err(error),
+        };
         let voice = self.settings.get().coach_voice_in(language);
         let coach = analysis
             .as_ref()
@@ -1418,12 +1422,7 @@ impl Backend {
             archive.get_evals(&game.id, None)?
         };
         let voice = self.settings.get().coach_voice_in(language);
-        Ok(build_bundle_with_voice(
-            &game,
-            &analysis,
-            evals.as_ref(),
-            voice,
-        ))
+        build_bundle_with_voice(&game, &analysis, evals.as_ref(), voice)
     }
 
     /// Instant, zero-wait partial review seed (<15ms, 0 HTTP calls, no cold engine probe).
@@ -1461,7 +1460,7 @@ impl Backend {
         let (stored_evals, retained_evals, local_only) = {
             let archive = lock(&self.archive);
             let stored = archive.get_evals(&game.id, None)?;
-            let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
+            let retained = archive.get_retained_evals(&game.id)?;
             let local_only = !matches!(archive.is_local_only(&game), Ok(false));
             (stored, retained, local_only)
         };
@@ -6494,6 +6493,56 @@ pub(crate) mod tests {
                 .is_none(),
             "get_review_seed never persists GameAnalysis"
         );
+    }
+
+    #[test]
+    fn an_unreadable_analysis_fails_the_annotated_export() {
+        let (dir, backend) = backend();
+        let (game, evals) = crate::testing::analysed_fixture();
+        lock(&backend.archive).upsert_game(&game).unwrap();
+        let options = crate::review_tools::ExportPgnOptions {
+            game_id: game.id.0.clone(),
+            include_grades: true,
+            selected_classes: Vec::new(),
+            include_evals: true,
+            include_clocks: false,
+            include_coach_notes: true,
+            variations: Vec::new(),
+            notes: Vec::new(),
+        };
+        let export = || backend.export_annotated_pgn(&options, CoachLanguage::En);
+        assert!(export().is_ok(), "a game not analysed yet exports plain");
+
+        let analysis = crate::testing::grade(&game, &evals);
+        lock(&backend.archive).put_analysis(&analysis).unwrap();
+        assert!(export().is_ok());
+        crate::testing::damage_records(&archive_in(dir.path()), "analyses");
+        assert!(matches!(export(), Err(AppError::Archive(_))));
+    }
+
+    /// Store the fixture game with evaluations kept from before a PGN edit.
+    fn store_game_with_retained_evals(backend: &Backend) -> Game {
+        let (game, evals) = crate::testing::analysed_fixture();
+        let archive = lock(&backend.archive);
+        archive.upsert_game(&game).unwrap();
+        archive.put_evals(&evals).unwrap();
+        let edited =
+            openply_import::pgn::edit_game_pgn(&game, "1. f3 e6 2. g4 Qh4# 0-1", 1).unwrap();
+        let edit = archive.save_game_pgn_with_outcome(&game, &edited).unwrap();
+        assert!(edit.retained_positions > 0);
+        game
+    }
+
+    #[test]
+    fn unreadable_kept_evaluations_fail_the_review_seed() {
+        let (dir, backend) = backend();
+        let game = store_game_with_retained_evals(&backend);
+        assert!(backend.get_review_seed(game.id.as_str(), None).is_ok());
+        crate::testing::damage_records(&archive_in(dir.path()), "retained_evals");
+        assert!(matches!(
+            backend.get_review_seed(game.id.as_str(), None),
+            Err(AppError::Archive(_))
+        ));
     }
 
     #[test]

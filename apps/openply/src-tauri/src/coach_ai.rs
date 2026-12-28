@@ -963,20 +963,20 @@ fn is_terminal_fen(fen: &str) -> bool {
     shakmaty::Position::is_game_over(&position)
 }
 
+/// The game and its stored evaluations; `None` when the archive has no such game.
 fn load_game_and_cached_sources(
     backend: &Backend,
     game_id: &str,
     settings: &Settings,
-) -> Option<CachedGameSources> {
+) -> Result<Option<CachedGameSources>, AppError> {
     let (game, stored_evals, retained_evals, local_only) = {
         let archive = backend.archive();
         let archive = archive.lock().unwrap_or_else(|error| error.into_inner());
-        let game = archive
-            .get_game(&openply_core::GameId(game_id.to_string()))
-            .ok()
-            .flatten()?;
-        let stored = archive.get_evals(&game.id, None).ok().flatten();
-        let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
+        let Some(game) = archive.get_game(&openply_core::GameId(game_id.to_string()))? else {
+            return Ok(None);
+        };
+        let stored = archive.get_evals(&game.id, None)?;
+        let retained = archive.get_retained_evals(&game.id)?;
         let local_only = !matches!(archive.is_local_only(&game), Ok(false));
         (game, stored, retained, local_only)
     };
@@ -988,13 +988,13 @@ fn load_game_and_cached_sources(
     } else {
         Vec::new()
     };
-    Some(CachedGameSources {
+    Ok(Some(CachedGameSources {
         game,
         stored_evals,
         retained_evals,
         server_evals,
         local_only,
-    })
+    }))
 }
 
 fn attach_unanalysed_game_facts(
@@ -1133,7 +1133,7 @@ async fn position_facts(
     let (cached_sources, cached_eval) = {
         let (request, settings, fen) = (request.clone(), settings.clone(), fen.clone());
         blocking(backend, move |backend| {
-            Ok(cached_position(backend, &request, &settings, &fen))
+            cached_position(backend, &request, &settings, &fen)
         })
         .await?
     };
@@ -1154,13 +1154,19 @@ fn cached_position(
     request: &CoachChatRequest,
     settings: &Settings,
     fen: &str,
-) -> (
-    Option<CachedGameSources>,
-    Option<openply_core::PositionEval>,
-) {
+) -> Result<
+    (
+        Option<CachedGameSources>,
+        Option<openply_core::PositionEval>,
+    ),
+    AppError,
+> {
     let game_id = request.game_id.as_deref();
     let hint = request.ply.and_then(|p| p.checked_sub(1));
-    let cached_sources = game_id.and_then(|id| load_game_and_cached_sources(backend, id, settings));
+    let cached_sources = match game_id {
+        Some(id) => load_game_and_cached_sources(backend, id, settings)?,
+        None => None,
+    };
     let cached_eval = if let Some(sources) = &cached_sources {
         let target_fen = request
             .ply
@@ -1174,10 +1180,10 @@ fn cached_position(
         let lookup_fen = target_fen.as_deref().unwrap_or(fen);
         sources.find_eval(backend, settings, hint, lookup_fen)
     } else {
-        let evals = crate::review_tools::cached_game_evals(backend, game_id);
+        let evals = crate::review_tools::cached_game_evals(backend, game_id)?;
         crate::review_tools::find_cached_eval(evals.as_ref(), hint, fen)
     };
-    (cached_sources, cached_eval)
+    Ok((cached_sources, cached_eval))
 }
 
 fn position_facts_from(
@@ -1215,7 +1221,9 @@ fn position_facts_from(
             }
             return Ok(facts);
         }
-        Err(_) => return Ok(facts),
+        // The position can be discussed without a stored game.
+        Err(AppError::GameNotFound(_)) => return Ok(facts),
+        Err(error) => return Err(error),
     };
     let label = game_label(&bundle.game);
     facts.game_label = Some(label.clone());
@@ -3202,6 +3210,51 @@ pub(crate) mod tests {
             std::io::ErrorKind::WouldBlock,
             "nothing connected"
         );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_review_fails_a_position_question() {
+        for table in ["evals", "analyses"] {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
+            let (game, evals) = crate::testing::analysed_fixture();
+            {
+                let archive = backend.archive();
+                let archive = archive.lock().unwrap();
+                archive.upsert_game(&game).unwrap();
+                archive.put_evals(&evals).unwrap();
+                archive
+                    .put_analysis(&crate::testing::grade(&game, &evals))
+                    .unwrap();
+            }
+            let request = CoachChatRequest {
+                scope: CoachChatScope::Position,
+                game_id: Some(game.id.0.clone()),
+                ply: Some(1),
+                fen: Some(game.initial_fen.clone()),
+                ..CoachChatRequest::default()
+            };
+            assert!(position_facts(&backend, &request).await.is_ok());
+            let unknown = CoachChatRequest {
+                game_id: Some("pgn:unknown".into()),
+                ..request.clone()
+            };
+            let settings = backend.get_settings();
+            assert!(
+                position_facts_from(&backend, &unknown, &settings, &game.initial_fen, None, None)
+                    .is_ok(),
+                "a position without a stored game can still be discussed"
+            );
+
+            crate::testing::damage_records(&dir.path().join("data/openply.sqlite"), table);
+            assert!(
+                matches!(
+                    position_facts(&backend, &request).await,
+                    Err(AppError::Archive(_))
+                ),
+                "{table}"
+            );
+        }
     }
 
     #[tokio::test]
