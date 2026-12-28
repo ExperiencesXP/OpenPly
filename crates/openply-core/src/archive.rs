@@ -2368,7 +2368,13 @@ impl Archive {
     }
 
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
-        for known in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
+        // A game stored under its public Lichess id also answers to a player's longer link.
+        let public_id =
+            server_game(game.id.as_str()).map(|(platform, number)| format!("{platform}:{number}"));
+        for known in std::iter::once(&game.id.0)
+            .chain(&public_id)
+            .chain(&game.alternate_ids)
+        {
             let Some(id) = self.resolve_id(known)? else {
                 continue;
             };

@@ -203,8 +203,8 @@ export class AccountsModel {
       if (outcome.inserted + outcome.updated > 0) this.onGamesChanged?.();
       return outcome;
     } catch (e) {
-      // Games stored before the error stay in the library.
-      const stored = this.state.syncing.some((s) => accountKey(s.platform, s.username) === key && s.inserted > 0);
+      // Games stored or updated before the error stay in the library.
+      const stored = this.state.syncing.some((s) => accountKey(s.platform, s.username) === key && s.fetched > 0);
       this.set({ results: { ...this.state.results, [key]: { error: message(e) } } });
       if (stored) this.onGamesChanged?.();
       return null;

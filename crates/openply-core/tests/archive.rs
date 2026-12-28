@@ -1036,6 +1036,23 @@ fn two_server_games_with_the_same_moves_stay_two_games() {
 }
 
 #[test]
+fn a_players_lichess_link_finds_its_own_game_among_equal_ones() {
+    let (_dir, archive) = open_temp();
+    let with_content_ids = |id: &str| {
+        let mut game = game(id);
+        game.alternate_ids = openply_core::ids::content_ids_for_game(&game);
+        game
+    };
+    for id in ["lichess:aaaa1111", "lichess:bbbb2222"] {
+        archive.upsert_game(&with_content_ids(id)).unwrap();
+    }
+    let own_link = with_content_ids("lichess:bbbb2222wxyz");
+    let found = archive.upsert_game(&own_link).unwrap();
+    assert_eq!(found.game_id, GameId("lichess:bbbb2222".into()));
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+}
+
+#[test]
 fn a_game_filed_under_another_one_comes_back_when_imported() {
     let (_dir, archive) = open_temp();
     let mut other = game("chesscom:610");

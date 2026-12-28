@@ -60,7 +60,7 @@ describe('AccountsModel', () => {
     await model.sync('lichess', 'thibault');
     expect(changed).not.toHaveBeenCalled();
     source.syncAccount.mockImplementationOnce(async () => {
-      emitProgress({ platform: 'lichess', username: 'thibault', fetched: 2, inserted: 1 });
+      emitProgress({ platform: 'lichess', username: 'thibault', fetched: 2, inserted: 0 });
       throw new Error('offline');
     });
     await model.sync('lichess', 'thibault');
