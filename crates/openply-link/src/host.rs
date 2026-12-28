@@ -8,16 +8,17 @@ use std::sync::Arc;
 
 use crate::backend::LiveBackend;
 use crate::logging;
-use crate::manifest::{self, EXTENSION_ID, OPENPLY_EXTENSION_ID};
+use crate::manifest::{self, ChromiumExtensionId, EXTENSION_ID, OPENPLY_EXTENSION_ID};
 use crate::server;
 
 /// Whether these arguments (without the program name) are a browser starting a native host.
 ///
-/// Chromium browsers pass the caller's origin first (and, on Windows, a window handle after it).
-/// Firefox passes the path of the host manifest and then the caller's id.
+/// Chromium browsers pass the caller's origin first (`chrome-extension://<32 letters a-p>/`, and,
+/// on Windows, a window handle after it). Firefox passes the path of the host manifest and then
+/// the caller's id.
 pub fn started_by_browser(args: &[String]) -> bool {
     match args {
-        [origin, ..] if origin.starts_with("chrome-extension://") => true,
+        [origin, ..] if ChromiumExtensionId::from_origin(origin).is_some() => true,
         [manifest, id, ..] => {
             manifest.ends_with(".json")
                 && [OPENPLY_EXTENSION_ID, EXTENSION_ID].contains(&id.as_str())
@@ -66,10 +67,19 @@ mod tests {
 
     #[test]
     fn a_browser_start_is_told_from_a_normal_one() {
-        assert!(started(&["chrome-extension://abc/"]));
-        assert!(started(&["chrome-extension://abc/", "--parent-window=0"]));
+        let valid_origin = ChromiumExtensionId::pinned().unwrap().origin();
+        assert!(started(&[&valid_origin]));
+        assert!(started(&[&valid_origin, "--parent-window=0"]));
         assert!(started(&["/x/openply_link.json", OPENPLY_EXTENSION_ID]));
         assert!(started(&["/x/openply_link.json", EXTENSION_ID]));
+        assert!(!started(&["chrome-extension://"]));
+        assert!(!started(&["chrome-extension://abc/"]));
+        assert!(!started(&[
+            "chrome-extension://bgoidknfdhghjoalddjpgemgnloibjde"
+        ]));
+        assert!(!started(&[
+            "chrome-extension://zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/"
+        ]));
         assert!(!started(&[]));
         assert!(!started(&["openply://game/chesscom:1"]));
         assert!(!started(&["/x/openply_link.json", "other@example.com"]));
