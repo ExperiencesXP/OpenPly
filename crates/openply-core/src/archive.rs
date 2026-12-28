@@ -174,6 +174,9 @@ pub struct AccountSyncCheckpoint {
     pub through_ms: i64,
     /// Case-sensitive Lichess IDs for games whose final state is still pending.
     pub pending_game_ids: BTreeSet<String>,
+    /// When Lichess was first found to return nothing at all for a pending game.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub absent_since: BTreeMap<String, i64>,
 }
 
 /// The owner's side in a game, derived from the owner-flagged linked accounts on its platform.

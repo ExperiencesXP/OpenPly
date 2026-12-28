@@ -2090,23 +2090,23 @@ impl Backend {
             failed += self.report_sync_batch(username, &games, &mut outcome);
         };
 
-        let (through_ms, pending_game_ids) = match platform {
+        let checkpoint = match platform {
             Platform::ChessCom => {
                 let previous_scan = previous.as_ref().map(|checkpoint| checkpoint.through_ms);
                 ChessComClient::new()
                     .sync_finished_games(username, previous_scan, now, &mut on_batch)
                     .await?;
-                (now, Default::default())
+                AccountSyncCheckpoint {
+                    through_ms: now,
+                    ..AccountSyncCheckpoint::default()
+                }
             }
             Platform::Lichess => {
                 // Opt-in: ask Lichess for its own analysis so the import can seed the review.
                 let client = LichessClient::new()
                     .with_evals(self.get_settings().cloud_import_evals_enabled());
-                let prior = previous
-                    .as_ref()
-                    .map(|checkpoint| (checkpoint.through_ms, &checkpoint.pending_game_ids));
                 client
-                    .sync_finished_games(username, prior, now, &mut on_batch)
+                    .sync_finished_games(username, previous.as_ref(), now, &mut on_batch)
                     .await?
             }
             Platform::Otb | Platform::Unknown | Platform::Practice => {
@@ -2119,10 +2119,7 @@ impl Backend {
             account,
             existing.is_some(),
             previous.as_ref(),
-            AccountSyncCheckpoint {
-                through_ms,
-                pending_game_ids,
-            },
+            checkpoint,
             &outcome,
             failed,
         )?;
@@ -4839,6 +4836,7 @@ pub(crate) mod tests {
         let previous = AccountSyncCheckpoint {
             through_ms: 1_700_000_000_000,
             pending_game_ids: ["LateAbCd".into()].into(),
+            ..AccountSyncCheckpoint::default()
         };
         lock(&backend.archive)
             .save_account_sync(&account, true, None, &previous)
@@ -4846,7 +4844,7 @@ pub(crate) mod tests {
         account.last_sync_at = Some(1_700_600_000_000);
         let next = AccountSyncCheckpoint {
             through_ms: 1_700_599_700_000,
-            pending_game_ids: Default::default(),
+            ..AccountSyncCheckpoint::default()
         };
         let outcome = SyncOutcome::default();
         assert!(

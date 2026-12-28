@@ -2,6 +2,7 @@
 
 mod support;
 
+use openply_core::archive::AccountSyncCheckpoint;
 use openply_core::{Color, Speed, SpeedOrigin};
 use openply_import::ImportError;
 use openply_import::chesscom::SyncOptions;
@@ -258,12 +259,16 @@ async fn account_sync_remembers_an_old_active_game_until_its_finish_is_visible()
             stored.lock().unwrap().push((game, outcome));
         }
     };
-    let mut checkpoint: Option<(i64, BTreeSet<String>)> = None;
+    let mut checkpoint: Option<AccountSyncCheckpoint> = None;
     for run in 0..4 {
         phase.store(run, Ordering::SeqCst);
-        let prior = checkpoint.as_ref().map(|(through, ids)| (*through, ids));
         let next = client
-            .sync_finished_games("alice", prior, NOW_MS + run as i64 * 1_000, &mut store)
+            .sync_finished_games(
+                "alice",
+                checkpoint.as_ref(),
+                NOW_MS + run as i64 * 1_000,
+                &mut store,
+            )
             .await
             .unwrap();
         let expected = if run < 2 {
@@ -271,7 +276,7 @@ async fn account_sync_remembers_an_old_active_game_until_its_finish_is_visible()
         } else {
             BTreeSet::new()
         };
-        assert_eq!(next.1, expected);
+        assert_eq!(next.pending_game_ids, expected);
         checkpoint = Some(next);
     }
     let stored = stored.lock().unwrap();
@@ -304,7 +309,6 @@ async fn account_sync_remembers_an_old_active_game_until_its_finish_is_visible()
 
 #[tokio::test]
 async fn account_sync_retries_the_same_creation_range_after_the_export_is_interrupted() {
-    use std::collections::BTreeSet;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -328,8 +332,11 @@ async fn account_sync_retries_the_same_creation_range_after_the_export_is_interr
     .await;
     let client = LichessClient::with_base_url(&server.base);
     let archive = Mutex::new(Archive::open_in_memory().unwrap());
-    let pending = BTreeSet::new();
-    let previous = Some((1_700_000_000_000, &pending));
+    let previous = AccountSyncCheckpoint {
+        through_ms: 1_700_000_000_000,
+        ..AccountSyncCheckpoint::default()
+    };
+    let previous = Some(&previous);
     let mut outcomes = Vec::new();
     let mut store = |games: Vec<openply_core::Game>| {
         for game in games {
@@ -354,7 +361,7 @@ async fn account_sync_retries_the_same_creation_range_after_the_export_is_interr
         })
         .await
         .unwrap();
-    assert_eq!(checkpoint.0, NOW_MS + 1_000 - 300_000);
+    assert_eq!(checkpoint.through_ms, NOW_MS + 1_000 - 300_000);
     assert!(
         outcomes[..50]
             .iter()
@@ -376,11 +383,68 @@ async fn a_future_checkpoint_backfills_and_keeps_unresolved_ids() {
     })
     .await;
     let client = LichessClient::with_base_url(&server.base);
-    let known = BTreeSet::from(["LateAbCd".into()]);
+    let known = AccountSyncCheckpoint {
+        through_ms: NOW_MS + 1,
+        pending_game_ids: BTreeSet::from(["LateAbCd".into()]),
+        ..AccountSyncCheckpoint::default()
+    };
     let checkpoint = client
-        .sync_finished_games("alice", Some((NOW_MS + 1, &known)), NOW_MS, &mut |_| {})
+        .sync_finished_games("alice", Some(&known), NOW_MS, &mut |_| {})
         .await
         .unwrap();
-    assert_eq!(checkpoint, (NOW_MS - 300_000, known));
+    assert_eq!(checkpoint.through_ms, NOW_MS - 300_000);
+    assert_eq!(checkpoint.pending_game_ids, known.pending_game_ids);
     assert_eq!(server.targets().len(), 3);
+}
+
+#[tokio::test]
+async fn a_final_game_is_settled_even_when_it_cannot_be_imported() {
+    use std::collections::BTreeSet;
+
+    // One finished game has no PGN, the other one is still being played.
+    let server = Server::start(|request: &Recorded| {
+        Response::ndjson(if request.method == "POST" {
+            "{\"id\":\"GoneAbCd\",\"status\":\"noStart\"}\n{\"id\":\"LiveAbCd\",\"status\":\"started\"}\n"
+        } else {
+            ""
+        })
+    })
+    .await;
+    let client = LichessClient::with_base_url(&server.base);
+    let previous = AccountSyncCheckpoint {
+        through_ms: NOW_MS - 1_000,
+        pending_game_ids: BTreeSet::from(["GoneAbCd".into(), "LiveAbCd".into()]),
+        absent_since: [("LiveAbCd".to_string(), 0)].into(),
+    };
+    let next = client
+        .sync_finished_games("alice", Some(&previous), NOW_MS, &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(next.pending_game_ids, BTreeSet::from(["LiveAbCd".into()]));
+    assert!(next.absent_since.is_empty(), "Lichess still knows the game");
+}
+
+#[tokio::test]
+async fn a_game_lichess_no_longer_returns_is_given_up_after_two_weeks() {
+    const DAY_MS: i64 = 86_400_000;
+    let server = Server::start(|_: &Recorded| Response::ndjson("")).await;
+    let client = LichessClient::with_base_url(&server.base);
+    let mut checkpoint = AccountSyncCheckpoint {
+        through_ms: NOW_MS - 1_000,
+        pending_game_ids: ["LateAbCd".into()].into(),
+        ..AccountSyncCheckpoint::default()
+    };
+    for (days, kept) in [(0, true), (13, true), (14, false)] {
+        checkpoint = client
+            .sync_finished_games(
+                "alice",
+                Some(&checkpoint),
+                NOW_MS + days * DAY_MS,
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(!checkpoint.pending_game_ids.is_empty(), kept, "day {days}");
+        assert_eq!(!checkpoint.absent_since.is_empty(), kept, "day {days}");
+    }
 }

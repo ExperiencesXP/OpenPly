@@ -8,11 +8,12 @@
 //! The body is newline-delimited JSON and is read incrementally, so a long export starts arriving
 //! in the first batch instead of after the whole download.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use reqwest::RequestBuilder;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 
+use openply_core::archive::AccountSyncCheckpoint;
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 use serde_json::Value;
 
@@ -31,6 +32,10 @@ const MAX_IDS: usize = 300;
 // Keep recent creations in the normal export's window to allow for replication lag
 // and clock differences when taking the ongoing-game snapshot.
 const CREATION_OVERLAP_MS: i64 = 5 * 60 * 1000;
+/// How long a pending game may be missing from every Lichess answer before it counts as deleted. A
+/// game still being played is listed as ongoing however slow it is, so this only has to outlast a
+/// replica that lags or an outage.
+const ABSENT_LIMIT_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 const EXPORT_QUERY: &str = "pgnInJson=true&clocks=true&opening=true&moves=true";
 
 pub struct LichessClient {
@@ -104,18 +109,20 @@ impl LichessClient {
     }
 
     /// Sync finished games and return the creation cutoff and unresolved case-sensitive IDs for
-    /// the next successful sync. The caller must commit both only after storing all batches.
+    /// the next successful sync. The caller must commit them only after storing all batches.
     pub async fn sync_finished_games(
         &self,
         username: &str,
-        previous: Option<(i64, &BTreeSet<String>)>,
+        previous: Option<&AccountSyncCheckpoint>,
         now_ms: i64,
         on_batch: &mut (dyn FnMut(Vec<Game>) + Send),
-    ) -> Result<(i64, BTreeSet<String>)> {
+    ) -> Result<AccountSyncCheckpoint> {
         let user = normalize_username(username)?;
         let cutoff = now_ms.saturating_sub(CREATION_OVERLAP_MS);
         // After a clock correction, rescan without the future cutoff but keep known IDs.
-        let previous_cutoff = previous.map(|(old, _)| old).filter(|old| *old <= now_ms);
+        let previous_cutoff = previous
+            .map(|checkpoint| checkpoint.through_ms)
+            .filter(|old| *old <= now_ms);
         let cutoff = previous_cutoff.map_or(cutoff, |old| old.max(cutoff));
         let snapshot = format!(
             "{}/api/games/user/{}?ongoing=true&finished=false&moves=false",
@@ -153,15 +160,19 @@ impl LichessClient {
             |value| {
                 match value.get("status").and_then(Value::as_str) {
                     Some("created" | "started") => track_if_old(&value, cutoff, &mut pending)?,
-                    Some("aborted") => {}
-                    _ => {
-                        if let Some(game) = read_game(&value, &user, now_ms) {
-                            if let Some(id) = value.get("id").and_then(Value::as_str)
-                                && (pending.remove(id)
-                                    || previous.is_some_and(|(_, ids)| ids.contains(id)))
-                            {
-                                resolved.insert(id.to_string());
-                            }
+                    status => {
+                        let game = (status != Some("aborted"))
+                            .then(|| read_game(&value, &user, now_ms))
+                            .flatten();
+                        // A final status settles the game, whether or not it can be imported.
+                        if let Some(id) = value.get("id").and_then(Value::as_str)
+                            && (status.is_some() || game.is_some())
+                            && (pending.remove(id)
+                                || previous.is_some_and(|old| old.pending_game_ids.contains(id)))
+                        {
+                            resolved.insert(id.to_string());
+                        }
+                        if let Some(game) = game {
                             push_game(&mut batch, game, on_batch);
                         }
                     }
@@ -174,8 +185,10 @@ impl LichessClient {
             on_batch(batch);
         }
 
-        if let Some((_, old_pending)) = previous {
-            let disappeared: Vec<&str> = old_pending
+        let mut absent_since = BTreeMap::new();
+        if let Some(previous) = previous {
+            let disappeared: Vec<&str> = previous
+                .pending_game_ids
                 .iter()
                 .filter(|id| !pending.contains(*id) && !resolved.contains(*id))
                 .map(String::as_str)
@@ -193,18 +206,23 @@ impl LichessClient {
                     .header(CONTENT_TYPE, "text/plain")
                     .body(ids.join(","));
                 let mut batch = Vec::new();
+                let mut reported = BTreeSet::new();
                 self.read_export(request, &url, &user, |value| {
                     let id = value.get("id").and_then(Value::as_str);
                     let status = value.get("status").and_then(Value::as_str);
+                    if let Some(id) = id {
+                        reported.insert(id.to_string());
+                    }
                     if let (Some(id), Some(status)) = (id, status)
                         && ids.contains(&id)
                         && !matches!(status, "created" | "started")
                     {
-                        if status == "aborted" || !supported_variant(&value) {
-                            pending.remove(id);
-                        } else if let Some(game) = read_game(&value, &user, now_ms) {
+                        // Final, so asking again would give the same answer.
+                        pending.remove(id);
+                        if status != "aborted"
+                            && let Some(game) = read_game(&value, &user, now_ms)
+                        {
                             push_game(&mut batch, game, on_batch);
-                            pending.remove(id);
                         }
                     }
                     Ok(true)
@@ -213,9 +231,26 @@ impl LichessClient {
                 if !batch.is_empty() {
                     on_batch(batch);
                 }
+                for id in ids.iter().filter(|id| !reported.contains(**id)) {
+                    let since = previous
+                        .absent_since
+                        .get(*id)
+                        .copied()
+                        .filter(|since| *since <= now_ms)
+                        .unwrap_or(now_ms);
+                    if now_ms - since >= ABSENT_LIMIT_MS {
+                        pending.remove(*id);
+                    } else {
+                        absent_since.insert((*id).to_string(), since);
+                    }
+                }
             }
         }
-        Ok((cutoff, pending))
+        Ok(AccountSyncCheckpoint {
+            through_ms: cutoff,
+            pending_game_ids: pending,
+            absent_since,
+        })
     }
 
     async fn read_export(
