@@ -7,12 +7,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use openply_core::Color;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::PracticeError;
 use crate::lessons::lessons;
-use crate::repertoire::{Repertoire, ReviewSchedule, legacy_id};
+use crate::repertoire::{Repertoire, ReviewSchedule, legacy_id, validate_repertoire_name};
 use crate::tablebase::TablebaseResponse;
 
 const SCHEMA: &str = r#"
@@ -354,6 +354,63 @@ impl PracticeStore {
         Ok(repertoires)
     }
 
+    /// Rename a repertoire in place, keeping its id so review schedules and active drills remain
+    /// attached. Names must be unique per colour (case-insensitive); White and Black may share one.
+    pub fn rename_repertoire(&self, id: &str, name: &str) -> Result<Repertoire, PracticeError> {
+        let trimmed = validate_repertoire_name(name)?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let json: Option<String> = tx
+            .query_row(
+                "SELECT json FROM practice_repertoires WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(json) = json else {
+            return Err(PracticeError::Invalid(format!("unknown repertoire {id}")));
+        };
+        let mut repertoire: Repertoire = serde_json::from_str(&json)?;
+        let color = match repertoire.color {
+            Color::White => "w",
+            Color::Black => "b",
+        };
+        let key = trimmed.to_lowercase();
+        {
+            let mut statement =
+                tx.prepare("SELECT json FROM practice_repertoires WHERE color = ?1 AND id != ?2")?;
+            let rows = statement.query_map(params![color, id], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let other: Repertoire = serde_json::from_str(&row?)?;
+                if other.name.trim().to_lowercase() == key {
+                    return Err(PracticeError::Invalid(
+                        "a repertoire with that name already exists for this colour".to_string(),
+                    ));
+                }
+            }
+        }
+        repertoire.name = trimmed;
+        let updated_json = serde_json::to_string(&repertoire)?;
+        tx.execute(
+            "UPDATE practice_repertoires SET json = ?2 WHERE id = ?1",
+            params![repertoire.id, updated_json],
+        )?;
+        tx.commit()?;
+        Ok(repertoire)
+    }
+
+    /// Delete a repertoire and all of its review schedules in one transaction.
+    /// Never touches games or any other archive table.
+    pub fn delete_repertoire(&self, id: &str) -> Result<bool, PracticeError> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM practice_reviews WHERE repertoire_id = ?1",
+            [id],
+        )?;
+        let deleted = tx.execute("DELETE FROM practice_repertoires WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(deleted > 0)
+    }
+
     pub fn save_review(
         &self,
         repertoire_id: &str,
@@ -361,12 +418,25 @@ impl PracticeStore {
         uci: &str,
         schedule: &ReviewSchedule,
     ) -> Result<(), PracticeError> {
+        // A review saved while its repertoire is being deleted must not leave an orphan row.
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM practice_repertoires WHERE id = ?1)",
+            [repertoire_id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(PracticeError::Invalid(format!(
+                "unknown repertoire {repertoire_id}"
+            )));
+        }
         let json = serde_json::to_string(schedule)?;
-        self.conn.execute(
+        tx.execute(
             "INSERT INTO practice_reviews (repertoire_id, fen, uci, json) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(repertoire_id, fen, uci) DO UPDATE SET json=excluded.json",
             params![repertoire_id, fen, uci, json],
         )?;
+        tx.commit()?;
         Ok(())
     }
 

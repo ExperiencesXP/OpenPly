@@ -16,6 +16,7 @@ fn fixed_set_survives_removal_reopen_and_cycle_rollover() {
     }
     store.import_puzzles(&puzzles).unwrap();
     let mut options = WoodpeckerOptions {
+        name: None,
         source: PuzzleSource::Lichess,
         size: 25,
         min_rating: Some(1300),
@@ -80,6 +81,7 @@ fn game_set_checkpoints_inside_a_line_without_double_counting() {
         p.source = PuzzleSource::Game;
     }
     let mut options = WoodpeckerOptions {
+        name: None,
         source: PuzzleSource::Game,
         size: 24,
         min_rating: None,
@@ -101,5 +103,139 @@ fn game_set_checkpoints_inside_a_line_without_double_counting() {
         let saved = store.save_woodpecker(&progress, 1).unwrap();
         assert_eq!(saved.step, 1);
         assert_eq!(saved.cycles[0].elapsed_ms, 850);
+    }
+}
+
+#[test]
+fn rename_and_delete_woodpecker_keep_puzzles_and_leave_no_orphans() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let store = PuzzleStore::open(&path).unwrap();
+    let mut puzzles = starter_puzzles().unwrap();
+    for p in &mut puzzles {
+        p.source = PuzzleSource::Lichess;
+    }
+    store.import_puzzles(&puzzles).unwrap();
+    let puzzle_count_before = store.counts().unwrap().downloaded;
+
+    // Seed an old-format row without a `name` key in JSON to verify backward compatibility.
+    let first = store
+        .create_woodpecker(
+            &WoodpeckerOptions {
+                name: None,
+                source: PuzzleSource::Lichess,
+                size: 25,
+                min_rating: None,
+                max_rating: None,
+                themes: vec![],
+            },
+            &[],
+            1,
+        )
+        .unwrap();
+    let second = store
+        .create_woodpecker(
+            &WoodpeckerOptions {
+                name: Some("Endgame sprint".into()),
+                source: PuzzleSource::Lichess,
+                size: 25,
+                min_rating: None,
+                max_rating: None,
+                themes: vec![],
+            },
+            &[],
+            2,
+        )
+        .unwrap();
+    store
+        .save_woodpecker(
+            &WoodpeckerProgress {
+                set_id: first.id,
+                cycle: 1,
+                slot: 0,
+                elapsed_ms: 1200,
+                step: 0,
+                solved: Some(true),
+            },
+            3,
+        )
+        .unwrap();
+    // An unnamed set is still stored in the old JSON form, and old JSON lacking `name` loads.
+    let raw: String = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT options FROM woodpecker_sets WHERE id = ?1",
+            [first.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!raw.contains("\"name\""));
+    let legacy: WoodpeckerOptions = serde_json::from_str(
+        r#"{"source":"lichess","size":25,"min_rating":null,"max_rating":null}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.name, None);
+
+    // Validation: empty, >80 Unicode chars, duplicate, unknown id.
+    assert!(store.rename_woodpecker(first.id, "  ").is_err());
+    assert!(store.rename_woodpecker(first.id, &"ü".repeat(81)).is_err());
+    assert!(store.rename_woodpecker(first.id, "endgame sprint").is_err());
+    assert!(store.rename_woodpecker(9999, "Ghost").is_err());
+
+    // Valid renames: 80 chars, trimmed name, self-rename casing change.
+    let eighty = "ü".repeat(80);
+    assert_eq!(
+        store
+            .rename_woodpecker(first.id, &eighty)
+            .unwrap()
+            .options
+            .name
+            .as_deref(),
+        Some(eighty.as_str())
+    );
+    let renamed = store
+        .rename_woodpecker(first.id, "  Morning warm-up ")
+        .unwrap();
+    assert_eq!(renamed.options.name.as_deref(), Some("Morning warm-up"));
+    assert_eq!(renamed.cycles[0].completed, 1);
+    assert_eq!(
+        store
+            .rename_woodpecker(first.id, "morning warm-up")
+            .unwrap()
+            .options
+            .name
+            .as_deref(),
+        Some("morning warm-up")
+    );
+
+    // Delete first set and verify zero orphaned rows in every woodpecker table; puzzles untouched.
+    assert!(store.delete_woodpecker(first.id).unwrap());
+    assert!(!store.delete_woodpecker(first.id).unwrap());
+    assert_eq!(store.counts().unwrap().downloaded, puzzle_count_before);
+    let remaining = store.woodpecker_sets().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, second.id);
+
+    drop(store);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    for table in [
+        "woodpecker_sets",
+        "woodpecker_items",
+        "woodpecker_cycles",
+        "woodpecker_results",
+    ] {
+        let key = if table == "woodpecker_sets" {
+            "id"
+        } else {
+            "set_id"
+        };
+        let count: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE {key} = ?1"),
+                [first.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0, "orphan left in {table}");
     }
 }

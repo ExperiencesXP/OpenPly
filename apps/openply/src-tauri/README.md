@@ -243,7 +243,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `stockfish_releases`, `install_stockfish`, `pick_engine_file`
 - **Insights & opening explorer:** `get_insights`, `archive_opening_explorer`, `opening_explorer`
 - **Puzzles, Practice & training results:** `puzzle_counts`, `list_puzzles`, `woodpecker_sets`,
-  `create_woodpecker`, `save_woodpecker`, `blunder_shield`, `daily_puzzle`, `generate_puzzles`,
+  `create_woodpecker`, `save_woodpecker`, `rename_woodpecker`, `delete_woodpecker`, `blunder_shield`, `daily_puzzle`, `generate_puzzles`,
   `cause_training_puzzles`, `add_training_puzzle`, `record_puzzle_attempt`, `puzzle_stats`,
   `puzzle_history`, `puzzle_theme_rates`, `remove_puzzle_database`, `lichess_puzzle_info`,
   `download_puzzle_database`, `puzzle_download_status`, `cancel_puzzle_download`,
@@ -251,6 +251,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `practice_overview`, `practice_tablebase`, `practice_judge`, `practice_best_defence`,
   `practice_tablebase_enabled`, `practice_set_tablebase`, `practice_record_lesson`,
   `practice_mine_repertoire`, `practice_import_repertoire`, `practice_repertoires`,
+  `practice_rename_repertoire`, `practice_delete_repertoire`,
   `practice_add_repertoire_reply`, `practice_opening_stats`, `practice_review_move`,
   `practice_due_reviews`, `practice_choose_move`, `practice_from_game`, `practice_finish`,
   `practice_predict_human_moves`, `practice_coach_move`, `practice_conversion_challenges`

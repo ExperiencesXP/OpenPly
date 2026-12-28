@@ -1,11 +1,31 @@
 //! An ordered snapshot survives reanalysis and removal of the downloaded puzzle database.
 use crate::model::{Puzzle, PuzzleSource};
 use crate::store::{PuzzleError, PuzzleStore, Result};
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+
+pub const MAX_WOODPECKER_NAME_LEN: usize = 80;
+
+/// Trim and validate a Woodpecker set name. Rejects empty and overly long names.
+pub fn validate_woodpecker_name(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(PuzzleError::Woodpecker(
+            "woodpecker set name cannot be empty".into(),
+        ));
+    }
+    if trimmed.chars().count() > MAX_WOODPECKER_NAME_LEN {
+        return Err(PuzzleError::Woodpecker(format!(
+            "woodpecker set name must be {MAX_WOODPECKER_NAME_LEN} characters or fewer"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WoodpeckerOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub source: PuzzleSource,
     pub size: usize,
     pub min_rating: Option<i32>,
@@ -47,6 +67,9 @@ pub struct WoodpeckerProgress {
 
 impl WoodpeckerOptions {
     pub fn validate(&self) -> Result<()> {
+        if let Some(name) = &self.name {
+            validate_woodpecker_name(name)?;
+        }
         if !matches!(self.size, 25 | 50 | 100 | 200)
             || self.source == PuzzleSource::LichessStarter
             || self
@@ -198,6 +221,64 @@ impl PuzzleStore {
         let updated = read_set(&tx, set.id)?;
         tx.commit()?;
         Ok(updated)
+    }
+
+    /// Rename a Woodpecker set in one transaction. Rejects empty, overly long and duplicate names.
+    pub fn rename_woodpecker(&self, id: i64, name: &str) -> Result<WoodpeckerSet> {
+        let trimmed = validate_woodpecker_name(name)?;
+        let mut conn = self.conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT options FROM woodpecker_sets WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else {
+            return Err(PuzzleError::Woodpecker(format!(
+                "unknown woodpecker set {id}"
+            )));
+        };
+        let key = trimmed.to_lowercase();
+        {
+            let mut stmt = tx.prepare("SELECT options FROM woodpecker_sets WHERE id != ?1")?;
+            let rows = stmt.query_map([id], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let other: WoodpeckerOptions = serde_json::from_str(&row?)?;
+                if other
+                    .name
+                    .as_deref()
+                    .is_some_and(|existing| existing.trim().to_lowercase() == key)
+                {
+                    return Err(PuzzleError::Woodpecker(
+                        "a woodpecker set with that name already exists".into(),
+                    ));
+                }
+            }
+        }
+        let mut options: WoodpeckerOptions = serde_json::from_str(&raw)?;
+        options.name = Some(trimmed);
+        tx.execute(
+            "UPDATE woodpecker_sets SET options = ?2 WHERE id = ?1",
+            (id, serde_json::to_string(&options)?),
+        )?;
+        let updated = read_set(&tx, id)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// Delete a Woodpecker set and its items, cycles and results in one transaction.
+    /// Never touches puzzles or games.
+    pub fn delete_woodpecker(&self, id: i64) -> Result<bool> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM woodpecker_results WHERE set_id = ?1", [id])?;
+        tx.execute("DELETE FROM woodpecker_cycles WHERE set_id = ?1", [id])?;
+        tx.execute("DELETE FROM woodpecker_items WHERE set_id = ?1", [id])?;
+        let deleted = tx.execute("DELETE FROM woodpecker_sets WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(deleted > 0)
     }
 }
 

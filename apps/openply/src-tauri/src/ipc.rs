@@ -1200,6 +1200,29 @@ pub async fn practice_repertoires(state: PracticeShared<'_>) -> Result<Vec<Reper
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn practice_rename_repertoire(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+    name: String,
+) -> Result<Repertoire, AppError> {
+    blocking(state.inner(), move |practice| {
+        practice.rename_repertoire(&repertoire_id, &name)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_delete_repertoire(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+) -> Result<bool, AppError> {
+    blocking(state.inner(), move |practice| {
+        practice.delete_repertoire(&repertoire_id)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn practice_add_repertoire_reply(
     state: PracticeShared<'_>,
     repertoire_id: String,
@@ -1376,6 +1399,23 @@ pub async fn save_woodpecker(
         backend.save_woodpecker(progress)
     })
     .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn rename_woodpecker(
+    state: Shared<'_>,
+    id: i64,
+    name: String,
+) -> Result<WoodpeckerSet, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.rename_woodpecker(id, &name)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_woodpecker(state: Shared<'_>, id: i64) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| backend.delete_woodpecker(id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
