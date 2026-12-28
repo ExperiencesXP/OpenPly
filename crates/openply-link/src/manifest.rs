@@ -24,7 +24,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 
 /// Gecko id of OpenPly's own extension (`extension/manifest.json`).
@@ -454,31 +453,45 @@ pub trait Registry: Send + Sync {
     fn delete(&self, key: &str) -> Result<(), InstallError>;
 }
 
-/// The real registry, through `reg.exe` (HKCU only, no admin rights).
+/// The real Windows registry (HKCU only, no admin rights, via `winreg` so no console window
+/// flashes and errors do not depend on localized `reg.exe` text).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RegExe;
 
+fn hkcu_subkey(key: &str) -> Result<&str, InstallError> {
+    key.strip_prefix("HKCU\\")
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| InstallError::Registry("expected a per-user registry key".into()))
+}
+
 impl Registry for RegExe {
     fn set_default(&self, key: &str, value: &str) -> Result<(), InstallError> {
-        let output = Command::new("reg.exe")
-            .args(["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"])
-            .output()?;
-        if !output.status.success() {
-            return Err(InstallError::Registry(
-                String::from_utf8_lossy(&output.stderr).trim().to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn default_value(&self, key: &str) -> Result<Option<String>, InstallError> {
-        // reg.exe writes in a local code page. Read the UTF-16 value directly instead.
+        let path = hkcu_subkey(key)?;
         #[cfg(windows)]
         {
             use winreg::{RegKey, enums::HKEY_CURRENT_USER};
-            let path = key
-                .strip_prefix("HKCU\\")
-                .ok_or_else(|| InstallError::Registry("expected a per-user registry key".into()))?;
+            let (subkey, _) = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(path)
+                .map_err(|error| InstallError::Registry(error.to_string()))?;
+            subkey
+                .set_value("", &value)
+                .map_err(|error| InstallError::Registry(error.to_string()))?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (path, value);
+            Err(InstallError::Registry(
+                "the Windows registry is only available on Windows".into(),
+            ))
+        }
+    }
+
+    fn default_value(&self, key: &str) -> Result<Option<String>, InstallError> {
+        #[cfg(windows)]
+        {
+            use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+            let path = hkcu_subkey(key)?;
             match RegKey::predef(HKEY_CURRENT_USER)
                 .open_subkey(path)
                 .and_then(|key| key.get_value(""))
@@ -496,25 +509,21 @@ impl Registry for RegExe {
     }
 
     fn delete(&self, key: &str) -> Result<(), InstallError> {
-        let exists = Command::new("reg.exe")
-            .args(["query", key])
-            .output()?
-            .status
-            .success();
-        if !exists {
-            return Ok(());
-        }
-        let output = Command::new("reg.exe")
-            .args(["delete", key, "/f"])
-            .output()?;
-        // The English messages remain a fallback for a key removed between the two calls.
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
-            if !stderr.contains("unable to find") && !stderr.contains("cannot find") {
-                return Err(InstallError::Registry(stderr.trim().to_string()));
+        let path = hkcu_subkey(key)?;
+        #[cfg(windows)]
+        {
+            use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+            match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(InstallError::Registry(error.to_string())),
             }
         }
-        Ok(())
+        #[cfg(not(windows))]
+        {
+            let _ = path;
+            Ok(())
+        }
     }
 }
 
@@ -792,13 +801,26 @@ impl<'a> Installer<'a> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        let previous = match std::fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(InstallError::Io(error)),
+        };
         std::fs::write(&path, manifest.to_json_pretty())?;
         let registry_key = self.registry_key(browser, host);
         if let Some(key) = &registry_key
             && let Err(error) = self.registry.set_default(key, &path.to_string_lossy())
         {
-            // Leave nothing half-registered.
-            let _ = std::fs::remove_file(&path);
+            // Roll back: restore the prior manifest on repair, or delete a brand-new file so
+            // nothing is left half-registered.
+            match previous {
+                Some(bytes) => {
+                    let _ = std::fs::write(&path, bytes);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
             return Err(error);
         }
         Ok(InstallReport {
@@ -1742,5 +1764,70 @@ mod tests {
         assert!(!windows.is_absolute(Path::new(r"openply-link.exe")));
         let linux = Installer::new(Platform::Linux, fake_dirs(), &registry);
         assert!(!linux.is_absolute(Path::new("openply-link.exe")));
+    }
+
+    #[test]
+    fn failed_registry_write_restores_previous_manifest_and_cleans_fresh_install() {
+        struct FailingRegistry;
+        impl Registry for FailingRegistry {
+            fn set_default(&self, _key: &str, _value: &str) -> Result<(), InstallError> {
+                Err(InstallError::Registry("access denied".into()))
+            }
+            fn default_value(&self, _key: &str) -> Result<Option<String>, InstallError> {
+                Ok(None)
+            }
+            fn delete(&self, _key: &str) -> Result<(), InstallError> {
+                Ok(())
+            }
+        }
+
+        let sandbox = sandbox();
+        let good_registry = MemoryRegistry::new();
+        let installer = Installer::new(Platform::Windows, sandbox.dirs.clone(), &good_registry);
+        let report = installer
+            .install(
+                BrowserTarget::Firefox,
+                NativeHost::OpenPly,
+                &sandbox.exe,
+                None,
+            )
+            .unwrap();
+        let original = std::fs::read(&report.manifest_path).unwrap();
+
+        // A failed registry write during repair must restore the previous manifest instead of
+        // deleting it.
+        let failing = Installer::new(Platform::Windows, sandbox.dirs.clone(), &FailingRegistry);
+        let new_exe = sandbox.exe.with_file_name("openply-link-v2.exe");
+        let err = failing
+            .install(BrowserTarget::Firefox, NativeHost::OpenPly, &new_exe, None)
+            .unwrap_err();
+        assert!(matches!(err, InstallError::Registry(_)));
+        assert_eq!(std::fs::read(&report.manifest_path).unwrap(), original);
+
+        // A failed registry write on a brand-new install still removes the newly created file.
+        let chrome_path = failing.manifest_path(BrowserTarget::Chrome, NativeHost::OpenPly);
+        assert!(!chrome_path.exists());
+        let err = failing
+            .install(
+                BrowserTarget::Chrome,
+                NativeHost::OpenPly,
+                &sandbox.exe,
+                None,
+            )
+            .unwrap_err();
+        assert!(matches!(err, InstallError::Registry(_)));
+        assert!(!chrome_path.exists());
+    }
+
+    #[test]
+    fn reg_exe_rejects_non_hkcu_keys() {
+        assert!(matches!(
+            RegExe.set_default(r"HKLM\Software\Example", "x"),
+            Err(InstallError::Registry(_))
+        ));
+        assert!(matches!(
+            RegExe.delete(r"HKLM\Software\Example"),
+            Err(InstallError::Registry(_))
+        ));
     }
 }

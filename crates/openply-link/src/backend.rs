@@ -14,7 +14,7 @@ use std::time::Duration;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_core::archive::{Archive, GameQuery, ImportMode};
 use openply_core::{
-    Backend as ProfileBackend, CoreError, EngineProfile, Game, GameEvals, GameId, GradingContext,
+    Backend as ProfileBackend, CoreError, EngineProfile, Game, GameEvals, GradingContext,
     PositionEval,
 };
 use openply_engine::EngineError;
@@ -588,33 +588,6 @@ impl LiveBackend {
         });
     }
 
-    /// SAN -> UCI for a live ply, using the tracked board of that live game.
-    fn derive_uci(&self, live_id: &str, san: &str) -> Result<String, RequestError> {
-        let positions = self.live.positions.lock().expect("positions lock");
-        let position = positions.get(live_id).ok_or_else(|| {
-            RequestError::new(
-                ErrorCode::Refused,
-                format!("live game \"{live_id}\" was not begun"),
-            )
-        })?;
-        uci_from_san(position, san)
-    }
-
-    /// Applies a move to the tracked board; a failure is only logged (the ply is still recorded).
-    fn advance(&self, live_id: &str, uci: &str) {
-        let mut positions = self.live.positions.lock().expect("positions lock");
-        let Some(position) = positions.get_mut(live_id) else {
-            return;
-        };
-        match uci.parse::<UciMove>() {
-            Ok(mv) => match mv.to_move(position) {
-                Ok(legal) => position.play_unchecked(legal),
-                Err(error) => tracing::warn!(%error, live_id, uci, "could not replay a live ply"),
-            },
-            Err(error) => tracing::warn!(%error, live_id, uci, "unreadable live ply"),
-        }
-    }
-
     /// Whether the sealed store accepts live data. The opt-in is re-read on every call, so a
     /// change the user makes in the app reaches a host that is already running.
     fn sealed_enabled(&self) -> bool {
@@ -774,6 +747,9 @@ pub fn summary_record(report: &openply_insights::InsightsReport) -> Option<Insig
 
 /// The sealed live store, the boards of the live games and the worker's wake-up, shared between
 /// the request handlers and the background worker that analyses live positions.
+///
+/// Lock order: whenever both are needed, acquire `store` before `positions` (and never hold the
+/// archive lock across either).
 struct SealedLive {
     store: Mutex<SealedStore>,
     /// Board state of each live game, used only to turn SAN into UCI.
@@ -798,10 +774,13 @@ impl SealedLive {
             if was != wanted {
                 store.set_enabled(wanted);
             }
-            was && !wanted
+            let turned_off = was && !wanted;
+            if turned_off {
+                self.positions.lock().expect("positions lock").clear();
+            }
+            turned_off
         };
         if turned_off {
-            self.positions.lock().expect("positions lock").clear();
             tracing::info!("sealed live analysis was switched off; live games dropped unrevealed");
         }
         wanted
@@ -963,15 +942,6 @@ fn parse_position(fen: &str) -> Result<Chess, RequestError> {
         .map_err(|error| RequestError::invalid(format!("illegal position: {error}")))
 }
 
-/// Score -> (centipawns, mate distance) for one principal variation.
-fn score_parts(score: openply_core::Score) -> (i32, Option<i32>) {
-    match score {
-        openply_core::Score::Cp(cp) => (cp, None),
-        openply_core::Score::Mate(distance) if distance > 0 => (10_000, Some(distance)),
-        openply_core::Score::Mate(distance) => (-10_000, Some(distance)),
-    }
-}
-
 impl std::fmt::Debug for LiveBackend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LiveBackend")
@@ -1102,7 +1072,7 @@ impl Backend for LiveBackend {
                         .lines
                         .iter()
                         .map(|line| {
-                            let (cp, mate) = score_parts(line.score);
+                            let (cp, mate) = protocol::score_parts(line.score);
                             PrincipalVariation {
                                 mv: line.uci.clone(),
                                 cp,
@@ -1384,23 +1354,20 @@ impl Backend for LiveBackend {
             return Err(seal_error(SealError::Disabled));
         }
         let position = parse_position(initial_fen)?;
-        let ack = self
-            .live
-            .store
-            .lock()
-            .expect("sealed lock")
-            .begin(live_id, initial_fen)
-            .map_err(seal_error)?;
-        if !ack.accepted {
-            return Err(RequestError::invalid(
-                "initialFen is not a usable starting position",
-            ));
+        {
+            let mut store = self.live.store.lock().expect("sealed lock");
+            let ack = store.begin(live_id, initial_fen).map_err(seal_error)?;
+            if !ack.accepted {
+                return Err(RequestError::invalid(
+                    "initialFen is not a usable starting position",
+                ));
+            }
+            self.live
+                .positions
+                .lock()
+                .expect("positions lock")
+                .insert(live_id.to_string(), position);
         }
-        self.live
-            .positions
-            .lock()
-            .expect("positions lock")
-            .insert(live_id.to_string(), position);
         self.live.work.notify_one();
         Ok(())
     }
@@ -1409,25 +1376,48 @@ impl Backend for LiveBackend {
         if !self.sealed_enabled() {
             return Err(seal_error(SealError::Disabled));
         }
-        let uci = match &ply.uci {
-            Some(uci) => uci.clone(),
-            None => self.derive_uci(&ply.live_id, &ply.san)?,
-        };
-        let ack = self
-            .live
-            .store
-            .lock()
-            .expect("sealed lock")
-            .ply(&ply.live_id, ply.ply, &uci, ply.clock_ms)
-            .map_err(seal_error)?;
-        if !ack.accepted {
-            // The store refused the move (it is not legal in the live game's position) and did
-            // not advance; say so, exactly like an illegal SAN, instead of acknowledging it.
-            return Err(RequestError::invalid(format!(
-                "\"{uci}\" is not legal in the live game's position"
-            )));
+        {
+            let mut store = self.live.store.lock().expect("sealed lock");
+            let mut positions = self.live.positions.lock().expect("positions lock");
+            let uci = match &ply.uci {
+                Some(uci) => uci.clone(),
+                None => {
+                    let position = positions.get(&ply.live_id).ok_or_else(|| {
+                        RequestError::new(
+                            ErrorCode::Refused,
+                            format!("live game \"{}\" was not begun", ply.live_id),
+                        )
+                    })?;
+                    uci_from_san(position, &ply.san)?
+                }
+            };
+            let ack = store
+                .ply(&ply.live_id, ply.ply, &uci, ply.clock_ms)
+                .map_err(seal_error)?;
+            if !ack.accepted {
+                // The store refused the move (it is not legal in the live game's position) and did
+                // not advance; say so, exactly like an illegal SAN, instead of acknowledging it.
+                return Err(RequestError::invalid(format!(
+                    "\"{uci}\" is not legal in the live game's position"
+                )));
+            }
+            if let Some(position) = positions.get_mut(&ply.live_id) {
+                match uci.parse::<UciMove>() {
+                    Ok(mv) => match mv.to_move(position) {
+                        Ok(legal) => position.play_unchecked(legal),
+                        Err(error) => tracing::warn!(
+                            %error,
+                            live_id = %ply.live_id,
+                            %uci,
+                            "could not replay a live ply"
+                        ),
+                    },
+                    Err(error) => {
+                        tracing::warn!(%error, live_id = %ply.live_id, %uci, "unreadable live ply")
+                    }
+                }
+            }
         }
-        self.advance(&ply.live_id, &uci);
         self.live.work.notify_one();
         Ok(())
     }
@@ -1437,13 +1427,19 @@ impl Backend for LiveBackend {
             return Err(seal_error(SealError::Disabled));
         }
         self.require_archive()?;
-        let id = GameId(game_id.to_string());
+        // Resolve merged / alternate ids just like `has`, `analysis` and `status`.
+        let primary = self
+            .with_archive(|archive| archive.resolve_id(game_id))?
+            .flatten();
         // Everything the review needs is checked *before* the live entry is consumed, so a
         // refusal leaves it in place: the extension can push the game and send `live.end` again.
-        let Some(game) = self
-            .with_archive(|archive| archive.get_game(&id))?
-            .flatten()
-        else {
+        let game = match &primary {
+            Some(primary) => self
+                .with_archive(|archive| archive.get_game(primary))?
+                .flatten(),
+            None => None,
+        };
+        let (Some(primary), Some(game)) = (primary, game) else {
             return Err(RequestError::new(
                 ErrorCode::UnknownGame,
                 format!(
@@ -1466,19 +1462,17 @@ impl Backend for LiveBackend {
                 )
             })?,
         };
-        let seed = self
-            .live
-            .store
-            .lock()
-            .expect("sealed lock")
-            .end(live_id, &id)
-            .map_err(seal_error)?;
-        self.live
-            .positions
-            .lock()
-            .expect("positions lock")
-            .remove(live_id);
-        tracing::info!(%game_id, result, seeded = seed.len(), "live game ended; review queued");
+        let seed = {
+            let mut store = self.live.store.lock().expect("sealed lock");
+            let seed = store.end(live_id, &primary).map_err(seal_error)?;
+            self.live
+                .positions
+                .lock()
+                .expect("positions lock")
+                .remove(live_id);
+            seed
+        };
+        tracing::info!(%game_id, primary = %primary, result, seeded = seed.len(), "live game ended; review queued");
         self.queue_analysis(game, seed, engine);
         Ok(())
     }
@@ -1487,16 +1481,15 @@ impl Backend for LiveBackend {
         if !self.sealed_enabled() {
             return Err(seal_error(SealError::Disabled));
         }
-        self.live
-            .store
-            .lock()
-            .expect("sealed lock")
-            .abandon(live_id);
-        self.live
-            .positions
-            .lock()
-            .expect("positions lock")
-            .remove(live_id);
+        {
+            let mut store = self.live.store.lock().expect("sealed lock");
+            store.abandon(live_id);
+            self.live
+                .positions
+                .lock()
+                .expect("positions lock")
+                .remove(live_id);
+        }
         Ok(())
     }
 }
@@ -1504,6 +1497,7 @@ impl Backend for LiveBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openply_core::GameId;
 
     const FIXTURE: &str = r#"{
       "profiles": [
@@ -2262,5 +2256,85 @@ mod tests {
         let backend = LiveBackend::open(dir.path(), &dir.path().join("engines.json")).unwrap();
         assert!(backend.analysis("chesscom:1234").is_err());
         assert!(backend.has(&["chesscom:1234".to_string()]).is_err());
+    }
+
+    #[test]
+    fn live_end_resolves_merged_alternate_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("fake-uci.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let config_path = dir.path().join("engines.json");
+        std::fs::write(&config_path, fixture(&exe)).unwrap();
+
+        let backend = LiveBackend::open(dir.path(), &config_path).unwrap();
+        {
+            let archive_guard = backend.archive.lock().unwrap();
+            let archive = archive_guard.as_ref().unwrap();
+            archive
+                .set_setting(SETTING_SEALED_LIVE, &serde_json::json!(true))
+                .unwrap();
+            let mut game = openply_import::pgn::parse_finished_game(
+                "[Event \"Live\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n[Link \"https://www.chess.com/game/live/987654\"]\n\n1. e4 e5 1-0",
+                1_000,
+            )
+            .unwrap();
+            game.alternate_ids
+                .push("pgn:mergedalt00000000000000".into());
+            archive.upsert_game(&game).unwrap();
+        }
+
+        backend
+            .live_begin("live-merged", openply_core::START_FEN)
+            .unwrap();
+        // Ending with the merged alternate id must resolve to the primary game, like `has` and
+        // `analysis` do.
+        backend
+            .live_end("live-merged", "pgn:mergedalt00000000000000", "1-0")
+            .unwrap();
+        assert!(
+            !backend
+                .live
+                .positions
+                .lock()
+                .unwrap()
+                .contains_key("live-merged")
+        );
+    }
+
+    #[test]
+    fn refresh_clears_positions_under_the_same_store_lock_as_disable() {
+        let live = Arc::new(sealed_live(true));
+        let archive = Arc::new(archive_with_sealed_live(Some(false)));
+        live.store
+            .lock()
+            .unwrap()
+            .begin("old-game", openply_core::START_FEN)
+            .unwrap();
+        live.positions.lock().unwrap().insert(
+            "old-game".to_string(),
+            parse_position(openply_core::START_FEN).unwrap(),
+        );
+
+        // Hold `positions` while `refresh` runs on a background thread. Because `refresh` holds
+        // `store` until `positions` is cleared, `store` must remain locked until `positions` is
+        // released — preventing a concurrent `live_begin` from inserting a board before `clear`.
+        let pos_guard = live.positions.lock().unwrap();
+        let live_bg = Arc::clone(&live);
+        let archive_bg = Arc::clone(&archive);
+        let handle = std::thread::spawn(move || live_bg.refresh(&archive_bg));
+
+        // Wait until `refresh` has acquired `store` and is waiting on `positions`.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while live.store.try_lock().is_ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "refresh did not hold store lock while clearing positions"
+            );
+            std::thread::yield_now();
+        }
+        drop(pos_guard);
+        assert!(!handle.join().unwrap());
+        assert!(!live.store.lock().unwrap().is_tracking());
+        assert!(live.positions.lock().unwrap().is_empty());
     }
 }

@@ -1131,7 +1131,7 @@ fn ply_eval_from(game: &Game, analysis: &GameAnalysis, ply: &PlyAnalysis) -> Opt
 }
 
 /// Mate scores carry OpenSkak's centipawn surrogate (±10000) plus the mate distance.
-fn score_parts(score: Score) -> (i32, Option<i32>) {
+pub(crate) fn score_parts(score: Score) -> (i32, Option<i32>) {
     match score {
         Score::Cp(cp) => (cp, None),
         Score::Mate(distance) if distance > 0 => (MATE_CP, Some(distance)),
