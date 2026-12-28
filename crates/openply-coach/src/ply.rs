@@ -4,7 +4,7 @@
 use openply_core::{
     BlunderCause, Game, MoveClass, Phase, PlyAnalysis, PositionEval, Pressure, Score,
 };
-use shakmaty::{Chess, Piece, Position, Role, Square};
+use shakmaty::{Chess, Move, Piece, Position, Role, Square};
 
 use crate::actor::{Actor, Perspective};
 use crate::copy::{self, Slots, Varier};
@@ -140,15 +140,20 @@ fn alternatives(before: &Chess, eval: Option<&PositionEval>) -> Vec<Alternative>
         .collect()
 }
 
-/// One earlier move of the game, as the sequence mate patterns read it.
-fn earlier_move(game: &Game, index: usize) -> Option<crate::mate::LastMove> {
+/// The move at `index` of the game with the position it was played from.
+fn move_at(game: &Game, index: usize) -> Option<(Chess, Move)> {
     let fen = match index {
         0 => game.initial_fen.clone(),
         i => game.moves.get(i - 1)?.fen_after.clone(),
     };
     let position = motifs::parse_position(&fen)?;
     let mv = crate::brilliant::move_in(&position, &game.moves.get(index)?.uci)?;
-    let mut after = position;
+    Some((position, mv))
+}
+
+/// One earlier move of the game, as the sequence mate patterns read it.
+fn earlier_move(game: &Game, index: usize) -> Option<crate::mate::LastMove> {
+    let (mut after, mv) = move_at(game, index)?;
     after.play_unchecked(mv);
     Some(crate::mate::LastMove {
         // A promotion counts as the piece it became (a queen check, not a pawn move).
@@ -199,7 +204,8 @@ pub(crate) fn context(
     let from = square_of(&ply.uci, 0)?;
     let to = square_of(&ply.uci, 2)?;
     let moved = before.board().piece_at(from)?;
-    let captured = before.board().role_at(to);
+    let played = crate::brilliant::move_in(&before, &ply.uci);
+    let captured = played.and_then(|mv| mv.capture());
     let record = game.moves.get(index);
 
     let mut played_motifs = motifs::detect(&fen_before, std::slice::from_ref(&ply.uci), 1);
@@ -249,7 +255,14 @@ pub(crate) fn context(
     let punish = reply_candidates
         .filter_map(|uci| {
             let mv = crate::brilliant::move_in(&after, uci)?;
-            if mv.capture().is_none() || openply_analysis::see::capture_gain(&after, mv) <= 0 {
+            let gain = openply_analysis::see::capture_gain(&after, mv);
+            // Taking back only wins what the whole exchange on the square leaves over.
+            let spent = if mv.to() == to {
+                exchange_balance(game, index, to)
+            } else {
+                0
+            };
+            if mv.capture().is_none() || gain <= spent.max(0) {
                 return None;
             }
             helpers::san_of(&after, uci)
@@ -343,6 +356,25 @@ pub(crate) fn context(
         pressure: ply.pressure,
         cause: ply.blunder_cause,
     })
+}
+
+/// What the side of ply `index` is ahead after the captures that followed each other on `square`,
+/// up to and including that ply. A promotion counts as the material it makes.
+fn exchange_balance(game: &Game, index: usize, square: Square) -> i32 {
+    let mut balance = 0;
+    let mut sign = 1;
+    for ply in (0..=index).rev() {
+        let Some((_, mv)) = move_at(game, ply).filter(|(_, mv)| mv.to() == square) else {
+            break;
+        };
+        let promoted = mv.promotion().map_or(0, |role| helpers::value(role) - 1);
+        balance += sign * (mv.capture().map_or(0, helpers::value) + promoted);
+        if !mv.is_capture() {
+            break;
+        }
+        sign = -sign;
+    }
+    balance
 }
 
 fn square_of(uci: &str, offset: usize) -> Option<Square> {
@@ -461,7 +493,7 @@ fn cause(ctx: &PlyCtx) -> Cause {
 
 fn moved_piece_is_taken(ctx: &PlyCtx) -> bool {
     // A capture on the moved piece's square is a trade only when the played move captured too.
-    ctx.before.board().role_at(ctx.to).is_none()
+    crate::brilliant::move_in(&ctx.before, &ctx.uci).is_some_and(|mv| !mv.is_capture())
         && ctx
             .punish
             .as_ref()
@@ -1161,7 +1193,10 @@ fn deeper(ctx: &PlyCtx, has_time_clause: bool) -> Vec<Prose> {
     // not repeated on every ply.
     let destination = ctx.to.to_string();
     if let Some(motif) = ctx.played_motifs.iter().find(|m| {
-        is_created(m.id) || (is_tactical(m.id) && m.squares.first() == Some(&destination))
+        is_created(m.id)
+            || (is_tactical(m.id)
+                && m.squares.first() == Some(&destination)
+                && ideas::is_proven(ctx, m))
     }) && let Some(row) = describe_motif(&ctx.after, motif, ctx.wording_turn())
     {
         rows.push(row);
@@ -1317,10 +1352,12 @@ fn label_text(ctx: &PlyCtx, template: &'static str, lost: Option<Role>) -> Strin
 
 fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
     let mut buttons = Vec::new();
+    // No button gives away a better move that the note itself keeps to itself.
+    let shares_better = should_share_best_move(ctx.class) && ctx.has_better_move();
 
     if let Some(fork) = ctx
         .fork_in_played_move()
-        .or_else(|| ctx.fork_in_best_move())
+        .or_else(|| ctx.fork_in_best_move().filter(|_| shares_better))
     {
         let from_move = ctx.fork_in_played_move().is_some();
         let line = if from_move {
@@ -1367,7 +1404,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
     }
 
     let mate_motif = motifs::contains(&ctx.threat_motifs, "mate_threat");
-    if ctx.mate_available && ctx.has_better_move() {
+    if ctx.mate_available && shares_better {
         buttons.push(VisualButton {
             action: VisualAction::ShowMate,
             label: label_text(ctx, "Show mate", None),
@@ -1400,7 +1437,7 @@ fn buttons(ctx: &PlyCtx) -> Vec<VisualButton> {
         });
     }
 
-    if ctx.has_better_move() {
+    if shares_better {
         let arrows = match ctx.fork_in_best_move() {
             Some(fork) => fork
                 .squares
