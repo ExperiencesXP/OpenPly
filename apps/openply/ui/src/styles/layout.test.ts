@@ -21,3 +21,23 @@ describe('an open Ask Coach in the review rail', () => {
     expect(rule(`${open} > .controls`)).toContain('position: sticky');
   });
 });
+
+describe('the order of the narrow layout', () => {
+  const files = import.meta.glob<string>('./*.css', { query: '?raw', import: 'default', eager: true });
+  const numbered = (source: string) =>
+    [...source.matchAll(/((?:\.app\[data-layout='stack'\] [.#][\w-]+,?\s*)+)\{[^}]*?\border: (\d+)/g)]
+      .flatMap(([, selectors, order]) => [...selectors!.matchAll(/ ([.#][\w-]+)/g)].map(([, name]) => [name!, Number(order)] as const));
+
+  it('is numbered in layout.css alone, once per part', () => {
+    // .gd-side is inside the guide, not a part of the column.
+    const elsewhere = Object.entries(files).filter(([name]) => name !== './layout.css').flatMap(([, source]) => numbered(source));
+    expect(elsewhere.filter(([name]) => name !== '.gd-side')).toEqual([]);
+    const parts = numbered(css);
+    const order = Object.fromEntries(parts);
+    expect(Object.keys(order)).toHaveLength(parts.length);
+    expect(order['.pinned-col']).toBe(order['.boardwrap']);
+    const column = ['#pbarTop', '#openingHeader', '.coach', '.boardwrap', '#pbarBottom', '#openingExplorer', '.review-tools-bar', '.mstrip', '.controls'];
+    expect(column.map((name) => order[name]!)).toEqual(column.map((name) => order[name]!).sort((a, b) => a - b));
+    expect(new Set(column.map((name) => order[name])).size).toBe(column.length);
+  });
+});

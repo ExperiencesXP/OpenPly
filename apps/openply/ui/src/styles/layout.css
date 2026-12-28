@@ -458,18 +458,23 @@
 .app[data-layout='stack'] .rail {
   display: contents;
 }
+/* The one place that numbers the column. The same number keeps the order of the page. */
 .app[data-layout='stack'] #pbarTop { order: 1; }
-.app[data-layout='stack'] .coach { order: 2; }
-.app[data-layout='stack'] .boardwrap { order: 3; }
-.app[data-layout='stack'] .pinned-col { order: 3; width: var(--pinned-board); flex: none; }
-.app[data-layout='stack'] #pbarBottom { order: 4; }
-.app[data-layout='stack'] .under { order: 5; }
-.app[data-layout='stack'] .review-tools-bar { order: 5; width: 100%; }
-.app[data-layout='stack'] .review-drawer { order: 5; width: 100%; }
-.app[data-layout='stack'] .summary { order: 5; }
-.app[data-layout='stack'] .coach-chat-host { order: 7; width: 100%; flex: none; }
-.app[data-layout='stack'] .mstrip { order: 6; }
-.app[data-layout='stack'] .controls { order: 7; }
+.app[data-layout='stack'] .session-host,
+.app[data-layout='stack'] .guide-host { order: 2; width: 100%; }
+.app[data-layout='stack'] #openingHeader { order: 3; }
+.app[data-layout='stack'] .coach { order: 4; }
+.app[data-layout='stack'] .boardwrap { order: 5; }
+.app[data-layout='stack'] .pinned-col { order: 5; width: var(--pinned-board); flex: none; }
+.app[data-layout='stack'] #pbarBottom { order: 6; }
+.app[data-layout='stack'] #openingExplorer { order: 7; }
+.app[data-layout='stack'] .under { order: 8; }
+.app[data-layout='stack'] .review-tools-bar { order: 8; width: 100%; }
+.app[data-layout='stack'] .review-drawer { order: 8; width: 100%; }
+.app[data-layout='stack'] .summary { order: 8; }
+.app[data-layout='stack'] .mstrip { order: 9; }
+.app[data-layout='stack'] .coach-chat-host { order: 10; width: 100%; flex: none; }
+.app[data-layout='stack'] .controls { order: 10; }
 .app[data-layout='stack'] .moves { display: none; }
 
 .app[data-layout='stack'] .pbar {
