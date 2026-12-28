@@ -28,6 +28,9 @@ use crate::commands::{
     PositionValidation, ReviewSeed, SyncOutcome,
 };
 use crate::error::AppError;
+use crate::library_export::{
+    LibraryPgnExportOptions, LibraryPgnExportProgress, LibraryPgnExportResult,
+};
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::puzzles::{
     CauseTraining, LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
@@ -270,6 +273,50 @@ pub async fn export_annotated_pgn(
         backend.export_annotated_pgn(&options, language.unwrap_or_default())
     })
     .await
+}
+
+/// Where the Library batch export writes its file. `None` when the user cancels the dialog.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_pgn_export_path(default_name: String, title: String) -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_file_name(default_name)
+        .add_filter("PGN", &["pgn"])
+        .save_file()
+        .await
+        .map(|file| file.path().to_string_lossy().into_owned())
+}
+
+/// Write the selected Library games as one PGN, streaming each game to disk as it is read.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+pub async fn export_library_pgn(
+    state: Shared<'_>,
+    id: u64,
+    ids: Vec<String>,
+    options: LibraryPgnExportOptions,
+    path: String,
+    language: Option<CoachLanguage>,
+    progress: tauri::ipc::Channel<LibraryPgnExportProgress>,
+) -> Result<LibraryPgnExportResult, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.export_library_pgn(
+            id,
+            &ids,
+            &options,
+            std::path::Path::new(&path),
+            language.unwrap_or_default(),
+            |done, total| {
+                let _ = progress.send(LibraryPgnExportProgress { done, total });
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn cancel_library_pgn_export(state: Shared<'_>, id: u64) {
+    state.cancel_library_pgn_export(id);
 }
 
 #[tauri::command(rename_all = "snake_case")]

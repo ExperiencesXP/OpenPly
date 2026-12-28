@@ -53,6 +53,8 @@ import type {
   PositionMatch,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  LibraryPgnExportRequest,
+  LibraryPgnExportResult,
   UpdaterStatus,
   BranchPrerequisites,
   RemoteBranch,
@@ -60,6 +62,7 @@ import type {
 } from './appTypes';
 import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
 import { markPgnLocalOnly, pgnIsLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
+import { downloadPgnFile } from '../ui/pgnEditDialog';
 import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
@@ -370,6 +373,23 @@ export class PreviewSource extends FixtureSource implements AppSource {
           }),
         );
       },
+      async (game) => {
+        await this.ready;
+        if (this.games.some((existing) => existing.id === game.id)) return;
+        this.games.unshift({
+          id: game.id,
+          template: null,
+          platform: 'practice',
+          white: game.white,
+          black: game.black,
+          result: game.result,
+          startedAt: game.started_at ?? Date.now(),
+          opening: null,
+          analysed: false,
+          favourite: false,
+          imported: game,
+        });
+      },
     );
     this.ready = this.seed(total);
   }
@@ -608,6 +628,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private ownerSideOf(g: PreviewGame): OwnerSide {
     if (g.ownerOverride) return g.ownerOverride;
+    if (g.platform === 'practice' && g.imported?.user_color) return g.imported.user_color === 'w' ? 'white' : 'black';
     if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
     const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
     const white = matches(g.white.name);
@@ -2291,6 +2312,49 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     const bundle = await this.getBundle(options.game_id);
     return renderAnnotatedPgn(bundle, options);
+  }
+
+  async exportLibraryPgn(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult> {
+    await this.ready;
+    await this.listAccounts();
+    const total = request.ids.length;
+    const cancelled = (): LibraryPgnExportResult => ({ exported: 0, plain: 0, failed: [], cancelled: true });
+    const games: string[] = [];
+    let plain = 0;
+    const failed: LibraryPgnExportResult['failed'] = [];
+    onProgress?.(0, total);
+    for (let index = 0; index < total; index++) {
+      if (signal?.aborted) return cancelled();
+      const id = request.ids[index]!;
+      try {
+        const row = this.find(id);
+        if (row.analysed) {
+          const bundle = await this.getBundle(id);
+          const options: ExportPgnOptions = {
+            game_id: id,
+            ...request.options,
+            variations: [],
+            notes: [],
+          };
+          games.push(renderAnnotatedPgn(bundle, options).pgn.trim());
+        } else {
+          const { pgn } = await this.getEditablePgn(id);
+          games.push(pgn.trim());
+          plain++;
+        }
+      } catch (error) {
+        failed.push({ game_id: id, error: error instanceof Error ? error.message : String(error) });
+      }
+      onProgress?.(index + 1, total);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    if (signal?.aborted) return cancelled();
+    if (games.length > 0) downloadPgnFile(`${games.join('\n\n')}\n`, request.filename);
+    return { exported: games.length, plain, failed, cancelled: false };
   }
 
   async updaterStatus(): Promise<UpdaterStatus> {

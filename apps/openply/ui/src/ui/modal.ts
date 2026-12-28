@@ -2,6 +2,7 @@ import { t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { holdDialogKeys } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
+import { keyName, type ShortcutGroup } from './shortcuts';
 
 export interface WarningModalOptions {
   title: string;
@@ -98,4 +99,28 @@ export interface ConfirmModalOptions {
 /** A yes/no question in the app's own dialog, instead of `window.confirm`. True when confirmed. */
 export function openConfirmModal(opts: ConfirmModalOptions): Promise<boolean> {
   return openWarningModal({ ...opts, onConfirm: async () => undefined });
+}
+
+/** Show the keyboard shortcuts for the current screen in the standard focus-trapped modal. */
+export function openShortcutsModal(groups: ShortcutGroup[]): () => void {
+  const scrim = document.createElement('div');
+  scrim.className = 'modal-scrim';
+  scrim.innerHTML = `
+    <section class="modal modal-shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcutTitle" tabindex="-1">
+      <header class="modal-head"><span class="modal-ico shortcut-question" aria-hidden="true">?</span><h2 id="shortcutTitle">${escapeHtml(tr('shortcuts.title'))}</h2></header>
+      <div class="modal-text shortcut-groups">${groups.map(group => `
+        <section class="shortcut-group" aria-labelledby="${escapeHtml(group.id)}">
+          <h3 id="${escapeHtml(group.id)}">${escapeHtml(tr(group.title))}</h3>
+          <dl>${group.items.map(item => `<div class="shortcut-row"><dt>${escapeHtml(tr(item.label))}</dt><dd>${item.keys.map(key => `<kbd>${escapeHtml(keyName(key))}</kbd>`).join(' ')}</dd></div>`).join('')}</dl>
+        </section>`).join('')}
+      </div>
+      <footer class="modal-foot"><button class="btn-primary" type="button" data-close>${escapeHtml(tr('settings.close'))}</button></footer>
+    </section>`;
+  const dialog = scrim.querySelector<HTMLElement>('[role="dialog"]')!;
+  const close = () => { scrim.remove(); release(); };
+  scrim.addEventListener('mousedown', event => { if (event.target === scrim) close(); });
+  scrim.querySelector('[data-close]')?.addEventListener('click', close);
+  document.body.appendChild(scrim);
+  const release = holdDialogKeys(dialog, close);
+  return close;
 }

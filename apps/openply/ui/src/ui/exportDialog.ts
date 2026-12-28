@@ -1,7 +1,7 @@
 import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/appTypes';
 import { readReviewBookmarks, reviewBookmarksReady, type ReviewBookmark } from '../data/reviewBookmarks';
 import { MOVE_CLASSES, type MoveClass, type ReviewBundle, type ReviewSettings } from '../data/types';
-import { bookmarksToExportPayload, branchFromBundleBestLine, markPgnLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
+import { KEY_EXPORT_CLASSES, bookmarksToExportPayload, branchFromBundleBestLine, markPgnLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
 import { onLocaleChange, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
@@ -14,7 +14,7 @@ export class ExportPgnDialog {
   private bundle: ReviewBundle | null = null;
   private bookmarks: ReviewBookmark[] = [];
   private includeGrades = true;
-  private selectedClasses = new Set<MoveClass>(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+  private selectedClasses = new Set<MoveClass>(KEY_EXPORT_CLASSES);
   private includeEvals = true;
   private includeClocks = true;
   private includeCoachNotes = false;
@@ -61,7 +61,7 @@ export class ExportPgnDialog {
         this.selectedClasses = new Set(MOVE_CLASSES);
         void this.refreshPreview();
       } else if (act === 'keyClasses') {
-        this.selectedClasses = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
+        this.selectedClasses = new Set(KEY_EXPORT_CLASSES);
         void this.refreshPreview();
       }
     });
