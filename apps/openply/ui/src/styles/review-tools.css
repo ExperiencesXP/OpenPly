@@ -1,6 +1,5 @@
 /* Review tools: compare candidates, threat explorer, playout, spoiler-free, variation trees, tablebase, position lookup, grade explain, pinned board, PGN export */
 
-.boards-area,
 .pinned-col[hidden] {
   display: none;
 }
@@ -718,82 +717,8 @@
   font-size: var(--fs-md);
 }
 
-.ex-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ex-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.ex-section {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: var(--fs-xs);
-}
-
-.ex-section h3 {
-  margin: 0 0 4px;
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-}
-
-.ex-classes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ex-chk {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
-
 .ep-class-presets .link {
   min-height: 24px;
-}
-
-.ex-preview {
-  width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--fs-2xs);
-  padding: 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  resize: vertical;
-}
-
-.ex-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.ex-status {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-}
-
-.ex-acts {
-  display: flex;
-  gap: 8px;
 }
 
 .sum-quick-actions {
