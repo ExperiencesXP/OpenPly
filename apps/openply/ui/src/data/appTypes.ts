@@ -699,7 +699,10 @@ export interface AppSource extends ReviewSource {
   practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
   practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;
   practiceDueReviews(repertoireId: string): Promise<ReviewItem[]>;
-  practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice>;
+  /** `opponent` when the player set the engine's strength; else the move is chosen by `rating`. */
+  practiceChooseMove(fen: string, rating: number | null, seed: number, opponent?: EngineOpponent | null): Promise<PracticeMoveChoice>;
+  /** The strength limits of the installed engine, which is started when it does not run yet. */
+  practiceEngineStrength(): Promise<EngineStrength>;
   practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput>;
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview>;
   /** Predict human move probabilities at targetElo (800–2200), falling back to Stockfish softmax. */
@@ -1215,6 +1218,18 @@ export interface PracticeMoveJudgement {
   dtm_cost: number | null;
   dtz_cost: number | null;
   feedback: string;
+}
+
+/** A Stockfish opponent whose strength and thinking the player set. */
+export interface EngineOpponent {
+  strength: { kind: 'elo' | 'skill'; value: number } | { kind: 'full' };
+  thinking: { kind: 'depth' | 'time_ms'; value: number };
+}
+
+/** Lowest and highest value of each strength limit the engine offers, or null without that option. */
+export interface EngineStrength {
+  elo: [number, number] | null;
+  skill: [number, number] | null;
 }
 
 export interface PracticeMoveChoice {

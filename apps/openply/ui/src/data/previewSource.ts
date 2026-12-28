@@ -43,6 +43,7 @@ import type {
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
+  EngineOpponent,
   RepertoireReply,
   ThreatReport,
   CandidateExplanation,
@@ -2032,9 +2033,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceReviewMove(repertoireId, fen, uci, correct);
   }
   practiceDueReviews(repertoireId: string) { return this.practiceBackend.practiceDueReviews(repertoireId); }
-  practiceChooseMove(fen: string, rating: number | null, seed: number) {
-    return this.practiceBackend.practiceChooseMove(fen, rating, seed);
+  practiceChooseMove(fen: string, rating: number | null, seed: number, opponent?: EngineOpponent | null) {
+    return this.practiceBackend.practiceChooseMove(fen, rating, seed, opponent);
   }
+  practiceEngineStrength() { return this.practiceBackend.practiceEngineStrength(); }
   practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
     return this.practiceBackend.practiceFinish(input, evaluations);

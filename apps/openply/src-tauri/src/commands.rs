@@ -45,7 +45,7 @@ use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 use crate::bundle::{ReviewBundle, build_bundle_with_voice};
 use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
-use openply_engine::process::{Engine, EngineConfig, SearchLimit};
+use openply_engine::process::{Engine, EngineConfig, SearchLimit, Strength, StrengthRanges};
 
 use crate::engine::{
     EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads, max_threads,
@@ -1923,6 +1923,29 @@ impl Backend {
             true
         });
         result
+    }
+
+    /// The move a practice opponent of this strength plays, through the app's shared engine.
+    pub async fn choose_opponent_move(
+        &self,
+        fen: &str,
+        limit: SearchLimit,
+        strength: Strength,
+    ) -> Result<String, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.choose_move(fen, limit, strength).await?)
+    }
+
+    /// The strength limits the shared engine offers.
+    pub async fn strength_ranges(&self) -> Result<StrengthRanges, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.strength_ranges().await?)
     }
 
     /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
