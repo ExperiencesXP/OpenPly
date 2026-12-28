@@ -192,11 +192,6 @@ impl Server {
         }
     }
 
-    /// The version negotiated for this connection, once `hello` has been answered.
-    pub fn negotiated_version(&self) -> Option<u16> {
-        self.version
-    }
-
     fn dispatch(&mut self, kind: &str, map: &Map<String, Value>, request_id: Option<&str>) {
         let result = match kind {
             "hello" => {

@@ -2,9 +2,6 @@
 #view-train { background: var(--bg); }
 .train-head { padding-bottom: var(--sp-2); }
 .train-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
-.puzzles-home { padding: var(--sp-6); }
-.puzzles-home h2 { font-size: var(--fs-xl); margin-bottom: var(--sp-2); }
-.puzzles-home p { color: var(--text-muted); }
 @media (max-width: 460px) {
   .train-tabs svg { display: none; }
 }

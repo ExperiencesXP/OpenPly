@@ -7,49 +7,12 @@
  * optional WebGPU when available).
  */
 import type * as OrtNamespace from 'onnxruntime-web';
-import plainWasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
-import gpuWasm from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
+import { cpuRuntime, gpuRuntime, hasGpuAdapter, readModelFile, type Ort } from '../onnxRuntime';
 import { findMaiaModel } from './catalog';
 import { decodeLegalMoves, eloCategory, encodePosition } from './codec';
 import type { MaiaFileSource, MaiaWorkerRequest, MaiaWorkerResponse } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
-
-type Ort = Pick<typeof OrtNamespace, 'InferenceSession' | 'Tensor'>;
-
-const threads = 1;
-let cpuOrt: Promise<Ort> | null = null;
-let gpuOrt: Promise<Ort> | null = null;
-
-function cpuRuntime(): Promise<Ort> {
-  cpuOrt ??= import('onnxruntime-web/wasm').then((ort) => {
-    ort.env.wasm.wasmPaths = { wasm: new URL(plainWasm, self.location.href).href };
-    ort.env.wasm.numThreads = threads;
-    ort.env.logLevel = 'error';
-    return ort;
-  });
-  return cpuOrt;
-}
-
-function gpuRuntime(): Promise<Ort> {
-  gpuOrt ??= import('onnxruntime-web').then((ort) => {
-    ort.env.wasm.wasmPaths = { wasm: new URL(gpuWasm, self.location.href).href };
-    ort.env.wasm.numThreads = threads;
-    ort.env.logLevel = 'error';
-    return ort;
-  });
-  return gpuOrt;
-}
-
-async function hasGpuAdapter(): Promise<boolean> {
-  const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
-  if (!gpu) return false;
-  try {
-    return !!(await gpu.requestAdapter());
-  } catch {
-    return false;
-  }
-}
 
 interface LoadedMaia {
   modelId: string;
@@ -60,18 +23,6 @@ interface LoadedMaia {
 
 let loaded: LoadedMaia | null = null;
 let loadedKey = '';
-
-async function readFile(source: MaiaFileSource, path: string, url: string): Promise<ArrayBuffer> {
-  if (source.kind === 'cache') {
-    const cache = await caches.open(source.cacheName);
-    const hit = await cache.match(url);
-    if (!hit) throw new Error(`${path} is not downloaded`);
-    return hit.arrayBuffer();
-  }
-  const res = await fetch(`${source.base}${path.split('/').map(encodeURIComponent).join('/')}`);
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
-  return res.arrayBuffer();
-}
 
 async function createSession(
   ort: Ort,
@@ -106,7 +57,7 @@ async function ensureLoaded(modelId: string, source: MaiaFileSource, gpu: boolea
 
   const wantsGpu = gpu && (await hasGpuAdapter());
   const ort = wantsGpu ? await gpuRuntime() : await cpuRuntime();
-  const bytes = await readFile(source, onnxFile.path, onnxFile.url);
+  const bytes = await readModelFile(source, onnxFile.path, onnxFile.url);
   const { session, backend } = await createSession(ort, bytes, wantsGpu ? ['webgpu', 'wasm'] : ['wasm']);
   loaded = { modelId, backend, ort, session };
   return loaded;

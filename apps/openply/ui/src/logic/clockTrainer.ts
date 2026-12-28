@@ -1,10 +1,11 @@
 import type { TrainingResult } from '../data/trainingResults';
 import { t as tr } from '../i18n';
-import { Chess, type Move } from 'chess.js';
+import { Chess } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure, Score, Speed } from '../data/types';
 import { clocksAtPly, describeTimeControl, evenPaceBudget, formatClock, formatThink, hasClockData } from './clock';
 import { scoreToEp, toWhitePov } from './evalmath';
+import { fromWhitePov, heuristicWhiteScore, scoreToClampedCp, uciToMove } from './drillCommon';
 import { classPoints, tiesForBest } from './grading';
 import { materialClass } from './materialGrade';
 import { grade } from './mistakeDrills';
@@ -208,20 +209,6 @@ export function budgetPresetsForDrill(drill: ClockDrill): BudgetPreset[] {
     { id: 'deep', label: tr('settings.deepLabel'), ms: deep, description: tr('training.clockTrainer.concreteCalculation') },
     { id: 'critical', label: tr('training.clockTrainer.critical'), ms: critical, description: tr('training.clockTrainer.majorThinkInvestment') },
   ];
-}
-
-function uciToMove(chess: Chess, uci: string): Move | null {
-  const clean = uci.trim().toLowerCase();
-  if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(clean)) return null;
-  try {
-    return chess.move({
-      from: clean.slice(0, 2),
-      to: clean.slice(2, 4),
-      promotion: clean[4] as 'q' | 'r' | 'b' | 'n' | undefined,
-    });
-  } catch {
-    return null;
-  }
 }
 
 function sanForUci(fen: string, uci: string): string {
@@ -445,36 +432,6 @@ export const CURATED_CLOCK_DRILLS: readonly ClockDrill[] = [
       tr('training.clockTrainer.movingIn14sWith2'),
   }),
 ];
-
-/** Static material + terminal evaluation in White's POV for offline fallback. */
-function heuristicWhiteScore(fen: string): Score {
-  const chess = new Chess(fen);
-  if (chess.isCheckmate()) {
-    return chess.turn() === 'w' ? { kind: 'mate', value: -1 } : { kind: 'mate', value: 1 };
-  }
-  if (chess.isDraw() || chess.isStalemate() || chess.isInsufficientMaterial()) {
-    return { kind: 'cp', value: 0 };
-  }
-  const values: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
-  let cp = 0;
-  for (const row of chess.board()) {
-    for (const sq of row) {
-      if (!sq) continue;
-      const v = values[sq.type] ?? 0;
-      cp += sq.color === 'w' ? v : -v;
-    }
-  }
-  return { kind: 'cp', value: cp };
-}
-
-function scoreToClampedCp(score: Score): number {
-  if (score.kind === 'mate') return score.value > 0 ? 1000 : score.value < 0 ? -1000 : 0;
-  return Math.max(-1000, Math.min(1000, score.value));
-}
-
-function fromWhitePov(white: Score, color: Color): Score {
-  return color === 'w' ? white : { kind: white.kind, value: -white.value };
-}
 
 /** The engine's lines around a move, to see what it costs in material. */
 export interface GradeLines {

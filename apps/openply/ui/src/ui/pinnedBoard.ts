@@ -69,9 +69,3 @@ export class PinnedBoardView {
     }
   }
 }
-
-export function renderPinnedSummaryText(s: AppState): string {
-  const pinned = s.pinnedBoard;
-  if (!pinned) return '';
-  return `${escapeHtml(pinned.label)}${!isSpoilerHidden(s) && pinned.score ? ` (${formatScore(pinned.score)})` : ''}`;
-}

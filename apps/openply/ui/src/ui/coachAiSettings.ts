@@ -7,8 +7,6 @@ import { escapeHtml, icons } from './icons';
 import { row, seg, toggle } from './settings';
 
 export const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
-/** The local server's default model (re-exported under its historical name). */
-export const DEFAULT_OLLAMA_MODEL = DEFAULT_LOCAL_MODEL;
 
 export type CoachAiServer = 'ollama' | 'openai';
 

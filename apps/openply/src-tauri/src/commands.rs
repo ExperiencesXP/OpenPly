@@ -759,10 +759,6 @@ impl Backend {
         self.archive.clone()
     }
 
-    pub fn settings_cache(&self) -> Arc<SettingsCache> {
-        self.settings.clone()
-    }
-
     pub fn queue(&self) -> Arc<AnalysisQueue> {
         self.queue.clone()
     }

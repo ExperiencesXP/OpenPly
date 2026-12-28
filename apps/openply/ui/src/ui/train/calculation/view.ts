@@ -13,27 +13,12 @@ import {
   type CalculationSourceKind,
 } from '../../../logic/calculationDrills';
 import type { TrainSectionDeps } from '../registry';
+import { esc, scoreTone } from '../shared';
 import { CalculationBoard, type CalculationBoardArrow } from './board';
 
 type SourceFilter = 'all' | CalculationSourceKind;
 type CategoryFilter = 'all' | CalculationCategory;
 type ReplayMode = 'engine_replay' | 'user_line' | 'engine_pv';
-
-function esc(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[char] as string);
-}
-
-function scoreTone(score: number): 'good' | 'warn' | 'bad' {
-  if (score >= 80) return 'good';
-  if (score >= 55) return 'warn';
-  return 'bad';
-}
 
 function sourceLabel(source: CalculationSourceKind): string {
   if (source === 'game') return tr('training.clock.yourGame');

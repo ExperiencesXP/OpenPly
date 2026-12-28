@@ -7,7 +7,8 @@
  * - Browser preview: downloads with the exact same SHA-256 verification into Cache Storage.
  */
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { MAIA_CATALOG, findMaiaModel, type MaiaModel, type MaiaModelFile } from './catalog';
+import { filesByPath, sha256 } from '../modelStore';
+import { MAIA_CATALOG, findMaiaModel, type MaiaModel } from './catalog';
 import type { MaiaFileSource } from './protocol';
 
 export type MaiaDownloadPhase = 'idle' | 'downloading' | 'complete' | 'failed' | 'cancelled';
@@ -80,17 +81,6 @@ export class TauriMaiaStore implements MaiaModelStore {
 
 export const BROWSER_MAIA_CACHE = 'openply-maia-v1';
 
-async function sha256(buf: ArrayBuffer): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function filesByPath(): Map<string, MaiaModelFile> {
-  const m = new Map<string, MaiaModelFile>();
-  for (const model of MAIA_CATALOG.models) for (const f of model.files) m.set(f.path, f);
-  return m;
-}
-
 export class BrowserMaiaStore implements MaiaModelStore {
   readonly kind = 'browser';
   private dl: MaiaDownload = { ...IDLE_MAIA_DOWNLOAD };
@@ -102,7 +92,7 @@ export class BrowserMaiaStore implements MaiaModelStore {
   ) {}
 
   private async present(): Promise<Set<string>> {
-    const byUrl = new Map([...filesByPath().values()].map((f) => [f.url, f.path]));
+    const byUrl = new Map([...filesByPath(MAIA_CATALOG.models).values()].map((f) => [f.url, f.path]));
     const out = new Set<string>();
     try {
       const cache = await caches.open(this.cacheName);
@@ -118,7 +108,7 @@ export class BrowserMaiaStore implements MaiaModelStore {
 
   async status(): Promise<MaiaModelsStatus> {
     const present = await this.present();
-    const all = filesByPath();
+    const all = filesByPath(MAIA_CATALOG.models);
     return {
       installed: MAIA_CATALOG.models.filter((m) => m.files.every((f) => present.has(f.path))).map((m) => m.id),
       present_files: [...present],

@@ -89,11 +89,6 @@ export function formatMB(bytes: number): string {
   return mb >= 100 ? `${Math.round(mb)} MB` : `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
 }
 
-/** The main weights file, as opposed to tokenizer, config and voice styles. */
-export function weightsFile(model: VoiceModel): ModelFile {
-  return model.files.find((f) => f.path.endsWith('.onnx')) as ModelFile;
-}
-
 export const ENGINE_INFO: Record<TtsEngine, { name: string; summary: MessageKey }> = {
   kokoro: {
     name: 'Kokoro 82M',

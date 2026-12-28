@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import type { AppSource, LibraryRow } from '../data/appTypes';
 import type { Color, Game } from '../data/types';
 import { ownerSideFor, openingFromSubtitle } from './library';
+import { outcome, type Outcome } from './outcome';
 import { isPlayerPlatform, type PlayerPlatform } from './player';
 import { repertoireKey } from './practiceRepertoire';
 
@@ -9,8 +10,6 @@ import { repertoireKey } from './practiceRepertoire';
 export const OPENING_SAMPLE_SIZE = 60;
 /** Plies of each sampled game that count towards the recurring positions. */
 export const OPENING_PROFILE_PLIES = 16;
-
-type Outcome = 'win' | 'draw' | 'loss' | 'unfinished';
 
 export interface OpeningRecord {
   win: number;
@@ -67,12 +66,6 @@ export function inOpening(name: string | null | undefined, key: string): boolean
   const a = name.trim().toLowerCase();
   const b = key.trim().toLowerCase();
   return a === b || a.startsWith(`${b}:`) || a.startsWith(`${b},`);
-}
-
-function outcome(result: string, color: Color): Outcome {
-  if (result === '1/2-1/2') return 'draw';
-  if (result !== '1-0' && result !== '0-1') return 'unfinished';
-  return (result === '1-0') === (color === 'w') ? 'win' : 'loss';
 }
 
 function emptyRecord(): OpeningRecord {

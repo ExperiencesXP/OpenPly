@@ -516,10 +516,6 @@ impl QueueState {
         self.active.first().map(String::as_str)
     }
 
-    pub fn active_count(&self) -> usize {
-        self.active.len()
-    }
-
     pub fn is_active(&self, id: &str) -> bool {
         self.active.iter().any(|active| active == id)
     }

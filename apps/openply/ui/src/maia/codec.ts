@@ -10,7 +10,6 @@ import type { HumanMovePrediction, HumanMoveProb, HumanPolicySource, PracticeMov
 export const MAIA_NUM_CHANNELS = 18;
 export const MAIA_BOARD_SIZE = MAIA_NUM_CHANNELS * 64;
 export const MAIA_NUM_MOVES = 1880;
-export const MAIA_NUM_ELO_CATEGORIES = 11;
 export const DEFAULT_MIN_P = 0.01;
 
 const FILES = 'abcdefgh';

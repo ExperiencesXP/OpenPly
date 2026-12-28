@@ -326,13 +326,6 @@ export function pickVoice<V extends VoiceLike>(voices: readonly V[], name: strin
   return rankVoices(voices, preferredLang, language)[0] ?? null;
 }
 
-export const QUALITY_LABEL: Record<VoiceQuality, string> = {
-  natural: 'Natural',
-  enhanced: 'Enhanced',
-  standard: 'Standard',
-  basic: 'Basic',
-};
-
 export const RATE_RANGE = { min: 0.6, max: 1.6, step: 0.05 } as const;
 export const PITCH_RANGE = { min: 0.7, max: 1.3, step: 0.05 } as const;
 

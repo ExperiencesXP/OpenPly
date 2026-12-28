@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import type { AppSource, LibraryRow } from '../data/appTypes';
-import type { Color, Game, GameResult, Player } from '../data/types';
+import type { Color, Game, Player } from '../data/types';
+import { outcome, type Outcome } from './outcome';
 import { repertoireKey } from './practiceRepertoire';
 
 export type PlayerPlatform = 'chesscom' | 'lichess' | 'otb' | 'unknown';
@@ -12,8 +13,6 @@ export interface PlayerIdentity {
 
 export const PLAYER_SAMPLE_SIZE = 100;
 export const PLAYER_OPENING_PLIES = 12;
-
-type Outcome = 'win' | 'draw' | 'loss' | 'unfinished';
 
 interface RecordCounts {
   win: number;
@@ -59,12 +58,6 @@ function playerColor(game: Pick<Game, 'platform'> & { white?: Player; black?: Pl
   const white = nameKey(game.white?.name) === nameKey(who.username);
   const black = nameKey(game.black?.name) === nameKey(who.username);
   return white === black ? null : white ? 'w' : 'b';
-}
-
-function outcome(result: GameResult | string, color: Color): Outcome {
-  if (result === '1/2-1/2') return 'draw';
-  if (result !== '1-0' && result !== '0-1') return 'unfinished';
-  return (result === '1-0') === (color === 'w') ? 'win' : 'loss';
 }
 
 function emptyRecord(): RecordCounts {
