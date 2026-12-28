@@ -120,7 +120,7 @@ function coachText(note: CoachNote): string {
     .join(' ');
 }
 
-function escapeHeader(value: string): string {
+export function escapeHeader(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replace(/[\r\n]+/g, ' ');
 }
 

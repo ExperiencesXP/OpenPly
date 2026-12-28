@@ -5,6 +5,9 @@
 //! evaluation loss, with a rating-dependent temperature and a small uniform mistake floor. Lower
 //! ratings therefore choose sensible but non-best moves more often. Full strength bypasses the
 //! model and always uses Stockfish's first line.
+//!
+//! The app uses the model only for ratings below the lowest `UCI_Elo` of the engine, and for
+//! engines without that option: at high ratings it plays too weakly.
 
 use openply_core::{PositionEval, Score};
 use serde::Serialize;

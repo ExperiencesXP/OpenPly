@@ -265,9 +265,11 @@ export class LibraryView {
         <label class="sel sel-sort"><span class="sr-only" ${label('libraryView.library.sort')}></span><select data-filter="sort" ${label('libraryView.library.sortGames', 'aria-label')}><option value="newest_first" ${label('libraryView.library.newestFirst')}></option><option value="oldest_first" ${label('libraryView.library.oldestFirst')}></option><option value="accuracy_first" ${label('libraryView.library.highestAccuracy')}></option><option value="rating_first" ${label('libraryView.library.highestRated')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
         <button class="chip-btn lib-filter-btn" data-action="toggleFilters" aria-expanded="false" aria-controls="libPrimary libFilters">${icons.filter(14)}<span ${label('libraryView.library.moreFilters')}></span><b class="badge-n badge-wide" hidden></b><b class="badge-n badge-narrow" hidden></b></button>
         <div class="lib-filters" id="libFilters">
+          <label class="eco"><span class="sr-only" ${label('libraryView.library.openingOrEco')}></span><input type="text" data-filter="eco" ${label('libraryView.library.openingOrEco', 'placeholder')} maxlength="60" ${label('libraryView.library.openingOrEco', 'aria-label')} autocomplete="off" spellcheck="false" /></label>
           ${SELECTS.filter((s) => !isPrimaryFilter(s.key)).map((s) => selectHtml(f, s)).join('')}
           ${source.listLibraryTags ? `<label class="sel"><span class="sr-only" ${label('libraryView.library.gameTag')}></span><select data-filter="tag" ${label('libraryView.library.gameTag', 'aria-label')}><option value="" ${label('libraryView.library.anyTag')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>` : ''}
-          <label class="eco"><span class="sr-only" ${label('libraryView.library.openingECOCode')}></span><input type="text" data-filter="eco" ${label('libraryView.library.ecoB01', 'placeholder')} maxlength="3" ${label('libraryView.library.openingECOCode', 'aria-label')} autocomplete="off" spellcheck="false" /></label>
+          <span class="lib-range"><span aria-hidden="true" ${label('libraryView.library.played')}></span><input type="date" data-filter="dateFrom" min="1000-01-01" max="9999-12-31" ${label('libraryView.library.playedFrom', 'aria-label')} /><span aria-hidden="true">–</span><input type="date" data-filter="dateTo" min="1000-01-01" max="9999-12-31" ${label('libraryView.library.playedTo', 'aria-label')} /></span>
+          <span class="lib-range" role="group" ${label('libraryView.library.opponentRating', 'aria-label')} ${label('libraryView.library.opponentRatingHint', 'title')}><span aria-hidden="true" ${label('libraryView.library.opponentRating')}></span><input type="number" inputmode="numeric" data-filter="opponentFrom" min="0" max="9999" step="50" ${label('libraryView.library.opponentFrom', 'aria-label')} /><span aria-hidden="true">–</span><input type="number" inputmode="numeric" data-filter="opponentTo" min="0" max="9999" step="50" ${label('libraryView.library.opponentTo', 'aria-label')} /></span>
           <button class="tgl" data-action="toggleFav" aria-pressed="false">${icons.star(14)}<span ${label('libraryView.library.favourites')}></span></button>
           <label class="sel"><span class="sr-only" ${label('libraryView.library.analysisStatus')}></span><select id="libAnalysisFilter" ${label('libraryView.library.analysisStatus', 'aria-label')}><option value="" ${label('libraryView.library.anyAnalysisStatus')}></option><option value="analysed" ${label('insights.analysed')}></option><option value="unanalysed" ${label('libraryView.library.unanalysed')}></option></select><span class="sel-chev" aria-hidden="true">${icons.chevronDown(14)}</span></label>
           <button class="tgl" data-action="togglePractice" aria-pressed="false" ${label('libraryView.library.showOnlyPracticeAndPlayOut', 'title')}>${icons.swords(14)}<span ${label('libraryView.library.practice')}></span></button>
@@ -339,16 +341,12 @@ export class LibraryView {
     });
     this.resizeObserver.observe(this.host);
 
-    search.addEventListener('input', () => {
-      if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
-      this.searchTimer = window.setTimeout(() => this.setFilters({ player: search.value }), 220);
-    });
-    this.host.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (t.dataset['filter'] === 'eco') {
-        if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
-        this.searchTimer = window.setTimeout(() => this.setFilters({ eco: t.value }), 220);
-      }
+    this.els.tools.addEventListener('input', (e) => {
+      const input = e.target as HTMLElement;
+      if (input !== search && !input.matches('input[data-filter]')) return;
+      this.dropTyping();
+      // `setFilters` takes over what was typed, in whichever field.
+      this.searchTimer = window.setTimeout(() => this.setFilters({}), 220);
     });
     this.host.addEventListener('change', (e) => {
       const t = e.target as HTMLSelectElement;
@@ -361,7 +359,9 @@ export class LibraryView {
         return;
       }
       const key = t.dataset['filter'];
-      if (key && key !== 'eco') this.setFilters({ [key]: t.value } as Partial<LibraryFilters>);
+      if (!key || !t.matches('select')) return;
+      // An interval and a date range would contradict each other: the last one chosen counts.
+      this.setFilters({ [key]: t.value, ...(key === 'period' ? { dateFrom: '', dateTo: '' } : {}) } as Partial<LibraryFilters>);
     });
     this.host.addEventListener('click', (e) => this.onClick(e));
     const dialog = this.collectionDialog;
@@ -412,7 +412,6 @@ export class LibraryView {
       return;
     }
     if (route?.name === 'library' && route.player !== undefined && route.player !== this.filters.player) {
-      this.els.search.value = route.player;
       this.setFilters({ player: route.player }, this.loaded);
     }
     if (!this.loaded) {
@@ -459,8 +458,25 @@ export class LibraryView {
     this.els.tools.querySelector('[data-action="toggleFilters"]')?.setAttribute('aria-expanded', String(open));
   }
 
+  private dropTyping(): void {
+    if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
+    this.searchTimer = null;
+  }
+
+  /** What the text, date and number fields hold, when the typing pause has not passed yet. */
+  private typedFilters(): Partial<LibraryFilters> {
+    if (this.searchTimer == null) return {};
+    const typed: Partial<LibraryFilters> = { player: this.els.search.value };
+    for (const input of this.els.tools.querySelectorAll<HTMLInputElement>('input[data-filter]')) {
+      Object.assign(typed, { [input.dataset['filter'] as string]: input.value });
+    }
+    const newDates = typed.dateFrom !== this.filters.dateFrom || typed.dateTo !== this.filters.dateTo;
+    return newDates && (typed.dateFrom || typed.dateTo) ? { ...typed, period: 'all' } : typed;
+  }
+
   private setFilters(patch: Partial<LibraryFilters>, load = true): void {
-    this.filters = { ...this.filters, ...patch };
+    this.filters = { ...this.filters, ...this.typedFilters(), ...patch };
+    this.dropTyping();
     this.currentCollection = '';
     this.syncControls();
     if (load) void this.load(true);
@@ -482,8 +498,15 @@ export class LibraryView {
     this.host.querySelectorAll<HTMLSelectElement>('select[data-filter]').forEach((sel) => {
       sel.value = String(f[sel.dataset['filter'] as keyof LibraryFilters] ?? '');
     });
-    const eco = this.host.querySelector<HTMLInputElement>('input[data-filter="eco"]');
-    if (eco && eco !== document.activeElement) eco.value = f.eco;
+    // Not while the user is typing, and only on a difference: writing an empty value would also
+    // wipe the day and month of a date whose year is still missing.
+    if (this.searchTimer == null) {
+      if (this.els.search.value !== f.player) this.els.search.value = f.player;
+      for (const input of this.els.tools.querySelectorAll<HTMLInputElement>('input[data-filter]')) {
+        const value = String(f[input.dataset['filter'] as keyof LibraryFilters]);
+        if (input.value !== value) input.value = value;
+      }
+    }
     this.host.querySelector('[data-action="toggleFav"]')?.setAttribute('aria-pressed', String(f.favourite));
     const analysis = this.host.querySelector<HTMLSelectElement>('#libAnalysisFilter');
     if (analysis) analysis.value = f.analysed ? 'analysed' : f.unanalysed ? 'unanalysed' : '';
@@ -510,14 +533,12 @@ export class LibraryView {
       : '';
   }
 
-  private clearOne(key: string): void {
+  private clearOne(keys: string): void {
     const base = DEFAULT_FILTERS as unknown as Record<string, unknown>;
-    if (key === 'player') this.els.search.value = '';
-    this.setFilters({ [key]: base[key] } as Partial<LibraryFilters>);
+    this.setFilters(Object.fromEntries(keys.split(' ').map((key) => [key, base[key]])) as Partial<LibraryFilters>);
   }
 
   private clearAll(): void {
-    this.els.search.value = '';
     this.setFilters({ ...DEFAULT_FILTERS, sort: this.filters.sort });
   }
 
@@ -571,10 +592,7 @@ export class LibraryView {
   private applyCollection(name: string): void {
     const saved = this.collections.get(name);
     if (saved) {
-      if (this.searchTimer != null) window.clearTimeout(this.searchTimer);
-      const filters = { ...DEFAULT_FILTERS, ...saved };
-      this.els.search.value = filters.player;
-      this.setFilters(filters);
+      this.setFilters({ ...DEFAULT_FILTERS, ...saved });
     }
     this.currentCollection = name;
     this.renderCollectionSelection();
@@ -597,7 +615,7 @@ export class LibraryView {
     const save = dialog.querySelector<HTMLButtonElement>('[type="submit"]')!;
     const errorEl = dialog.querySelector<HTMLElement>('[role="alert"]')!;
     const name = input.value.trim();
-    const filters = { ...this.filters, player: this.els.search.value };
+    const filters = { ...this.filters, ...this.typedFilters() };
     this.savingCollection = true;
     input.disabled = save.disabled = true;
     errorEl.hidden = true;

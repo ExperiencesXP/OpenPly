@@ -108,6 +108,8 @@
 .puzzle-meta > :first-child { margin-right: auto; font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text); }
 .puzzle-meta button:hover { color: var(--primary-text); }
 .puzzle-meta b { color: var(--text); }
+.puzzle-rated { margin: 14px 0; }
+.puzzle-delay-link { color: var(--primary-text); font-size: var(--fs-2xs); }
 .puzzle-coach { padding: 14px; border-radius: var(--radius); background: var(--surface-3); }
 .puzzle-coach-head { gap: 10px; flex-wrap: wrap; }
 .puzzle-coach-head strong { font-size: var(--fs-2xs); color: var(--primary-text); }

@@ -37,11 +37,13 @@ export function firstGame(text: string): string {
 
 /** A FEN, or the first game of a PGN, opened at its first position. Null when it is neither. */
 export function readPastedText(pasted: string): PastedText | null {
-  const text = firstGame(pasted);
+  // Text copied out of a saved file can start with a byte order mark.
+  const source = pasted.replace(/^\uFEFF/, '');
+  const text = firstGame(source);
   const tree = treeFromText(text);
   if (!tree) return null;
   tree.first();
-  const more = text !== pasted;
+  const more = text !== source;
   const { tags } = pgnTags(text);
   const name = (tag: string) => {
     const value = tags.get(tag)?.trim();

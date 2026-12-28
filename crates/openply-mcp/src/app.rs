@@ -241,7 +241,10 @@ fn without_local_paths(pgn: &str) -> String {
             || (drive.len() > 2 && drive[0].is_ascii_alphabetic() && drive[1..3] == *b":/")
     };
     let mut in_headers = true;
-    pgn.lines()
+    // Stored text is kept as it came: it may start with a byte order mark or end lines with \r.
+    pgn.trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .split(['\n', '\r'])
         .filter(|line| {
             in_headers &= line.trim().is_empty() || line.trim_start().starts_with('[');
             !(in_headers && is_path(line))
@@ -253,6 +256,17 @@ fn without_local_paths(pgn: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_byte_order_mark_or_old_line_ends_do_not_hide_a_local_path() {
+        for pgn in [
+            "\u{feff}[Event \"x\"]\n[File \"C:\\Users\\someone\\a.pgn\"]\n\n1. e4 *",
+            "[Event \"x\"]\r[File \"C:\\Users\\someone\\a.pgn\"]\r\r1. e4 *",
+            "[Event \"x\"]\r\n[File \"C:\\Users\\someone\\a.pgn\"]\r\n\r\n1. e4 *",
+        ] {
+            assert_eq!(without_local_paths(pgn), "[Event \"x\"]\n\n1. e4 *");
+        }
+    }
 
     #[test]
     fn headers_that_name_a_local_file_are_dropped() {

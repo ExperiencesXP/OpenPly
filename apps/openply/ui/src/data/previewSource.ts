@@ -43,6 +43,7 @@ import type {
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
+  EngineOpponent,
   RepertoireReply,
   ThreatReport,
   CandidateExplanation,
@@ -60,13 +61,13 @@ import type {
   UpdateCheckResult,
 } from './appTypes';
 import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
-import { renderAnnotatedPgn } from '../logic/pgnExport';
+import { markPgnLocalOnly, pgnIsLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
 import { downloadPgnFile } from '../ui/pgnEditDialog';
 import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
 import { makeBranchFeedback, positionEvaluationAt } from '../logic/branch';
-import { libraryTagKey, type LibraryFilters } from '../logic/library';
+import { libraryTagKey, matchesOpening, type LibraryFilters } from '../logic/library';
 import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { accuracyReports } from './derive';
 import { findRepertoireDeviation } from '../logic/practiceRepertoire';
@@ -74,6 +75,7 @@ import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { BrilliantMove, InsightsFilterWire, InsightsReport, MoveClassCounts, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
+import { DEFAULT_MISS_DELAY, readMissDelay } from '../logic/missDelay';
 import { PreviewPuzzleStore, puzzleFromPly } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -82,6 +84,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
+import { normaliseFen, pgnTags } from '../logic/analysisTree';
 import { openingAtPly, previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
   type AnalysisDepth,
@@ -193,6 +196,10 @@ interface PreviewGame {
   ownerOverride?: OwnerSide | null;
   /** Imported games: the real PGN-derived record. */
   imported?: Game;
+  /** Date tag as canonical `YYYY.MM.DD` (empty when unknown), for import dedupe. */
+  dateTag?: string;
+  /** Screenshot-derived games stay local-only, like in the desktop archive. */
+  localOnly?: boolean;
   pgn?: string;
   originalPgn?: string;
 }
@@ -344,6 +351,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private extraSeed = 1;
   private readonly practiceBackend: PracticePreviewStore;
   private explorerCache = new Map<string, RemoteExplorer>();
+  private localOnlyFens = new Set<string>();
 
   constructor(
     total = 240,
@@ -364,6 +372,23 @@ export class PreviewSource extends FixtureSource implements AppSource {
             return { game: bundle?.game ?? (await this.getGame(row.id)), analysis: bundle?.analysis ?? null };
           }),
         );
+      },
+      async (game) => {
+        await this.ready;
+        if (this.games.some((existing) => existing.id === game.id)) return;
+        this.games.unshift({
+          id: game.id,
+          template: null,
+          platform: 'practice',
+          white: game.white,
+          black: game.black,
+          result: game.result,
+          startedAt: game.started_at ?? Date.now(),
+          opening: null,
+          analysed: false,
+          favourite: false,
+          imported: game,
+        });
       },
     );
     this.ready = this.seed(total);
@@ -497,6 +522,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
       .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
+      .filter((g) => !q.opening || matchesOpening(q.opening, this.openingOf(g)))
+      .filter((g) => this.opponentRated(g, q.opponent_rating_min ?? null, q.opponent_rating_max ?? null))
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
       .filter((g) => !q.owner_result || matchesOwnerResult(this.rowOf(g), q.owner_result));
@@ -581,6 +608,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.reviewProgressMap.delete(gameId);
   }
 
+  /** Either player's rating may match when no single side is the owner's, as in the archive. */
+  private opponentRated(g: PreviewGame, min: number | null, max: number | null): boolean {
+    if (min == null && max == null) return true;
+    const side = this.ownerSideOf(g);
+    const opponents = side === 'white' ? [g.black] : side === 'black' ? [g.white] : [g.white, g.black];
+    return opponents.some(({ rating }) => rating != null && rating >= (min ?? 0) && rating <= (max ?? Infinity));
+  }
+
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {
     if (g.opening) return g.opening;
     const o = g.imported?.opening ?? this.bundles.get(g.template ?? '')?.game.opening ?? null;
@@ -593,6 +628,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private ownerSideOf(g: PreviewGame): OwnerSide {
     if (g.ownerOverride) return g.ownerOverride;
+    if (g.platform === 'practice' && g.imported?.user_color) return g.imported.user_color === 'w' ? 'white' : 'black';
     if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
     const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
     const white = matches(g.white.name);
@@ -614,6 +650,37 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const g = this.find(id);
     g.ownerOverride = side;
     return this.ownerSideOf(g);
+  }
+
+  private isLocalOnlyGame(g: PreviewGame): boolean {
+    return g.localOnly === true || pgnIsLocalOnly(g.pgn ?? '');
+  }
+
+  async markLocalOnlyPositions(fens: string[]): Promise<void> {
+    await this.ready;
+    for (const fen of fens) this.localOnlyFens.add(positionKey(fen));
+  }
+
+  async gameIsLocalOnly(id: string): Promise<boolean> {
+    await this.ready;
+    const g = this.games.find((x) => x.id === id);
+    return g ? this.isLocalOnlyGame(g) : false;
+  }
+
+  async positionIsLocalOnly(fen: string, gameId?: string | null): Promise<boolean> {
+    await this.ready;
+    const key = positionKey(fen);
+    if (gameId) {
+      const g = this.games.find((x) => x.id === gameId);
+      if (g) {
+        if (this.isLocalOnlyGame(g)) return true;
+        if (g.imported && importedPositions(g.imported).some((known) => positionKey(known) === key)) return false;
+      }
+    }
+    if (this.localOnlyFens.has(key)) return true;
+    return this.games.some((g) =>
+      this.isLocalOnlyGame(g) && !!g.imported && importedPositions(g.imported).some((known) => positionKey(known) === key),
+    );
   }
 
   private latency(): Promise<void> {
@@ -917,25 +984,40 @@ export class PreviewSource extends FixtureSource implements AppSource {
     };
   }
 
+  private shownPgn(row: PreviewGame, pgn: string): string {
+    return this.isLocalOnlyGame(row) ? markPgnLocalOnly(pgn) : pgn;
+  }
+
   async getEditablePgn(id: string): Promise<EditablePgn> {
     const game = await this.getGame(id);
     const row = this.find(id);
-    return { pgn: row.pgn ?? this.generatePgn(game), original_pgn: row.originalPgn ?? null };
+    const pgn = row.pgn ?? this.generatePgn(game);
+    return {
+      pgn: this.shownPgn(row, pgn),
+      original_pgn: row.originalPgn ? this.shownPgn(row, row.originalPgn) : null,
+    };
   }
 
   async saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
     const current = await this.getGame(id);
     const row = this.find(id);
-    const previous = row.pgn ?? this.generatePgn(current);
+    const previousRaw = row.pgn ?? this.generatePgn(current);
+    const previous = this.shownPgn(row, previousRaw);
     if (previous !== expectedPgn) throw new Error('This game changed in the library. Reopen the PGN editor to load the latest version.');
-    if (previous === pgn) return { analysis_invalidated: false, original_pgn: row.originalPgn ?? null };
+    if (previous === pgn) {
+      return { analysis_invalidated: false, original_pgn: row.originalPgn ? this.shownPgn(row, row.originalPgn) : null };
+    }
     if (splitPgn(pgn).length !== 1) throw new Error('Enter PGN for exactly one game.');
+    const { tags, rest } = pgnTags(pgn);
+    const h = headerMap(tags);
+    const setup = h['FEN'] ? normaliseFen(h['FEN']) : null;
+    if (h['FEN'] && !setup) throw new Error('invalid FEN tag');
     const chess = new Chess();
-    chess.loadPgn(pgn);
-    const h = chess.getHeaders();
+    chess.loadPgn(setup ? `[SetUp "1"]\n[FEN "${setup}"]\n\n${rest}` : rest);
     const result = previewPgnResult(h['Result']);
     if (!chess.history().length && !h['Result']) throw new Error('Enter the movetext for exactly one game.');
-    const when = parsePgnDate(h['UTCDate'] ?? h['Date'], h['UTCTime'], row.startedAt);
+    const rawDate = h['UTCDate'] && h['UTCDate'] !== '????.??.??' ? h['UTCDate'] : h['Date'];
+    const when = parsePgnDate(rawDate, h['UTCTime'], row.startedAt);
     const updated = this.importedGame(id, h, h['White'] ?? '?', h['Black'] ?? '?', result, when, chess, row.platform);
     const positionsChanged = current.initial_fen !== updated.initial_fen ||
       current.moves.length !== updated.moves.length ||
@@ -948,8 +1030,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const opening = positionsChanged
       ? previewOpeningHistory(updated).reverse().find((item) => item != null) ?? null
       : current.opening;
-    row.originalPgn ??= previous;
-    row.pgn = pgn;
+    row.originalPgn ??= previousRaw;
+    row.pgn = this.shownPgn(row, pgn);
     row.imported = {
       ...updated,
       opening,
@@ -963,13 +1045,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
     row.black = updated.black;
     row.result = updated.result;
     row.startedAt = when;
+    row.dateTag = pgnDateTag(rawDate);
     row.opening = opening ? { eco: opening.eco ?? '', name: opening.name } : null;
     if (invalidated) {
       row.analysed = false;
       this.passesDone.delete(id);
     }
     if (positionsChanged) row.template = null;
-    return { analysis_invalidated: invalidated, original_pgn: row.originalPgn };
+    return { analysis_invalidated: invalidated, original_pgn: row.originalPgn ? this.shownPgn(row, row.originalPgn) : null };
   }
 
   private generatePgn(game: Game): string {
@@ -1071,6 +1154,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const stored = this.readJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
       const base = await super.getSettings();
       this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, engine_threads: null, ...stored };
+      this.settingsCache.missed_puzzle_delay = readMissDelay(stored.missed_puzzle_delay) ?? DEFAULT_MISS_DELAY;
     }
     return { ...this.settingsCache };
   }
@@ -1081,9 +1165,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (wantsLive && !current.sealed_live && options.acknowledgedWarning !== true) {
       throw new Error('settings: sealed live analysis can only be enabled with acknowledged_warning: true');
     }
+    const missDelay = settings.missed_puzzle_delay == null ? current.missed_puzzle_delay : readMissDelay(settings.missed_puzzle_delay);
+    if (!missDelay) throw new Error('settings: missed puzzles come back after 1 to 365 days');
     const threads = settings.engine_threads;
     this.settingsCache = {
       ...settings,
+      missed_puzzle_delay: missDelay,
       sealed_live: wantsLive,
       engine_threads: threads == null ? null : Math.max(1, Math.min(PREVIEW_MAX_THREADS, Math.round(threads))),
     };
@@ -1111,21 +1198,40 @@ export class PreviewSource extends FixtureSource implements AppSource {
     for (const chunk of chunks) {
       outcome.parsed += 1;
       try {
+        // Parse headers with our own unescaping reader because chess.js rejects `\"` in tags.
+        const { tags, rest } = pgnTags(chunk);
+        const h = headerMap(tags);
+        const setup = h['FEN'] ? normaliseFen(h['FEN']) : null;
+        if (h['FEN'] && !setup) throw new Error(`game ${outcome.parsed}: invalid FEN tag`);
         const chess = new Chess();
-        chess.loadPgn(chunk);
-        const h = chess.getHeaders() as Record<string, string>;
+        chess.loadPgn(setup ? `[SetUp "1"]\n[FEN "${setup}"]\n\n${rest}` : rest);
         const moves = chess.history({ verbose: true });
         if (moves.length === 0) throw new Error(`game ${outcome.parsed}: no moves`);
         const white = h['White'] ?? '?';
         const black = h['Black'] ?? '?';
-        const when = parsePgnDate(h['UTCDate'] ?? h['Date'], h['UTCTime']);
-        const dupe = this.games.find((g) => g.white.name === white && g.black.name === black && g.startedAt === when);
+        const rawDate = h['UTCDate'] && h['UTCDate'] !== '????.??.??' ? h['UTCDate'] : h['Date'];
+        const when = parsePgnDate(rawDate, h['UTCTime']);
+        const dateTag = pgnDateTag(rawDate);
+        const result = previewPgnResult(h['Result']);
+        const initialFen = moves[0]?.before ?? chess.fen();
+        const sans = moves.map((m) => m.san).join(' ');
+        const localOnly = pgnIsLocalOnly(chunk);
+        const dupe = this.games.find((g) => {
+          if (g.white.name !== white || g.black.name !== black) return false;
+          if (!g.imported) return g.startedAt === when;
+          return g.dateTag === dateTag && g.result === result &&
+            g.imported.initial_fen === initialFen && g.imported.moves.map((m) => m.san).join(' ') === sans;
+        });
         if (dupe) {
+          // An incoming screenshot mark applies to the existing game too, as in the desktop archive.
+          if (localOnly && !this.isLocalOnlyGame(dupe)) {
+            dupe.localOnly = true;
+            if (dupe.pgn) dupe.pgn = markPgnLocalOnly(dupe.pgn);
+          }
           outcome.duplicates += 1;
           outcome.game_id = dupe.id;
           continue;
         }
-        const result = previewPgnResult(h['Result']);
         const platform = platformFromHeaders(h, platformHint);
         const id = `${platform}:import-${this.extraSeed++}`;
         outcome.game_id = id;
@@ -1138,6 +1244,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
           black: { name: black, rating: num(h['BlackElo']), title: null },
           result,
           startedAt: when,
+          dateTag,
+          localOnly,
           opening: h['Opening'] ? { eco: h['ECO'] ?? '', name: h['Opening'] } : null,
           analysed: false,
           favourite: false,
@@ -1553,16 +1661,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return { status: inserted ? 'added' : 'already_there', puzzle_id: puzzle.id, solver_moves: Math.ceil(puzzle.moves.length / 2) };
   }
 
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
-    return this.puzzleBackend.record(puzzleId, solved, mode);
+  async recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome> {
+    const delay = (await this.getSettings()).missed_puzzle_delay ?? undefined;
+    return this.puzzleBackend.record(puzzleId, solved, mode, rated, delay);
   }
 
   puzzleStats(): Promise<PuzzleStats> {
     return this.puzzleBackend.stats();
   }
 
-  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
-    return this.puzzleBackend.history(limit);
+  puzzleHistory(limit: number, ratedOnly?: boolean): Promise<AttemptRecord[]> {
+    return this.puzzleBackend.history(limit, ratedOnly);
   }
 
   puzzleThemeRates(): Promise<ThemeSolveRate[]> {
@@ -2029,9 +2138,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceReviewMove(repertoireId, fen, uci, correct);
   }
   practiceDueReviews(repertoireId: string) { return this.practiceBackend.practiceDueReviews(repertoireId); }
-  practiceChooseMove(fen: string, rating: number | null, seed: number) {
-    return this.practiceBackend.practiceChooseMove(fen, rating, seed);
+  practiceChooseMove(fen: string, rating: number | null, seed: number, opponent?: EngineOpponent | null) {
+    return this.practiceBackend.practiceChooseMove(fen, rating, seed, opponent);
   }
+  practiceEngineStrength() { return this.practiceBackend.practiceEngineStrength(); }
   practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
     return this.practiceBackend.practiceFinish(input, evaluations);
@@ -2432,6 +2542,19 @@ function num(v: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const CANONICAL_PGN_HEADERS: Record<string, string> = {
+  WHITE: 'White', BLACK: 'Black', RESULT: 'Result', EVENT: 'Event', SITE: 'Site',
+  LINK: 'Link', DATE: 'Date', UTCDATE: 'UTCDate', UTCTIME: 'UTCTime',
+  WHITEELO: 'WhiteElo', BLACKELO: 'BlackElo', WHITETITLE: 'WhiteTitle', BLACKTITLE: 'BlackTitle',
+  TIMECONTROL: 'TimeControl', TERMINATION: 'Termination', OPENING: 'Opening', ECO: 'ECO', FEN: 'FEN',
+};
+
+function headerMap(tags: Map<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of tags) out[CANONICAL_PGN_HEADERS[key] ?? key] = value;
+  return out;
+}
+
 function previewPgnResult(result: string | undefined): GameResult {
   return result === '1-0' || result === '0-1' || result === '1/2-1/2' ? result : '*';
 }
@@ -2441,4 +2564,25 @@ function parsePgnDate(date: string | undefined, time: string | undefined, fallba
   if (!m) return fallback;
   const [hh, mm, ss] = (time ?? '00:00:00').split(':').map((x) => Number(x) || 0);
   return Date.UTC(Number(m[1]), (Number(m[2]) || 1) - 1, Number(m[3]) || 1, hh, mm, ss);
+}
+
+/** Canonical `YYYY.MM.DD`, or empty when unknown or not a real calendar date. */
+function pgnDateTag(raw: string | undefined): string {
+  const m = /^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})$/.exec((raw ?? '').trim());
+  if (!m) return '';
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) return '';
+  return `${String(y).padStart(4, '0')}.${String(mo).padStart(2, '0')}.${String(d).padStart(2, '0')}`;
+}
+
+function positionKey(fen: string): string {
+  const fields = fen.trim().split(/[\s_]+/).filter(Boolean);
+  return fields.length ? `${fields[0]} ${fields[1] ?? 'w'}` : '';
+}
+
+function importedPositions(game: Game): string[] {
+  return [game.initial_fen, ...game.moves.map((move) => move.fen_after)];
 }
