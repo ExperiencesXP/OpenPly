@@ -3471,6 +3471,7 @@ export const en = {
   'settings.saveFailed': "The change could not be saved.",
   'settings.engineReady': "{name} is ready for analysis.",
   'settings.filePickerFailed': "Could not open the file picker. Paste the full path instead.",
+  'settings.folderPickerFailed': "Could not open the folder picker. Paste the full path instead.",
   'settings.saveMargin': "Save margin",
   'settings.saveToLibrary': "Save to library",
   'settings.searchAutomatically': "Search automatically",

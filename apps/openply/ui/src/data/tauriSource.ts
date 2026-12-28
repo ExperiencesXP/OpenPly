@@ -636,6 +636,14 @@ export class TauriSource implements AppSource {
     return call<string | null>('pick_engine_file');
   }
 
+  pickCompareEngineFile(): Promise<string | null> {
+    return call<string | null>('pick_compare_engine_file');
+  }
+
+  pickUpdateBuildFolder(): Promise<string | null> {
+    return call<string | null>('pick_update_build_folder');
+  }
+
   startStatus(): Promise<ArchiveCopyFailure | null> {
     return call<ArchiveCopyFailure | null>('start_status');
   }
@@ -960,6 +968,10 @@ export class TauriSource implements AppSource {
 
   setWatchedPgnFolder(folder: string | null): Promise<WatchedPgnStatus> {
     return invoke<WatchedPgnStatus>('set_watched_pgn_folder', { folder });
+  }
+
+  pickWatchedPgnFolder(): Promise<string | null> {
+    return call<string | null>('pick_watched_pgn_folder');
   }
 
   async onWatchedPgnUpdate(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe> {

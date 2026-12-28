@@ -3471,6 +3471,7 @@ export const es = {
   'settings.saveFailed': "No se pudo guardar el cambio.",
   'settings.engineReady': "{name} está listo para analizar.",
   'settings.filePickerFailed': "No se pudo abrir el selector de archivos. Pega la ruta completa.",
+  'settings.folderPickerFailed': "No se pudo abrir el selector de carpetas. Pega la ruta completa.",
   'settings.saveMargin': "Guardar margen",
   'settings.saveToLibrary': "Guardar en biblioteca",
   'settings.searchAutomatically': "Buscar automáticamente",

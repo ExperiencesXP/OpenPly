@@ -558,6 +558,7 @@ export interface AppSource extends ReviewSource {
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
   watchedPgnStatus?(): Promise<WatchedPgnStatus>;
   setWatchedPgnFolder?(folder: string | null): Promise<WatchedPgnStatus>;
+  pickWatchedPgnFolder?(): Promise<string | null>;
   onWatchedPgnUpdate?(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe>;
   /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
   setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
@@ -644,6 +645,8 @@ export interface AppSource extends ReviewSource {
   /** Install a release, or switch to it when it is already installed. */
   installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;
+  pickCompareEngineFile?(): Promise<string | null>;
+  pickUpdateBuildFolder?(): Promise<string | null>;
 
   /** Desktop only: why the user has to be asked before the archive is opened, or null once it is open. */
   startStatus?(): Promise<ArchiveCopyFailure | null>;
