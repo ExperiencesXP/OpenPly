@@ -237,13 +237,14 @@ fn legacy_sync_cursor_is_retained_and_the_new_checkpoint_is_committed_once() {
     let checkpoint = AccountSyncCheckpoint {
         through_ms: 1_700_200_000_000,
         pending_game_ids: ["LateAbCd".into()].into(),
+        ..AccountSyncCheckpoint::default()
     };
     archive
         .save_account_sync(&account, true, None, &checkpoint)
         .unwrap();
     let stale = AccountSyncCheckpoint {
         through_ms: 1_700_300_000_000,
-        pending_game_ids: Default::default(),
+        ..AccountSyncCheckpoint::default()
     };
     // Two syncs started from the legacy cursor. The later writer cannot discard the first's IDs.
     archive
@@ -1730,6 +1731,7 @@ fn v14_merges_case_variants_per_platform_and_keeps_pending_games() {
     let expected = AccountSyncCheckpoint {
         through_ms: 20,
         pending_game_ids: ["Ab".into(), "aB".into()].into(),
+        ..AccountSyncCheckpoint::default()
     };
     for _ in 0..2 {
         let archive = Archive::open(&path).unwrap();
@@ -2865,4 +2867,245 @@ fn an_archive_without_summary_indexes_gains_them_and_tolerates_an_unreadable_ana
     let rows = reopened.list_stale_analyses("another-version").unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].game_id.as_str(), "chesscom:good");
+}
+
+/// 1. f3 e5 2. g4 Qh4#: the last position has no legal move.
+fn mated_game(id: &str) -> openply_core::Game {
+    let mut game = game(id);
+    game.moves = [
+        (
+            "f3",
+            "f2f3",
+            "rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b KQkq - 0 1",
+        ),
+        (
+            "e5",
+            "e7e5",
+            "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2",
+        ),
+        (
+            "g4",
+            "g2g4",
+            "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+        ),
+        (
+            "Qh4#",
+            "d8h4",
+            "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
+        ),
+    ]
+    .into_iter()
+    .zip(1..)
+    .map(|((san, uci, fen), ply)| openply_core::MoveRecord {
+        ply,
+        san: san.into(),
+        uci: uci.into(),
+        fen_after: fen.into(),
+        clock_ms: None,
+        think_ms: None,
+    })
+    .collect();
+    game
+}
+
+fn mated_evals(game: &openply_core::Game, profile: &str, depth: u16) -> openply_core::GameEvals {
+    let mut evals = game_evals(game, profile, depth);
+    let last = evals.positions.last_mut().unwrap();
+    last.depth = 0;
+    last.lines.clear();
+    evals
+}
+
+#[test]
+fn a_shallower_pass_does_not_replace_a_deeper_one_in_a_game_that_ends_in_mate() {
+    let (dir, archive) = open_temp();
+    let game = mated_game("chesscom:700");
+    archive.upsert_game(&game).unwrap();
+    let depth = || {
+        let evals = archive.get_evals(&game.id, None).unwrap().unwrap();
+        evals.positions[0].depth
+    };
+    archive.put_evals(&mated_evals(&game, "sf", 20)).unwrap();
+    archive.put_evals(&mated_evals(&game, "sf", 12)).unwrap();
+    assert_eq!(depth(), 20);
+
+    // A run that was cut short is still the shallowest of all.
+    let mut partial = mated_evals(&game, "sf", 30);
+    partial.positions[2].depth = 0;
+    partial.positions[2].lines.clear();
+    archive.put_evals(&partial).unwrap();
+    assert_eq!(depth(), 20);
+
+    // Earlier versions stored 0 for such a game: neither a shallower pass nor another profile's
+    // shallower row may win over it, and a deeper pass still replaces it.
+    let conn = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+    conn.execute("UPDATE evals SET depth = 0", []).unwrap();
+    archive.put_evals(&mated_evals(&game, "other", 14)).unwrap();
+    assert_eq!(depth(), 20);
+    archive.put_evals(&mated_evals(&game, "sf", 12)).unwrap();
+    assert_eq!(depth(), 20);
+    archive.put_evals(&mated_evals(&game, "sf", 24)).unwrap();
+    assert_eq!(depth(), 24);
+}
+
+#[test]
+fn a_visitor_lists_an_archive_without_the_summary_indexes() {
+    let (dir, archive) = seeded();
+    let expected = archive.list_games(&GameQuery::default()).unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP INDEX idx_games_origin; DROP INDEX idx_analyses_summary;")
+        .unwrap();
+    for reader in [
+        Archive::open_visitor(&path).unwrap(),
+        Archive::open_read_only(&path, 0).unwrap(),
+    ] {
+        assert_eq!(reader.list_games(&GameQuery::default()).unwrap(), expected);
+        let listed = reader
+            .list_games_with_revisions(&GameQuery::default())
+            .unwrap();
+        assert_eq!(listed.len(), expected.len());
+    }
+}
+
+#[test]
+fn a_known_time_control_fills_an_unknown_one_and_its_think_times() {
+    use openply_core::timecontrol::parse_pgn_time_control;
+    let (_dir, archive) = open_temp();
+    let known = game("chesscom:710");
+    let mut unknown = known.clone();
+    unknown.time_control = parse_pgn_time_control("?");
+    // What earlier versions derived from the clocks without a control.
+    unknown.moves[0].think_ms = Some(0);
+    unknown.moves[1].think_ms = Some(0);
+    archive.upsert_game(&unknown).unwrap();
+
+    archive.upsert_game(&known).unwrap();
+    let stored = archive.get_game(&known.id).unwrap().unwrap();
+    assert_eq!(stored.time_control, known.time_control);
+    assert_eq!(stored.moves[0].think_ms, Some(2_400));
+    assert_eq!(stored.moves[1].think_ms, Some(3_600));
+
+    // The unknown one never comes back.
+    archive.upsert_game(&unknown).unwrap();
+    let stored = archive.get_game(&known.id).unwrap().unwrap();
+    assert_eq!(stored.time_control, known.time_control);
+}
+
+#[test]
+fn the_platforms_speed_replaces_a_derived_one_and_keeps_the_analysis() {
+    use openply_core::{Speed, SpeedOrigin};
+    let (_dir, archive) = open_temp();
+    let stated = game("chesscom:711");
+    let mut derived = stated.clone();
+    derived.time_control.speed = Some(Speed::Rapid);
+    derived.time_control.speed_origin = SpeedOrigin::Derived;
+    archive.upsert_game(&derived).unwrap();
+    archive
+        .put_analysis(&analysis(
+            "chesscom:711",
+            AnalysisStatus::Complete,
+            18,
+            None,
+            None,
+        ))
+        .unwrap();
+    archive.upsert_game(&stated).unwrap();
+    archive.upsert_game(&derived).unwrap();
+    let stored = archive.get_game(&stated.id).unwrap().unwrap();
+    assert_eq!(stored.time_control, stated.time_control);
+    assert!(archive.get_analysis(&stated.id, None).unwrap().is_some());
+
+    // The extension calls every ultrabullet game bullet.
+    let mut ultra = game("lichess:abcd7777");
+    ultra.platform = openply_core::Platform::Lichess;
+    let mut pushed = ultra.clone();
+    ultra.time_control.speed = Some(Speed::UltraBullet);
+    ultra.time_control.speed_origin = SpeedOrigin::Derived;
+    pushed.time_control.speed = Some(Speed::Bullet);
+    archive.upsert_game(&ultra).unwrap();
+    archive.upsert_game(&pushed).unwrap();
+    let stored = archive.get_game(&ultra.id).unwrap().unwrap();
+    assert_eq!(stored.time_control.speed, Some(Speed::UltraBullet));
+}
+
+#[test]
+fn a_deleted_lichess_game_stays_deleted_under_either_of_its_ids() {
+    use openply_core::archive::ImportMode;
+    for (stored, incoming) in [
+        ("lichess:abcd1234", "lichess:abcd1234wxyz"),
+        ("lichess:abcd1234wxyz", "lichess:abcd1234"),
+    ] {
+        for legacy in [false, true] {
+            let (dir, archive) = open_temp();
+            archive.upsert_game(&game(stored)).unwrap();
+            archive.delete_games(&[GameId(stored.into())]).unwrap();
+            if legacy {
+                // Earlier versions recorded only the id the game was stored under.
+                rusqlite::Connection::open(dir.path().join("archive.sqlite"))
+                    .unwrap()
+                    .execute("DELETE FROM deleted_game_ids WHERE id != ?1", [stored])
+                    .unwrap();
+            }
+            // A different result, so only the server id can tell.
+            let mut again = game(incoming);
+            again.result = openply_core::GameResult::Unknown;
+            let result = archive.import_game(&again, ImportMode::Automatic).unwrap();
+            assert_eq!(result.outcome, UpsertOutcome::Duplicate, "{incoming}");
+            let mut other = game("lichess:abcd9999");
+            other.result = openply_core::GameResult::Unknown;
+            let result = archive.import_game(&other, ImportMode::Automatic).unwrap();
+            assert_eq!(result.outcome, UpsertOutcome::Inserted);
+        }
+    }
+}
+
+#[test]
+fn a_game_stored_under_a_players_link_answers_to_its_public_id() {
+    let (dir, archive) = open_temp();
+    let own = GameId("lichess:abcd1234wxyz".into());
+    archive.upsert_game(&game(own.as_str())).unwrap();
+    assert_eq!(
+        archive.resolve_id("lichess:abcd1234").unwrap(),
+        Some(own.clone())
+    );
+
+    // A row from an earlier version has no such alias, and gains it from the next import.
+    rusqlite::Connection::open(dir.path().join("archive.sqlite"))
+        .unwrap()
+        .execute_batch("DELETE FROM game_alt_ids;")
+        .unwrap();
+    let mut public = game("lichess:abcd1234");
+    public.result = openply_core::GameResult::Unknown;
+    assert_eq!(archive.upsert_game(&public).unwrap().game_id, own);
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+}
+
+#[test]
+fn think_times_that_follow_from_the_clocks_keep_the_analysis() {
+    let (_dir, archive) = open_temp();
+    let timed = game("chesscom:712");
+    let mut pushed = timed.clone();
+    for record in &mut pushed.moves {
+        record.think_ms = None;
+    }
+    let mut again = pushed.clone();
+    again.moves[0].think_ms = Some(2_400);
+    again.moves[1].think_ms = Some(3_600);
+    archive.upsert_game(&pushed).unwrap();
+    archive
+        .put_analysis(&analysis(
+            "chesscom:712",
+            AnalysisStatus::Complete,
+            18,
+            None,
+            None,
+        ))
+        .unwrap();
+    archive.upsert_game(&again).unwrap();
+    let stored = archive.get_game(&timed.id).unwrap().unwrap();
+    assert_eq!(stored.moves[0].think_ms, Some(2_400));
+    assert!(archive.get_analysis(&timed.id, None).unwrap().is_some());
 }

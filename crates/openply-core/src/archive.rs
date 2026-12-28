@@ -15,6 +15,8 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use shakmaty::fen::Fen;
+use shakmaty::{CastlingMode, Chess, Position};
 
 mod provenance;
 mod training;
@@ -22,9 +24,11 @@ pub use provenance::{LOCAL_ONLY_PGN_MARKER, mark_pgn_local_only, pgn_is_local_on
 pub use training::{TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals};
 
 use crate::ids::content_ids_for_game;
+use crate::timecontrol::{clock_differences, speed_for_platform, think_times};
 use crate::{
     AccuracyReport, Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
     GameResult, LinkedAccount, Opening, Platform, Player, PositionEval, Result, START_FEN, Speed,
+    SpeedOrigin,
 };
 
 /// Archive schema version written by this build. Migrations are forward-only.
@@ -164,7 +168,7 @@ pub struct PgnEditAnalysis {
 }
 
 /// Provider-specific progress, committed only after an entire successful sync.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountSyncCheckpoint {
     /// Chess.com scan start or Lichess creation cutoff, in Unix milliseconds.
     pub through_ms: i64,
@@ -815,12 +819,18 @@ impl Archive {
                     )?;
                 }
                 // Earlier versions could file this game under another one with the same moves.
-                if let Some(wrong) = self.resolve_id(stored.id.as_str())?
-                    && let Some(mut other) = self.load_game(&wrong)?
-                {
-                    other.alternate_ids.retain(|id| id != stored.id.as_str());
-                    self.replace_row(&tx, &other)?;
-                    self.replace_alternates(&tx, &other)?;
+                let own = server_game(stored.id.as_str());
+                let public = public_id(stored.id.as_str());
+                for known in std::iter::once(&stored.id.0).chain(&public) {
+                    if let Some(wrong) = self.resolve_id(known)?
+                        && let Some(mut other) = self.load_game(&wrong)?
+                    {
+                        other.alternate_ids.retain(|id| {
+                            id != stored.id.as_str() && (own.is_none() || server_game(id) != own)
+                        });
+                        self.replace_row(&tx, &other)?;
+                        self.replace_alternates(&tx, &other)?;
+                    }
                 }
                 self.insert_game(&tx, &stored)?;
                 UpsertResult {
@@ -850,7 +860,7 @@ impl Archive {
                 self.replace_row(&tx, &stored)?;
                 self.replace_tags(&tx, &stored)?;
                 self.replace_alternates(&tx, &stored)?;
-                if !before.analysis_inputs_match(&stored) {
+                if !as_graded(&before).analysis_inputs_match(&as_graded(&stored)) {
                     // The merge filled in moves, clocks or ratings: the graded analysis no longer
                     // describes the game. Same rule as a PGN edit: drop the analysis, keep every
                     // evaluation of a position the merged game still reaches.
@@ -1165,14 +1175,25 @@ impl Archive {
     ) -> Result<()> {
         let (filter, mut params) = filter_clause(query);
         let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
+        // A read-only connection cannot create the summary indexes, and SQLite refuses a hint that
+        // names a missing one. The same query then reads the rows themselves.
+        let hint = |index: &str| -> Result<String> {
+            Ok(if index_exists(&self.conn, index)? {
+                format!("INDEXED BY {index}")
+            } else {
+                String::new()
+            })
+        };
+        let origin_index = hint("idx_games_origin")?;
+        let summary_index = hint("idx_analyses_summary")?;
         let sql = format!(
             "SELECT {SUMMARY_COLUMNS},
-                    (SELECT {ORIGIN_SQL} FROM games og INDEXED BY idx_games_origin
+                    (SELECT {ORIGIN_SQL} FROM games og {origin_index}
                      WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
                     {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
                     an.depth{revisions}
              FROM games g
-             LEFT JOIN analyses an INDEXED BY idx_analyses_summary ON an.game_id = g.id AND an.profile_id = (
+             LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
                  SELECT a2.profile_id FROM analyses a2
                  WHERE a2.game_id = g.id
                  ORDER BY {BEST_ANALYSIS_ORDER_A2}
@@ -1419,28 +1440,52 @@ impl Archive {
     /// Store raw engine output. One row per (game, profile id); a deeper result replaces a
     /// shallower one for the same profile.
     pub fn put_evals(&self, evals: &GameEvals) -> Result<()> {
+        // IMMEDIATE: this reads before it writes (see `upsert_game`).
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.write_evals(&tx, evals)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The write of [`Archive::put_evals`]; the caller holds the transaction.
+    fn write_evals(&self, conn: &Connection, evals: &GameEvals) -> Result<()> {
         let primary = self
             .resolve_id(evals.game_id.as_str())?
             .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
         let mut stored = evals.clone();
         stored.game_id = primary.clone();
+        // Earlier versions stored depth 0 for every game that ends in mate or stalemate.
+        let zero: Option<String> = conn
+            .prepare_cached(
+                "SELECT json FROM evals WHERE game_id = ?1 AND profile_id = ?2 AND depth = 0",
+            )?
+            .query_row(
+                rusqlite::params![primary.as_str(), stored.profile.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(json) = zero {
+            conn.execute(
+                "UPDATE evals SET depth = ?3 WHERE game_id = ?1 AND profile_id = ?2",
+                rusqlite::params![primary.as_str(), stored.profile.id, depth_of_json(&json)],
+            )?;
+        }
         let json = serde_json::to_string(&stored)?;
-        let depth = stored
-            .positions
-            .iter()
-            .map(|position| position.depth)
-            .min()
-            .unwrap_or(0);
-        self.conn.execute(
+        conn.execute(
             "INSERT INTO evals (game_id, profile_id, depth, json) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(game_id, profile_id) DO UPDATE SET
                  json = excluded.json,
                  depth = excluded.depth
              WHERE excluded.depth >= evals.depth",
-            rusqlite::params![primary.as_str(), stored.profile.id, depth, json],
+            rusqlite::params![
+                primary.as_str(),
+                stored.profile.id,
+                evals_depth(&stored.positions),
+                json
+            ],
         )?;
         // Full evals for the current moves supersede anything kept from before an edit.
-        self.conn.execute(
+        conn.execute(
             "DELETE FROM retained_evals WHERE game_id = ?1",
             [primary.as_str()],
         )?;
@@ -1463,13 +1508,23 @@ impl Archive {
                     row.get(0)
                 })
                 .optional()?,
-            None => self
-                .conn
-                .prepare_cached(
-                    "SELECT json FROM evals WHERE game_id = ?1 ORDER BY depth DESC LIMIT 1",
-                )?
-                .query_row([primary.as_str()], |row| row.get(0))
-                .optional()?,
+            None => {
+                let mut rows: Vec<(u16, String)> = self
+                    .conn
+                    .prepare_cached(
+                        "SELECT depth, json FROM evals WHERE game_id = ?1 ORDER BY depth DESC",
+                    )?
+                    .query_map([primary.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                if rows.len() > 1 {
+                    // A depth of 0 may only mean that the game ends in mate (see `write_evals`).
+                    for (depth, json) in rows.iter_mut().filter(|(depth, _)| *depth == 0) {
+                        *depth = depth_of_json(json);
+                    }
+                    rows.sort_by_key(|(depth, _)| std::cmp::Reverse(*depth));
+                }
+                rows.into_iter().next().map(|(_, json)| json)
+            }
         };
         match json {
             Some(json) => Ok(Some(serde_json::from_str(&json)?)),
@@ -1510,42 +1565,10 @@ impl Archive {
     pub fn put_evals_and_analysis(&self, evals: &GameEvals, analysis: &GameAnalysis) -> Result<()> {
         // IMMEDIATE: the id lookups read before the writes (see `upsert_game`).
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let evals_primary = self
-            .resolve_id(evals.game_id.as_str())?
-            .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
-        let analysis_primary = if analysis.game_id == evals.game_id {
-            evals_primary.clone()
-        } else {
-            self.resolve_id(analysis.game_id.as_str())?
-                .ok_or_else(|| CoreError::NotFound(analysis.game_id.0.clone()))?
-        };
-
-        let mut stored_evals = evals.clone();
-        stored_evals.game_id = evals_primary.clone();
-        let evals_json = serde_json::to_string(&stored_evals)?;
-        let evals_depth = stored_evals
-            .positions
-            .iter()
-            .map(|position| position.depth)
-            .min()
-            .unwrap_or(0);
-        tx.execute(
-            "INSERT INTO evals (game_id, profile_id, depth, json) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(game_id, profile_id) DO UPDATE SET
-                 json = excluded.json,
-                 depth = excluded.depth
-             WHERE excluded.depth >= evals.depth",
-            rusqlite::params![
-                evals_primary.as_str(),
-                stored_evals.profile.id,
-                evals_depth,
-                evals_json
-            ],
-        )?;
-        tx.execute(
-            "DELETE FROM retained_evals WHERE game_id = ?1",
-            [evals_primary.as_str()],
-        )?;
+        self.write_evals(&tx, evals)?;
+        let analysis_primary = self
+            .resolve_id(analysis.game_id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(analysis.game_id.0.clone()))?;
 
         let mut stored_analysis = analysis.clone();
         stored_analysis.game_id = analysis_primary.clone();
@@ -1591,7 +1614,7 @@ impl Archive {
         if !PositionEdit::between(&stored, game).unchanged {
             return Ok(false);
         }
-        self.put_evals(evals)?;
+        self.write_evals(&tx, evals)?;
         if let Some(analysis) = analysis {
             // Sync can supply ratings while the engine runs. Keep the search, but
             // the grade must be recomputed with the current rating curves.
@@ -2379,7 +2402,11 @@ impl Archive {
         let mut lookup = self
             .conn
             .prepare_cached("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
-        for id in std::iter::once(&game.id.0).chain(&game.alternate_ids) {
+        let public = public_id(game.id.as_str());
+        for id in std::iter::once(&game.id.0)
+            .chain(&public)
+            .chain(&game.alternate_ids)
+        {
             if let Some(deleted) = lookup
                 .query_row([id], |row| row.get(0).map(GameId))
                 .optional()?
@@ -2388,15 +2415,35 @@ impl Archive {
                 return Ok(Some(deleted));
             }
         }
-        Ok(None)
+        self.under_longer_link(
+            "SELECT game_id FROM deleted_game_ids
+             WHERE id > ?1 AND id < ?1 || '{' AND length(id) = 20",
+            game,
+        )
+    }
+
+    /// A game stored under a player's own Lichess link by a version that did not add the public id
+    /// to it. `sql` selects among ids that extend the public one by four characters.
+    fn under_longer_link(&self, sql: &str, game: &Game) -> Result<Option<GameId>> {
+        let id = game.id.as_str();
+        if !id
+            .strip_prefix("lichess:")
+            .is_some_and(|number| number.len() == 8)
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .prepare_cached(sql)?
+            .query_row([id], |row| row.get(0).map(GameId))
+            .optional()?)
     }
 
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
         // A game stored under its public Lichess id also answers to a player's longer link.
-        let public_id =
-            server_game(game.id.as_str()).map(|(platform, number)| format!("{platform}:{number}"));
+        let public = public_id(game.id.as_str());
         for known in std::iter::once(&game.id.0)
-            .chain(&public_id)
+            .chain(&public)
             .chain(&game.alternate_ids)
         {
             let Some(id) = self.resolve_id(known)? else {
@@ -2418,7 +2465,10 @@ impl Archive {
                 return Ok(Some(id));
             }
         }
-        Ok(None)
+        self.under_longer_link(
+            "SELECT id FROM games WHERE id > ?1 AND id < ?1 || '{' AND length(id) = 20",
+            game,
+        )
     }
 
     fn insert_game(&self, tx: &Transaction<'_>, game: &Game) -> Result<()> {
@@ -2612,6 +2662,29 @@ fn start_fen(game: &Game) -> &str {
         "" => START_FEN,
         fen => fen,
     }
+}
+
+/// Depth every position of a game was searched to. A final mate or stalemate has nothing to search
+/// and does not count; any other position without lines counts with the depth it carries (0).
+fn evals_depth(positions: &[PositionEval]) -> u16 {
+    positions
+        .iter()
+        .filter(|position| !(position.lines.is_empty() && is_game_end(&position.fen)))
+        .map(|position| position.depth)
+        .min()
+        .unwrap_or(0)
+}
+
+/// [`evals_depth`] of a stored row. A row that cannot be read is worth nothing.
+fn depth_of_json(json: &str) -> u16 {
+    serde_json::from_str::<GameEvals>(json).map_or(0, |evals| evals_depth(&evals.positions))
+}
+
+fn is_game_end(fen: &str) -> bool {
+    Fen::from_ascii(fen.trim().as_bytes())
+        .ok()
+        .and_then(|fen| fen.into_position::<Chess>(CastlingMode::Standard).ok())
+        .is_some_and(|position| position.legal_moves().is_empty())
 }
 
 /// Placement, side to move, castling rights and en-passant square: what an engine evaluation of
@@ -2858,6 +2931,14 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     )?)
 }
 
+fn index_exists(conn: &Connection, index: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+        [index],
+        |row| row.get(0),
+    )?)
+}
+
 fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
@@ -2880,6 +2961,13 @@ fn server_game(id: &str) -> Option<(&str, String)> {
         )),
         _ => None,
     }
+}
+
+/// The public form of a server id that is written differently, such as a player's own Lichess link.
+fn public_id(id: &str) -> Option<String> {
+    server_game(id)
+        .map(|(platform, number)| format!("{platform}:{number}"))
+        .filter(|public| public != id)
 }
 
 /// Whether the servers' own ids say that `game` is not the game stored as `id` and `aliases`.
@@ -2906,6 +2994,7 @@ fn normalize_for_insert(game: &Game) -> Game {
         .alternate_ids
         .iter()
         .cloned()
+        .chain(public_id(game.id.as_str()))
         .chain(content_ids_for_game(game));
     stored.alternate_ids = unique(alternates)
         .into_iter()
@@ -2917,7 +3006,9 @@ fn normalize_for_insert(game: &Game) -> Game {
 
 fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
     let mut alternates: Vec<String> = stored.alternate_ids.clone();
+    alternates.extend(public_id(stored.id.as_str()));
     alternates.push(incoming.id.0.clone());
+    alternates.extend(public_id(incoming.id.as_str()));
     alternates.extend(incoming.alternate_ids.iter().cloned());
     alternates.extend(content_ids_for_game(incoming));
     let merged = unique(alternates)
@@ -3028,6 +3119,7 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
             stored.platform = incoming.platform;
             changed = true;
         }
+        changed |= merge_time_control(stored, incoming);
     }
 
     if stored.white.rating.is_none() && incoming.white.rating.is_some() {
@@ -3092,6 +3184,79 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     }
 
     changed
+}
+
+/// The game as the grader sees it. It derives a missing think time from the clocks itself, and of
+/// the speed it only asks whether the game was played by correspondence. Filling in either leaves
+/// an analysis valid.
+fn as_graded(game: &Game) -> Game {
+    let mut graded = game.clone();
+    let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
+    let derived = think_times(&clocks, game.side_to_move_at_start(), &game.time_control);
+    for (record, think) in graded.moves.iter_mut().zip(derived) {
+        record.think_ms = record.think_ms.or(think);
+    }
+    graded.time_control.speed = game
+        .time_control
+        .is_correspondence()
+        .then_some(Speed::Correspondence);
+    graded.time_control.speed_origin = SpeedOrigin::Derived;
+    graded
+}
+
+/// Take a control the stored copy does not know, and the platform's own speed over a derived one.
+fn merge_time_control(stored: &mut Game, incoming: &Game) -> bool {
+    let old = &stored.time_control;
+    let new = &incoming.time_control;
+    if !old.is_known() && new.is_known() {
+        let mut control = new.clone();
+        if old.speed.is_some() && old.speed_origin == SpeedOrigin::Platform {
+            control.speed = old.speed;
+            control.speed_origin = SpeedOrigin::Platform;
+        } else if control.speed_origin == SpeedOrigin::Derived {
+            control.speed = speed_for_platform(&control, stored.platform).or(new.speed);
+        }
+        stored.time_control = control;
+        refresh_think_times(stored);
+        return true;
+    }
+    // The extension's envelope has no word for these two and sends the nearest one.
+    let coarser = matches!(
+        (old.speed, new.speed),
+        (Some(Speed::UltraBullet), Some(Speed::Bullet))
+            | (Some(Speed::Correspondence), Some(Speed::Daily))
+    );
+    if new.speed.is_some()
+        && new.speed_origin == SpeedOrigin::Platform
+        && (old.speed.is_none() || old.speed_origin == SpeedOrigin::Derived)
+        && matches!(incoming.platform, Platform::ChessCom | Platform::Lichess)
+        && incoming.platform == stored.platform
+        && !coarser
+    {
+        stored.time_control.speed = new.speed;
+        stored.time_control.speed_origin = SpeedOrigin::Platform;
+        return true;
+    }
+    false
+}
+
+/// Think times for a control that just became known. Recorded ones stay, except when all of them
+/// are what earlier versions worked out from the clocks as if the game had started at 0:00.
+fn refresh_think_times(game: &mut Game) {
+    let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
+    let first = game.side_to_move_at_start();
+    let invented = clock_differences(&clocks, first, 0, 0);
+    let replace = game
+        .moves
+        .iter()
+        .zip(&invented)
+        .all(|(record, invented)| record.think_ms == *invented);
+    let derived = think_times(&clocks, first, &game.time_control);
+    for (record, think) in game.moves.iter_mut().zip(derived) {
+        if replace || record.think_ms.is_none() {
+            record.think_ms = think;
+        }
+    }
 }
 
 /// Whether `incoming` can be the same game as `stored` beyond sharing an id: the same start
