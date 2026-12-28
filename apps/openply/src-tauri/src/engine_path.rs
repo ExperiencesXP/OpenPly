@@ -37,48 +37,9 @@ pub fn check_engine_file(raw: &str, data_dir: &Path) -> Result<PathBuf, AppError
     Ok(PathBuf::from(trimmed))
 }
 
-/// Apply the same boundary to actual launch paths (including PATH discovery and restarts).
+/// [`openply_engine::trust::check_path`] with the app's error.
 pub fn check_path(path: &Path, data_dir: &Path) -> Result<(), AppError> {
-    let trimmed = path.display();
-    if !path.is_absolute() {
-        return Err(AppError::Invalid(
-            "enter the full path to the engine file, starting at the drive or root folder".into(),
-        ));
-    }
-    let canonical = std::fs::canonicalize(path)
-        .map_err(|_| AppError::Invalid(format!("no engine file at {trimmed}")))?;
-    let metadata = std::fs::metadata(&canonical)
-        .map_err(|_| AppError::Invalid(format!("no engine file at {trimmed}")))?;
-    if !metadata.is_file() {
-        return Err(AppError::Invalid(format!("{trimmed} is not a file")));
-    }
-    let data = data_dir.canonicalize()?;
-    if canonical.starts_with(&data) || path.starts_with(&data) || path.starts_with(data_dir) {
-        let managed = data.join(crate::engine_install::DIRECTORY);
-        if canonical.parent() != Some(&managed)
-            || path.file_name() != canonical.file_name()
-            || path.parent().and_then(Path::file_name) != managed.file_name()
-            || path.symlink_metadata()?.is_symlink()
-        {
-            return Err(AppError::Invalid(
-                "an engine cannot be run from OpenPly's data folder".into(),
-            ));
-        }
-        crate::engine_install::verify_managed(&canonical)?;
-    } else if let Ok(temp) = std::env::temp_dir().canonicalize()
-        && (canonical.starts_with(&temp) || path.starts_with(&temp))
-    {
-        return Err(AppError::Invalid(
-            "an engine cannot be run from the temporary folder; install it in a folder of its own"
-                .into(),
-        ));
-    }
-    if !is_program(&canonical, &metadata) {
-        return Err(AppError::Invalid(format!(
-            "{trimmed} is not a program OpenPly can start as an engine"
-        )));
-    }
-    Ok(())
+    Ok(openply_engine::trust::check_path(path, data_dir)?)
 }
 
 /// Hashing a managed NNUE binary reads over 100 MiB. Keep it off async workers.
@@ -89,23 +50,6 @@ pub async fn checked_launch(path: PathBuf, data: PathBuf) -> Result<PathBuf, App
     })
     .await
     .map_err(|e| AppError::Engine(e.to_string()))?
-}
-
-#[cfg(windows)]
-fn is_program(path: &Path, _metadata: &std::fs::Metadata) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-}
-
-#[cfg(unix)]
-fn is_program(_path: &Path, metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    metadata.permissions().mode() & 0o111 != 0
-}
-
-#[cfg(not(any(windows, unix)))]
-fn is_program(_path: &Path, _metadata: &std::fs::Metadata) -> bool {
-    false
 }
 
 /// Start the engine, wait for `uciok` and stop it again. `Ok(name)` when it is a UCI engine.
@@ -206,7 +150,7 @@ pub(crate) mod tests {
         let data = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let other = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let external = fake_engine(other.path());
-        let managed = data.path().join(crate::engine_install::DIRECTORY);
+        let managed = data.path().join(openply_engine::managed::DIRECTORY);
         symlink(other.path(), &managed).unwrap();
         assert!(check_path(&managed.join("fake-engine"), data.path()).is_err());
         std::fs::remove_file(&managed).unwrap();

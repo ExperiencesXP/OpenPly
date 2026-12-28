@@ -8,11 +8,19 @@
 
 use std::collections::BTreeMap;
 
+pub use openply_analysis::grade::MAX_BOUNDARY_MARGIN_PCT;
+use openply_analysis::grade::boundary_margin_ep;
 use openply_coach::{CoachAddressing, CoachDetail, CoachLanguage, CoachPersona, CoachVoice};
 use openply_core::archive::Archive;
+pub use openply_core::setting_keys::{
+    KEY_ACCURACY_METHOD, KEY_BOUNDARY_MARGIN, KEY_COACH_ADDRESSING, KEY_COACH_DETAIL,
+    KEY_COACH_PERSONA, KEY_ENGINE_DEPTHS, KEY_ENGINE_PATH, KEY_ENGINE_THREADS,
+    KEY_TURNING_POINT_LAYER,
+};
 use openply_core::{AccuracyMethod, MoveClass};
-use openply_engine::analyze::{Pass, default_passes};
-use openply_engine::process::SearchLimit;
+use openply_engine::analyze::Pass;
+use openply_engine::ladder::ladder;
+pub use openply_engine::ladder::{AnalysisDepth, EngineDepths};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -28,24 +36,16 @@ pub const KEY_PAUSE_ON_MOVE_TYPES: &str = "pause_on_move_types";
 pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
-pub const KEY_COACH_ADDRESSING: &str = "coach_addressing";
-pub const KEY_COACH_PERSONA: &str = "coach.persona";
-pub const KEY_COACH_DETAIL: &str = "coach.detail";
 pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
 pub const KEY_VOICE: &str = "voice";
 pub const KEY_VOICE_SKIP_BETTER: &str = "voice.skip_better";
 /// Read-aloud voice, speed and pitch. Absent = the best voice the system offers, at normal pace.
 pub const KEY_VOICE_OPTIONS: &str = "voice.options";
 pub const KEY_THEME: &str = "theme";
-pub const KEY_ACCURACY_METHOD: &str = "accuracy_method";
-pub const KEY_TURNING_POINT_LAYER: &str = "turning_point_layer";
 /// Optional class layer (spec 3.2), off by default: marks practical tries (see the UI's logic/risky.ts).
 pub const KEY_RISKY_LAYER: &str = "risky_layer";
 pub const KEY_CLASS_LABELS: &str = "class_labels";
-pub const KEY_ENGINE_PATH: &str = "engine.path";
 pub const KEY_ENGINE_COMPARE_PATH: &str = "engine.compare_path";
-pub const KEY_ENGINE_DEPTHS: &str = "engine.depths";
-pub const KEY_ENGINE_THREADS: &str = "engine.threads";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
 /// Opt-in use of Lichess's cloud evaluations to seed local analysis (off by default).
 pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
@@ -55,10 +55,6 @@ pub const KEY_CDB_EVALS: &str = "cloud.cdb_evals";
 pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 /// Opt-in fetching of English opening descriptions from Wikibooks ("Chess Opening Theory", off by default).
 pub const KEY_OPENING_WIKIBOOKS: &str = "cloud.opening_wikibooks";
-/// How close (percent expected points) a grade must sit to a loss-band cutoff to be re-checked.
-pub const KEY_BOUNDARY_MARGIN: &str = "grading.boundary_margin_pct";
-/// Largest boundary margin accepted, percent EP: past this most of a game's moves would qualify.
-pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
 /// Release channel (`stable` or `prerelease`). Default `stable`.
@@ -106,25 +102,6 @@ pub const KEY_COACH_AI_TRANSLATE_MODEL: &str = "coach_ai.translate_model";
 /// The language to translate into, as typed; unset means the interface language.
 pub const KEY_COACH_AI_TRANSLATE_LANGUAGE: &str = "coach_ai.translate_language";
 pub const DEFAULT_OLLAMA_MODEL: &str = "qwen4:35b-a3b";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AnalysisDepth {
-    Fast,
-    Deep,
-    Maximum,
-}
-
-impl AnalysisDepth {
-    /// How many rungs of the pass ladder (fast, deep, maximum) a request with this target runs.
-    pub fn rungs(self) -> usize {
-        match self {
-            AnalysisDepth::Fast => 1,
-            AnalysisDepth::Deep => 2,
-            AnalysisDepth::Maximum => 3,
-        }
-    }
-}
 
 /// What happens to the games being analysed when the user pauses the queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -262,36 +239,6 @@ pub enum UpdateChannel {
     #[default]
     Stable,
     Prerelease,
-}
-
-/// Depth of each pass in the ladder (fast, standard, deep). The engine's own default ladder is
-/// 12 / 18 / 24; a setting only overrides the depths, never the pass count or the multi-PV width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EngineDepths {
-    pub fast: u16,
-    pub deep: u16,
-    pub maximum: u16,
-}
-
-impl Default for EngineDepths {
-    fn default() -> EngineDepths {
-        EngineDepths {
-            fast: 12,
-            deep: 18,
-            maximum: 24,
-        }
-    }
-}
-
-impl EngineDepths {
-    /// The depth the settings' `analysis_depth` selects for a single-shot request.
-    pub fn for_analysis_depth(self, depth: AnalysisDepth) -> u16 {
-        match depth {
-            AnalysisDepth::Fast => self.fast,
-            AnalysisDepth::Deep => self.deep,
-            AnalysisDepth::Maximum => self.maximum,
-        }
-    }
 }
 
 /// How the coach is read aloud. The voice itself is one the platform's speech synthesis offers, so
@@ -972,16 +919,7 @@ impl Settings {
     /// The ladder up to `target` and no further: fast is one pass, deep two, maximum all three.
     /// A request never searches deeper than the depth it was asked for.
     pub fn passes_to(&self, target: AnalysisDepth) -> Vec<Pass> {
-        let depths = self.engine_depths.unwrap_or_default();
-        let mut passes = default_passes();
-        for (pass, depth) in passes
-            .iter_mut()
-            .zip([depths.fast, depths.deep, depths.maximum])
-        {
-            pass.limit = SearchLimit::Depth(depth);
-        }
-        passes.truncate(target.rungs());
-        passes
+        ladder(self.engine_depths.unwrap_or_default(), target)
     }
 
     /// The depth each rung of the ladder searches to (`fast`, `deep`, `maximum`).
@@ -1013,11 +951,7 @@ impl Settings {
     /// The boundary margin as expected points (0..1) for the grader: the stored percentage clamped
     /// to `0..=MAX_BOUNDARY_MARGIN_PCT`, the default when unset or not a number.
     pub fn boundary_margin_ep(&self) -> f64 {
-        let pct = self
-            .boundary_margin_pct
-            .filter(|pct| pct.is_finite())
-            .unwrap_or(openply_analysis::grade::BOUNDARY_MARGIN_EP * 100.0);
-        pct.clamp(0.0, MAX_BOUNDARY_MARGIN_PCT) / 100.0
+        boundary_margin_ep(self.boundary_margin_pct)
     }
 
     /// Whether Lichess's own server analysis is kept when importing Lichess games (default off).
@@ -1106,6 +1040,8 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openply_engine::analyze::default_passes;
+    use openply_engine::process::SearchLimit;
 
     #[test]
     fn coach_ai_is_off_by_default_and_its_key_is_redacted() {

@@ -69,6 +69,8 @@ describe('the mark of a screenshot position', () => {
     expect(marked).toContain('[Event "Study"]\n[OpenPlyLocalOnly "1"]\n[SetUp');
     expect(pgnIsLocalOnly(marked)).toBe(true);
     expect(markPgnLocalOnly(marked)).toBe(marked);
+    expect(pgnIsLocalOnly('\uFEFF[ openplylocalonly  "1" ]\r\n\r\n1. e4 *')).toBe(true);
+    expect(pgnIsLocalOnly('[OpenPlyLocalOnly "0"]')).toBe(false);
     expect(treeFromText(marked)?.root.fen).toBe(fen);
     expect(markPgnLocalOnly('1. e4 *')).toBe('[OpenPlyLocalOnly "1"]\n\n1. e4 *');
   });

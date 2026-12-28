@@ -581,6 +581,18 @@ fn material_class(
 /// flip the grade without re-searching most of the game.
 pub const BOUNDARY_MARGIN_EP: f64 = 0.015;
 
+/// Largest boundary margin accepted, percent EP: past this most of a game's moves would qualify.
+pub const MAX_BOUNDARY_MARGIN_PCT: f64 = 5.0;
+
+/// The boundary margin as expected points (0..1) for a margin set in percent: clamped to
+/// `0..=MAX_BOUNDARY_MARGIN_PCT`, the default when unset or not a number.
+pub fn boundary_margin_ep(pct: Option<f64>) -> f64 {
+    let pct = pct
+        .filter(|pct| pct.is_finite())
+        .unwrap_or(BOUNDARY_MARGIN_EP * 100.0);
+    pct.clamp(0.0, MAX_BOUNDARY_MARGIN_PCT) / 100.0
+}
+
 /// The loss-band cutoff a move sits within `margin` EP of, when its grade came from the
 /// loss bands alone. Special rules (Forced, Book, Brilliant, Great, Miss, the mate rules) and the
 /// engine's own move are not loss-band grades, so they have no boundary to sit on.

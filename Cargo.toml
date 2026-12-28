@@ -11,6 +11,7 @@ members = [
   "crates/openply-principles",
   "crates/openply-puzzles",
   "crates/openply-link",
+  "crates/openply-mcp",
   "crates/openply-ml",
   "crates/openply-practice",
   "apps/openply/src-tauri",
@@ -37,6 +38,7 @@ openply-insights = { path = "crates/openply-insights" }
 openply-principles = { path = "crates/openply-principles" }
 openply-puzzles = { path = "crates/openply-puzzles" }
 openply-link = { path = "crates/openply-link" }
+openply-mcp = { path = "crates/openply-mcp" }
 openply-ml = { path = "crates/openply-ml" }
 openply-practice = { path = "crates/openply-practice" }
 
@@ -70,6 +72,11 @@ windows-native-keyring-store = "1"
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
 # Release signature check for the in-app updater (keys in tools/release/update-signing-keys.txt).
 minisign-verify = "0.3"
+
+# Official Rust SDK of the Model Context Protocol, for `openply-mcp` only: server and stdio, without
+# its HTTP, auth and macro parts.
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
+schemars = "1"
 
 # Windows version and build for the diagnostics text (already used by Tauri).
 windows-version = "0.1"

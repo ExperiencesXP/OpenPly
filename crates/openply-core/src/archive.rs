@@ -691,6 +691,30 @@ impl Archive {
         Ok(Archive { conn })
     }
 
+    /// Reader for a program that only visits the archive (`openply-mcp`): never creates, migrates,
+    /// checkpoints or writes it, and refuses any schema but the one this build knows.
+    pub fn open_visitor(path: &Path) -> Result<Archive> {
+        let archive = Self::open_read_only(path, 0)?;
+        archive.conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
+        archive.conn.pragma_update(None, "query_only", "ON")?;
+        let found = archive.schema_version()?;
+        if found > SCHEMA_VERSION {
+            return Err(CoreError::SchemaTooNew {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        if found < SCHEMA_VERSION {
+            return Err(CoreError::Invalid(format!(
+                "archive schema version {found} is older than this build reads ({SCHEMA_VERSION})"
+            )));
+        }
+        Ok(archive)
+    }
+
     /// Pin a read transaction immediately so parallel readers can verify they all
     /// started between the same two commits. Dropping the archive releases it.
     pub fn open_read_snapshot(path: &Path, map_bytes: u32) -> Result<Archive> {

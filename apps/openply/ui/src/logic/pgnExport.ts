@@ -37,7 +37,8 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const LOCAL_ONLY_MARKER = '[OpenPlyLocalOnly "1"]';
 
 export function pgnIsLocalOnly(pgn: string): boolean {
-  return pgn.split('\n').some((line) => line.trim() === LOCAL_ONLY_MARKER);
+  // Other programs may write the header with other spacing or letter case. trim() drops a BOM too.
+  return pgn.split('\n').some((line) => /^\[\s*OpenPlyLocalOnly\s*"1"\s*\]$/i.test(line.trim()));
 }
 
 /** `pgn` with the header that keeps screenshot positions on this computer after a later import. */

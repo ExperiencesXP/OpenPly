@@ -33,6 +33,30 @@ pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Ve
         .collect()
 }
 
+/// Longest PGN [`parse_finished_game`] reads, in bytes.
+pub const MAX_FINISHED_PGN_BYTES: usize = 256 * 1024;
+
+/// Reads exactly one game that has a final result, for callers outside the app (the browser
+/// extension's host, `openply-mcp`). A game without a result may still be being played, so it is
+/// refused: nothing here helps with a game in progress. The error is a sentence for the user.
+pub fn parse_finished_game(pgn: &str, now_ms: i64) -> std::result::Result<Game, String> {
+    if pgn.len() > MAX_FINISHED_PGN_BYTES {
+        return Err(format!(
+            "the game is longer than {MAX_FINISHED_PGN_BYTES} bytes"
+        ));
+    }
+    let mut games = parse_pgn(pgn, None, now_ms);
+    let game = match games.len() {
+        1 => games.remove(0).map_err(|error| error.to_string())?,
+        0 => return Err("the PGN holds no game".to_string()),
+        _ => return Err("an entry holds exactly one game".to_string()),
+    };
+    if game.result == GameResult::Unknown {
+        return Err("the game has no final result, so it is not finished".to_string());
+    }
+    Ok(game)
+}
+
 /// Keep streamed parsing bounded even if a source contains one enormous game or line.
 const MAX_GAME_BYTES: u64 = 8 * 1024 * 1024;
 

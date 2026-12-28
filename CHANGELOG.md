@@ -8,6 +8,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Annotated games for AI agents:** `openply-mcp` is a separate, optional program that lets an agent such as
+  Claude or Codex have a finished game graded by your Stockfish and commented by the coach. It is not in the
+  installers and the app does not use it. See `crates/openply-mcp/README.md` to build it and set it up.
 - **Go through a pasted game on the analysis board:** Copy a game, for example from Chess.com, and press Ctrl+V
   on the analysis board, or use the new Paste PGN button. The game opens at its first position, turned to your
   side if you linked your account, and is not saved. A line above the board shows whose game it is and has a
