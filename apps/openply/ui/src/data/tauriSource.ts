@@ -53,6 +53,8 @@ import type {
   RepertoireMoveStat,
   ReviewSchedule,
   ReviewItem,
+  EngineOpponent,
+  EngineStrength,
   PracticeMoveChoice,
   PracticeGameInput,
   RepertoireReply,
@@ -75,6 +77,8 @@ import type {
   PositionLookupResult,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  LibraryPgnExportRequest,
+  LibraryPgnExportResult,
   UpdaterStatus,
   BranchPrerequisites,
   RemoteBranch,
@@ -85,6 +89,7 @@ import type { GetBundleOptions } from './source';
 import type { CoachAddressing, OwnerSide } from './types';
 import { enrichBranchGrade, headlineWithClass, withBookExplanations } from './coachGen';
 import { documentLanguage, type Language } from '../i18n/locale';
+import { t as tr } from '../i18n';
 import type { InsightsFilterWire, InsightsReport } from './insightsTypes';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -117,6 +122,9 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     owner_result: query.owner_result ?? null,
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
+    opening: query.opening?.trim() ? query.opening.trim() : null,
+    opponent_rating_min: query.opponent_rating_min ?? null,
+    opponent_rating_max: query.opponent_rating_max ?? null,
     tag: query.tag ?? null,
     required_tags: query.required_tags ?? [],
     exclude_tag: query.exclude_tag ?? null,
@@ -186,6 +194,7 @@ export function settingsForShell(settings: ReviewSettings): ReviewSettings {
 export class TauriSource implements AppSource {
   readonly kind = 'tauri' as const;
   private coachAddressing: CoachAddressing = 'you';
+  private libraryExportId = 0;
 
   async listGames(): Promise<{ id: string; title: string; subtitle: string }[]> {
     const rows = await call<LibraryRow[]>('list_games', { query: wireQuery({ limit: 200 }) });
@@ -550,16 +559,16 @@ export class TauriSource implements AppSource {
     return call<TrainingAdd>('add_training_puzzle', { id: gameId, ply });
   }
 
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
-    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode });
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome> {
+    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode, rated });
   }
 
   puzzleStats(): Promise<PuzzleStats> {
     return call<PuzzleStats>('puzzle_stats');
   }
 
-  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
-    return call<AttemptRecord[]>('puzzle_history', { limit });
+  puzzleHistory(limit: number, ratedOnly = false): Promise<AttemptRecord[]> {
+    return call<AttemptRecord[]>('puzzle_history', { limit, rated_only: ratedOnly });
   }
 
   puzzleThemeRates(): Promise<ThemeSolveRate[]> {
@@ -773,8 +782,12 @@ export class TauriSource implements AppSource {
     return call<ReviewItem[]>('practice_due_reviews', { repertoire_id: repertoireId });
   }
 
-  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
-    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed });
+  async practiceChooseMove(fen: string, rating: number | null, seed: number, opponent: EngineOpponent | null = null): Promise<PracticeMoveChoice> {
+    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed, opponent });
+  }
+
+  async practiceEngineStrength(): Promise<EngineStrength> {
+    return call<EngineStrength>('practice_engine_strength');
   }
 
   async practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput> {
@@ -894,6 +907,39 @@ export class TauriSource implements AppSource {
 
   async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
     return call<AnnotatedPgnExport>('export_annotated_pgn', { options, language: documentLanguage() });
+  }
+
+  async exportLibraryPgn(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult> {
+    const cancelled: LibraryPgnExportResult = { exported: 0, plain: 0, failed: [], cancelled: true };
+    if (signal?.aborted) return cancelled;
+    const path = await call<string | null>('pick_pgn_export_path', {
+      default_name: request.filename,
+      title: tr('libraryExport.saveDialogTitle'),
+    });
+    if (!path || signal?.aborted) return cancelled;
+    const id = ++this.libraryExportId;
+    const progress = new Channel<{ done: number; total: number }>();
+    if (onProgress) progress.onmessage = ({ done, total }) => onProgress(done, total);
+    const cancel = () => {
+      void call<void>('cancel_library_pgn_export', { id }).catch(() => {});
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      return await call<LibraryPgnExportResult>('export_library_pgn', {
+        id,
+        ids: request.ids,
+        options: request.options,
+        path,
+        language: documentLanguage(),
+        progress,
+      });
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
   }
 
   async updaterStatus(): Promise<UpdaterStatus> {

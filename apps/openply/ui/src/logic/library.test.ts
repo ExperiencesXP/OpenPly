@@ -12,6 +12,7 @@ import {
   formatTimeControl,
   isPassDone,
   namesFromTitle,
+  matchesOpening,
   needsMore,
   openingFromSubtitle,
   originLabel,
@@ -132,6 +133,64 @@ describe('queryFromFilters', () => {
     expect(queryFromFilters({ ...DEFAULT_FILTERS, period: '30d' }, 0, PAGE_SIZE, now).started_after).toBe(now - 30 * 86_400_000);
     expect(activeFilterCount(day)).toBe(1);
     expect(filterChips(day)).toEqual([{ label: 'Past day', clear: 'period' }]);
+  });
+});
+
+describe('opening, date and opponent rating searches', () => {
+  const query = (over: Partial<typeof DEFAULT_FILTERS>) => queryFromFilters({ ...DEFAULT_FILTERS, ...over }, 0);
+  const labels = (over: Partial<typeof DEFAULT_FILTERS>) => filterChips({ ...DEFAULT_FILTERS, ...over }).map((chip) => chip.label);
+
+  it('sends a whole ECO code as a code and anything else as opening text', () => {
+    expect(query({ eco: 'b90' })).toMatchObject({ opening_eco: 'B90', opening: null });
+    expect(query({ eco: ' Najdorf ' })).toMatchObject({ opening_eco: null, opening: 'Najdorf' });
+    expect(query({ eco: 'B9' })).toMatchObject({ opening_eco: null, opening: 'B9' });
+    expect(labels({ eco: 'b90' })).toEqual(['ECO B90']);
+    expect(labels({ eco: ' Najdorf ' })).toEqual(['Opening: Najdorf']);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, eco: ' ? ' })).toBe(0);
+  });
+
+  it('matches openings by every word, whatever the accents, apostrophes and spelling', () => {
+    const najdorf = { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation' };
+    expect(['najdorf SICILIAN', 'sicilian defence', 'b9', 'B90 najdorf', ''].map((text) => matchesOpening(text, najdorf))).toEqual([true, true, true, true, true]);
+    expect(['dragon', 'b91', 'c90 najdorf'].map((text) => matchesOpening(text, najdorf))).toEqual([false, false, false]);
+    expect(matchesOpening('grunfeld', { eco: null, name: 'Gr\u00fcnfeld Defense' })).toBe(true);
+    expect(matchesOpening("king's", { eco: null, name: 'King\u2019s Indian Defense' })).toBe(true);
+    expect(matchesOpening('sicilian', null)).toBe(false);
+  });
+
+  it('covers whole local days, also when the clocks change', () => {
+    // Every day of a year, so that a zone with daylight saving time meets both of its odd days.
+    for (let day = 1; day <= 365; day++) {
+      const start = new Date(2026, 0, day);
+      const text = `2026-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+      const q = query({ dateFrom: text, dateTo: text });
+      expect(q.started_after).toBe(start.getTime());
+      expect(q.started_before).toBe(new Date(2026, 0, day + 1).getTime() - 1);
+    }
+  });
+
+  it('takes one date alone, two in either order, and ignores a half-typed year', () => {
+    expect(query({ dateFrom: '2026-03-03' })).toMatchObject({ started_after: new Date(2026, 2, 3).getTime(), started_before: null });
+    // A range replaces the interval, so an old bound cannot linger under a new end date.
+    expect(query({ dateTo: '2026-03-03', period: '7d' }).started_after).toBeNull();
+    expect(query({ dateFrom: '2026-04-05', dateTo: '2026-03-03' })).toEqual(query({ dateFrom: '2026-03-03', dateTo: '2026-04-05' }));
+    expect(query({ dateFrom: '0202-03-03' }).started_after).toBeNull();
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, dateFrom: '0202-03-03' })).toBe(0);
+    expect(labels({ dateFrom: '2026-03-03' })).toEqual(['Played from 3 Mar 2026']);
+    expect(labels({ dateTo: '2026-03-03' })).toEqual(['Played until 3 Mar 2026']);
+    expect(labels({ dateFrom: '2026-03-03', dateTo: '2026-04-05' })).toEqual(['Played 3 Mar 2026 \u2013 5 Apr 2026']);
+  });
+
+  it('bounds the opponent rating and shows it as one filter', () => {
+    expect(query({ opponentFrom: '1500' })).toMatchObject({ opponent_rating_min: 1500, opponent_rating_max: null });
+    expect(query({ opponentFrom: '1800', opponentTo: '1500' })).toMatchObject({ opponent_rating_min: 1500, opponent_rating_max: 1800 });
+    expect(query({ opponentFrom: '-5', opponentTo: '1e3' })).toMatchObject({ opponent_rating_min: null, opponent_rating_max: null });
+    expect(labels({ opponentFrom: '1500' })).toEqual(['Opponent rating from 1500']);
+    expect(labels({ opponentTo: '1800' })).toEqual(['Opponent rating up to 1800']);
+    const both = { ...DEFAULT_FILTERS, opponentFrom: '1500', opponentTo: '1800' };
+    expect(filterChips(both)).toEqual([{ label: 'Opponent rating 1500\u20131800', clear: 'opponentFrom opponentTo' }]);
+    expect(activeFilterCount(both)).toBe(1);
+    expect(hiddenFilterCount(both, true)).toBe(1);
   });
 });
 

@@ -21,6 +21,7 @@ use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::Pass;
 use openply_engine::ladder::ladder;
 pub use openply_engine::ladder::{AnalysisDepth, EngineDepths};
+use openply_puzzles::model::MissDelay;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,8 @@ pub const KEY_QUEUE_ON_PAUSE: &str = "queue.on_pause";
 pub const KEY_QUEUE_PRIORITISE_PAUSED: &str = "queue.prioritise_paused";
 pub const KEY_QUEUE_ON_OPEN: &str = "queue.on_open";
 pub const KEY_QUEUE_ON_START: &str = "queue.on_start";
+/// When missed puzzles come back (see [`MissDelay`]).
+pub const KEY_MISSED_PUZZLE_DELAY: &str = "puzzles.missed_delay";
 pub const KEY_ARROWS: &str = "arrows";
 pub const KEY_ARROW_STYLE: &str = "arrow_style";
 pub const KEY_BOARD_THEME: &str = "board_theme";
@@ -387,6 +390,9 @@ pub struct Settings {
     /// See [`QueueOnStart`].
     #[serde(default)]
     pub queue_on_start: QueueOnStart,
+    /// When missed puzzles come back. `None` in an incoming payload means "unchanged".
+    #[serde(default)]
+    pub missed_puzzle_delay: Option<MissDelay>,
     /// Explicit engine binary. `None` = use discovery.
     #[serde(default)]
     pub engine_path: Option<String>,
@@ -537,6 +543,7 @@ impl Default for Settings {
             queue_prioritise_paused: QueuePrioritisePaused::default(),
             queue_on_open: QueueOnOpen::default(),
             queue_on_start: QueueOnStart::default(),
+            missed_puzzle_delay: Some(MissDelay::default()),
             engine_path: None,
             engine_compare_path: None,
             engine_depths: None,
@@ -611,6 +618,7 @@ impl std::fmt::Debug for Settings {
             .field("queue_prioritise_paused", &self.queue_prioritise_paused)
             .field("queue_on_open", &self.queue_on_open)
             .field("queue_on_start", &self.queue_on_start)
+            .field("missed_puzzle_delay", &self.missed_puzzle_delay)
             .field("sealed_live", &self.sealed_live)
             .field("cloud_evals", &self.cloud_evals)
             .field("cloud_import_evals", &self.cloud_import_evals)
@@ -728,6 +736,8 @@ impl Settings {
             read(archive, KEY_QUEUE_PRIORITISE_PAUSED).unwrap_or_default();
         settings.queue_on_open = read(archive, KEY_QUEUE_ON_OPEN).unwrap_or_default();
         settings.queue_on_start = read(archive, KEY_QUEUE_ON_START).unwrap_or_default();
+        settings.missed_puzzle_delay =
+            Some(read(archive, KEY_MISSED_PUZZLE_DELAY).unwrap_or_default());
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
         settings.engine_compare_path = read(archive, KEY_ENGINE_COMPARE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
@@ -866,6 +876,10 @@ impl Settings {
             (
                 KEY_QUEUE_ON_START,
                 serde_json::to_value(self.queue_on_start)?,
+            ),
+            (
+                KEY_MISSED_PUZZLE_DELAY,
+                serde_json::to_value(self.missed_puzzle_delay.unwrap_or_default())?,
             ),
             (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
             (KEY_ENGINE_DEPTHS, serde_json::to_value(self.engine_depths)?),
@@ -1244,6 +1258,36 @@ mod tests {
         let loaded = Settings::load(&archive);
         assert!(!loaded.cloud_evals_enabled());
         assert!(!loaded.cloud_import_evals_enabled());
+    }
+
+    #[test]
+    fn the_missed_puzzle_delay_round_trips_and_a_damaged_value_is_one_day() {
+        let (_dir, archive) = archive();
+        let one_day = Some(MissDelay::default());
+        assert_eq!(Settings::load(&archive).missed_puzzle_delay, one_day);
+        let range = MissDelay::new(2, Some(5));
+        let settings = Settings {
+            missed_puzzle_delay: range,
+            ..Settings::default()
+        };
+        settings.save(&archive).unwrap();
+        assert_eq!(Settings::load(&archive).missed_puzzle_delay, range);
+        for damaged in [
+            serde_json::json!("soon"),
+            serde_json::json!(null),
+            serde_json::json!({ "days": 0 }),
+            serde_json::json!({ "days": -1 }),
+            serde_json::json!({ "days": 1.5 }),
+            serde_json::json!({ "days": 366 }),
+            serde_json::json!({ "days": 5, "up_to": 2 }),
+            serde_json::json!({ "days": 5, "up_to": 400 }),
+        ] {
+            archive
+                .set_settings(&[(KEY_MISSED_PUZZLE_DELAY, damaged.clone())])
+                .unwrap();
+            let loaded = Settings::load(&archive).missed_puzzle_delay;
+            assert_eq!(loaded, one_day, "{damaged}");
+        }
     }
 
     #[test]

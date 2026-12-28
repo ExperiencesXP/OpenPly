@@ -196,14 +196,18 @@ export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
   return `${formatNumber(c.n)} ${insightsUnit(c.n_unit, c.n)}`;
 }
 
+/** The unit of `needs_more`: more than the sample itself lacks can only mean games. */
+export function needsMoreUnit(c: Pick<Claim, 'n' | 'needs_more' | 'n_unit'>, min: number): string {
+  return c.needs_more > Math.max(0, min - c.n) ? 'games' : c.n_unit;
+}
+
 /** One line telling what is missing before a claim can be established, or null. */
 export function needsMoreText(
   c: Pick<Claim, 'n' | 'needs_more' | 'n_unit' | 'status'>,
   { min_established_n }: Pick<InsightsReport, 'min_established_n'>,
 ): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
-  // Enough observations can still come from too few games.
-  const unit = insightsUnit(c.n >= min_established_n ? 'games' : c.n_unit, c.needs_more);
+  const unit = insightsUnit(needsMoreUnit(c, min_established_n), c.needs_more);
   return tr('insights.moreNeededBeforeThisCan', { needs_more: c.needs_more, unit });
 }
 

@@ -45,7 +45,7 @@ use shakmaty::{CastlingMode, Chess, FromSetup, PositionErrorKinds};
 use crate::bundle::{ReviewBundle, build_bundle_with_voice};
 use crate::puzzles::DownloadControl;
 use openply_engine::discover::Candidate;
-use openply_engine::process::{Engine, EngineConfig, SearchLimit};
+use openply_engine::process::{Engine, EngineConfig, SearchLimit, Strength, StrengthRanges};
 
 use crate::engine::{
     EngineState, EngineStatus, HASH_MB, PositionAnalyser, default_threads, max_threads,
@@ -600,6 +600,7 @@ pub struct Backend {
     explorer: crate::openings::OpeningExplorerClient,
     wikibooks: crate::wikibooks::WikibooksClient,
     pub(crate) translation: crate::opening_translation::TranslationJob,
+    pub(crate) library_export: crate::library_export::ExportJobs,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -688,6 +689,7 @@ impl Backend {
             explorer: crate::openings::OpeningExplorerClient::default(),
             wikibooks: crate::wikibooks::WikibooksClient::default(),
             translation: crate::opening_translation::TranslationJob::default(),
+            library_export: crate::library_export::ExportJobs::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -1237,6 +1239,23 @@ impl Backend {
         Ok(exported)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_library_pgn(
+        &self,
+        id: u64,
+        ids: &[String],
+        options: &crate::library_export::LibraryPgnExportOptions,
+        path: &std::path::Path,
+        language: CoachLanguage,
+        progress: impl FnMut(usize, usize),
+    ) -> Result<crate::library_export::LibraryPgnExportResult, AppError> {
+        crate::library_export::export_library_pgn(self, id, ids, options, path, language, progress)
+    }
+
+    pub fn cancel_library_pgn_export(&self, id: u64) {
+        self.library_export.cancel(id);
+    }
+
     pub async fn opening_explorer(
         &self,
         database: crate::openings::ExplorerDatabase,
@@ -1651,6 +1670,7 @@ impl Backend {
         next.cloud_cdb_evals = next.cloud_cdb_evals.or(current.cloud_cdb_evals);
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
         next.opening_wikibooks = next.opening_wikibooks.or(current.opening_wikibooks);
+        next.missed_puzzle_delay = next.missed_puzzle_delay.or(current.missed_puzzle_delay);
         // Same for the boundary margin; a value is kept inside the range the grader accepts.
         next.boundary_margin_pct = next
             .boundary_margin_pct
@@ -1922,6 +1942,29 @@ impl Backend {
             true
         });
         result
+    }
+
+    /// The move a practice opponent of this strength plays, through the app's shared engine.
+    pub async fn choose_opponent_move(
+        &self,
+        fen: &str,
+        limit: SearchLimit,
+        strength: Strength,
+    ) -> Result<String, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.choose_move(fen, limit, strength).await?)
+    }
+
+    /// The strength limits the shared engine offers.
+    pub async fn strength_ranges(&self) -> Result<StrengthRanges, AppError> {
+        let analyser = self
+            .position
+            .as_ref()
+            .ok_or_else(|| AppError::Engine("position analysis is not available".to_string()))?;
+        Ok(analyser.strength_ranges().await?)
     }
 
     /// Exact-depth variant of [`Self::analyse_position`] for depth studies: the requested depth
@@ -5950,8 +5993,41 @@ pub(crate) mod tests {
         // Imported so an attempt can be recorded, and nothing else came with it.
         assert_eq!(backend.puzzles.counts().unwrap().game, 1);
         backend
-            .record_puzzle_attempt(training.puzzles[0].id.clone(), true, "today".into())
+            .record_puzzle_attempt(training.puzzles[0].id.clone(), true, "today".into(), false)
             .unwrap();
+    }
+
+    #[test]
+    fn a_missed_puzzle_returns_after_the_users_days_and_only_a_rated_attempt_moves_the_rating() {
+        const DAY: i64 = 86_400_000;
+        let (_dir, backend, game, _) = with_two_causes();
+        let ids = vec![game.id.as_str().to_string()];
+        let training = backend.cause_training("allowed_fork", &ids).unwrap();
+        let id = training.puzzles[0].id.clone();
+        let mut settings = backend.get_settings();
+        settings.missed_puzzle_delay = openply_puzzles::model::MissDelay::new(2, None);
+        backend.set_settings(settings.clone(), None).unwrap();
+        // A payload that does not know the setting leaves it alone.
+        settings.missed_puzzle_delay = None;
+        backend.set_settings(settings, None).unwrap();
+
+        let miss = |mode: &str, rated| {
+            let before = crate::now_ms();
+            let outcome = backend
+                .record_puzzle_attempt(id.clone(), false, mode.into(), rated)
+                .unwrap();
+            let due = outcome.due_at.unwrap();
+            assert!((before + 2 * DAY..=crate::now_ms() + 2 * DAY).contains(&due));
+            outcome.rating
+        };
+        let start = backend.puzzle_stats().unwrap().rating;
+        assert_eq!(miss("mistakes", false), start);
+        assert_eq!(backend.puzzle_stats().unwrap().rating, start);
+        let lower = miss("mistakes", true).rating;
+        assert!(lower < start.rating);
+        assert!(miss("rated", false).rating < lower);
+        assert_eq!(backend.puzzle_history(None, None).unwrap().len(), 3);
+        assert_eq!(backend.puzzle_history(None, Some(true)).unwrap().len(), 2);
     }
 
     #[test]

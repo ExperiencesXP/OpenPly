@@ -57,6 +57,10 @@ fn contents(path: &Path) -> Contents {
     contents_where(path, "TRUE")
 }
 
+/// The column the first start adds to a table 0.2.0 already had. [`contents`] leaves it out, so the
+/// columns 0.2.0 wrote are still compared one by one; [`upgrade_and_compare`] checks its values.
+const NEW_COLUMN: (&str, &str) = ("puzzle_attempts", "rated");
+
 /// [`contents`] without the queue's own settings, for an archive the app has started with.
 fn contents_started(path: &Path) -> Contents {
     contents_where(path, &format!("key NOT IN ({QUEUE_SETTINGS})"))
@@ -87,7 +91,10 @@ fn contents_where(path: &Path, settings: &str) -> Contents {
             let mut hashes = Vec::new();
             while let Some(row) = rows.next().unwrap() {
                 let mut hasher = DefaultHasher::new();
-                for index in 0..columns.len() {
+                for (index, column) in columns.iter().enumerate() {
+                    if (table.as_str(), column.as_str()) == NEW_COLUMN {
+                        continue;
+                    }
                     match row.get_ref(index).unwrap() {
                         ValueRef::Null => 0_u8.hash(&mut hasher),
                         ValueRef::Integer(value) => (1_u8, value).hash(&mut hasher),
@@ -99,6 +106,8 @@ fn contents_where(path: &Path, settings: &str) -> Contents {
                 hashes.push(hasher.finish());
             }
             hashes.sort_unstable();
+            let mut columns = columns;
+            columns.retain(|column| (table.as_str(), column.as_str()) != NEW_COLUMN);
             (table, (columns, hashes))
         })
         .collect()
@@ -279,6 +288,15 @@ fn upgrade_and_compare(path: &Path) -> Vec<(&'static str, f64)> {
         changed(&before_start, &contents_started(path)),
         [] as [&str; 0]
     );
+    // Every attempt 0.2.0 recorded changed the rating.
+    let unrated: i64 = read_only(path)
+        .query_row(
+            "SELECT COUNT(*) FROM puzzle_attempts WHERE rated != 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(unrated, 0);
     let restored: Vec<String> = backend
         .analysis_queue()
         .queued

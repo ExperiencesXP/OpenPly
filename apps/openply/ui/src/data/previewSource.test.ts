@@ -40,6 +40,26 @@ describe('PreviewSource archive', () => {
     expect(recent.every((r) => (r.started_at ?? 0) >= newest - 86_400_000)).toBe(true);
   });
 
+  it('searches by opening text and opponent rating, with counts and pages to match', async () => {
+    const src = new PreviewSource(120, 0);
+    const sicilian = await src.listLibrary({ opening: 'defence SICILIAN' });
+    expect(sicilian.length).toBeGreaterThan(0);
+    expect(sicilian.length).toBeLessThan(120);
+    expect(sicilian.every((r) => r.opening?.name.startsWith('Sicilian Defense'))).toBe(true);
+
+    const all = await src.listLibrary({});
+    const ratings = (r: (typeof all)[number]) =>
+      (r.owner_side === 'white' ? [r.black] : r.owner_side === 'black' ? [r.white] : [r.white, r.black]).map((p) => p?.rating ?? null);
+    const known = all.flatMap(ratings).filter((n): n is number => n != null).sort((a, b) => a - b);
+    const [min, max] = [known[Math.floor(known.length / 4)]!, known[Math.floor(known.length / 2)]!];
+    const query = { opponent_rating_min: min, opponent_rating_max: max };
+    const expected = all.filter((r) => ratings(r).some((n) => n != null && n >= min && n <= max));
+    expect(expected.length).toBeLessThan(all.length);
+    expect((await src.listLibrary(query)).map((r) => r.id)).toEqual(expected.map((r) => r.id));
+    expect(await src.countLibrary({ ...query, limit: 1 })).toBe(expected.length);
+    expect((await src.listLibrary({ ...query, limit: 2, offset: 1 })).map((r) => r.id)).toEqual(expected.slice(1, 3).map((r) => r.id));
+  });
+
   it('counts filtered games independently of pagination', async () => {
     const src = new PreviewSource(220, 0);
     expect(await src.countLibrary({ limit: 100, offset: 100 })).toBe(220);
@@ -69,6 +89,40 @@ describe('PreviewSource archive', () => {
     const ratings = byRating.map((r) => (r.user_color === 'b' ? r.black?.rating : r.white?.rating));
     const rated = ratings.filter((r): r is number => r != null);
     expect([...rated].sort((a, b) => b - a)).toEqual(rated);
+  });
+
+  it('keeps a finished practice game so Review can open it', async () => {
+    const src = new PreviewSource(4, 0);
+    const review = await src.practiceFinish({
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'w',
+      result: '*',
+      started_at: 1_700_000_000_000,
+      moves: [
+        { ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null },
+        { ply: 2, san: 'e5', uci: 'e7e5', fen_after: '', clock_ms: null, think_ms: null },
+      ],
+      origin: null,
+      opponent_name: 'Maia-2 1500',
+      opponent_rating: 1500,
+    }, []);
+    const rows = await src.listLibrary({ platform: 'practice', limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: review.game_id, platform: 'practice', user_color: 'w', owner_side: 'white' });
+    const game = await src.getGame(review.game_id);
+    expect(game.moves.map((move) => move.san)).toEqual(['e4', 'e5']);
+    expect(game.tags).toContain('practice');
+    await expect(src.getBundle(review.game_id)).rejects.toThrow(/has not been analysed yet/i);
+    // Finishing the same game again must not add a duplicate row.
+    await src.practiceFinish({
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'w',
+      result: '*',
+      started_at: 1_700_000_000_000,
+      moves: [{ ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null }],
+      origin: null,
+    }, []);
+    expect(await src.listLibrary({ platform: 'practice', limit: 10 })).toHaveLength(1);
   });
 
   it('deletes games from the library', async () => {
@@ -398,6 +452,20 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect(s.engine_threads ?? null).toBeNull();
   });
 
+  it('checks the days until a missed puzzle returns and uses them for the next miss', async () => {
+    const src = new PreviewSource(5, 0);
+    const s = await src.getSettings();
+    expect(s.missed_puzzle_delay).toEqual({ days: 1, up_to: null });
+    await expect(src.setSettings({ ...s, missed_puzzle_delay: { days: 5, up_to: 2 } })).rejects.toThrow('missed puzzles');
+    await src.setSettings({ ...s, missed_puzzle_delay: { days: 4, up_to: null } });
+    // An older caller does not know the setting: absent means unchanged.
+    expect((await src.setSettings({ ...s, missed_puzzle_delay: undefined })).missed_puzzle_delay).toEqual({ days: 4, up_to: null });
+    const [puzzle] = await src.listPuzzles({ limit: 1 });
+    const before = Date.now();
+    const { due_at } = await src.recordPuzzleAttempt(puzzle!.id, false, 'daily', false);
+    expect(Math.floor((due_at! - before) / 86_400_000)).toBe(4);
+  });
+
   it('keeps the threads setting within the machine and reports it', async () => {
     const src = new PreviewSource(5, 0);
     const s = await src.getSettings();
@@ -502,6 +570,59 @@ describe('PreviewSource import and accounts', () => {
   it('splits a PGN file into games on blank-line-separated Event tags', () => {
     expect(splitPgn(`${pgn(1)}\n\n${pgn(2)}`)).toHaveLength(2);
     expect(splitPgn('')).toEqual([]);
+  });
+
+  it('imports escaped headers, setup FEN, variations, notes and distinguishes games on the same day', async () => {
+    const src = new PreviewSource(5, 0);
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const gameA = `[Event "Club \\"A\\" \\\\ 2026"]\n[Site "OpenPly"]\n[Date "2026.12.28"]\n[Round "-"]\n[White "Alice \\"Ace\\""]\n[Black "Bob \\\\ Jr"]\n[Result "1-0"]\n[SetUp "1"]\n[FEN "${fen}"]\n[OpenPlyLocalOnly "1"]\n\n1... e5 (1... c5 {sicilian}) 2. Qh5 1-0`;
+    const gameB = gameA.replace('2. Qh5', '2. Nf3');
+
+    const first = await src.importPgn(gameA);
+    expect(first.errors).toEqual([]);
+    expect(first.inserted).toBe(1);
+    const stored = await src.getGame(first.game_id!);
+    expect(stored.white.name).toBe('Alice "Ace"');
+    expect(stored.black.name).toBe('Bob \\ Jr');
+    expect(stored.initial_fen).toBe(fen);
+    expect(stored.moves.map((m) => m.san)).toEqual(['e5', 'Qh5']);
+
+    await src.setGameOwnerOverride(first.game_id!, 'white');
+    const row = (await src.listLibrary({ player: 'Ace', limit: 5 }))[0]!;
+    expect(row.owner_side).toBe('white');
+    expect(row.user_color).toBe('w');
+
+    const dup = await src.importPgn(gameA);
+    expect(dup.duplicates).toBe(1);
+    expect(dup.game_id).toBe(first.game_id);
+
+    const second = await src.importPgn(gameB);
+    expect(second.inserted).toBe(1);
+    expect(second.game_id).not.toBe(first.game_id);
+
+    expect((await src.getEditablePgn(first.game_id!)).pgn).toContain('(1... c5 {sicilian})');
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(true);
+    expect(await src.gameIsLocalOnly(second.game_id!)).toBe(true);
+    expect(await src.positionIsLocalOnly('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b')).toBe(true);
+  });
+
+  it('dedupes a game with an unknown date and keeps it local-only when saved from a screenshot', async () => {
+    const src = new PreviewSource(0, 0);
+    const pgn = '[Event "Club night"]\n[Date "????.??.??"]\n[White "No Date"]\n[Black "Other"]\n[Result "*"]\n\n1. d4 d5 *';
+    const first = await src.importPgn(pgn);
+    expect(first.inserted).toBe(1);
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(false);
+    expect(await src.positionIsLocalOnly('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b')).toBe(false);
+
+    const again = await src.importPgn(pgn);
+    expect(again.duplicates).toBe(1);
+    expect(again.game_id).toBe(first.game_id);
+
+    const marked = `[Event "Club night"]\n[OpenPlyLocalOnly "1"]\n[White "No Date"]\n[Black "Other"]\n[Result "*"]\n\n1. d4 d5 *`;
+    const local = await src.importPgn(marked);
+    expect(local.duplicates).toBe(1);
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(true);
+    expect((await src.getEditablePgn(first.game_id!)).pgn).toContain('OpenPlyLocalOnly');
   });
 
   it('links, lists and removes accounts', async () => {
@@ -719,5 +840,93 @@ describe('PreviewSource.getReviewSeed and onAnalysisPartial', () => {
     const countAfterOff = partials.length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(partials.length).toBe(countAfterOff);
+  });
+});
+
+describe('PreviewSource batch PGN export', () => {
+  const options = {
+    include_grades: true,
+    selected_classes: ['blunder', 'mistake'],
+    include_evals: true,
+    include_clocks: true,
+    include_coach_notes: true,
+  };
+
+  function captureDownload() {
+    const blobs: Blob[] = [];
+    const clicks: { download: string }[] = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const link = { href: '', download: '', click: () => clicks.push({ download: link.download }) };
+        return link;
+      },
+    });
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:preview-export';
+    });
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    return { blobs, clicks, create, revoke };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('writes analysed and plain games, reports missing ones and reports progress', async () => {
+    const capture = captureDownload();
+    try {
+      const src = new PreviewSource(40, 0);
+      const rows = await src.listLibrary({ limit: 100 });
+      const analysed = rows.find((row) => row.analysed)!;
+      const plain = rows.find((row) => !row.analysed)!;
+      const progress: [number, number][] = [];
+      const result = await src.exportLibraryPgn({
+        ids: [analysed.id, plain.id, 'missing-game'],
+        options,
+        filename: 'selected.pgn',
+      }, (done, total) => progress.push([done, total]));
+      expect(result).toEqual({
+        exported: 2,
+        plain: 1,
+        failed: [{ game_id: 'missing-game', error: expect.any(String) }],
+        cancelled: false,
+      });
+      expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
+      expect(capture.clicks).toEqual([{ download: 'selected.pgn' }]);
+      expect(capture.blobs).toHaveLength(1);
+      const pgn = await capture.blobs[0]!.text();
+      expect(pgn).toContain('[%eval ');
+      expect(pgn).toContain('[%clk ');
+      const plainPgn = (await src.getEditablePgn(plain.id)).pgn.trim();
+      expect(plainPgn).not.toContain('[%eval ');
+      expect(pgn).toContain(plainPgn);
+    } finally {
+      capture.create.mockRestore();
+      capture.revoke.mockRestore();
+    }
+  });
+
+  it('cancels between games and leaves no download', async () => {
+    const capture = captureDownload();
+    try {
+      const src = new PreviewSource(40, 0);
+      const rows = await src.listLibrary({ limit: 2 });
+      const abort = new AbortController();
+      const result = await src.exportLibraryPgn({
+        ids: rows.map((row) => row.id),
+        options,
+        filename: 'selected.pgn',
+      }, (done) => {
+        if (done === 1) abort.abort();
+      }, abort.signal);
+      expect(result).toEqual({ exported: 0, plain: 0, failed: [], cancelled: true });
+      expect(capture.create).not.toHaveBeenCalled();
+      expect(capture.clicks).toEqual([]);
+    } finally {
+      capture.create.mockRestore();
+      capture.revoke.mockRestore();
+    }
   });
 });

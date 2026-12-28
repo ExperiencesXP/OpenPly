@@ -31,6 +31,7 @@ pub mod engine_path;
 pub mod error;
 pub mod insights;
 pub mod ipc;
+pub mod library_export;
 mod library_organization;
 pub mod link_queue;
 pub mod local_cache;
@@ -429,6 +430,9 @@ pub fn run() {
             ipc::review_tablebase,
             ipc::review_find_position,
             ipc::export_annotated_pgn,
+            ipc::pick_pgn_export_path,
+            ipc::export_library_pgn,
+            ipc::cancel_library_pgn_export,
             ipc::engine_status,
             ipc::stockfish_releases,
             ipc::install_stockfish,
@@ -473,6 +477,7 @@ pub fn run() {
             ipc::practice_review_move,
             ipc::practice_due_reviews,
             ipc::practice_choose_move,
+            ipc::practice_engine_strength,
             ipc::practice_from_game,
             ipc::practice_finish,
             ipc::practice_predict_human_moves,

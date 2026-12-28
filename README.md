@@ -63,7 +63,7 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 ### Train Hub
 Seven integrated training sections under **Train**:
 - **Today** — daily exercises curated from your archive and active training tools.
-- **Puzzles** — Rated, **Puzzle Rush**, Themes, Daily, **Your mistakes**, Stats, and Database (ships with a 300-puzzle CC0 starter set plus optional full Lichess puzzle database import).
+- **Puzzles** — Rated, **Puzzle Rush**, Themes, Daily, **Your mistakes**, Stats, and Database (ships with a 300-puzzle CC0 starter set plus optional full Lichess puzzle database import). Only Rated changes your puzzle rating, unless you switch it on for another mode, and you choose after how many days missed puzzles come back.
 - **Woodpecker Method** — fixed cycle repetition sets persisted locally.
 - **Blunder Shield** — timed decision drills built from your own mistake positions.
 - **Practice** — curated endgames (with optional Lichess Syzygy tablebase judging), spaced-repetition opening repertoire drills, clock-restored conversion challenges, **Maia-2** ONNX human-like opponent (downloaded on request, SHA-256 verified), and Play Coach mode.

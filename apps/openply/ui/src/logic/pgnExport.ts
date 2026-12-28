@@ -18,6 +18,16 @@ const NAG_GLYPH: Partial<Record<MoveClass, string>> = {
   blunder: '??',
 };
 
+/** The single-game export's default "Key & errors" class preset, shared by the batch dialog. */
+export const KEY_EXPORT_CLASSES: readonly MoveClass[] = [
+  'brilliant',
+  'great',
+  'inaccuracy',
+  'mistake',
+  'miss',
+  'blunder',
+];
+
 const CLASS_LABEL: Record<MoveClass, string> = {
   brilliant: 'Brilliant',
   great: 'Great',
@@ -110,7 +120,7 @@ function coachText(note: CoachNote): string {
     .join(' ');
 }
 
-function escapeHeader(value: string): string {
+export function escapeHeader(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replace(/[\r\n]+/g, ' ');
 }
 

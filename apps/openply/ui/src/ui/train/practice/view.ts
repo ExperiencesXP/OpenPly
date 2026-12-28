@@ -1,14 +1,26 @@
 import { localizeError } from '../../../i18n/errors';
-import { t as tr, tn } from '../../../i18n';
+import { formatNumber, t as tr, tn } from '../../../i18n';
 import type {
   ConversionChallenge,
+  EngineOpponent,
+  EngineStrength,
   OpeningRepertoire,
   PracticeGameInput,
   PracticeLesson,
   PracticeMistake,
   PracticeOverview,
 } from '../../../data/appTypes';
-import type { Color, GameOrigin } from '../../../data/types';
+import type { Color, GameOrigin, MoveClass } from '../../../data/types';
+import {
+  availableMode,
+  DEPTH,
+  engineOpponent,
+  readPracticeOpponent,
+  TIME_MS,
+  writePracticeOpponent,
+  type PracticeOpponentPrefs,
+  type StrengthMode,
+} from '../../../data/practicePrefs';
 import { playUci } from '../../../data/chessutil';
 import { formatClock } from '../../../logic/clock';
 import { PracticeSession } from '../../../logic/practice';
@@ -17,10 +29,12 @@ import { parseRoute } from '../../../logic/router';
 import { DEFAULT_MAIA_MODEL_ID, findMaiaModel, maiaModelBytes } from '../../../maia/catalog';
 import { getSharedMaiaClient, type MaiaClient } from '../../../maia/client';
 import { exposeDebugGlobals } from '../../debugGlobals';
+import { classLabel } from '../../format';
 import type { TrainSectionDeps } from '../registry';
 import { keepTabInView } from '../../tabs';
 import { lessonCategory, lessonText } from './lessonText';
 import { PracticeBoard } from './board';
+import { PracticeGamePicker } from './gamePicker';
 
 export type PracticeLaunchDetail = {
   repertoireId?: string;
@@ -48,6 +62,15 @@ function goal(lesson: PracticeLesson): string {
   return lesson.goal.kind === 'draw' ? tr('training.practice.draw') : tr('training.practice.win');
 }
 
+function opponentLabel(strength: EngineOpponent['strength']): string {
+  if (strength.kind === 'elo') return `Stockfish ${strength.value} Elo`;
+  return strength.kind === 'skill' ? tr('training.practice.stockfishSkill', { value: strength.value }) : tr('training.practice.fullStrengthStockfish');
+}
+
+function seconds(ms: number): string {
+  return formatNumber(ms / 1000, { style: 'unit', unit: 'second' });
+}
+
 function ratingLabel(rating: number | null, maiaReady: boolean): string {
   if (rating == null) return tr('training.practice.fullStrengthStockfish');
   if (maiaReady && rating >= 800 && rating <= 2200) return `Maia-2 ${rating} Elo`;
@@ -63,6 +86,31 @@ export function betterSan(session: Pick<PracticeSession, 'initialFen' | 'moves'>
     fen = next.chess.fen();
   }
   return mistake.best_uci ? playUci(fen, mistake.best_uci)?.move.san ?? null : null;
+}
+
+/** The saved game's id from the finished session, when the game was saved. */
+function reviewGameId(review: PracticeSession['review']): string {
+  return typeof review?.game_id === 'string' ? review.game_id.trim() : '';
+}
+
+/** The mini review after a practice game, with links back into Review when the game was saved. */
+export function miniReviewHtml(
+  session: Pick<PracticeSession, 'initialFen' | 'moves' | 'review'>,
+  gradeName: (cls: MoveClass) => string,
+): string {
+  const review = session.review;
+  if (!review) return '';
+  const gameId = reviewGameId(review);
+  const mistakes = review.mistakes.map((mistake) => {
+    const body = `<span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(gradeName(mistake.class))}</b><small>${tr('training.practice.best', { value: text(betterSan(session, mistake) ?? '—') })}</small>`;
+    return gameId
+      ? `<button type="button" class="practice-mistake practice-mistake-link" data-action="open-mistake" data-ply="${mistake.ply}" title="${tr('training.practice.openInReview')}">${body}<span class="sr-only">${tr('training.practice.openInReview')}</span></button>`
+      : `<div class="practice-mistake">${body}</div>`;
+  }).join('');
+  const open = gameId
+    ? `<button type="button" class="btn btn-primary wide practice-open-review" data-action="open-review">${tr('training.practice.openInReview')}</button>`
+    : '';
+  return `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${review.accuracy == null ? '—' : `${review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', review.mistakes.length)}</p>${mistakes}${open}</section>`;
 }
 
 function fmtMb(bytes: number): string {
@@ -94,9 +142,15 @@ export class PracticeView {
   private useMaia = true;
   private playCoachEnabled = false;
   private playCoachVoice = false;
+  private opponentPrefs: PracticeOpponentPrefs = readPracticeOpponent();
+  /** What the engine offers: null until it is asked, and again after it could not be asked. */
+  private engineStrength: EngineStrength | null = null;
+  private engineStrengthError: string | null = null;
+  private engineStrengthRequest: Promise<void> | null = null;
   private statsRepertoire: OpeningRepertoire | null = null;
   private statsHtml = `<p class="practice-muted">${tr('training.practice.enterAPositionToSeeYour')}</p>`;
   private readonly maia: MaiaClient;
+  private gamePicker: PracticeGamePicker | null = null;
   private unsubscribeMaia: (() => void) | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
   private lastSpokenNudgePly: number | null = null;
@@ -117,6 +171,7 @@ export class PracticeView {
     const signal = this.listeners.signal;
     host.addEventListener('click', (event) => { if (!this.disposed) void this.click(event); }, { signal });
     host.addEventListener('change', (event) => { if (!this.disposed) void this.change(event); }, { signal });
+    host.addEventListener('input', (event) => { if (!this.disposed) this.input(event); }, { signal });
     window.addEventListener('openply:practice', this.onCustomLaunch, { signal });
     this.unsubscribeMaia = this.maia.onChange(() => {
       if (this.disposed) return;
@@ -156,8 +211,12 @@ export class PracticeView {
 
   dispose(): void {
     this.disposed = true;
+    this.gamePicker?.dispose();
+    this.gamePicker = null;
     this.stopClockLoop();
+    this.session?.clock?.pause();
     this.deps.stopSpeech?.();
+    this.deps.coach?.hide();
     this.unsubscribeMaia?.();
     this.unsubscribeMaia = null;
     this.listeners.abort();
@@ -313,6 +372,84 @@ export class PracticeView {
       <nav class="tabs practice-subnav" aria-label="${tr('training.practice.practiceModes')}">${tabs.map(([id, label]) => `<button class="tab" data-action="tab" data-tab="${id}" aria-pressed="${id === this.tab}">${text(label)}</button>`).join('')}</nav>
       <div class="practice-home-content">${content}</div>${this.settingsHtml()}</section>`;
     keepTabInView(this.host.querySelector<HTMLElement>('.practice-subnav'));
+    if (this.tab === 'position' && this.opponentPrefs.opponent === 'stockfish') void this.loadEngineStrength();
+  }
+
+  /** Ask the engine once which strength limits it has. A failed answer is asked for again later. */
+  private loadEngineStrength(): Promise<void> {
+    if (this.engineStrength) return Promise.resolve();
+    return this.engineStrengthRequest ??= (async () => {
+      try {
+        this.engineStrength = await this.deps.source.practiceEngineStrength();
+        this.engineStrengthError = null;
+      } catch (error) {
+        this.engineStrengthError = localizeError(error);
+      } finally {
+        this.engineStrengthRequest = null;
+      }
+      if (!this.disposed) this.paintStrength();
+    })();
+  }
+
+  private paintStrength(): void {
+    const box = this.host.querySelector<HTMLElement>('.practice-strength');
+    if (!box) return;
+    // The controls are written anew, so keep the open part open and the focus where it was.
+    const open = box.querySelector('details')?.open ?? false;
+    const focused = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : '';
+    box.innerHTML = this.strengthHtml();
+    box.hidden = this.opponentPrefs.opponent !== 'stockfish';
+    const details = box.querySelector('details');
+    if (details) details.open = open;
+    if (focused) box.querySelector<HTMLElement>(`#${focused}`)?.focus();
+  }
+
+  private strengthHtml(): string {
+    if (this.engineStrengthError) return `<p class="practice-maia-error" role="alert">${text(this.engineStrengthError)}</p>`;
+    const ranges = this.engineStrength;
+    if (!ranges) return `<p class="practice-muted" role="status">${tr('training.practice.checkingEngine')}</p>`;
+    const prefs = this.opponentPrefs;
+    const mode = availableMode(prefs.mode, ranges);
+    const slider = (id: string, label: string, pref: 'elo' | 'skill' | 'timeMs' | 'depth', min: number, max: number, step: number) => {
+      const value = Math.max(min, Math.min(max, prefs[pref]));
+      const shown = pref === 'timeMs' ? seconds(value) : String(value);
+      return `<label for="${id}"><span class="practice-slider-head">${label}<output for="${id}">${shown}</output></span>
+        <input type="range" id="${id}" data-opponent="${pref}" min="${min}" max="${max}" step="${step}" value="${value}" aria-valuetext="${shown}"></label>`;
+    };
+    const missing = !ranges.elo && !ranges.skill
+      ? tr('training.practice.noStrengthOptions')
+      : !ranges.elo ? tr('training.practice.noEloOption') : '';
+    const main = mode === 'full'
+      ? ranges.elo || ranges.skill ? `<p class="practice-muted">${tr('training.practice.fullStrengthStockfish')}</p>` : ''
+      : mode === 'elo'
+        // Steps of ten reach the top of the range only when it is a multiple of ten away.
+        ? slider('practiceElo', 'Elo', 'elo', ...ranges.elo!, (ranges.elo![1] - ranges.elo![0]) % 10 === 0 ? 10 : 1)
+        : slider('practiceSkill', tr('training.practice.skillLevel'), 'skill', ...ranges.skill!, 1);
+    const option = (value: string, label: string, chosen: boolean, enabled = true) =>
+      `<option value="${value}" ${chosen ? 'selected' : ''} ${enabled ? '' : 'disabled'}>${label}</option>`;
+    return `${main}${missing ? `<p class="practice-muted">${missing}</p>` : ''}
+      <details class="practice-strength-more"><summary>${tr('training.practice.advanced')}</summary>
+        <div class="practice-form-row"><label for="practiceStrengthMode">${tr('training.practice.setStrengthBy')}<select id="practiceStrengthMode" data-opponent="mode">
+          ${option('elo', 'Elo', mode === 'elo', !!ranges.elo)}${option('skill', tr('training.practice.skillLevel'), mode === 'skill', !!ranges.skill)}${option('full', tr('training.practice.fullStrength'), mode === 'full')}</select></label>
+        <label for="practiceThinking">${tr('training.practice.limitThinkingBy')}<select id="practiceThinking" data-opponent="thinking">
+          ${option('time', tr('training.practice.timePerMove'), prefs.thinking === 'time')}${option('depth', tr('training.practice.searchDepth'), prefs.thinking === 'depth')}</select></label></div>
+        ${ranges.elo && !ranges.skill ? `<p class="practice-muted">${tr('training.practice.noSkillOption')}</p>` : ''}
+        ${prefs.thinking === 'time'
+          ? slider('practiceTime', tr('training.practice.timePerMove'), 'timeMs', TIME_MS.min, TIME_MS.max, TIME_MS.step)
+          : `${slider('practiceDepth', tr('training.practice.searchDepth'), 'depth', DEPTH.min, DEPTH.max, DEPTH.step)}<p class="practice-muted">${tr('training.practice.depthTimeLimit')}</p>`}
+      </details>`;
+  }
+
+  /** The opponent for a free game: the remembered Stockfish, or null to play by rating. */
+  private async chosenEngineOpponent(): Promise<EngineOpponent | null> {
+    if (this.opponentPrefs.opponent !== 'stockfish') return null;
+    await this.loadEngineStrength();
+    return engineOpponent(this.opponentPrefs, this.engineStrength);
+  }
+
+  private get chosenRating(): number | null {
+    const { opponent } = this.opponentPrefs;
+    return typeof opponent === 'number' ? opponent : null;
   }
 
   private endgamesHtml(): string {
@@ -384,7 +521,8 @@ export class PracticeView {
     return `${this.maiaCardHtml()}
       <div class="practice-opening-grid"><section class="practice-panel"><h3>${tr('training.practice.startFromAFEN')}</h3><p class="practice-muted">${text(engineSummary)}</p>
       <label>FEN<textarea id="practiceFen" rows="3">${START_FEN}</textarea></label><div class="practice-form-row"><label>${tr('training.practice.yourColour')}<select id="practiceColor"><option value="w">${tr('summary.white')}</option><option value="b">${tr('summary.black')}</option></select></label>
-      <label>${tr('settings.opponent')}<select id="practiceRating">${MAIA_RATINGS.map((rating) => `<option value="${rating}" ${rating === 1500 ? 'selected' : ''}>${rating} Elo</option>`).join('')}<option value="full">${tr('training.practice.fullStrength')}</option></select></label></div>
+      <label>${tr('settings.opponent')}<select id="practiceRating" data-opponent="opponent">${MAIA_RATINGS.map((rating) => `<option value="${rating}" ${rating === this.opponentPrefs.opponent ? 'selected' : ''}>${rating} Elo</option>`).join('')}<option value="full" ${this.opponentPrefs.opponent === 'full' ? 'selected' : ''}>${tr('training.practice.fullStrength')}</option><option value="stockfish" ${this.opponentPrefs.opponent === 'stockfish' ? 'selected' : ''}>${tr('training.practice.stockfishSetStrength')}</option></select></label></div>
+      <div class="practice-strength" role="group" aria-label="${tr('training.practice.stockfishStrength')}" ${this.opponentPrefs.opponent === 'stockfish' ? '' : 'hidden'}>${this.strengthHtml()}</div>
       <div class="practice-coach-options">
         <label class="practice-toggle"><input type="checkbox" id="practiceCoachMode" data-action="coach-mode-pref" ${this.playCoachEnabled ? 'checked' : ''}>
           <span><strong>${tr('training.practice.playCoachMode')}</strong><small>${tr('training.practice.evaluatesEachMoveAsynchronouslyWithStockfish')}</small></span>
@@ -394,7 +532,7 @@ export class PracticeView {
         </label>
       </div>
       <button class="btn btn-primary" data-action="start-position">${tr('training.practice.startPractice')}</button></section>
-      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.usePractiseFromMoveNWithout')}</p><label>${tr('training.practice.gameId')}<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>${tr('training.practice.startAfterPly')}<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn chip-btn" data-action="from-game">${tr('training.practice.practiseThisPosition')}</button></section></div>`;
+      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.pickRecentGameHint')}</p><button class="btn chip-btn" data-action="pick-game">${tr('training.practice.chooseGame')}</button></section></div>`;
   }
 
   private progressHtml(): string {
@@ -407,6 +545,7 @@ export class PracticeView {
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
     await this.ready;
     if (this.disposed) return;
+    this.gamePicker?.close();
     if (detail.conversionChallenge) return this.startConversionChallenge(detail.conversionChallenge);
     if (detail.repertoireId) return this.startDrill(detail.repertoireId, detail.fen);
     if (detail.lessonId) return this.startLesson(detail.lessonId);
@@ -414,7 +553,7 @@ export class PracticeView {
     return this.startPosition(
       detail.fen ?? START_FEN,
       detail.userColor ?? 'w',
-      detail.rating ?? 1500,
+      detail.rating === undefined ? this.chosenRating : detail.rating,
       null,
       detail.coachMode ?? this.playCoachEnabled,
     );
@@ -456,6 +595,8 @@ export class PracticeView {
     origin: GameOrigin | null = null,
     coachMode = this.playCoachEnabled,
   ): Promise<void> {
+    const opponent = await this.chosenEngineOpponent();
+    if (this.disposed) return;
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     this.lastSpokenNudgePly = null;
@@ -465,6 +606,7 @@ export class PracticeView {
       fen,
       userColor,
       rating,
+      opponent,
       origin,
       maia: this.maia,
       useMaia: this.useMaia,
@@ -480,7 +622,7 @@ export class PracticeView {
       title,
       tr('training.practice.play', { value: userColor === 'w' ? tr('summary.white') : tr('summary.black') }),
       copy,
-      tr('training.practice.opponent', { value: ratingLabel(rating, maiaReady) }),
+      tr('training.practice.opponent', { value: opponent ? opponentLabel(opponent.strength) : ratingLabel(rating, maiaReady) }),
     );
     await this.startSession(this.session);
   }
@@ -514,6 +656,15 @@ export class PracticeView {
     await this.startPosition(input.initial_fen, input.user_color, input.opponent_rating ?? 1500, input.origin ?? null);
   }
 
+  private openGamePicker(): void {
+    if (!this.gamePicker) {
+      this.gamePicker = new PracticeGamePicker(this.deps.source, (choice) => {
+        void this.startPosition(choice.fen, choice.userColor, choice.rating, choice.origin).catch((error) => this.fail(error));
+      });
+    }
+    this.gamePicker.open();
+  }
+
   private buildSessionBoard(title: string, goalText: string, success: string, lesson: string): void {
     this.board?.dispose();
     const isConversion = !!this.session?.conversionChallenge;
@@ -533,7 +684,7 @@ export class PracticeView {
       : '';
     const takebackBtn = isConversion ? '' : `<button class="btn chip-btn" data-action="takeback">${tr('training.practice.takeback')}</button>`;
     this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${isConversion ? tr('training.practice.conversionCHALLENGE') : tr('training.practice.practiceGOAL')}</p><h2>${text(title)}</h2><strong>${text(goalText)}</strong></div><p>${text(success)}</p><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button></div>
-      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="${tr('training.practice.practiceChessboard')}"></div><div class="practice-controls">${takebackBtn}<button class="btn chip-btn" data-action="hint">${tr('coach.hint')}</button><button class="btn chip-btn" data-action="flip">${tr('training.practice.flip')}</button><button class="btn btn-primary" data-action="finish">${finishLabel}</button></div></div>
+      <div class="practice-board-layout"><div class="practice-board-column">${clockBar}<div class="practice-board" aria-label="${tr('training.practice.practiceChessboard')}"></div><div class="practice-controls">${takebackBtn}<button class="btn chip-btn" data-action="hint">${tr('coach.hint')}</button><button class="btn chip-btn" data-action="flip">${tr('training.practice.flip')}</button><button class="btn chip-btn" data-action="claim-draw" hidden>${tr('training.practice.claimDraw')}</button><button class="btn btn-primary" data-action="finish">${finishLabel}</button></div></div>
       <aside class="practice-coach" aria-live="polite"><p class="practice-coach-lesson">${text(lesson)}</p>${liveCoachToggles}<div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playSession(uci));
   }
@@ -581,6 +732,17 @@ export class PracticeView {
     this.paintClocks();
     const finish = this.host.querySelector<HTMLButtonElement>('[data-action="finish"]');
     if (finish) finish.disabled = this.busy || !!session.review;
+    const claim = this.busy ? null : session.drawClaim;
+    const claimButton = this.host.querySelector<HTMLButtonElement>('[data-action="claim-draw"]');
+    if (claimButton) claimButton.hidden = !claim;
+    const left = session.heldDrawMovesLeft;
+    const claimText = claim === 'threefold'
+      ? tr('training.practice.claimThreefold')
+      : claim === 'fifty'
+        ? tr('training.practice.claimFifty')
+        : claim === 'held'
+          ? tr('training.practice.claimHeld')
+          : left && !session.review ? tn('training.practice.claimAfter', left) : '';
     this.board.update({
       fen: session.fen,
       orientation: session.orientation,
@@ -599,7 +761,7 @@ export class PracticeView {
     const nudge = session.coachNudge;
     const nudgeHtml = nudge
       ? `<section class="practice-coach-nudge" data-class="${text(nudge.class)}" role="status">
-          <div class="practice-nudge-head"><span class="practice-nudge-pill">${text(nudge.class)}</span><strong>${text(nudge.headlineText)}</strong></div>
+          <div class="practice-nudge-head"><span class="practice-nudge-pill">${text(this.gradeName(nudge.class))}</span><strong>${text(nudge.headlineText)}</strong></div>
           <p class="practice-nudge-why">${text(nudge.whyText)}</p>
           ${nudge.hintShown ? `<p class="practice-nudge-hint"><strong>${tr('training.practice.coachHint')}</strong> ${text(nudge.hintText)}</p>` : ''}
           <div class="practice-nudge-actions">
@@ -620,11 +782,9 @@ export class PracticeView {
         </section>`
       : '';
 
-    const review = session.review
-      ? `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', session.review.mistakes.length)}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(betterSan(session, mistake) ?? '—') })}</small></div>`).join('')}</section>`
-      : '';
+    const review = miniReviewHtml(session, (cls) => this.gradeName(cls));
 
-    coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
+    coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}${claimText ? `<p class="practice-claim">${claimText}</p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
     this.host.dataset['busy'] = String(this.busy);
     this.speakCoachNudgeIfNeeded();
     // The game stays the player's own until it is over; then the coach may discuss where it began.
@@ -637,6 +797,11 @@ export class PracticeView {
       gameId: session.conversionChallenge?.game_id ?? null,
       ply: session.conversionChallenge?.ply ?? null,
     });
+  }
+
+  /** The reader's own name for a grade, else the translated one. */
+  private gradeName(cls: MoveClass): string {
+    return classLabel(this.deps.getSettings?.() ?? { class_labels: {} }, cls);
   }
 
   private async playSession(uci: string): Promise<void> {
@@ -773,6 +938,11 @@ export class PracticeView {
       }
       else if (action === 'finish') {
         await this.finishSession();
+      } else if (action === 'claim-draw') {
+        if (this.busy || !this.session?.claimDraw()) return;
+        await this.finishSession();
+        // The button is gone with the claim: move the focus to a control that is still there.
+        if (!this.disposed) this.host.querySelector<HTMLElement>('[data-action="flip"]')?.focus();
       } else if (action === 'coach-retry') {
         this.deps.stopSpeech?.();
         this.lastSpokenNudgePly = null;
@@ -802,20 +972,26 @@ export class PracticeView {
         if (!challenge) throw new Error(tr('training.practice.conversionChallengeNotFound'));
         await this.startConversionChallenge(challenge);
       } else if (action === 'start-position') {
-        const rating = this.value('#practiceRating');
         await this.startPosition(
           this.value('#practiceFen'),
           this.value('#practiceColor') as Color,
-          rating === 'full' ? null : Number(rating),
+          this.chosenRating,
           null,
           this.playCoachEnabled,
         );
-      } else if (action === 'from-game') await this.startFromGame(this.value('#practiceGameId'), Number(this.value('#practiceGamePly')) || 0);
+      } else if (action === 'pick-game') this.openGamePicker();
       else if (action === 'drill') await this.startDrill(button.dataset['repertoire'] as string);
       else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id, this.drill.startFen);
       else if (action === 'play-opening') {
         const repertoire = this.repertoires.find((rep) => rep.id === button.dataset['repertoire']);
-        await this.startPosition(repertoire?.initial_fen ?? START_FEN, repertoire?.color ?? 'w', 1500);
+        await this.startPosition(repertoire?.initial_fen ?? START_FEN, repertoire?.color ?? 'w', this.chosenRating);
+      }
+      else if (action === 'open-review' || action === 'open-mistake') {
+        const gameId = reviewGameId(this.session?.review ?? null);
+        const ply = action === 'open-mistake' ? Number(button.dataset['ply']) : null;
+        if (!gameId) return;
+        if (ply != null && (!Number.isInteger(ply) || ply < 1)) return;
+        this.leaveForReview(gameId, ply ?? undefined);
       }
       else if (action === 'mine') {
         const color = this.value('#practiceRepColor') as Color;
@@ -842,7 +1018,9 @@ export class PracticeView {
   private async change(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const action = input.dataset['action'];
-    if (action === 'tablebase') {
+    if (input.dataset['opponent']) {
+      this.changeOpponent(input.dataset['opponent'] as keyof PracticeOpponentPrefs, input.value);
+    } else if (action === 'tablebase') {
       try {
         this.tablebaseEnabled = await this.deps.source.practiceSetTablebase(input.checked);
       } catch (error) {
@@ -866,6 +1044,39 @@ export class PracticeView {
       this.playCoachVoice = input.checked;
       if (!input.checked) this.deps.stopSpeech?.();
     }
+  }
+
+  /** Stop the game's timers and speech before handing the saved game to Review. */
+  private leaveForReview(gameId: string, ply?: number): void {
+    this.stopClockLoop();
+    this.session?.clock?.pause();
+    this.deps.stopSpeech?.();
+    this.deps.coach?.hide();
+    this.dispose();
+    this.deps.go(ply != null ? { name: 'review', gameId, ply } : { name: 'review', gameId });
+  }
+
+  private changeOpponent(field: keyof PracticeOpponentPrefs, value: string): void {
+    const prefs = this.opponentPrefs;
+    if (field === 'opponent') prefs.opponent = value === 'full' || value === 'stockfish' ? value : Number(value);
+    else if (field === 'mode') prefs.mode = value as StrengthMode;
+    else if (field === 'thinking') prefs.thinking = value === 'depth' ? 'depth' : 'time';
+    else prefs[field] = Number(value);
+    writePracticeOpponent(prefs);
+    // A slider keeps its element: writing it anew would end a drag.
+    if (field !== 'opponent' && field !== 'mode' && field !== 'thinking') return;
+    this.paintStrength();
+    if (prefs.opponent === 'stockfish') void this.loadEngineStrength();
+  }
+
+  /** Show the value of a slider while it moves; `change` stores it. */
+  private input(event: Event): void {
+    const slider = event.target as HTMLInputElement;
+    if (slider.type !== 'range' || !slider.dataset['opponent']) return;
+    const shown = slider.dataset['opponent'] === 'timeMs' ? seconds(Number(slider.value)) : slider.value;
+    slider.setAttribute('aria-valuetext', shown);
+    const output = slider.closest('label')?.querySelector('output');
+    if (output) output.textContent = shown;
   }
 
   private value(selector: string): string {

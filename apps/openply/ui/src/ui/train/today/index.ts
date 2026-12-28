@@ -1,6 +1,7 @@
 import { localizeError } from '../../../i18n/errors';
 import { comboLabel } from '../../../logic/puzzleFeedback';
 import { puzzleSoundsOn, puzzleTone, togglePuzzleSounds } from '../../../logic/sounds';
+import { ratedIn, ratedLabel, ratedSwitch, toggleRated } from '../../../logic/puzzleRated';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
 import { formatDayMonth, t as tr, tn } from '../../../i18n';
@@ -66,6 +67,8 @@ class TodayView {
   private attempted = false;
   private completed = 0;
   private recorded = false;
+  /** Whether this session's puzzles count for the rating. Fixed when it starts. */
+  private rated = false;
   private streak = 0;
   private solved = 0;
   private rates: ThemeSolveRate[] = [];
@@ -143,7 +146,14 @@ class TodayView {
           this.focusMove();
         }
         break;
-      case 'start': void this.startExercise(); break;
+      case 'rated':
+        toggleRated('today');
+        button.setAttribute('aria-checked', String(ratedIn('today')));
+        break;
+      case 'start':
+        this.rated = ratedIn('today');
+        void this.startExercise();
+        break;
       case 'next':
         if (this.attempted || this.recorded) this.completed++;
         this.index++;
@@ -197,7 +207,8 @@ class TodayView {
         <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
         <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
         <button class="chip-btn" data-today-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
-        <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button></div>
+        <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button>
+        ${this.ratedChoice(plan.exercises)}</div>
         </section><div>
         <dl class="training-counts practice-panel">
         <div><dt>${tr('training.today.repertoireMovesDue')}</dt><dd>${plan.reviewCount}</dd></div>
@@ -239,7 +250,7 @@ class TodayView {
       const missing = drill.unavailable > 0
         ? `<p>${tn('training.today.causeUnavailable', drill.games, { value: drill.unavailable })}</p>` : '';
       const body = drill.exercises.length
-        ? `<p>${tn('training.today.causeReady', drill.exercises.length)}</p>${missing}${this.coachHtml()}<button class="btn-primary" data-today-action="start">${tn('training.today.start', drill.exercises.length)}</button>`
+        ? `<p>${tn('training.today.causeReady', drill.exercises.length)}</p>${missing}${this.coachHtml()}<div class="drill-actions">${this.ratedChoice(drill.exercises)}</div><button class="btn-primary" data-today-action="start">${tn('training.today.start', drill.exercises.length)}</button>`
         : `<p role="status">${tr('training.today.causeEmpty')}</p><p>${tr('training.today.causeEmptyHint')}</p>${missing}`;
       this.host.innerHTML = `<section class="training-today">${header}${body}${exits}</section>`;
       if (drill.exercises.length) {
@@ -250,6 +261,11 @@ class TodayView {
       if (this.disposed) return;
       this.host.innerHTML = `<section class="training-today" role="alert">${header}<h3>${tr('training.today.todayCouldNotLoad')}</h3><p>${escapeHtml(localizeError(error))}</p><button class="chip-btn" data-today-action="retry">${tr('insights.tryAgain')}</button>${exits}</section>`;
     }
+  }
+
+  /** The Rated switch of a session that has puzzles in it. */
+  private ratedChoice(exercises: TrainingExercise[]): string {
+    return exercises.some(item => item.kind === 'puzzle') ? ratedSwitch(ratedIn('today'), 'data-today-action="rated"') : '';
   }
 
   private get exercise(): TrainingExercise | undefined {
@@ -304,7 +320,7 @@ class TodayView {
   private async record(state: PuzzleSolveState): Promise<void> {
     if (this.recorded) return;
     const solved = state.status === 'solved';
-    const result = await this.deps.source.recordPuzzleAttempt(state.puzzle.id, solved, 'today');
+    const result = await this.deps.source.recordPuzzleAttempt(state.puzzle.id, solved, 'today', this.rated);
     this.recorded = true;
     puzzleTone(solved);
     this.streak = solved ? this.streak + 1 : 0;
@@ -385,7 +401,7 @@ class TodayView {
       this.host.querySelector<HTMLElement>('h2')?.focus?.();
       return;
     }
-    this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}</p><progress aria-label="${tr('training.today.inThisSession')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
+    this.host.innerHTML = `<section class="practice-play training-today"><header class="practice-goal-banner drill-banner"><p>${tr('training.today.exerciseOf', { value: this.index + 1, value2: this.plan?.exercises.length ?? 0 })}${exercise.kind === 'puzzle' ? ` · ${ratedLabel(this.rated)}` : ''}</p><progress aria-label="${tr('training.today.inThisSession')}" value="${this.index}" max="${this.plan!.exercises.length}"></progress><h2 tabindex="-1">${escapeHtml(exerciseTitle(exercise))}</h2></header>
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.today.trainingChessboard')}"></div>
         <aside class="practice-coach"><p class="practice-kicker">${escapeHtml(reason(exercise))}</p><p class="today-combo"></p><p class="training-instruction"></p><p class="training-feedback" role="status"></p>${this.coachHtml()}<div class="training-actions"></div></aside></div></section>`;
     this.host.querySelector<HTMLElement>('h2')?.focus?.();

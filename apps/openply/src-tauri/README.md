@@ -225,7 +225,8 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `set_favourite`, `set_game_owner_override`, `get_editable_pgn`, `save_game_pgn`, `import_pgn`,
   `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `list_accounts`,
   `add_account`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
-  `export_annotated_pgn`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
+  `export_annotated_pgn`, `pick_pgn_export_path`, `export_library_pgn`,
+  `cancel_library_pgn_export`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
   `delete_library_games`, `list_library_collections`, `save_library_collection`
 - **Start and quit (`src/start.rs`):** `start_status`, `start_choose`, `quit_app`
 - **Review, bookmarks, journal & studies:** `get_bundle`,
@@ -252,7 +253,8 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `practice_tablebase_enabled`, `practice_set_tablebase`, `practice_record_lesson`,
   `practice_mine_repertoire`, `practice_import_repertoire`, `practice_repertoires`,
   `practice_add_repertoire_reply`, `practice_opening_stats`, `practice_review_move`,
-  `practice_due_reviews`, `practice_choose_move`, `practice_from_game`, `practice_finish`,
+  `practice_due_reviews`, `practice_choose_move`, `practice_engine_strength`, `practice_from_game`,
+  `practice_finish`,
   `practice_predict_human_moves`, `practice_coach_move`, `practice_conversion_challenges`
 - **Settings, backups, Ply Link, models, updater & deep links:** `get_settings`, `set_settings`,
   `get_sealed_live_warning`, `backup_archive`, `stage_archive_restore`, `cancel_archive_restore`,
@@ -275,6 +277,8 @@ Arguments are snake_case (`invoke('get_bundle', { id })`,
 (including the analysis left join), so the library does not follow a page with per-row reads.
 `GameQuery.sort` is `newest_first | oldest_first | accuracy_first | rating_first`; the last two rank
 the side the archive owner played and put rows without an accuracy or rating last.
+`GameQuery.opening` searches the opening's name and ECO code by words; `opponent_rating_min` and
+`opponent_rating_max` are inclusive and leave out games without that rating.
 
 `get_bundle` returns `{game, repertoire_deviation (optional), analysis, coach, summaryLine, talk,
 positions, openings, principles}` (`src/bundle.rs`). `positions` holds per-ply FEN before/after,

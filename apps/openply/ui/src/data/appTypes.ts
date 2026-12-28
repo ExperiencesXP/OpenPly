@@ -99,6 +99,10 @@ export interface GameQuery {
   owner_result?: OwnerResult | null;
   player?: string | null;
   opening_eco?: string | null;
+  /** Words of the opening's name, or the start of its ECO code. */
+  opening?: string | null;
+  opponent_rating_min?: number | null;
+  opponent_rating_max?: number | null;
   tag?: string | null;
   required_tags?: string[];
   exclude_tag?: string | null;
@@ -608,9 +612,10 @@ export interface AppSource extends ReviewSource {
   causeTraining?(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining>;
   /** "Add to training": one reviewed error becomes a puzzle. Desktop: `add_training_puzzle`. */
   addTrainingPuzzle?(gameId: string, ply: number): Promise<TrainingAdd>;
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;
+  /** An unrated attempt counts for everything but the rating. The mode `rated` always counts. */
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome>;
   puzzleStats(): Promise<PuzzleStats>;
-  puzzleHistory(limit: number): Promise<AttemptRecord[]>;
+  puzzleHistory(limit: number, ratedOnly?: boolean): Promise<AttemptRecord[]>;
   puzzleThemeRates(): Promise<ThemeSolveRate[]>;
   removePuzzleDatabase(): Promise<number>;
   lichessPuzzleInfo(): Promise<LichessPuzzleInfo>;
@@ -698,7 +703,10 @@ export interface AppSource extends ReviewSource {
   practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
   practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;
   practiceDueReviews(repertoireId: string): Promise<ReviewItem[]>;
-  practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice>;
+  /** `opponent` when the player set the engine's strength; else the move is chosen by `rating`. */
+  practiceChooseMove(fen: string, rating: number | null, seed: number, opponent?: EngineOpponent | null): Promise<PracticeMoveChoice>;
+  /** The strength limits of the installed engine, which is started when it does not run yet. */
+  practiceEngineStrength(): Promise<EngineStrength>;
   practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput>;
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]): Promise<PracticeMiniReview>;
   /** Predict human move probabilities at targetElo (800–2200), falling back to Stockfish softmax. */
@@ -733,6 +741,15 @@ export interface AppSource extends ReviewSource {
   positionIsLocalOnly?(fen: string, gameId?: string | null): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
+  /**
+   * Export the selected Library games as one PGN file. Desktop streams to a chosen path; the
+   * browser preview builds the file and downloads it. `signal` aborts the export.
+   */
+  exportLibraryPgn?(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult>;
 
   /** In-app updater (Releases and Branch modes). */
   updaterStatus?(): Promise<UpdaterStatus>;
@@ -1137,6 +1154,35 @@ export interface ExportPgnOptions {
   notes: ExportNote[];
 }
 
+/** The global annotated-PGN options a batch export shares with the single-game export. */
+export interface LibraryPgnExportOptions {
+  include_grades: boolean;
+  selected_classes: string[];
+  include_evals: boolean;
+  include_clocks: boolean;
+  include_coach_notes: boolean;
+}
+
+export interface LibraryPgnExportRequest {
+  ids: string[];
+  options: LibraryPgnExportOptions;
+  filename: string;
+}
+
+export interface LibraryPgnExportFailure {
+  game_id: string;
+  error: string;
+}
+
+export interface LibraryPgnExportResult {
+  exported: number;
+  /** How many exported games were not analysed and went in as plain PGN. */
+  plain: number;
+  failed: LibraryPgnExportFailure[];
+  /** Cancelled: no file was written. */
+  cancelled: boolean;
+}
+
 export interface AnnotatedPgnExport {
   pgn: string;
   verified: boolean;
@@ -1214,6 +1260,18 @@ export interface PracticeMoveJudgement {
   dtm_cost: number | null;
   dtz_cost: number | null;
   feedback: string;
+}
+
+/** A Stockfish opponent whose strength and thinking the player set. */
+export interface EngineOpponent {
+  strength: { kind: 'elo' | 'skill'; value: number } | { kind: 'full' };
+  thinking: { kind: 'depth' | 'time_ms'; value: number };
+}
+
+/** Lowest and highest value of each strength limit the engine offers, or null without that option. */
+export interface EngineStrength {
+  elo: [number, number] | null;
+  skill: [number, number] | null;
 }
 
 export interface PracticeMoveChoice {
