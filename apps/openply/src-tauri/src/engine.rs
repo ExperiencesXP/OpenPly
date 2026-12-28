@@ -1976,16 +1976,17 @@ esac; done
         let (lowest, highest) = ranges.elo.expect("Stockfish has UCI_Elo");
         assert!(lowest < highest);
         assert_eq!(ranges.skill, Some((0, 20)));
-        // White wins the queen. The weakest level misses that sooner or later; full strength, on
-        // the same process right after, never does.
-        let fen = "3qk3/8/8/8/8/8/3R4/3RK3 w - - 0 1";
+        // White can take a pawn for nothing. The weakest level plays something else about every
+        // second time; full strength, on the same process right after, never does. A bigger gain
+        // would not do: Stockfish 16 takes a free queen at every level.
+        let fen = "rnbqkbnr/pppp1ppp/8/4p3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1";
         let limit = SearchLimit::Depth(6);
         let mut missed = 0;
         for _ in 0..60 {
             let weak = position.choose_move(fen, limit, Strength::Skill(0)).await;
-            missed += usize::from(weak.unwrap() != "d2d8");
+            missed += usize::from(weak.unwrap() != "f3e5");
             let judged = position.analyse_position(fen, 6).await.unwrap();
-            assert_eq!(judged.best().expect("a line").uci, "d2d8");
+            assert_eq!(judged.best().expect("a line").uci, "f3e5");
             assert_eq!(judged.lines.len(), 3);
         }
         assert!(missed > 0, "the limit reached the engine");
