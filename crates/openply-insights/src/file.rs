@@ -455,6 +455,39 @@ mod tests {
     }
 
     #[test]
+    fn facts_from_other_principle_rules_are_read_again() {
+        let (_dir, archive, cache) = fixture();
+        let all = InsightsFilter::default();
+        check(&cache, &archive, &all, METHOD);
+        let db = Connection::open(cache.sidecar()).unwrap();
+        let (id, payload): (String, Vec<u8>) = db
+            .query_row("SELECT id,payload FROM facts LIMIT 1", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        // As written before the key carried the principles version.
+        let mut value: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        let version = value[0]
+            .as_object_mut()
+            .unwrap()
+            .remove("principles_version");
+        assert!(version.unwrap().as_u64().unwrap() >= 3);
+        let old = serde_json::to_vec(&value).unwrap();
+        db.execute(
+            "UPDATE facts SET payload=?2,digest=?3 WHERE id=?1",
+            params![id, old, &Sha256::digest(&old)[..]],
+        )
+        .unwrap();
+        drop(db);
+        let next = FileInsights::new(&cache.path);
+        check(&next, &archive, &all, METHOD);
+        assert_eq!(
+            (next.stats().facts_hits, next.stats().facts_misses),
+            (23, 1)
+        );
+    }
+
+    #[test]
     fn locked_cache_is_left_intact() {
         let (_dir, archive, cache) = fixture();
         let all = InsightsFilter::default();

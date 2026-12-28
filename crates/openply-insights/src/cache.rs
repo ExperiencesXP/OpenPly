@@ -34,6 +34,18 @@ pub(crate) struct FactsKey {
     color: Color,
     method: AccuracyMethod,
     rules_version: u32,
+    /// The number of [`openply_principles::RULES_VERSION`]: the facts hold principle violations.
+    #[serde(default)]
+    principles_version: u32,
+}
+
+/// The number at the end of a rules version such as `openply-principles-3`.
+fn version_number(version: &str) -> u32 {
+    version
+        .rsplit('-')
+        .next()
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(0)
 }
 
 impl FactsKey {
@@ -43,6 +55,7 @@ impl FactsKey {
             color,
             method,
             rules_version: FACTS_RULES_VERSION,
+            principles_version: version_number(openply_principles::RULES_VERSION),
         }
     }
 }
