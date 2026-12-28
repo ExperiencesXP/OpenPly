@@ -99,6 +99,7 @@ describe('the coach through a session in Today', () => {
 
   it('counts its puzzles for the rating only when that was on at the start', async () => {
     const play = async (switchOn: boolean) => {
+      localStorage.setItem('openply.puzzles.rated.today', 'off');
       const { host, source } = mount();
       await ready(host);
       expect(host.innerHTML).toContain('aria-checked="false" data-today-action="rated"');
@@ -110,7 +111,6 @@ describe('the coach through a session in Today', () => {
       host.click('rated');
       board.move('e2e4');
       await vi.waitFor(() => expect(source.recordPuzzleAttempt).toHaveBeenCalledWith('one', true, 'today', switchOn));
-      if (!switchOn) host.click('rated');
     };
     await play(false);
     await play(true);
