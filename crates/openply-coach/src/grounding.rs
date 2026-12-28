@@ -757,6 +757,8 @@ struct Known {
     continuations: Vec<Vec<String>>,
     /// The move the game went on with from here (UCI).
     played: Option<String>,
+    /// Every move the game played from here; more than one when the position came up again.
+    all_played: Vec<String>,
 }
 
 impl Known {
@@ -816,6 +818,7 @@ impl Board {
             fen: Fen::from_position(position, EnPassantMode::Legal).to_string(),
             continuations: Vec::new(),
             played: None,
+            all_played: Vec::new(),
         });
         self.by_epd.insert(key, index);
         index
@@ -848,6 +851,7 @@ impl Board {
             self.add_line(&position, std::slice::from_ref(&check.uci), false);
             let index = self.index_of(&position);
             self.known[index].played = Some(check.uci.clone());
+            self.known[index].all_played.push(check.uci.clone());
             if !check.best_pv.is_empty() {
                 self.add_line(&position, &check.best_pv, true);
             }
@@ -1325,9 +1329,27 @@ const CLAIMED_PHRASES: &[&str] = &[
     "la jugada fue",
 ];
 
+/// The part of the sentence around `start..end` that speaks about that move: "h6 was played, but b5
+/// was better" says something else about each.
+fn clause(text: &str, start: usize, end: usize) -> std::ops::Range<usize> {
+    const BREAKS: [&str; 7] = [",", ";", ":", " but ", " aber ", " pero ", " sino "];
+    let range = sentence(text, start, end);
+    let from = BREAKS
+        .iter()
+        .filter_map(|cut| text[range.start..start].rfind(cut))
+        .max()
+        .map_or(range.start, |index| range.start + index + 1);
+    let to = BREAKS
+        .iter()
+        .filter_map(|cut| text[end..range.end].find(cut))
+        .min()
+        .map_or(range.end, |index| end + index);
+    from..to
+}
+
 /// Whether the text around a move says that it was played in the game.
 fn claims_played(reply: &str, start: usize, end: usize) -> bool {
-    let range = sentence(reply, start, end);
+    let range = clause(reply, start, end);
     let text = reply[range].to_lowercase();
     let words: Vec<&str> = text
         .split(|c: char| !c.is_alphabetic())
@@ -1602,13 +1624,12 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
         } else {
             written_number.filter(|_| !number_ends_sentence(gap))
         };
-        let numbered_text = number.is_some() || !named.is_empty();
         let basic = shape(&forms[0]);
         let shape = if token.explicit
             || (basic == Shape::BarePawn
                 && root.is_none()
                 && !board.known.is_empty()
-                && numbered_text)
+                && number.is_some())
         {
             Shape::Move
         } else {
@@ -1654,9 +1675,8 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
             {
                 candidates.push(moment.after.clone());
             }
-            // "mate in 2." or "after 16. Qb8+": a full stop before a move may end a sentence
-            // instead of numbering the move. Prefer what the position on screen allows, and only
-            // fall back to the numbered game moments afterwards.
+            // "mate in 2." ends a sentence and numbers nothing. After other words, as in
+            // "after 16. Qb8+", the number is tried first and the position on screen next.
             let ends_sentence = may_end_sentence(gap);
             let mate_in = ends_sentence && number_ends_sentence(gap);
             let numbered_candidates = if mate_in {
@@ -1672,20 +1692,9 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
             let settled = !numbered_candidates.is_empty()
                 && !matches!(number.as_deref(), Some("1." | "1..."))
                 && !ends_sentence;
-            if ends_sentence {
+            candidates.extend(numbered_candidates);
+            if !settled {
                 candidates.extend(board.unnumbered(root, &forms, reply, &token, recent.as_ref()));
-                candidates.extend(numbered_candidates);
-            } else {
-                candidates.extend(numbered_candidates);
-                if !settled {
-                    candidates.extend(board.unnumbered(
-                        root,
-                        &forms,
-                        reply,
-                        &token,
-                        recent.as_ref(),
-                    ));
-                }
             }
         } else {
             let chain = if unbroken {
@@ -1706,6 +1715,10 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
                     Some(position) => candidates.push(position),
                     None => moment_unknown = true,
                 }
+            } else if let (Some(position), false) = (&chain, named.is_empty()) {
+                // "On move 10, Nxb5 cxb5": the number names where the line starts.
+                numbered = true;
+                candidates.push(position.clone());
             } else if !named.is_empty() {
                 numbered = true;
                 for digits in &named {
@@ -1805,11 +1818,10 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
             Some((pos, mv, certain)) => {
                 let uci = uci_of(mv);
                 let index = board.index_of(&pos);
+                let all_played = &board.known[index].all_played;
                 let wrongly_played = root.is_none()
-                    && board.known[index]
-                        .played
-                        .as_deref()
-                        .is_some_and(|played| played != uci)
+                    && !all_played.is_empty()
+                    && !all_played.contains(&uci)
                     && claims_played(reply, token.start, token.end);
                 if wrongly_played {
                     push_text(&mut segments, gap);
@@ -2096,6 +2108,20 @@ mod tests {
             let reply = check(text);
             assert_eq!(reply.illegal_moves, ["h6"], "{text}: {reply:?}");
         }
+        // The rest of the sentence is about another move.
+        let both = check("9...[[h6]] was played, but 9...[[b5]] was better.");
+        assert_eq!(both.illegal_moves, ["h6"], "{both:?}");
+        // The number names where a line starts, not every move of it.
+        let line = check("On move 10, [[Nxb5]] [[cxb5]] [[Bxb5+]] opened the king.");
+        assert!(line.illegal_moves.is_empty(), "{line:?}");
+        assert!(
+            moves(&line)
+                .iter()
+                .all(|(_, check)| *check != MoveCheck::Unverifiable)
+        );
+        // A square is no move because its sentence names a move number.
+        let square = check("On move 10, d5 was weak.");
+        assert!(moves(&square).is_empty(), "{square:?}");
         // What a mistake allowed is no claim that it was played.
         for text in [
             "The blunder allowed 9...[[h6]].",
@@ -2314,6 +2340,42 @@ mod tests {
             .expect("Qb8+ is checked");
         assert_eq!(found.0, MoveCheck::Engine, "{found:?}");
         assert_eq!(found.1.as_deref(), Some(expected_fen.as_str()));
+    }
+
+    #[test]
+    fn a_named_move_number_wins_over_the_position_on_screen() {
+        // Nf3 is possible on screen and was at move 2; the text means move 2.
+        let (_, game) = opera_game_facts();
+        let at_two = game.checks[2].fen_before.clone();
+        let mut start = PositionFacts::from_engine(START_FEN, &[]).unwrap();
+        start.game = Some(game);
+        let reply = validate_reply("After 2. [[Nf3]] it was open.", Some(&start));
+        assert!(
+            reply.segments.iter().any(|segment| matches!(segment,
+                ReplySegment::Move { fen: Some(fen), .. } if *fen == at_two)),
+            "{reply:?}"
+        );
+    }
+
+    #[test]
+    fn a_repeated_position_keeps_every_move_played_from_it() {
+        let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8", "e2e4"];
+        let (_, mut game) = opera_game_facts();
+        let mut position = Chess::default();
+        let template = game.checks[0].clone();
+        game.checks = shuffle
+            .iter()
+            .map(|uci| {
+                let mut check = template.clone();
+                check.fen_before = Fen::from_position(&position, EnPassantMode::Legal).to_string();
+                check.uci = (*uci).to_string();
+                let mv = uci_move(&position, uci).unwrap();
+                position = after(&position, mv);
+                check
+            })
+            .collect();
+        let reply = validate_game_reply("1. [[Nf3]] was played.", &game);
+        assert!(reply.illegal_moves.is_empty(), "{reply:?}");
     }
 
     #[test]
