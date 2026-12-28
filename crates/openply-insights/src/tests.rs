@@ -963,3 +963,342 @@ fn pgn_briefs_match_platform_splits() {
         serde_json::from_value::<GameBrief>(brief).unwrap();
     }
 }
+
+#[test]
+fn correspondence_losses_stay_out_of_flag_denominators_and_clock_axis() {
+    let mut rng = Rng(51);
+    let mut blitz_games = Vec::new();
+    for i in 0..10 {
+        let mut g = analysed(
+            game(
+                &format!("b{i}"),
+                i,
+                Color::White,
+                Outcome::Loss,
+                "Italian Game",
+            ),
+            &mut rng,
+            &Profile::default(),
+        );
+        g.lost_on_time = i < 5;
+        blitz_games.push(g);
+    }
+
+    let without_corr = compute_default(blitz_games.clone());
+
+    let mut with_corr_games = blitz_games;
+    for i in 0..20 {
+        let mut g = game(
+            &format!("c{i}"),
+            20 + i,
+            Color::White,
+            Outcome::Loss,
+            "Italian Game",
+        );
+        g.speed = Some(if i % 2 == 0 {
+            openply_core::Speed::Daily
+        } else {
+            openply_core::Speed::Correspondence
+        });
+        g.lost_on_time = false;
+        with_corr_games.push(g);
+    }
+    let with_corr = compute_default(with_corr_games);
+
+    assert_eq!(with_corr.trends.time.losses, 10);
+    assert_eq!(with_corr.trends.time.losses_on_time, 5);
+
+    let flag = claim(&with_corr, "time:flag:losses").expect("flag claim must not be diluted");
+    assert_eq!(flag.n, 10);
+    assert!((flag.value.unwrap() - 0.5).abs() < 1e-9);
+
+    let clock_without = without_corr
+        .skill_profile
+        .unwrap()
+        .axes
+        .into_iter()
+        .find(|a| a.id == SkillAxisId::Clock)
+        .unwrap();
+    let clock_with = with_corr
+        .skill_profile
+        .unwrap()
+        .axes
+        .into_iter()
+        .find(|a| a.id == SkillAxisId::Clock)
+        .unwrap();
+    assert_eq!(clock_with.score, clock_without.score);
+    assert!(
+        clock_with.detail.contains("5 of 10 losses on time"),
+        "{}",
+        clock_with.detail
+    );
+}
+
+#[test]
+fn flagged_from_equal_names_the_analysed_denominator_when_some_flags_are_unanalysed() {
+    let mut rng = Rng(52);
+    let mut games = Vec::new();
+    for i in 0..20 {
+        let mut g = game(
+            &format!("f{i}"),
+            i,
+            Color::White,
+            Outcome::Loss,
+            "Italian Game",
+        );
+        g.lost_on_time = i < 10;
+        if i < 4 {
+            g = analysed(g, &mut rng, &Profile::default());
+            if let Some(last) = g.analysis.as_mut().and_then(|a| a.plies.last_mut()) {
+                last.ep_after = if i < 3 { 0.6 } else { 0.2 };
+            }
+        }
+        games.push(g);
+    }
+    let report = compute_default(games);
+    assert_eq!(report.trends.time.losses_on_time, 10);
+    assert_eq!(report.trends.time.flagged_analysed, 4);
+    assert_eq!(report.trends.time.flagged_from_equal, 3);
+    let flag = claim(&report, "time:flag:losses").expect("flag claim");
+    assert!(
+        flag.body
+            .contains("In 3 of the 4 analysed the evaluation was still at least equal"),
+        "{}",
+        flag.body
+    );
+}
+
+#[test]
+fn book_time_share_matches_between_claim_and_time_profile() {
+    let make_game = |id: &str, day: i64, book_ms: u64, rest_ms: u64| {
+        let mut g = game(id, day, Color::White, Outcome::Win, "Italian Game");
+        let mut plies = Vec::new();
+        for k in 0..10u16 {
+            let book = k < 3;
+            plies.push(PlyFacts {
+                ply: k * 2 + 1,
+                san: "e4".into(),
+                phase: openply_core::Phase::Opening,
+                class: if book {
+                    openply_core::MoveClass::Book
+                } else {
+                    openply_core::MoveClass::Good
+                },
+                ep_before: 0.5,
+                ep_after: 0.5,
+                ep_loss: 0.0,
+                cp_after: Some(0),
+                fen_after: None,
+                think_ms: Some(if book { book_ms } else { rest_ms }),
+                pressure: Some(openply_core::Pressure::Comfortable),
+                cause: None,
+                motifs: Vec::new(),
+            });
+        }
+        g.analysis = Some(AnalysisFacts {
+            accuracy: Some(85.0),
+            phase_accuracy: [Some(85.0), None, None],
+            partial: false,
+            depth: 18,
+            positions: Vec::new(),
+            plies,
+            brilliants: Vec::new(),
+            motif_events: Vec::new(),
+        });
+        g
+    };
+
+    // 5 short games with 30% book time (3 * 1000 ms book / 10_000 ms total) + 1 long game with 0%
+    // book time (0 / 700_000 ms). Per-game mean is 25%; pooled ms would be ~2%.
+    let mut games: Vec<GameFacts> = (0..5)
+        .map(|i| make_game(&format!("b{i}"), i, 1000, 1000))
+        .collect();
+    games.push(make_game("long", 10, 0, 100_000));
+
+    let report = compute_default(games);
+    let c = claim(&report, "time:book:share").expect("book time claim");
+    let profile_share = report.trends.time.book_time_share.expect("book time share");
+    assert!((profile_share - 0.25).abs() < 1e-9, "{profile_share}");
+    assert!((c.value.unwrap() - profile_share).abs() < 1e-9);
+}
+
+#[test]
+fn blunders_concentrated_in_few_games_are_not_established() {
+    let blunder_ply = |ply: u16, cause: openply_core::BlunderCause| PlyFacts {
+        ply,
+        san: "Qh5".into(),
+        phase: openply_core::Phase::Middlegame,
+        class: openply_core::MoveClass::Blunder,
+        ep_before: 0.55,
+        ep_after: 0.15,
+        ep_loss: 0.40,
+        cp_after: Some(-300),
+        fen_after: None,
+        think_ms: None,
+        pressure: None,
+        cause: Some(cause),
+        motifs: Vec::new(),
+    };
+    let with_causes = |id: &str, day: i64, causes: &[openply_core::BlunderCause]| {
+        let mut g = game(id, day, Color::White, Outcome::Loss, "Italian Game");
+        g.analysis = Some(AnalysisFacts {
+            accuracy: Some(60.0),
+            phase_accuracy: [Some(60.0), Some(60.0), None],
+            partial: false,
+            depth: 12,
+            positions: Vec::new(),
+            plies: causes
+                .iter()
+                .enumerate()
+                .map(|(k, c)| blunder_ply(k as u16 * 2 + 1, *c))
+                .collect(),
+            brilliants: Vec::new(),
+            motif_events: Vec::new(),
+        });
+        g
+    };
+
+    // 20 blunders packed into 2 games (6 hung pieces in 2 games): must NOT become Established.
+    let two_games = vec![
+        with_causes(
+            "g0",
+            0,
+            &[
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+            ],
+        ),
+        with_causes(
+            "g1",
+            1,
+            &[
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::HungPiece,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+                openply_core::BlunderCause::Other,
+            ],
+        ),
+    ];
+    let rep_two = compute_default(two_games);
+    assert!(claim(&rep_two, "errors:cause:hung_piece").is_none());
+
+    // 20 blunders across 10 games (10 hung pieces in 10 games): Emerging, not Established.
+    let ten_games: Vec<GameFacts> = (0..10)
+        .map(|i| {
+            with_causes(
+                &format!("t{i}"),
+                i,
+                &[
+                    openply_core::BlunderCause::HungPiece,
+                    openply_core::BlunderCause::Other,
+                ],
+            )
+        })
+        .collect();
+    let rep_ten = compute_default(ten_games);
+    let emerging = claim(&rep_ten, "errors:cause:hung_piece").expect("emerging claim");
+    assert_eq!(emerging.status, Status::Emerging);
+    assert_eq!(emerging.needs_more, 10);
+
+    // 25 blunders across 25 games (8 hung pieces across 8 games, 32%): Established!
+    let twenty_five: Vec<GameFacts> = (0..25)
+        .map(|i| {
+            let cause = if i < 8 {
+                openply_core::BlunderCause::HungPiece
+            } else {
+                openply_core::BlunderCause::Other
+            };
+            with_causes(&format!("v{i}"), i, &[cause])
+        })
+        .collect();
+    let rep_valid = compute_default(twenty_five);
+    let est = claim(&rep_valid, "errors:cause:hung_piece").expect("valid claim stays established");
+    assert_eq!(est.status, Status::Established);
+    assert_eq!(est.needs_more, 0);
+}
+
+#[test]
+fn trend_series_downsampling_keeps_first_and_last_game() {
+    let mut games = Vec::with_capacity(1300);
+    for i in 0..1300 {
+        let mut g = game(
+            &format!("r{i}"),
+            i,
+            Color::White,
+            Outcome::Win,
+            "Italian Game",
+        );
+        g.user_rating = Some(1500 + (i % 100) as u16);
+        games.push(g);
+    }
+    let report = compute_default(games);
+    let series = report
+        .trends
+        .rating
+        .iter()
+        .find(|s| s.speed == "blitz")
+        .expect("blitz rating series");
+    assert_eq!(series.points.len(), 1200);
+    assert_eq!(series.points.first().unwrap().game_id, "r0");
+    assert_eq!(series.points.last().unwrap().game_id, "r1299");
+    assert!(series.points.windows(2).all(|w| w[0].t < w[1].t));
+}
+
+#[test]
+fn split_rows_carry_capped_example_ids_and_game_briefs_without_claims() {
+    let mut games = Vec::new();
+    for i in 0..12 {
+        let mut g = game(
+            &format!("s{i}"),
+            i,
+            if i % 2 == 0 {
+                Color::White
+            } else {
+                Color::Black
+            },
+            if i % 3 == 0 {
+                Outcome::Loss
+            } else {
+                Outcome::Win
+            },
+            "",
+        );
+        g.opening_name = None;
+        games.push(g);
+    }
+    let report = compute_default(games);
+    assert!(report.claims.is_empty());
+    assert!(report.trends.openings.is_empty());
+    assert!(!report.trends.splits.is_empty());
+
+    let white = report
+        .trends
+        .splits
+        .iter()
+        .find(|r| r.dimension == "color" && r.key == "w")
+        .expect("white split");
+    assert_eq!(white.example_ids.len(), 5);
+    // Losses first (s6, s0), newest first, then newest wins.
+    assert_eq!(white.example_ids[0], "s6");
+    assert_eq!(white.example_ids[1], "s0");
+    for row in &report.trends.splits {
+        assert!(!row.example_ids.is_empty() && row.example_ids.len() <= 5);
+        for id in &row.example_ids {
+            assert!(report.games.contains_key(id), "missing brief for {id}");
+        }
+    }
+}

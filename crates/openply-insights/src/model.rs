@@ -416,6 +416,8 @@ pub struct SplitRow {
     pub score_low: f64,
     pub score_high: f64,
     pub accuracy: Option<f64>,
+    #[serde(default)]
+    pub example_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -440,11 +442,15 @@ pub struct Conversion {
 pub struct TimeProfile {
     pub games_with_clock: u32,
     pub median_think_by_phase: Vec<ThinkRow>,
+    /// Non-correspondence losses (games where a clock loss is possible).
     pub losses: u32,
     pub losses_on_time: u32,
-    /// Lost on time while the last known evaluation was at least equal.
+    /// Lost on time while the last known evaluation was at least equal (analysed games only).
     pub flagged_from_equal: u32,
-    /// Share of the clock spent on book moves (games with clocks).
+    /// Flagged losses that carry an analysis with a final evaluation.
+    #[serde(default)]
+    pub flagged_analysed: u32,
+    /// Mean per-game share of the clock spent on book moves (games with 8+ timed moves).
     pub book_time_share: Option<f64>,
     /// Games in which the owner reached scramble or forced pressure for 3+ moves.
     pub scramble_games: u32,
