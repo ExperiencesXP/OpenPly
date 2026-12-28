@@ -30,6 +30,7 @@ import { classBadge, escapeHtml, icons } from './icons';
 import { OpeningExplorer } from './openingExplorer';
 import { AnalysisOpeningPanel } from './openingHeader';
 import { downloadPgnFile } from './pgnEditDialog';
+import { SaveGameDialog } from './saveGameDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
@@ -143,6 +144,7 @@ export class AnalysisView {
   private stabilityPanel: DepthStabilityPanel | null = null;
   private stabilityMarks = new Map<string, StabilityStatus>();
   private editor: BoardEditor | null = null;
+  private saveDialog: SaveGameDialog | null = null;
   private readonly chat: CoachConversation;
   private chatDrawer: CoachChatDrawer | null = null;
   private chatShown = false;
@@ -389,6 +391,7 @@ export class AnalysisView {
     this.active = active;
     if (!active) {
       this.editor?.close();
+      this.saveDialog?.close();
       this.live.stop();
       this.openingTracker.cancelPending();
       this.openingTranslator.sync(null);
@@ -855,6 +858,9 @@ export class AnalysisView {
       case 'saveGame':
         void this.savePasted();
         return;
+      case 'saveBoardGame':
+        this.openSaveGameDialog();
+        return;
       case 'copyPgn':
         void this.copyText(this.studyPgn(), 'PGN');
         return;
@@ -1002,6 +1008,22 @@ export class AnalysisView {
     this.sourceGame = study.sourceGame;
     (this.$('anStudyName') as HTMLInputElement).value = study.name;
     this.render();
+  }
+
+  private openSaveGameDialog(): void {
+    if (!this.saveDialog) {
+      this.saveDialog = new SaveGameDialog(this.deps.source, {
+        onGamesChanged: () => this.deps.gamesChanged(),
+        onOpenGame: (gameId) => this.deps.go({ name: 'review', gameId }),
+        onFocusLost: () => this.focusTitle(),
+      });
+    }
+    this.saveDialog.open({
+      tree: this.tree,
+      localOnly: this.localOnly,
+      provenance: this.provenance,
+      ownNames: this.deps.ownNames(),
+    });
   }
 
   private async saveStudy(): Promise<void> {
@@ -1483,7 +1505,7 @@ export class AnalysisView {
       : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`}</div>`;
     const inSide = current.parent && current.parent.children[0] !== current;
     // Always there, so that the first move or a side line does not push the cards below down.
-    const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button></div>`;
+    const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button><button class="chip-btn" data-an="saveBoardGame" title="${escapeHtml(tr('boardView.analysis.saveGame.titleHint'))}">${icons.download(14)}<span>${tr('settings.saveToLibrary')}</span></button></div>`;
     const scroll = el.querySelector('.an-movetext')?.scrollTop ?? 0;
     replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`);
     // Only the list scrolls: scrollIntoView would move the whole panel along with it.

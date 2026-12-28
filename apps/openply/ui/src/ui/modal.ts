@@ -2,7 +2,7 @@ import { t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { holdDialogKeys } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
-import type { ShortcutGroup } from './shortcuts';
+import { keyName, type ShortcutGroup } from './shortcuts';
 
 export interface WarningModalOptions {
   title: string;
@@ -111,7 +111,7 @@ export function openShortcutsModal(groups: ShortcutGroup[]): () => void {
       <div class="modal-text shortcut-groups">${groups.map(group => `
         <section class="shortcut-group" aria-labelledby="${escapeHtml(group.id)}">
           <h3 id="${escapeHtml(group.id)}">${escapeHtml(tr(group.title))}</h3>
-          <dl>${group.items.map(item => `<div class="shortcut-row"><dt>${escapeHtml(tr(item.label))}</dt><dd>${item.keys.map(key => `<kbd>${escapeHtml(key)}</kbd>`).join(' ')}</dd></div>`).join('')}</dl>
+          <dl>${group.items.map(item => `<div class="shortcut-row"><dt>${escapeHtml(tr(item.label))}</dt><dd>${item.keys.map(key => `<kbd>${escapeHtml(keyName(key))}</kbd>`).join(' ')}</dd></div>`).join('')}</dl>
         </section>`).join('')}
       </div>
       <footer class="modal-foot"><button class="btn-primary" type="button" data-close>${escapeHtml(tr('settings.close'))}</button></footer>

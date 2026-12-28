@@ -112,7 +112,7 @@ describe('cause session', () => {
     host.click('start');
     await vi.waitFor(() => expect(host.querySelector('.training-actions').innerHTML).toContain('data-today-action="next"'));
     board.move('e2e4');
-    await vi.waitFor(() => expect(data.recordPuzzleAttempt).toHaveBeenCalledWith('game:one:1', true, 'today'));
+    await vi.waitFor(() => expect(data.recordPuzzleAttempt).toHaveBeenCalledWith('game:one:1', true, 'today', false));
     expect(unrelatedCalls(data)).toBe(0);
   });
 

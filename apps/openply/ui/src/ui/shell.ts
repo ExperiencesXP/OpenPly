@@ -236,6 +236,10 @@ export class Shell {
       const close = this.host.querySelector<HTMLElement>('#navReviewClose')!;
       close.title = t('nav.closeReview');
       close.setAttribute('aria-label', close.title);
+      const help = this.host.querySelector<HTMLElement>('#navHelp')!;
+      help.title = t('shortcuts.title');
+      help.setAttribute('aria-label', help.title);
+      help.querySelector('span')!.textContent = help.title;
       this.view('analysis').setAttribute('aria-label', t('nav.analysisBoard'));
       this.view('review').setAttribute('aria-label', t('nav.review'));
       this.updateQueueBadge();

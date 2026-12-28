@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { es } from '../i18n/es';
-import { bindShortcutHelp, hasOpenDialog, isSearchFocusKey, isShortcutHelpKey, shortcutGroupsFor, type ShortcutGroup } from './shortcuts';
+import { setLanguage } from '../i18n';
+import { bindShortcutHelp, hasOpenDialog, isSearchFocusKey, isShortcutHelpKey, keyName, shortcutGroupsFor, type ShortcutGroup } from './shortcuts';
 
 interface FakeDialog {
   tagName?: string;
@@ -210,5 +211,15 @@ describe('keyboard shortcuts help', () => {
         expect(de[item.label], item.label).toBeTruthy();
       }
     }
+  });
+});
+
+describe('Key names', () => {
+  afterEach(() => setLanguage('en'));
+
+  it('names keys and mouse actions in the reader’s language', () => {
+    expect(['Right-click drag', 'Shift+Enter', 'Ctrl/⌘ K', 'F'].map(keyName)).toEqual(['Right-click drag', 'Shift+Enter', 'Ctrl/⌘ K', 'F']);
+    setLanguage('de');
+    expect(['Right-click drag', 'Shift+Enter', 'Ctrl/⌘ K', 'Page Up'].map(keyName)).toEqual(['Rechtsklick und ziehen', 'Umschalt+Eingabe', 'Strg/⌘ K', 'Bild ↑']);
   });
 });

@@ -397,6 +397,57 @@
 .an-var .an-var::after { content: ')'; color: var(--text-faint); }
 .an-move-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 
+/* Save analysis game dialog (extends .lib-pgn-dialog.lib-organization-dialog). */
+.an-save-dialog .an-save-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.an-save-dialog .an-save-field {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.an-save-dialog .an-save-wide {
+  grid-column: 1 / -1;
+}
+.an-save-dialog label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+.an-save-dialog select {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.an-save-dialog .an-save-optional {
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-2);
+}
+.an-save-dialog .an-save-optional summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-muted);
+}
+.an-save-dialog .an-save-optional[open] summary {
+  margin-bottom: var(--sp-3);
+  color: var(--text);
+}
+.an-save-dialog .an-muted,
+.an-save-dialog .modal-err {
+  margin: 0;
+}
+@media (max-width: 460px) {
+  .an-save-dialog .an-save-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .an-tb .po-table-wrap { height: 220px; overflow-y: auto; }
 .an-explorer .opening-explorer { margin: 0; }
 .an-fen {

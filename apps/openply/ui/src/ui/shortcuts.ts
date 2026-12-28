@@ -1,4 +1,4 @@
-import type { MessageKey } from '../i18n';
+import { t, type MessageKey } from '../i18n';
 import type { Route, RouteName } from '../logic/router';
 
 export interface ShortcutItem {
@@ -10,6 +10,27 @@ export interface ShortcutGroup {
   id: string;
   title: MessageKey;
   items: ShortcutItem[];
+}
+
+const KEY_NAMES: Record<string, MessageKey> = {
+  'Right-click drag': 'shortcuts.key.rightClickDrag',
+  'Right-click': 'shortcuts.key.rightClick',
+  'Click': 'shortcuts.key.click',
+  'Page Up': 'shortcuts.key.pageUp',
+  'Page Down': 'shortcuts.key.pageDown',
+  'Shift': 'shortcuts.key.shift',
+  'Space': 'shortcuts.key.space',
+  'Enter': 'shortcuts.key.enter',
+  'Home': 'shortcuts.key.home',
+  'End': 'shortcuts.key.end',
+  'Ctrl': 'shortcuts.key.ctrl',
+};
+// Longer names come first, so "Right-click drag" is not read as "Right-click".
+const KEY_NAME = new RegExp(Object.keys(KEY_NAMES).join('|'), 'g');
+
+/** A key or mouse action as it is called in the reader's language. */
+export function keyName(key: string): string {
+  return key.replace(KEY_NAME, (name) => t(KEY_NAMES[name]!));
 }
 
 const boardItems: ShortcutItem[] = [
