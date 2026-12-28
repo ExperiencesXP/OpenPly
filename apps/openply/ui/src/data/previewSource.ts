@@ -43,6 +43,7 @@ import type {
   TablebaseResponse,
   PracticeGoal,
   PracticeGameInput,
+  EngineOpponent,
   RepertoireReply,
   ThreatReport,
   CandidateExplanation,
@@ -71,6 +72,7 @@ import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
 import type { BrilliantMove, InsightsFilterWire, InsightsReport, MoveClassCounts, Outcome } from './insightsTypes';
 import { buildPreviewInsights, type PreviewFact, type PreviewMode, type PreviewPositionSample } from './previewInsights';
+import { DEFAULT_MISS_DELAY, readMissDelay } from '../logic/missDelay';
 import { PreviewPuzzleStore, puzzleFromPly } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
@@ -1068,6 +1070,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const stored = this.readJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
       const base = await super.getSettings();
       this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, engine_threads: null, ...stored };
+      this.settingsCache.missed_puzzle_delay = readMissDelay(stored.missed_puzzle_delay) ?? DEFAULT_MISS_DELAY;
     }
     return { ...this.settingsCache };
   }
@@ -1078,9 +1081,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (wantsLive && !current.sealed_live && options.acknowledgedWarning !== true) {
       throw new Error('settings: sealed live analysis can only be enabled with acknowledged_warning: true');
     }
+    const missDelay = settings.missed_puzzle_delay == null ? current.missed_puzzle_delay : readMissDelay(settings.missed_puzzle_delay);
+    if (!missDelay) throw new Error('settings: missed puzzles come back after 1 to 365 days');
     const threads = settings.engine_threads;
     this.settingsCache = {
       ...settings,
+      missed_puzzle_delay: missDelay,
       sealed_live: wantsLive,
       engine_threads: threads == null ? null : Math.max(1, Math.min(PREVIEW_MAX_THREADS, Math.round(threads))),
     };
@@ -1550,16 +1556,17 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return { status: inserted ? 'added' : 'already_there', puzzle_id: puzzle.id, solver_moves: Math.ceil(puzzle.moves.length / 2) };
   }
 
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
-    return this.puzzleBackend.record(puzzleId, solved, mode);
+  async recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome> {
+    const delay = (await this.getSettings()).missed_puzzle_delay ?? undefined;
+    return this.puzzleBackend.record(puzzleId, solved, mode, rated, delay);
   }
 
   puzzleStats(): Promise<PuzzleStats> {
     return this.puzzleBackend.stats();
   }
 
-  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
-    return this.puzzleBackend.history(limit);
+  puzzleHistory(limit: number, ratedOnly?: boolean): Promise<AttemptRecord[]> {
+    return this.puzzleBackend.history(limit, ratedOnly);
   }
 
   puzzleThemeRates(): Promise<ThemeSolveRate[]> {
@@ -2026,9 +2033,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceReviewMove(repertoireId, fen, uci, correct);
   }
   practiceDueReviews(repertoireId: string) { return this.practiceBackend.practiceDueReviews(repertoireId); }
-  practiceChooseMove(fen: string, rating: number | null, seed: number) {
-    return this.practiceBackend.practiceChooseMove(fen, rating, seed);
+  practiceChooseMove(fen: string, rating: number | null, seed: number, opponent?: EngineOpponent | null) {
+    return this.practiceBackend.practiceChooseMove(fen, rating, seed, opponent);
   }
+  practiceEngineStrength() { return this.practiceBackend.practiceEngineStrength(); }
   practiceFromGame(gameId: string, ply: number) { return this.practiceBackend.practiceFromGame(gameId, ply); }
   practiceFinish(input: PracticeGameInput, evaluations: PositionEvaluation[]) {
     return this.practiceBackend.practiceFinish(input, evaluations);

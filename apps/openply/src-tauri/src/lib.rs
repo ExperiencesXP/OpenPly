@@ -473,6 +473,7 @@ pub fn run() {
             ipc::practice_review_move,
             ipc::practice_due_reviews,
             ipc::practice_choose_move,
+            ipc::practice_engine_strength,
             ipc::practice_from_game,
             ipc::practice_finish,
             ipc::practice_predict_human_moves,

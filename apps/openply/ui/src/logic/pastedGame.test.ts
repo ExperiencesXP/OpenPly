@@ -32,6 +32,13 @@ describe('readPastedText', () => {
     expect(readPastedText('[Event "Broken"]\n\n1. e4 Ke4 *')).toBeNull();
   });
 
+  it('reads a game and a position behind a byte order mark', () => {
+    const read = readPastedText(`\uFEFF${GAME}`)!;
+    expect(read.tree.line().slice(1).map((n) => n.san)).toEqual(['e4', 'e5', 'Nf3']);
+    expect(read).toMatchObject({ more: false, game: { pgn: GAME, white: 'Quiet_Otter' } });
+    expect(readPastedText(`\uFEFF${START_FEN}`)).toMatchObject({ game: null, more: false });
+  });
+
   it('takes the first of several games, and its text alone', () => {
     const read = readPastedText(`${GAME}\n\n[Event "Next"]\n[White "Someone"]\n\n1. d4 *`)!;
     expect(read.more).toBe(true);

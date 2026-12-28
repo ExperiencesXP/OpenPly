@@ -154,6 +154,7 @@ describe('claim wording', () => {
     expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }), established)).toBe('12 more games needed before this can be established');
     expect(needsMoreText(claim({ status: 'emerging', n: 19, needs_more: 1, n_unit: 'losses' }), established)).toBe('1 more loss needed before this can be established');
     expect(needsMoreText(claim({ status: 'emerging', n: 20, needs_more: 10, n_unit: 'blunders' }), established)).toBe('10 more games needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', n: 12, needs_more: 14, n_unit: 'blunders' }), established)).toBe('14 more games needed before this can be established');
     expect(needsMoreText(claim(), established)).toBeNull();
   });
   it('rounds the rating impact honestly', () => {

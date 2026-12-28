@@ -23,6 +23,8 @@ interface PanelOptions {
   ply: number;
   replying: boolean;
   canChangeTheme: boolean;
+  /** Empty in the mode that always counts. */
+  ratedSwitch: string;
 }
 
 function line(state: PuzzleSolveState, { settings, ply, replying }: PanelOptions): string {
@@ -103,6 +105,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
     <header class="puzzle-meta">
       ${canChangeTheme ? `<button data-action="themes">${esc(title)} ${icons.chevronDown(15)}</button>` : `<strong>${esc(title)}</strong>`}
       <span>${tr('insights.rating')} <b data-puzzle-rating>${Math.round(stats.rating.rating)}</b></span><span data-puzzle-streak>${comboLabel(stats.current_streak)}</span>
+      ${options.ratedSwitch}
       <button class="chip-btn" data-action="sounds" aria-pressed="${soundsOn()}">${tr('training.puzzles.sounds')}</button>
     </header>
     <div class="puzzle-coach">
@@ -122,6 +125,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
     ${!active && !failed && !drill ? `<div class="puzzle-reveal"><strong>${puzzle.rating}</strong><span>${tr('training.puzzles.puzzleRating')}</span><div>${puzzle.themes.slice(0, 6).map(theme => `<span class="puzzle-theme-chip">${esc(themeLabel(theme))}</span>`).join('')}</div></div>` : ''}
     ${active && options.guide ? `<p>${esc(options.guide)}</p>` : ''}
     <p data-puzzle-schedule role="status">${esc(options.schedule ?? '')}</p>
+    ${failed || status === 'revealed' ? `<a class="puzzle-delay-link" href="#/settings?section=puzzles">${tr('training.puzzles.missDelayLink')}</a>` : ''}
     <footer>${source}</footer>
   </section>`;
 }

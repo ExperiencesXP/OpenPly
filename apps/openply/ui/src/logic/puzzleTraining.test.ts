@@ -43,6 +43,20 @@ describe('Today with the offline starter archive', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('picks fresh puzzles by the rating only once a rated attempt has set it', async () => {
+    const store = new PreviewPuzzleStore();
+    const nearest = async (target: number) => {
+      const { exercises } = await planToday(archive(store));
+      const fresh = exercises.flatMap(item => item.kind === 'puzzle' && item.reason === 'wildcard' ? [item.puzzle.rating] : []);
+      return Math.abs(fresh[0]! - target) < 200;
+    };
+    const [sample] = await store.list({ limit: 1 });
+    await store.record(sample!.id, true, 'today', false);
+    expect(await nearest(1000)).toBe(true);
+    await store.record(sample!.id, true, 'today', true);
+    expect(await nearest(1500)).toBe(true);
+  });
+
   it('shows a real mating reply and returns to the decision without revealing the solution', async () => {
     const [sample] = await new PreviewPuzzleStore().list({ limit: 1 });
     const start = startPuzzle({ ...sample!, convention: 'solver-first', moves: ['e2e4'],
