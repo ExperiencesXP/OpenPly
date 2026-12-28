@@ -6,6 +6,7 @@ import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure
 import { clocksAtPly, describeTimeControl, evenPaceBudget, formatClock, formatThink, hasClockData } from './clock';
 import { scoreToEp, toWhitePov } from './evalmath';
 import { classPoints, tiesForBest } from './grading';
+import { materialClass } from './materialGrade';
 import { grade } from './mistakeDrills';
 
 export type ClockDrillCategory = 'time_trouble' | 'excessive_think' | 'impulsive';
@@ -475,11 +476,28 @@ function fromWhitePov(white: Score, color: Color): Score {
   return color === 'w' ? white : { kind: white.kind, value: -white.value };
 }
 
-/** Review's grade for a move, from the mover's scores before and after it in separate searches. */
-export function reviewGrade(before: Score, after: Score, rating: number | null): MoveClass {
-  if (tiesForBest(before, after, false)) return 'best';
+/** The engine's lines around a move, to see what it costs in material. */
+export interface GradeLines {
+  fen: string;
+  uci: string;
+  /** The engine's best line before the move, starting with its best move. */
+  bestPv: readonly string[];
+  /** The engine's best line after the move, starting with the reply. */
+  replyPv: readonly string[];
+}
+
+/**
+ * Review's grade for a move, from the mover's scores before and after it in separate searches.
+ * Without `lines` (no engine) only the scores count.
+ */
+export function reviewGrade(before: Score, after: Score, rating: number | null, lines?: GradeLines): MoveClass {
   const points = classPoints(after, rating);
-  return grade(before, after, Math.max(0, classPoints(before, rating) - points), points);
+  const pointsBefore = classPoints(before, rating);
+  const loss = Math.max(0, pointsBefore - points);
+  const band = tiesForBest(before, after, false) ? 'best' : grade(before, after, loss, points);
+  if (!lines || before.kind !== 'cp' || after.kind !== 'cp') return band;
+  const cap = (cp: number) => Math.max(-1500, Math.min(1500, cp));
+  return materialClass({ ...lines, band, loss, pointsBefore, cpLost: cap(before.value) - cap(after.value), rating }) ?? band;
 }
 
 function qualityLabel(cls: MoveClass): MoveQualityLabel {
@@ -590,7 +608,11 @@ export async function scoreClockDecision(
       const afterMover = fromWhitePov(afterWhite, drill.sideToMove);
       cpLoss = Math.max(0, scoreToClampedCp(beforeMover) - scoreToClampedCp(afterMover));
       epLoss = Math.max(0, scoreToEp(beforeMover) - scoreToEp(afterMover));
-      if (!matchedOriginal) cls = reviewGrade(beforeMover, afterMover, drill.rating ?? null);
+      if (!matchedOriginal) {
+        cls = reviewGrade(beforeMover, afterMover, drill.rating ?? null, {
+          fen: drill.fen, uci: normalizedUci, bestPv: drill.bestPvUci, replyPv: afterEval.lines[0].pv,
+        });
+      }
     } else if (matchedOriginal) {
       epLoss = Math.max(0, drill.originalEpLoss);
       cpLoss = Math.round(epLoss * 600);

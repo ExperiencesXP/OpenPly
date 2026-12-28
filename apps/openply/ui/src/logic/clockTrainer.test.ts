@@ -153,7 +153,9 @@ describe('clockTrainer', () => {
     for (const after of [25, 10, 0, -20, -60, -150]) {
       for (const rating of [null, 1200]) {
         const loss = classPoints({ kind: 'cp', value: 25 }, rating) - classPoints({ kind: 'cp', value: after }, rating);
-        expect((await label(after, rating)).toLowerCase(), `${after} at ${rating}`).toBe(after === 25 ? 'best' : lossBand(loss));
+        // No material is lost, so a big loss is a Mistake, not a Blunder.
+        const band = lossBand(loss);
+        expect((await label(after, rating)).toLowerCase(), `${after} at ${rating}`).toBe(after === 25 ? 'best' : band === 'blunder' ? 'mistake' : band);
       }
     }
     // The old bands called half a pawn "Good".

@@ -4,7 +4,7 @@ import { Chess, type Move } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Puzzle } from '../data/puzzleTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Score } from '../data/types';
-import { reviewGrade } from './clockTrainer';
+import { reviewGrade, type GradeLines } from './clockTrainer';
 import { scoreToEp, toWhitePov } from './evalmath';
 
 export type CalculationCategory = 'tactical' | 'strategic';
@@ -506,8 +506,8 @@ function moveLoss(beforeWhite: Score, afterWhite: Score, color: Color): { cpLoss
   return { cpLoss, epLoss };
 }
 
-function isAccurate(beforeWhite: Score, afterWhite: Score, color: Color, rating: number | null): boolean {
-  const cls = reviewGrade(fromWhitePov(beforeWhite, color), fromWhitePov(afterWhite, color), rating);
+function isAccurate(beforeWhite: Score, afterWhite: Score, color: Color, rating: number | null, lines?: GradeLines): boolean {
+  const cls = reviewGrade(fromWhitePov(beforeWhite, color), fromWhitePov(afterWhite, color), rating, lines);
   return cls === 'best' || cls === 'excellent' || cls === 'good';
 }
 
@@ -638,8 +638,13 @@ export async function scoreCalculationVariation(
       maxUserCpLoss = Math.max(maxUserCpLoss, cpLoss);
       totalUserEpLoss += epLoss;
 
+      const lines = afterInfo
+        ? { fen: ply.fenBefore, uci: ply.uci, bestPv: beforeInfo?.bestPv ?? [], replyPv: afterInfo.bestPv }
+        : undefined;
       accurate = matchedEngine
-        || (evalSource === 'heuristic' ? cpLoss <= ACCURATE_MATERIAL_CP : isAccurate(evalBefore, evalAfter, ply.color, drill.rating ?? null));
+        || (evalSource === 'heuristic'
+          ? cpLoss <= ACCURATE_MATERIAL_CP
+          : isAccurate(evalBefore, evalAfter, ply.color, drill.rating ?? null, lines));
       if (accuracyStreakOpen && accurate) {
         accuratePlies += 1;
       } else {
