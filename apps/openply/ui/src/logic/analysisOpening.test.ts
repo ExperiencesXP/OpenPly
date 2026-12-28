@@ -42,6 +42,22 @@ afterEach(() => {
 });
 
 describe('AnalysisOpeningTracker', () => {
+  it.each([true, false])('uses the setting as it is when a lookup ends (Wikibooks turned on: %s)', async (on) => {
+    const lookup = deferred<(Opening | null)[]>();
+    const fetchWikibooks = vi.fn(async () => WIKI_SICILIAN);
+    const tracker = new AnalysisOpeningTracker(() => lookup.promise, () => undefined, { fetchWikibooks, debounceMs: 0 });
+    const tree = new AnalysisTree();
+    tree.playSan('e4');
+    tree.playSan('c5');
+    tracker.sync(tree, { wikibooksEnabled: !on });
+    tracker.sync(tree, { wikibooksEnabled: on });
+    lookup.resolve(tree.path().slice(1).map((node) => previewOpeningAt(node.fen)));
+    await flush();
+    await flush();
+    expect(fetchWikibooks).toHaveBeenCalledTimes(on ? 1 : 0);
+    expect(tracker.snapshot.wikibooks).toBe(on ? WIKI_SICILIAN : null);
+  });
+
   it('follows the board, freezes after leaving the opening, and updates when stepping back in', async () => {
     const snapshots: AnalysisOpeningSnapshot[] = [];
     const tracker = new AnalysisOpeningTracker(previewLookup, (s) => snapshots.push(s));
