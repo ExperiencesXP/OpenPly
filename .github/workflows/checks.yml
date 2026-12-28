@@ -41,13 +41,15 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # A new branch or unavailable base falls back to running everything.
-          # Only Markdown and images are docs; data, scripts and test-read files still run checks.
+          # Only Markdown and pictures under docs/ count as docs. App images, data and Markdown
+          # that a check reads still run everything.
           if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null &&
              git diff --quiet "$BASE" HEAD -- \
-               ':(exclude,glob)**/*.md' ':(exclude,glob)**/*.png' ':(exclude,glob)**/*.svg' \
-               ':(exclude,glob)**/*.jpg' ':(exclude,glob)**/*.jpeg' ':(exclude,glob)**/*.gif' \
-               ':(exclude,glob)**/*.webp' ':(exclude,glob)**/*.ico' ':(exclude,glob)**/*.icns' &&
-             git diff --quiet "$BASE" HEAD -- README.md CHANGELOG.md THIRD_PARTY_NOTICES.md; then
+               ':(exclude,glob)**/*.md' ':(exclude)LICENSE' \
+               ':(exclude,glob)docs/**/*.png' ':(exclude,glob)docs/**/*.svg' ':(exclude,glob)docs/**/*.jpg' \
+               ':(exclude,glob)docs/**/*.webp' ':(exclude,glob)docs/**/*.gif' \
+               ':(exclude).github/ISSUE_TEMPLATE/**' &&
+             git diff --quiet "$BASE" HEAD -- README.md CHANGELOG.md THIRD_PARTY_NOTICES.md docs/grading-parity.md; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
       - run: cargo fmt --all -- --check
