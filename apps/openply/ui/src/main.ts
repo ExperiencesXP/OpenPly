@@ -1,6 +1,7 @@
 import '@lichess-org/chessground/assets/chessground.base.css';
 import './styles/tokens.css';
 import './styles/base.css';
+import './styles/pieces.css';
 import './styles/board.css';
 import './styles/layout.css';
 import './styles/components.css';

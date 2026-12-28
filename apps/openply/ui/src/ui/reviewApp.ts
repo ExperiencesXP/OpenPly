@@ -55,11 +55,11 @@ import {
   renderSessionBar,
   renderSessionSetupPanel,
 } from './reviewPanels';
-import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoiceInput, renderSettings } from './settings';
+import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoiceInput, handleVolumeChange, handleVolumeInput, renderSettings } from './settings';
 import { SummaryView } from './summary';
 import { renderReviewTools } from './reviewTools';
 import { ShareImageDialog } from './shareImage';
-import { setArrowStyle } from './boardOverlay';
+import { applyBoardSettings } from './boardLook';
 import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
@@ -375,7 +375,7 @@ export class ReviewApp {
       return;
     }
     document.documentElement.dataset['theme'] = s.settings.theme;
-    setArrowStyle(s.settings.arrow_style);
+    applyBoardSettings(s.settings);
     const root = this.root;
     const L = s.layout;
     const wantPinned = !!s.pinnedBoard && s.screen === 'review';
@@ -768,11 +768,14 @@ export class ReviewApp {
         ctl.journalPickMoveInput((target as HTMLInputElement).value);
         return;
       }
-      if (handleVoiceChange(ctl, target, root)) return;
+      if (handleVoiceChange(ctl, target, root) || handleVolumeChange(ctl, target as HTMLInputElement, root)) return;
       handleLabelChange(ctl, target as HTMLInputElement, root);
     });
 
-    root.addEventListener('input', (e) => handleVoiceInput(e.target as HTMLInputElement, root));
+    root.addEventListener('input', (e) => {
+      const target = e.target as HTMLInputElement;
+      if (!handleVoiceInput(target, root)) handleVolumeInput(target);
+    });
 
     root.addEventListener('submit', (e) => {
       const form = (e.target as HTMLElement).closest<HTMLFormElement>('[data-whynot-form]');

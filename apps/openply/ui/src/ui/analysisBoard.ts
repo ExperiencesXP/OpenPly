@@ -9,12 +9,14 @@ import { needsPromotion } from '../logic/retry';
 import { bindPromotionDialog } from './dialogFocus';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
+import { BoardSounds } from '../logic/sounds';
 import { boardAnimation } from './motion';
 
 /** The analysis board's Chessground: free legal play for both sides, arrows and a promotion picker. */
 export class AnalysisBoard {
   private cg: Api;
   private overlay: BoardOverlay;
+  private sounds: BoardSounds;
   private fit: BoardFit;
   private fen = '';
   private pending: { from: string; to: string; color: 'w' | 'b' } | null = null;
@@ -39,6 +41,7 @@ export class AnalysisBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
+    this.sounds = new BoardSounds(host);
     this.fit = fitBoard(this.cg, root);
     this.promoDialog = bindPromotionDialog(this.promoEl, () => {
       if (!this.pending) return;
@@ -73,6 +76,7 @@ export class AnalysisBoard {
       this.promoDialog.focus();
       return;
     }
+    this.sounds.userMove(`${from}${to}`);
     this.onMove(`${from}${to}`);
   }
 
@@ -99,6 +103,7 @@ export class AnalysisBoard {
     if (changed) this.overlay.clearUserShapes();
     this.overlay.setOrientation(orientation);
     this.overlay.setLastMove(lastMove);
+    this.sounds.show(fen, lastMove);
   }
 
   /** Engine arrows: the best move in green, the next candidate as a secondary line. */

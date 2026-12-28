@@ -8,7 +8,7 @@ import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
 import { AnalysisView } from './analysisView';
-import { setArrowStyle } from './boardOverlay';
+import { applyBoardSettings } from './boardLook';
 import { focusDialog, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 import { EngineInstaller } from './engineInstall';
@@ -256,7 +256,7 @@ export class Shell {
     }).catch(() => undefined);
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
-    setArrowStyle(this.review.store.state.settings.arrow_style);
+    applyBoardSettings(this.review.store.state.settings);
     this.apply(parseRoute(location.hash), false);
     shell.dataset['ready'] = 'true';
     document.documentElement.dataset['ready'] = 'true';

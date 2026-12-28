@@ -11,6 +11,7 @@ import { BadgeLayer } from './boardBadge';
 import { bindPromotionDialog } from './dialogFocus';
 import { fitBoard, type BoardFit } from './boardFit';
 import { BoardOverlay } from './boardOverlay';
+import { BoardSounds } from '../logic/sounds';
 import { escapeHtml } from './icons';
 import { boardAnimation } from './motion';
 
@@ -18,6 +19,7 @@ import { boardAnimation } from './motion';
 export class BoardView {
   private cg: Api;
   private overlay: BoardOverlay;
+  private sounds: BoardSounds;
   private fit: BoardFit;
   private badge = new BadgeLayer();
   private promoEl: HTMLElement;
@@ -52,6 +54,7 @@ export class BoardView {
       events: { insert: ({ container }) => container.appendChild(this.badge.el) },
     });
     this.overlay = new BoardOverlay(host);
+    this.sounds = new BoardSounds(host);
     // Keeps Chessground's squares on the painted grid whenever the box or display scale changes.
     this.fit = fitBoard(this.cg, root);
     this.promoDialog = bindPromotionDialog(this.promoEl, () => this.ctl.cancelPromotion());
@@ -81,6 +84,7 @@ export class BoardView {
       return;
     }
     const uci = `${orig}${dest}`;
+    this.sounds.userMove(uci);
     if (context === 'retry') this.ctl.retryMove(uci);
     else if (context === 'guess') this.ctl.guessMove(uci);
     else if (context === 'playout') this.ctl.playoutMove(uci);
@@ -129,6 +133,7 @@ export class BoardView {
     }
     this.overlay.setOrientation(m.orientation);
     this.overlay.setLastMove(m.lastMove);
+    this.sounds.show(m.fen, m.lastMove);
     this.overlay.setAutoShapes(m.shapes);
     if (m.resetKey !== this.lastKey) {
       this.lastKey = m.resetKey;

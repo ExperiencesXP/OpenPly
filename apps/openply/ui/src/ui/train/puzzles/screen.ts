@@ -1,4 +1,5 @@
-import { comboLabel, puzzleTone, toggleSounds } from '../../../logic/puzzleFeedback';
+import { comboLabel } from '../../../logic/puzzleFeedback';
+import { puzzleTone, togglePuzzleSounds } from '../../../logic/sounds';
 import { formatDayMonth, t as tr } from '../../../i18n';
 import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
@@ -663,7 +664,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (selectedMode) { await selectMode(selectedMode); return; }
     if (checking || busy) return;
     switch (target.dataset['action']) {
-      case 'sounds': toggleSounds(); paint(); break;
+      case 'sounds': togglePuzzleSounds(); paint(); break;
       case 'hint': case 'solution': case 'retry': case 'continue': case 'next': case 'step':
         solveAction(target.dataset['action'], Number(target.dataset['ply'])); break;
       case 'themes': await selectMode('themes'); break;

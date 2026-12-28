@@ -1,0 +1,59 @@
+/* The piece sets, each licensed as its LICENSE.md in assets/pieces says. The default is inlined by Vite; the
+   others stay files, so they load only when they are used. */
+:root,
+[data-pieces='cburnett'] {
+  --wP: url('../assets/pieces/cburnett/wP.svg');
+  --wN: url('../assets/pieces/cburnett/wN.svg');
+  --wB: url('../assets/pieces/cburnett/wB.svg');
+  --wR: url('../assets/pieces/cburnett/wR.svg');
+  --wQ: url('../assets/pieces/cburnett/wQ.svg');
+  --wK: url('../assets/pieces/cburnett/wK.svg');
+  --bP: url('../assets/pieces/cburnett/bP.svg');
+  --bN: url('../assets/pieces/cburnett/bN.svg');
+  --bB: url('../assets/pieces/cburnett/bB.svg');
+  --bR: url('../assets/pieces/cburnett/bR.svg');
+  --bQ: url('../assets/pieces/cburnett/bQ.svg');
+  --bK: url('../assets/pieces/cburnett/bK.svg');
+}
+[data-pieces='merida'] {
+  --wP: url('../assets/pieces/merida/wP.svg?no-inline');
+  --wN: url('../assets/pieces/merida/wN.svg?no-inline');
+  --wB: url('../assets/pieces/merida/wB.svg?no-inline');
+  --wR: url('../assets/pieces/merida/wR.svg?no-inline');
+  --wQ: url('../assets/pieces/merida/wQ.svg?no-inline');
+  --wK: url('../assets/pieces/merida/wK.svg?no-inline');
+  --bP: url('../assets/pieces/merida/bP.svg?no-inline');
+  --bN: url('../assets/pieces/merida/bN.svg?no-inline');
+  --bB: url('../assets/pieces/merida/bB.svg?no-inline');
+  --bR: url('../assets/pieces/merida/bR.svg?no-inline');
+  --bQ: url('../assets/pieces/merida/bQ.svg?no-inline');
+  --bK: url('../assets/pieces/merida/bK.svg?no-inline');
+}
+[data-pieces='chessnut'] {
+  --wP: url('../assets/pieces/chessnut/wP.svg?no-inline');
+  --wN: url('../assets/pieces/chessnut/wN.svg?no-inline');
+  --wB: url('../assets/pieces/chessnut/wB.svg?no-inline');
+  --wR: url('../assets/pieces/chessnut/wR.svg?no-inline');
+  --wQ: url('../assets/pieces/chessnut/wQ.svg?no-inline');
+  --wK: url('../assets/pieces/chessnut/wK.svg?no-inline');
+  --bP: url('../assets/pieces/chessnut/bP.svg?no-inline');
+  --bN: url('../assets/pieces/chessnut/bN.svg?no-inline');
+  --bB: url('../assets/pieces/chessnut/bB.svg?no-inline');
+  --bR: url('../assets/pieces/chessnut/bR.svg?no-inline');
+  --bQ: url('../assets/pieces/chessnut/bQ.svg?no-inline');
+  --bK: url('../assets/pieces/chessnut/bK.svg?no-inline');
+}
+[data-pieces='celtic'] {
+  --wP: url('../assets/pieces/celtic/wP.svg?no-inline');
+  --wN: url('../assets/pieces/celtic/wN.svg?no-inline');
+  --wB: url('../assets/pieces/celtic/wB.svg?no-inline');
+  --wR: url('../assets/pieces/celtic/wR.svg?no-inline');
+  --wQ: url('../assets/pieces/celtic/wQ.svg?no-inline');
+  --wK: url('../assets/pieces/celtic/wK.svg?no-inline');
+  --bP: url('../assets/pieces/celtic/bP.svg?no-inline');
+  --bN: url('../assets/pieces/celtic/bN.svg?no-inline');
+  --bB: url('../assets/pieces/celtic/bB.svg?no-inline');
+  --bR: url('../assets/pieces/celtic/bR.svg?no-inline');
+  --bQ: url('../assets/pieces/celtic/bQ.svg?no-inline');
+  --bK: url('../assets/pieces/celtic/bK.svg?no-inline');
+}

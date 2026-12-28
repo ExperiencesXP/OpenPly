@@ -349,6 +349,11 @@ export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
 /** How arrows and marked squares are drawn on every board. The first one is the default. */
 export const ARROW_STYLES = ['openply', 'lichess'] as const;
 export type ArrowStyle = (typeof ARROW_STYLES)[number];
+/** The square colours and the pieces of every board. The first ones are the defaults. */
+export const BOARD_THEMES = ['green', 'brown', 'blue', 'grey', 'purple'] as const;
+export type BoardTheme = (typeof BOARD_THEMES)[number];
+export const PIECE_SETS = ['cburnett', 'merida', 'chessnut', 'celtic'] as const;
+export type PieceSet = (typeof PIECE_SETS)[number];
 export type CoachAddressing = 'you' | 'colors' | 'names';
 export const COACH_PERSONAS = ['classic', 'mentor', 'tactician', 'strategist', 'competitor'] as const;
 export type CoachPersona = (typeof COACH_PERSONAS)[number];
@@ -381,6 +386,12 @@ export interface ReviewSettings {
   arrows: ArrowMode;
   /** Read through `toArrowStyle`: an absent or unknown value means OpenPly's own style. */
   arrow_style?: ArrowStyle;
+  /** Read through `toBoardTheme` and `toPieceSet`, like the arrow style. */
+  board_theme?: BoardTheme;
+  piece_set?: PieceSet;
+  move_sounds?: boolean;
+  /** Volume of the move and puzzle sounds, 0 to 100. */
+  sound_volume?: number;
   show_class_on_board: boolean;
   highlight_key_moves_for: KeyMoveFor;
   /** An empty selection means play through without pausing. */
@@ -541,6 +552,10 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   analysis_depth: 'deep',
   arrows: 'both',
   arrow_style: 'openply',
+  board_theme: 'green',
+  piece_set: 'cburnett',
+  move_sounds: false,
+  sound_volume: 50,
   show_class_on_board: true,
   highlight_key_moves_for: 'both',
   pause_on_move_types: DEFAULT_PAUSE_TYPES,

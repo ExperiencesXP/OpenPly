@@ -10,6 +10,7 @@ import { BadgeLayer } from '../../boardBadge';
 import { bindPromotionDialog } from '../../dialogFocus';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
+import { BoardSounds } from '../../../logic/sounds';
 import { boardAnimation } from '../../motion';
 
 interface BoardPosition {
@@ -27,6 +28,7 @@ interface BoardPosition {
 export class PuzzleBoard {
   private cg: Api;
   private overlay: BoardOverlay;
+  private sounds: BoardSounds;
   private fit: BoardFit;
   private badge = new BadgeLayer();
   private active = false;
@@ -58,6 +60,7 @@ export class PuzzleBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
+    this.sounds = new BoardSounds(host);
     this.fit = fitBoard(this.cg, root);
     this.promoDialog = bindPromotionDialog(this.promoEl, () => {
       if (!this.pendingPromotion) return;
@@ -96,6 +99,7 @@ export class PuzzleBoard {
       this.renderPromotion();
       return;
     }
+    this.sounds.userMove(`${from}${to}`);
     this.onMove(`${from}${to}`);
   }
 
@@ -166,6 +170,7 @@ export class PuzzleBoard {
     if (changed) this.overlay.clearUserShapes();
     this.overlay.setOrientation(orientation === 'black' ? 'b' : 'w');
     this.overlay.setLastMove(lastMove ? [lastMove.from, lastMove.to] : null);
+    this.sounds.show(fen, lastMove ? [lastMove.from, lastMove.to] : null);
     this.overlay.setAutoShapes(
       hintMove ? [{ orig: hintMove.slice(0, 2) as never, dest: hintMove.slice(2, 4) as never, brush: 'orange' }] : [],
     );

@@ -1,5 +1,6 @@
 import { localizeError } from '../../../i18n/errors';
-import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
+import { comboLabel } from '../../../logic/puzzleFeedback';
+import { puzzleSoundsOn, puzzleTone, togglePuzzleSounds } from '../../../logic/sounds';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
 import { formatDayMonth, t as tr, tn } from '../../../i18n';
@@ -128,8 +129,8 @@ class TodayView {
         this.paintOpening();
         break;
       case 'sounds':
-        toggleSounds();
-        button.setAttribute('aria-pressed', String(soundsOn()));
+        togglePuzzleSounds();
+        button.setAttribute('aria-pressed', String(puzzleSoundsOn()));
         break;
       case 'again':
         if (this.puzzle?.status === 'failed') {
@@ -195,7 +196,7 @@ class TodayView {
         <section class="practice-panel"><h3>${tr('training.today.inThisSession')}</h3>
         <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
         <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
-        <button class="chip-btn" data-today-action="sounds" aria-pressed="${soundsOn()}">${tr('training.puzzles.sounds')}</button>
+        <button class="chip-btn" data-today-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
         <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button></div>
         </section><div>
         <dl class="training-counts practice-panel">
