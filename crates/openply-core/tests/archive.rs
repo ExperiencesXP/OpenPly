@@ -118,6 +118,7 @@ fn upgrading_a_populated_v7_archive_preserves_user_data() {
                  DROP TRIGGER analyses_revision_on_insert;
                  DROP TRIGGER analyses_revision_on_update;
                  DROP TABLE revision_counter;
+                 DROP INDEX idx_games_search;
                  ALTER TABLE games DROP COLUMN revision;
                  ALTER TABLE analyses DROP COLUMN revision;
                  ALTER TABLE games DROP COLUMN owner_override;
@@ -1444,6 +1445,189 @@ fn list_filters_sort_and_page() {
     assert_eq!(page.len(), 1);
     assert_eq!(page[0].id.as_str(), "lichess:2");
     assert_eq!(archive.count_games(&q).unwrap(), 3);
+}
+
+fn ids(archive: &Archive, query: &GameQuery) -> Vec<String> {
+    let rows = archive.list_games(query).unwrap();
+    assert_eq!(archive.count_games(query).unwrap(), rows.len() as u64);
+    rows.into_iter().map(|row| row.id.0).collect()
+}
+
+#[test]
+fn opening_search_matches_words_of_the_name_and_the_start_of_the_eco_code() {
+    let (_dir, archive) = open_temp();
+    for (id, eco, name) in [
+        (
+            "chesscom:1",
+            Some("B90"),
+            "Sicilian Defense: Najdorf Variation",
+        ),
+        (
+            "chesscom:2",
+            Some("B33"),
+            "Sicilian Defense: Sveshnikov Variation",
+        ),
+        (
+            "chesscom:3",
+            Some("D85"),
+            "Grünfeld Defense: Exchange Variation",
+        ),
+        ("chesscom:4", Some("E60"), "King\u{2019}s Indian Defense"),
+        ("chesscom:5", None, "King's Gambit Accepted"),
+    ] {
+        let mut fixture = game(id);
+        fixture.started_at = Some(T0);
+        fixture.opening = Some(Opening::new(eco.map(String::from), name.into(), None));
+        archive.upsert_game(&fixture).unwrap();
+    }
+    let mut unknown = game("chesscom:6");
+    unknown.opening = None;
+    archive.upsert_game(&unknown).unwrap();
+
+    let found = |text: &str| {
+        let query = GameQuery {
+            opening: Some(text.into()),
+            ..GameQuery::default()
+        };
+        ids(&archive, &query)
+            .iter()
+            .map(|id| id.trim_start_matches("chesscom:").to_string())
+            .collect::<String>()
+    };
+    assert_eq!(found("sicilian"), "12");
+    assert_eq!(found("Najdorf SICILIAN"), "1", "any order, every word");
+    assert_eq!(found("sicilian defence"), "12");
+    assert_eq!(found("grunfeld"), "3");
+    assert_eq!(found("GRÜNFELD"), "3");
+    assert_eq!(found("kings"), "45");
+    assert_eq!(found("King's"), "45");
+    assert_eq!(found("b90"), "1");
+    assert_eq!(found("B9"), "1", "the start of a code");
+    assert_eq!(found("b90 sveshnikov"), "");
+    assert_eq!(found("100%"), "", "no wildcards");
+    assert_eq!(found(" ? ").len(), 6, "no words is no filter");
+}
+
+#[test]
+fn opponent_rating_uses_the_side_the_owner_did_not_play() {
+    let (_dir, archive) = open_temp();
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+    for (id, white, black) in [
+        (
+            "chesscom:as-white",
+            ("Alice", Some(2000)),
+            ("Bob", Some(1500)),
+        ),
+        (
+            "chesscom:as-black",
+            ("Bob", Some(1600)),
+            ("Alice", Some(2000)),
+        ),
+        ("chesscom:no-rating", ("Alice", Some(2000)), ("Bob", None)),
+        ("chesscom:others", ("Carol", Some(2000)), ("Dana", None)),
+    ] {
+        let mut fixture = game(id);
+        fixture.started_at = Some(T0);
+        (fixture.white.name, fixture.white.rating) = (white.0.into(), white.1);
+        (fixture.black.name, fixture.black.rating) = (black.0.into(), black.1);
+        archive.upsert_game(&fixture).unwrap();
+    }
+    let found = |min, max| {
+        ids(
+            &archive,
+            &GameQuery {
+                opponent_rating_min: min,
+                opponent_rating_max: max,
+                ..GameQuery::default()
+            },
+        )
+    };
+    assert_eq!(
+        found(Some(1500), Some(1600)),
+        ["chesscom:as-black", "chesscom:as-white"],
+        "both ends are inclusive"
+    );
+    assert_eq!(found(None, Some(1599)), ["chesscom:as-white"]);
+    assert_eq!(
+        found(Some(1601), None),
+        ["chesscom:others"],
+        "the owner's own 2000 does not count, a game of two others does"
+    );
+}
+
+#[test]
+fn an_archive_without_the_search_index_gains_it_and_is_searchable_before_that() {
+    let (dir, archive) = seeded();
+    let query = GameQuery {
+        opening: Some("caro".into()),
+        opponent_rating_min: Some(1),
+        ..GameQuery::default()
+    };
+    let games = archive.list_games(&GameQuery::default()).unwrap();
+    drop(archive);
+    let path = dir.path().join("archive.sqlite");
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch("DROP INDEX idx_games_search;").unwrap();
+
+    // A visitor never writes, so it has to do without the index.
+    let visitor = Archive::open_visitor(&path).unwrap();
+    assert_eq!(ids(&visitor, &query), ["lichess:2"]);
+    drop(visitor);
+
+    let upgraded = Archive::open(&path).unwrap();
+    let present: bool = raw
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'idx_games_search')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(present);
+    assert_eq!(ids(&upgraded, &query), ["lichess:2"]);
+    assert_eq!(upgraded.list_games(&GameQuery::default()).unwrap(), games);
+    assert_eq!(upgraded.schema_version().unwrap(), SCHEMA_VERSION);
+}
+
+#[test]
+fn opening_date_and_rating_searches_combine_and_page() {
+    let (_dir, archive) = seeded();
+    let query = GameQuery {
+        opening: Some("caro".into()),
+        opponent_rating_min: Some(1500),
+        started_after: Some(T0 + 10 * DAY),
+        started_before: Some(T0 + 11 * DAY - 1),
+        platform: Some(Platform::Lichess),
+        sort: Some(GameSort::RatingFirst),
+        ..GameQuery::default()
+    };
+    assert_eq!(ids(&archive, &query), ["lichess:2"]);
+    let next_page = GameQuery {
+        offset: Some(1),
+        ..query.clone()
+    };
+    assert!(archive.list_games(&next_page).unwrap().is_empty());
+    let day_before = GameQuery {
+        started_after: Some(T0 + 9 * DAY),
+        started_before: Some(T0 + 10 * DAY - 1),
+        ..query
+    };
+    assert!(ids(&archive, &day_before).is_empty());
+
+    // A query from a program that does not know the newer filters still loads.
+    let old: GameQuery = serde_json::from_str(
+        r#"{"opening_eco": "B12", "favourite_only": false, "analysed_only": false}"#,
+    )
+    .unwrap();
+    assert_eq!(ids(&archive, &old), ["lichess:2"]);
 }
 
 #[test]
