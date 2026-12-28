@@ -7,9 +7,9 @@ import type { GameAnalysis, Game, OwnerSide, PositionEvaluation, PositionReply, 
 export type { AnalysisPartialEvent, BranchGrade, BranchGradeInput, ReviewSeed };
 
 /**
- * Everything the review UI needs from its backend. The FixtureSource below it implements this
- * in the browser; the Tauri implementation (later) forwards each method to a command that returns
- * the Rust serde JSON for the types in ./types.ts, so nothing in the UI changes.
+ * Everything the review UI needs from its backend. FixtureSource (./fixtureSource.ts)
+ * implements it over the design fixtures; TauriSource (./tauriSource.ts) forwards each method to a
+ * desktop command that returns the Rust serde JSON for the types in ./types.ts.
  *
  * Rust counterparts:
  *   getGame          -> openply_core::archive (Game)

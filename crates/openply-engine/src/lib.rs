@@ -4,9 +4,9 @@
 //! * [`process`]: one supervised engine process (spawn, handshake, options, `go`, stop, restart on
 //!   crash, kill on drop).
 //! * [`analyze`]: whole-game analysis in passes (fast -> deep), emitting progress events.
-//! * [`sealed`]: during-game analysis store. FAIR-PLAY INVARIANT: nothing derived from a live
-//!   game's positions leaves this module before `end()` is called for that game. Enforced by the
-//!   type system: the store exposes no getter for live data, only `end()` which consumes it.
+//! * [`sealed`]: during-game analysis store. FAIR-PLAY INVARIANT: stored evals of a live game
+//!   leave this module only through `end()`, which consumes the entry; there is no other getter.
+//!   The positions themselves go to the background worker in `openply-link` as opaque jobs.
 //!
 //! FROZEN CONTRACT: public signatures are the integration surface.
 
