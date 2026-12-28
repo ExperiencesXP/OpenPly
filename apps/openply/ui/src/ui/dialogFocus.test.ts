@@ -3,6 +3,7 @@ import {
   bindPromotionDialog,
   captureDialogOpener,
   focusDialog,
+  holdDialogKeys,
   restoreDialogOpener,
   trapDialogTab,
 } from './dialogFocus';
@@ -183,5 +184,47 @@ describe('dialogFocus', () => {
     expect(preventEsc).toHaveBeenCalledTimes(1);
     expect(stopEsc).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(opener);
+  });
+
+  it('gives every key to the newest open dialog, also when nothing in it has the focus', () => {
+    const body = installDom();
+    const listeners = new Set<(e: unknown) => void>();
+    vi.stubGlobal('window', {
+      addEventListener: (_type: string, fn: (e: unknown) => void, capture: boolean) => capture && listeners.add(fn),
+      removeEventListener: (_type: string, fn: (e: unknown) => void) => listeners.delete(fn),
+    });
+    try {
+      const press = (key: string) => {
+        const event = { key, shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+        for (const fn of listeners) fn(event);
+        return event;
+      };
+      const opener = asHtml(makeEl('button'));
+      opener.focus();
+      const [below, above] = [vi.fn(), vi.fn()];
+      const first = asHtml(makeEl('div', { tabindex: '-1' }));
+      const second = asHtml(makeEl('div', { tabindex: '-1' }));
+      const releaseFirst = holdDialogKeys(first, below);
+      const releaseSecond = holdDialogKeys(second, above);
+      expect(document.activeElement).toBe(second);
+
+      asHtml(body).focus();
+      expect(press('ArrowRight').stopPropagation).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(second);
+      press('Escape');
+      expect(above).toHaveBeenCalledOnce();
+      expect(below).not.toHaveBeenCalled();
+
+      releaseSecond();
+      releaseSecond();
+      expect(document.activeElement).toBe(first);
+      press('Escape');
+      expect(below).toHaveBeenCalledOnce();
+      releaseFirst();
+      expect(document.activeElement).toBe(opener);
+      expect(listeners.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

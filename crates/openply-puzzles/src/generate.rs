@@ -271,11 +271,14 @@ fn puzzle_for_ply(
     })
 }
 
-/// An alternative to a non-winning best move: same mate, or within the tolerance in centipawns.
+/// An alternative to a non-winning best move: same mate, a mate the best move does not have, or
+/// within the tolerance in centipawns.
 fn close_enough(best: Score, alternative: Score) -> bool {
     match (best, alternative) {
         (Score::Mate(best), Score::Mate(alternative)) => best == alternative,
         (Score::Cp(best), Score::Cp(alternative)) => best - alternative <= ALTERNATIVE_TOLERANCE_CP,
+        // A forced mate is better than any evaluation in centipawns.
+        (Score::Cp(_), Score::Mate(alternative)) => alternative > 0,
         _ => false,
     }
 }
@@ -302,6 +305,8 @@ fn equivalent_win(best: Score, alternative: Score) -> bool {
         (Score::Cp(best), Score::Cp(alternative)) => {
             alternative >= CLEAR_WIN_CP && best - alternative <= ALTERNATIVE_TOLERANCE_CP
         }
+        // A forced mate is better than any evaluation in centipawns.
+        (Score::Cp(_), Score::Mate(alternative)) => alternative > 0,
         _ => false,
     }
 }

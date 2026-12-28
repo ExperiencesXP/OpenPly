@@ -95,7 +95,7 @@ import type { BlunderCause } from './types';
 import type { ReviewBookmark } from './reviewBookmarks';
 import type { AnalysisStudy } from '../logic/analysisStudy';
 import type { SetSettingsOptions } from './source';
-import type { AnalysisDepth, CoachNote, Game, GameAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span, UpdateMode } from './types';
+import type { AnalysisDepth, Game, GameAnalysis, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, UpdateMode } from './types';
 
 /**
  * The desktop `AppSource`: every method is one Tauri command whose JSON is the Rust serde shape of
@@ -232,10 +232,6 @@ export class TauriSource implements AppSource {
     return call<GameAnalysis>('get_analysis', { id });
   }
 
-  async getCoachNotes(id: string): Promise<CoachNote[]> {
-    return (await this.getBundle(id)).coach;
-  }
-
   /** Ask the coach in the page's language, again if that changes before the answer is here. */
   private async spoken<T>(ask: (language: Language) => Promise<T>): Promise<T> {
     for (;;) {
@@ -243,10 +239,6 @@ export class TauriSource implements AppSource {
       const answer = await ask(language);
       if (language === documentLanguage()) return answer;
     }
-  }
-
-  getSummaryLine(id: string): Promise<Span[]> {
-    return this.spoken((language) => call<Span[]>('get_summary_line', { id, language }));
   }
 
   async getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle> {
@@ -343,7 +335,6 @@ export class TauriSource implements AppSource {
     return saved;
   }
 
-  /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
   async setFavourite(id: string, favourite: boolean): Promise<void> {
     await call<void>('set_favourite', { id, favourite });
   }

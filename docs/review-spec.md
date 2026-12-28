@@ -71,7 +71,7 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 ### 2.3 Settings for the review (one panel, gear in the header)
 
 Analysis depth (fast / deep / maximum, plus "Recompute analysis"); arrows (coach / best move / both
-/ off); show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
+/ off); arrow style on every board (OpenPly / Lichess); show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
 move; eval bar location; coach avatar on/off; voice on/off; light/dark theme; class layers (§3.2).
 Next key move (↓), previous key move (↑), Tour and autoplay share the selected stops. Defaults are
 Brilliant, Great, Mistake, Miss and Blunder for both sides. Tricky, Inaccuracy and Book end (the
@@ -219,7 +219,8 @@ Its final material balance no longer determines the amount offered.
 
 - In check, consider only the piece that moved. A king escaping a fork gets no credit for
   leaving another piece behind. A game-ending move permits no acceptance.
-- A piece already attacked with no escape or equal trade is a desperado. Check the original
+- A piece the opponent could already win, with no escape or equal trade, is a desperado. A pinned
+  or cornered piece that is well protected is not (`openply-grading-20`). Check the original
   square of the offered piece. A direct offer can remove an attacker or save another piece.
   For a stationary offer, reject a drop in total exposure and reject a capture already
   available on the opponent's previous turn.
@@ -563,7 +564,8 @@ Rating conditioning is 0.05. It divides Stockfish's score before the conversion,
 flattens for a weaker player. The bands are the inclusive 0.02 / 0.05 / 0.10 / 0.20 everywhere.
 
 Best is the engine's choice or a move that ties with it: identical in the same search, at least as
-good in the search after the move, or within 10 cp in both. Mates tie only when identical. Grading-15
+good in the search after the move, or within 10 cp in both. Mates tie only when identical, except
+that a move that gives checkmate is always Best (`openply-grading-20`). Grading-15
 rejected a similar 8 cp rule because it failed the calibration floor on its own; the complete
 grading-16 set passes it.
 
@@ -619,7 +621,7 @@ decisions log). Structure per move (R1 §6, R2 rec 11):
    missed, pawn structure damaged), taken from the engine PV and motif detection. A blunder also
    gets a **cause tag** (R2 rec 3), read from the stored refutation without a new search
    (`crates/openply-analysis/src/cause.rs`). Mate allowed and an undefended piece taken at once come
-   first. Otherwise the first reply that wins the exchange or more decides, or the first that wins a
+   first, unless taking it only evens out what the move had just captured. Otherwise the first reply that wins the exchange or more decides, or the first that wins a
    pawn: promotion / miscounted exchange / hung piece / dropped pawn (endgame technique in an
    endgame). A piece that falls later is named by the move that set it up: fork / discovered attack /
    removed defender / pin or skewer / trapped piece, else a tactical sequence. *Other* is left for a

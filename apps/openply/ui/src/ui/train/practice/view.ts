@@ -1,3 +1,4 @@
+import { localizeError } from '../../../i18n/errors';
 import { t as tr, tn } from '../../../i18n';
 import type {
   ConversionChallenge,
@@ -187,7 +188,7 @@ export class PracticeView {
       await session.finish();
       if (this.session === session) this.stopClockLoop();
     } catch (error) {
-      session.feedback = error instanceof Error ? error.message : String(error);
+      session.feedback = localizeError(error);
     } finally {
       if (!this.disposed && this.session === session) {
         this.busy = false;
@@ -198,7 +199,7 @@ export class PracticeView {
 
   private fail(error: unknown): void {
     if (this.disposed) return;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = localizeError(error);
     this.deps.toast(message);
     if (!this.session && !this.drill) {
       this.host.innerHTML = `<section class="practice-home practice-error" role="alert"><h2>${tr('training.practice.practiceCouldNotOpen')}</h2><p>${text(message)}</p></section>`;
@@ -644,7 +645,7 @@ export class PracticeView {
         await session.finish();
       }
     } catch (error) {
-      session.feedback = error instanceof Error ? error.message : String(error);
+      session.feedback = localizeError(error);
     } finally {
       if (!this.disposed && this.session === session) {
         this.busy = false;
@@ -669,7 +670,7 @@ export class PracticeView {
       }
       if (session.isGameOver) await session.finish();
     } catch (error) {
-      session.feedback = error instanceof Error ? error.message : String(error);
+      session.feedback = localizeError(error);
     } finally {
       if (!this.disposed && this.session === session) {
         this.busy = false;
@@ -720,7 +721,7 @@ export class PracticeView {
     try {
       if (await drill.play(uci)) await drill.respond();
     } catch (error) {
-      drill.feedback = error instanceof Error ? error.message : String(error);
+      drill.feedback = localizeError(error);
     } finally {
       if (!this.disposed && this.drill === drill) {
         this.busy = false;

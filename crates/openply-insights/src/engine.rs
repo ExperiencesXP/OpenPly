@@ -207,6 +207,9 @@ fn briefs(
         wanted.extend(r.game_ids.iter().take(BRIEFS_PER_CLAIM).map(String::as_str));
         wanted.extend(r.example_ids.iter().map(String::as_str));
     }
+    for r in &trends.splits {
+        wanted.extend(r.example_ids.iter().map(String::as_str));
+    }
     for p in principles {
         wanted.extend(p.examples.iter().map(|e| e.game_id.as_str()));
     }
@@ -409,6 +412,8 @@ pub fn screen(cands: Vec<Candidate>, reference_ms: Option<i64>) -> Vec<Claim> {
 
 fn gate_n(c: &Candidate) -> bool {
     c.claim.n >= MIN_ESTABLISHED_N
+        && c.game_count >= MIN_ESTABLISHED_N
+        && c.claim.game_ids.len() as u32 >= crate::detect::MIN_EMERGING_GAMES
 }
 
 /// The short "work on next" list: weaknesses ranked by estimated rating impact, established ones

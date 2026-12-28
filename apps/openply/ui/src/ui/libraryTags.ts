@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
@@ -109,7 +110,7 @@ export class LibraryTagsDialog {
     } catch (error) {
       if (this.selection !== selection || !this.dialog.open) return;
       this.show(this.status, '');
-      this.show(this.error, error instanceof Error ? error.message : String(error));
+      this.show(this.error, localizeError(error));
     }
   }
 
@@ -152,7 +153,7 @@ export class LibraryTagsDialog {
       this.onChanged();
     } catch (error) {
       this.show(this.status, '');
-      this.show(this.error, error instanceof Error ? error.message : String(error));
+      this.show(this.error, localizeError(error));
     } finally {
       this.saving = false;
       this.controls.disabled = false;

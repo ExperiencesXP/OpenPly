@@ -1,10 +1,13 @@
 import { t as tr } from '../i18n';
-import { DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type MoveClass, type ReviewSettings } from '../data/types';
+import { ARROW_STYLES, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type ArrowStyle, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
 import { coachPersonaPicker } from './coach';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
+import { ARROW_LAYER_OPACITY, arrowShape, toArrowStyle } from '../logic/boardAnnotations';
+import { START_FEN } from '../logic/analysisTree';
+import { miniBoardClass, miniBoardInner } from './miniBoard';
 import { classBadge, escapeHtml, icons } from './icons';
 
 /**
@@ -53,7 +56,24 @@ function pauseSettings(st: ReviewSettings): string {
     tr('settings.pauseTypesHelp'));
 }
 
-export function boardCoachSection(st: ReviewSettings): string {
+/** The corner e1 to h4 of a board with a pawn move and a knight move, drawn like on the real boards. */
+function arrowPreview(style: ArrowStyle): string {
+  const paths = ([['e2', 'e4', 'green'], ['g1', 'f3', 'blue']] as const).map(([from, to, color]) => {
+    const shape = arrowShape({ from, to, color }, 'w', style)!;
+    return `<path d="${shape.d}" fill="${shape.fill}" fill-opacity="${shape.opacity}"/>`;
+  }).join('');
+  return `<span class="arrow-preview" aria-hidden="true"><span class="${miniBoardClass()}">${miniBoardInner({ fen: START_FEN })}<svg class="op-board-arrows" viewBox="0 0 8 8" opacity="${ARROW_LAYER_OPACITY[style]}">${paths}</svg></span></span>`;
+}
+
+/** `group` names the radio group: the Settings screen and the review drawer are in the page together. */
+function arrowStylePicker(current: ArrowStyle, group: string): string {
+  return `<div class="arrow-styles" role="radiogroup" aria-label="${escapeHtml(tr('settings.arrowStyle'))}">${ARROW_STYLES.map((id) => `<label>
+      <input type="radio" name="arrow_style_${group}" data-action="set" data-key="arrow_style" data-value="${id}" ${id === current ? 'checked' : ''}>
+      <span class="set-text"><span class="set-label">${escapeHtml(tr(`settings.arrowStyle.${id}`))}</span><span class="set-hint">${escapeHtml(tr(`settings.arrowStyle.${id}Help`))}</span>${arrowPreview(id)}</span>
+    </label>`).join('')}</div>`;
+}
+
+export function boardCoachSection(st: ReviewSettings, group = 'screen'): string {
   const norm: ReviewSettings = {
     ...st,
     coach_addressing: st.coach_addressing ?? 'you',
@@ -69,6 +89,7 @@ export function boardCoachSection(st: ReviewSettings): string {
       { value: 'best', label: tr('settings.bestMove') },
       { value: 'off', label: tr('settings.off') },
     ], tr('settings.arrows')), tr('settings.greenIsTheBetterMove'))}
+    ${row(tr('settings.arrowStyle'), arrowStylePicker(toArrowStyle(st.arrow_style), group), tr('settings.arrowStyleHelp'))}
     ${toggle(norm, 'show_class_on_board', tr('settings.showClassOnBoard'), tr('settings.aBadgeOnTheSquare'))}
     ${pauseSettings(norm)}
     ${row(tr('settings.highlightKeyMovesFor'), seg(norm, 'highlight_key_moves_for', [
@@ -214,7 +235,7 @@ export function renderSettings(s: AppState, ctlVoiceMenu: FullVoiceMenu): string
   <div class="drawer" role="dialog" aria-modal="true" aria-label="${tr('settings.reviewSettings')}" tabindex="-1">
     <header class="drawer-head"><h2>${tr('settings.reviewSettings')}</h2><button class="icon-btn" data-action="closeSettings" aria-label="${tr('settings.closeSettings')}">${icons.close(20)}</button></header>
     <div class="drawer-body">
-      ${boardCoachSection(st)}
+      ${boardCoachSection(st, 'drawer')}
       ${voiceSection(st, ctlVoiceMenu, true)}
       ${analysisSection(st, { recompute: !!s.bundle })}
       ${appearanceSection(st)}

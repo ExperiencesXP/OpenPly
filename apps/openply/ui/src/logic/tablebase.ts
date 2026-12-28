@@ -6,6 +6,7 @@ import type {
   TablebaseResponse,
 } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
+import { t } from '../i18n';
 
 export interface TablebaseEligibility {
   eligible: boolean;
@@ -186,4 +187,11 @@ export function classifyTablebaseResponse(
     network_enabled: networkEnabled,
     requires_opt_in: false,
   };
+}
+
+/** An outcome of a tablebase report in the reader's language. */
+export function tablebaseOutcome(outcome: string): string {
+  if (outcome === 'win') return t('boardView.analysis.win');
+  if (outcome === 'loss') return t('boardView.analysis.loss');
+  return outcome === 'draw' ? t('boardView.analysis.draw') : outcome;
 }

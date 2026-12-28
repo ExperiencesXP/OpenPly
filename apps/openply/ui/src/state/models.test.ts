@@ -51,6 +51,30 @@ describe('AccountsModel', () => {
     expect([...model.names()]).toEqual(['thibault']);
   });
 
+  it('stops listening and syncing when it is disposed', async () => {
+    vi.useFakeTimers();
+    try {
+      const { source } = fakeAccounts();
+      const off = vi.fn();
+      source.onSyncProgress.mockImplementation(async () => off);
+      const model = new AccountsModel(source, { autoSync: true });
+      await model.refresh();
+      expect(vi.getTimerCount()).toBe(1);
+      model.dispose();
+      expect(off).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      // A read of the accounts that ends later starts nothing again.
+      const late = new AccountsModel(source, { autoSync: true });
+      const reading = late.refresh();
+      late.dispose();
+      await reading;
+      expect(off).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the games stored before a sync failed', async () => {
     const { source, emitProgress } = fakeAccounts();
     const model = new AccountsModel(source);

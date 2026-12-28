@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::PracticeError;
 use crate::lessons::lessons;
-use crate::repertoire::{Repertoire, ReviewSchedule};
+use crate::repertoire::{Repertoire, ReviewSchedule, legacy_id};
 use crate::tablebase::TablebaseResponse;
 
 const SCHEMA: &str = r#"
@@ -291,6 +291,19 @@ impl PracticeStore {
         })
     }
 
+    /// Save a newly built repertoire. One saved before ids named the colour is refreshed under its
+    /// old id, so that its reviews stay attached.
+    pub fn refresh_repertoire(&self, repertoire: &mut Repertoire) -> Result<(), PracticeError> {
+        let legacy = legacy_id(repertoire);
+        if self
+            .get_repertoire(&legacy)?
+            .is_some_and(|saved| saved.color == repertoire.color)
+        {
+            repertoire.id = legacy;
+        }
+        self.put_repertoire(repertoire)
+    }
+
     pub fn put_repertoire(&self, repertoire: &Repertoire) -> Result<(), PracticeError> {
         let json = serde_json::to_string(repertoire)?;
         let color = match repertoire.color {
@@ -425,6 +438,23 @@ impl PracticeStore {
             "INSERT INTO practice_tablebase (fen, json, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(fen) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
             params![fen, json, now],
+        )?;
+        Ok(())
+    }
+
+    /// Whether practice games from before origins were stored have been matched once.
+    pub fn origins_backfilled(&self) -> Result<bool, PracticeError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM practice_settings WHERE key='origins.backfilled')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn set_origins_backfilled(&self) -> Result<(), PracticeError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO practice_settings (key, value) VALUES ('origins.backfilled', '1')",
+            [],
         )?;
         Ok(())
     }

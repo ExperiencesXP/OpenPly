@@ -1,3 +1,4 @@
+import { localizeError } from '../../../i18n/errors';
 import { t as tr, tn } from '../../../i18n';
 import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
 import { formatScore } from '../../../logic/evalmath';
@@ -91,7 +92,7 @@ export class CalculationView {
       this.activeDrillId = this.drills[0]?.id ?? null;
       this.render();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = localizeError(error);
       this.deps.toast(msg);
       this.host.innerHTML = `<section class="trainer"><p class="trainer-empty" role="alert">${tr('training.calculation.couldNotLoadCalculationDrills', { value: esc(msg) })}</p></section>`;
     }
@@ -227,7 +228,7 @@ export class CalculationView {
         this.paintStats(tr('training.results.notSaved'));
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = localizeError(error);
       if (current()) this.deps.toast(msg);
     } finally {
       if (current()) {

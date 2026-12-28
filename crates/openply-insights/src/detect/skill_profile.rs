@@ -248,14 +248,16 @@ fn axis_conversion(
             ),
         )
     } else if conversion.winning_games > 0 {
-        let r = conversion.winning_score / f64::from(conversion.winning_games);
+        let r = f64::from(conversion.winning_won) / f64::from(conversion.winning_games);
         (
             conversion.winning_games,
             Some(r),
             format!(
-                "{:.0}% scored from winning positions ({} games)",
+                "{:.0}% won from winning positions ({}W-{}D-{}L)",
                 r * 100.0,
-                conversion.winning_games
+                conversion.winning_won,
+                conversion.winning_drawn,
+                conversion.winning_lost
             ),
         )
     } else {

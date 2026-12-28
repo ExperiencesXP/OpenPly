@@ -1,3 +1,4 @@
+import { localizeError } from '../../../i18n/errors';
 import { t as tr, tn } from '../../../i18n';
 import { parsePuzzleInput } from '../../../logic/puzzles';
 import { Chess } from 'chess.js';
@@ -114,7 +115,7 @@ export class ClockTrainerView {
       if (first) this.resetSelectionFor(first);
       this.render();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = localizeError(error);
       this.deps.toast(msg);
       this.host.innerHTML = `<section class="trainer"><p class="trainer-empty" role="alert">${tr('training.clock.couldNotLoadClockTrainer', { value: esc(msg) })}</p></section>`;
     }
@@ -209,7 +210,7 @@ export class ClockTrainerView {
         this.paintStats(tr('training.results.notSaved'));
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = localizeError(error);
       if (current()) this.deps.toast(msg);
     } finally {
       if (current()) {

@@ -36,6 +36,90 @@ fn practice_games_stay_out_of_insights_and_the_archive_total() {
 }
 
 #[test]
+fn loader_excludes_practice_games_via_query_without_listing_them() {
+    use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary};
+    use openply_core::{Game, GameAnalysis, GameId};
+    use std::cell::RefCell;
+
+    struct Spy<'a> {
+        archive: &'a Archive,
+        list_queries: RefCell<Vec<GameQuery>>,
+        rev_queries: RefCell<Vec<GameQuery>>,
+    }
+    impl ArchiveReader for Spy<'_> {
+        fn list(&self, query: &GameQuery) -> openply_core::Result<Vec<GameSummary>> {
+            self.list_queries.borrow_mut().push(query.clone());
+            self.archive.list(query)
+        }
+        fn list_with_revisions(
+            &self,
+            query: &GameQuery,
+        ) -> openply_core::Result<Vec<(GameSummary, Option<GameRevision>)>> {
+            self.rev_queries.borrow_mut().push(query.clone());
+            self.archive.list_with_revisions(query)
+        }
+        fn game(&self, id: &GameId) -> openply_core::Result<Option<Game>> {
+            self.archive.game(id)
+        }
+        fn analysis(&self, id: &GameId) -> openply_core::Result<Option<GameAnalysis>> {
+            self.archive.analysis(id)
+        }
+        fn count(&self) -> openply_core::Result<u64> {
+            self.archive.count()
+        }
+        fn count_matching(&self, query: &GameQuery) -> openply_core::Result<u64> {
+            self.archive.count_matching(query)
+        }
+    }
+
+    let archive = archive_of(12, 5);
+    let practice_id = archive.list_games(&Default::default()).unwrap()[0]
+        .id
+        .clone();
+    let mut practice = archive.get_game(&practice_id).unwrap().unwrap();
+    practice.tags = vec!["Practice".to_string()];
+    archive.upsert_game(&practice).unwrap();
+
+    let spy = Spy {
+        archive: &archive,
+        list_queries: RefCell::new(Vec::new()),
+        rev_queries: RefCell::new(Vec::new()),
+    };
+    let full = insights(
+        &spy,
+        &InsightsFilter::default(),
+        AccuracyMethod::Lichess,
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(full.games_considered, 11);
+    assert_eq!(full.archive_total, 11);
+
+    let white = insights(
+        &spy,
+        &InsightsFilter {
+            color: Some(Color::White),
+            ..InsightsFilter::default()
+        },
+        AccuracyMethod::Lichess,
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(white.archive_total, 11);
+
+    assert!(
+        spy.list_queries.borrow().is_empty(),
+        "loader must not call list() to fetch practice ids"
+    );
+    assert!(
+        spy.rev_queries
+            .borrow()
+            .iter()
+            .all(|q| q.exclude_tag.as_deref() == Some("practice"))
+    );
+}
+
+#[test]
 fn the_loader_reads_facts_straight_from_the_archive() {
     let archive = archive_of(40, 5);
     let report = report_for(&archive, &InsightsFilter::default());

@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr } from '../i18n';
 import type { AppSource, EditablePgn, PgnEditOutcome } from '../data/appTypes';
@@ -114,7 +115,7 @@ export class PgnEditDialog {
     } catch (error) {
       if (this.game !== game || !this.dialog.open) return;
       this.show(this.status, '');
-      this.show(this.error, error instanceof Error ? error.message : String(error));
+      this.show(this.error, localizeError(error));
     }
   }
 
@@ -154,7 +155,7 @@ export class PgnEditDialog {
       this.onSaved(game.id, outcome.analysis_invalidated);
     } catch (error) {
       this.show(this.status, '');
-      this.show(this.error, error instanceof Error ? error.message : String(error));
+      this.show(this.error, localizeError(error));
     } finally {
       this.saving = false;
       this.renderControls();

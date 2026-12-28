@@ -58,9 +58,9 @@ Or in PowerShell on Windows:
 .\tools\ci\verify-local.ps1
 ```
 
-This runs formatting checks (`cargo fmt --all -- --check`), release-asset manifest tests, UI `npm ci` / tests / build, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and (if Python dependencies are installed) all five Python suites. It stops at the first failure.
+It downloads the UI packages from the lockfile (`npm ci`) and, unless `CHROMIUM_PATH` is set, Playwright's headless Chromium shell. It then runs formatting checks (`cargo fmt --all -- --check`), release-asset tests, UI tests and build, the browser smoke tests (`npm --prefix apps/openply/ui run smoke`), `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and all five Python suites when Python dependencies are installed. If they are missing it prints a loud warning that the Python suites were skipped. It stops at the first failure.
 
-Pass `--a11y` to also install Playwright's headless Chromium and run the WCAG 2.2 A/AA accessibility audit (`npm --prefix apps/openply/ui run a11y`). On Linux, install Chromium's system libraries once first:
+Pass `--a11y` to also ensure Playwright's headless Chromium is installed and run the WCAG 2.2 A/AA accessibility audit (`npm --prefix apps/openply/ui run a11y`). On Linux, install Chromium's system libraries once first:
 
 ```sh
 npx --prefix apps/openply/ui playwright install-deps chromium
@@ -118,7 +118,7 @@ cargo test --workspace --locked
 
 1. Keep pull requests focused on one change and explain the motivation and testing performed.
 2. Add or update unit tests for new behaviour; pin specified thresholds and formulas explicitly.
-3. Confirm CI passes (`.github/workflows/checks.yml` runs `rustfmt`, `ui`, `desktop` on Windows, `desktop-linux` on Ubuntu 24.04 including axe-core a11y and debug `.deb` verification, `python` including `benchmark.py --check`, and optional `desktop-macos` when `OPENPLY_MACOS=true`). Docs-only changes automatically skip the heavier build jobs while still running `rustfmt` and release-asset tests.
+3. Confirm CI passes (`.github/workflows/checks.yml` runs `rustfmt`, `ui`, `desktop` on Windows, `desktop-linux` on Ubuntu 24.04 including Clippy, axe-core a11y and debug `.deb` verification, `python` including `benchmark.py --check`, and optional `desktop-macos` when `OPENPLY_MACOS=true`). Changes to Markdown or images only automatically skip the heavier build jobs while still running `rustfmt` and release-asset tests.
 4. Do not commit secrets, personal paths, raw API caches, or private game exports.
 5. By submitting a pull request, you agree that your contribution is licensed under [AGPL-3.0-or-later](LICENSE).
 

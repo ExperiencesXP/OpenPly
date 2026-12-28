@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import type { ReviewSource } from '../data/source';
 import type { PositionEvaluation } from '../data/types';
 
@@ -28,7 +29,7 @@ export class LiveSearch {
         refresh();
       });
     }, signal).catch((error: unknown) => {
-      if (!signal.aborted) this.error = error instanceof Error ? error.message : String(error);
+      if (!signal.aborted) this.error = localizeError(error);
     }).finally(() => {
       if (signal.aborted) return;
       this.running = false;

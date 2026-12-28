@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { t as tr } from '../i18n';
 import type { AppSource, EngineCompareSide, EngineComparison, EngineStatus } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
@@ -262,7 +263,7 @@ export class EngineComparePanel {
       }
     } catch (error) {
       if (this.destroyed || token !== this.runToken) return;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = localizeError(error);
       if (this.currentKey() === key) {
         this.error = message;
         this.result = null;

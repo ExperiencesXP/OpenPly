@@ -146,6 +146,7 @@ describe('Woodpecker Method', () => {
     vi.advanceTimersByTime(250);
     dispose();
     expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(0); // The checkpoint waits for the save of the move before it.
     expect(saveWoodpecker).toHaveBeenCalledWith({ set_id: 1, cycle: 1, slot: 0, elapsed_ms: 2250, step: 1, solved: null });
     vi.advanceTimersByTime(60000);
     const resumed = setup({ ...source, woodpeckerSets: async () => [{ ...set, step: 1, pending_ms: 2250 }] }, mountWoodpecker);
@@ -157,6 +158,24 @@ describe('Woodpecker Method', () => {
     expect(vi.getTimerCount()).toBe(0);
     resumed.dispose();
     expect(saveWoodpecker).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends the result only after the step before it is saved', async () => {
+    let stepSaved = (_set: WoodpeckerSet) => {};
+    const saveWoodpecker = vi.fn()
+      .mockImplementationOnce(() => new Promise<WoodpeckerSet>((resolve) => { stepSaved = resolve; }))
+      .mockResolvedValue(set);
+    const { host, dispose } = setup({ woodpeckerSets: async () => [set], createWoodpecker: vi.fn(), saveWoodpecker }, mountWoodpecker);
+    await Promise.resolve();
+    host.click('resume');
+    board.move('e2e4');
+    board.move('g1f3');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saveWoodpecker).toHaveBeenCalledTimes(1);
+    stepSaved(set);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saveWoodpecker.mock.calls.map(([progress]) => progress.solved)).toEqual([null, true]);
+    dispose();
   });
 
   it('counts a miss once, freezes time on failure and retries the same write', async () => {

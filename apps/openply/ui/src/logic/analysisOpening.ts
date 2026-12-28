@@ -78,6 +78,8 @@ export class AnalysisOpeningTracker {
   private lookupSeq = 0;
   private wikibooksSeq = 0;
   private inFlightKey = '';
+  /** The options of the last sync: a setting can change while a lookup is on its way. */
+  private options: AnalysisOpeningSyncOptions = {};
   private wikibooksActiveKey = '';
   private wikibooksTimer: ReturnType<typeof setTimeout> | null = null;
   private current: AnalysisOpeningSnapshot = emptySnapshot();
@@ -120,6 +122,7 @@ export class AnalysisOpeningTracker {
 
   /** Update the opening state for `tree.current` along `tree.path()`. */
   sync(tree: AnalysisTree, options: AnalysisOpeningSyncOptions = {}): void {
+    this.options = options;
     const path = tree.path();
     const standardStart = tree.root.fen === START_FEN;
     const currentPly = tree.current.ply;
@@ -185,16 +188,16 @@ export class AnalysisOpeningTracker {
         }
         if (seq !== this.lookupSeq) return;
         this.inFlightKey = '';
-        const resolved = this.compute(path, standardStart, currentPly, false, options);
+        const resolved = this.compute(path, standardStart, currentPly, false, this.options);
         this.emit(resolved);
-        this.syncWikibooks(path, resolved, options);
+        this.syncWikibooks(path, resolved, this.options);
       })
       .catch(() => {
         if (epoch !== this.boardEpoch || seq !== this.lookupSeq) return;
         this.inFlightKey = '';
-        const resolved = this.compute(path, standardStart, currentPly, false, options);
+        const resolved = this.compute(path, standardStart, currentPly, false, this.options);
         this.emit(resolved);
-        this.syncWikibooks(path, resolved, options);
+        this.syncWikibooks(path, resolved, this.options);
       });
   }
 

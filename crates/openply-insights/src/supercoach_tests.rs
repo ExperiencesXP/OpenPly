@@ -876,3 +876,117 @@ fn score_cp_extraction_preserves_mates_through_archive() {
     assert_eq!(report.conversion_ladder.ahead[2].games, 1);
     assert_eq!(report.conversion_ladder.ahead[2].wins, 1);
 }
+
+#[test]
+fn conversion_axis_fallback_uses_win_rate_not_draw_half_score() {
+    // 6 analysed games; 2 reach sustained winning EP (>= 0.75) without crossing +300 cp so
+    // `axis_conversion` falls back to `Conversion` (fewer than 3 games on the +3 rung). Both end
+    // in draws: win rate is 0%, whereas score rate with half-point draws would be 50%.
+    let mut games = Vec::new();
+    for i in 0..6 {
+        let (outcome, plies) = if i < 2 {
+            (
+                Outcome::Draw,
+                vec![
+                    make_ply(
+                        11,
+                        "Qd4",
+                        Phase::Middlegame,
+                        MoveClass::Best,
+                        0.72,
+                        0.76,
+                        Some(260),
+                    ),
+                    make_ply(
+                        13,
+                        "Re1",
+                        Phase::Middlegame,
+                        MoveClass::Best,
+                        0.76,
+                        0.77,
+                        Some(270),
+                    ),
+                ],
+            )
+        } else {
+            (
+                Outcome::Win,
+                vec![make_ply(
+                    1,
+                    "e4",
+                    Phase::Opening,
+                    MoveClass::Best,
+                    0.50,
+                    0.50,
+                    Some(20),
+                )],
+            )
+        };
+        games.push(game_with_plies(
+            &format!("conv{i}"),
+            i,
+            outcome,
+            Some(1500),
+            80.0,
+            plies,
+        ));
+    }
+
+    let report = compute_default(games);
+    assert_eq!(report.conversion_ladder.ahead[0].games, 0);
+    assert_eq!(report.trends.conversion.winning_games, 2);
+    assert_eq!(report.trends.conversion.winning_won, 0);
+    assert_eq!(report.trends.conversion.winning_drawn, 2);
+
+    let conv = report
+        .skill_profile
+        .unwrap()
+        .axes
+        .into_iter()
+        .find(|a| a.id == SkillAxisId::Conversion)
+        .unwrap();
+    let expected_elo =
+        cohort::clamp_elo(cohort::interpolate_elo(0.0, true, |b| b.conversion_plus3));
+    assert_eq!(conv.estimated_elo, Some(expected_elo));
+    assert!(
+        conv.detail.contains("0% won from winning positions"),
+        "{}",
+        conv.detail
+    );
+}
+
+#[test]
+fn unknown_result_game_with_single_blunder_is_not_thrown_by_one_move() {
+    let blunder = vec![make_ply(
+        15,
+        "Qh5??",
+        Phase::Middlegame,
+        MoveClass::Blunder,
+        0.65,
+        0.20,
+        Some(-400),
+    )];
+    let mut unknown = game_with_plies(
+        "unknown",
+        1,
+        Outcome::Loss,
+        Some(1500),
+        75.0,
+        blunder.clone(),
+    );
+    unknown.outcome = None;
+    let draw = game_with_plies("drawn", 2, Outcome::Draw, Some(1500), 75.0, blunder);
+
+    let report = compute_default(vec![unknown, draw]);
+    let band = |id: GameQualityBandId| report.game_bands.iter().find(|b| b.id == id).unwrap();
+    assert_eq!(band(GameQualityBandId::ThrownByOneMove).games, 1);
+    assert_eq!(
+        band(GameQualityBandId::ThrownByOneMove).example_ids,
+        vec!["drawn"]
+    );
+    assert_eq!(band(GameQualityBandId::HadBlunder).games, 1);
+    assert_eq!(
+        band(GameQualityBandId::HadBlunder).example_ids,
+        vec!["unknown"]
+    );
+}

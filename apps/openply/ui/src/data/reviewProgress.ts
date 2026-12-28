@@ -106,10 +106,10 @@ export function writeReviewProgress(progress: ReviewProgress): void {
 }
 
 export function clearReviewProgress(gameId: string): void {
+  // Also with an archive: what could not be moved into it would come back at the next start.
+  const local = readLocalMap();
+  if (local.delete(gameId)) writeLocalMap(local);
   if (!archive) {
-    const map = readLocalMap();
-    map.delete(gameId);
-    writeLocalMap(map);
     notify(gameId, null);
     return;
   }
@@ -137,17 +137,25 @@ export function connectReviewProgress(
     for (const item of stored) cache.set(item.gameId, item);
     archive = store;
     const local = readLocalMap();
-    for (const item of local.values()) {
-      if (!cache.has(item.gameId)) {
-        cache.set(item.gameId, item);
-        try {
-          await store.save(item);
-        } catch (error) {
-          onError(error);
-        }
+    const missing = [...local.values()].filter((item) => !cache.has(item.gameId));
+    for (const item of missing) cache.set(item.gameId, item);
+    let keep = false;
+    for (const item of missing) {
+      // Changed or reset since: that change has its own write.
+      if (cache.get(item.gameId) !== item) {
+        keep = true;
+        continue;
+      }
+      try {
+        await store.save(item);
+      } catch (error) {
+        keep = true;
+        onError(error);
       }
     }
-    if (local.size > 0 && typeof localStorage !== 'undefined') {
+    // The local copy is the only one of a review that was not saved. The next start tries again
+    // and skips the games the archive has by then.
+    if (local.size > 0 && !keep && typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(KEY);
       } catch {

@@ -702,6 +702,82 @@ describe('Controller navigation scheduling', () => {
     ctl.stopAutoplay();
   });
 
+  it('drops a branch grade that arrives in another game', async () => {
+    const answers: ((grade: unknown) => void)[] = [];
+    source.gradeBranchMove = vi.fn(() => new Promise((resolve) => answers.push(resolve))) as never;
+    source.getBundle = vi.fn(async (id: string) => ({ ...bundle, game: { ...bundle.game, id } }));
+    const uci = bundle.positions[0]!.lines.find((line) => line.uci !== bundle.game.moves[0]!.uci)!.uci;
+    const explore = () => {
+      store.set({ ply: 0, screen: 'review' });
+      ctl.startExplore();
+      ctl.exploreMove(uci);
+    };
+    explore();
+    expect(answers).toHaveLength(1);
+    await ctl.loadGame('game-2');
+    explore();
+    const shown = store.state.explore!.feedback;
+    answers[0]!({ analysis: { ...shown!.analysis!, class: 'blunder' }, note: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.explore!.feedback).toEqual(shown);
+    answers[1]!({ analysis: { ...shown!.analysis!, class: 'brilliant' }, note: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.explore!.feedback!.analysis!.class).toBe('brilliant');
+  });
+
+  it('loads the habits again for a side marked in this session and drops a report asked for before', async () => {
+    const reports: ((report: unknown) => void)[] = [];
+    source.getInsights = vi.fn(() => new Promise((resolve) => reports.push(resolve))) as never;
+    source.setGameOwnerOverride = vi.fn(async () => 'black') as never;
+    let owner: 'w' | 'b' | null = 'w';
+    source.getBundle = vi.fn(async (_id: string, opts?: { ownerOverride?: string | null }) => ({
+      ...bundle,
+      game: { ...bundle.game, user_color: opts?.ownerOverride ? (({ white: 'w', black: 'b' } as const)[opts.ownerOverride as 'white'] ?? null) : owner },
+    }));
+    await ctl.loadGame('game-1');
+    expect(reports).toHaveLength(1);
+    // Marked in the archive: the history is another one now, and the first report comes last.
+    owner = 'b';
+    await ctl.toggleSelfColor('b');
+    expect(reports).toHaveLength(2);
+    reports[1]!({ name: 'new' });
+    await vi.advanceTimersByTimeAsync(0);
+    reports[0]!({ name: 'old' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.personal?.report).toEqual({ name: 'new' });
+
+    store.set({ settings: { ...store.state.settings, game_owner_scope: 'session' } });
+    await ctl.toggleSelfColor('b');
+    expect(store.state.bundle?.game.user_color).toBeNull();
+    expect(store.state.personal).toBeNull();
+    await ctl.toggleSelfColor('w');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.personal?.report).toEqual({ name: 'new' });
+  });
+
+  it('leaves the side of another game alone when a slow archive save ends', async () => {
+    let saved!: () => void;
+    source.setGameOwnerOverride = vi.fn(() => new Promise((resolve) => { saved = () => resolve('black'); })) as never;
+    source.getBundle = vi.fn(async () => bundle);
+    await ctl.loadGame('game-1');
+    const marking = ctl.toggleSelfColor(bundle.game.user_color === 'b' ? 'w' : 'b');
+    await ctl.loadGame('game-2');
+    store.set({ sessionOwnerOverride: 'white', flipped: true });
+    saved();
+    await marking;
+    expect(store.state.sessionOwnerOverride).toBe('white');
+    expect(store.state.flipped).toBe(true);
+  });
+
+  it('stops its toast timer when it is disposed', () => {
+    ctl.toast('Saved');
+    const set = vi.spyOn(store, 'set');
+    ctl.dispose();
+    set.mockClear();
+    vi.runAllTimers();
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it('toggleSelfColor persists in archive scope, stays local in session scope, and coach_addressing refreshes', async () => {
     vi.stubGlobal('window', globalThis);
     const onOwnershipChanged = vi.fn();

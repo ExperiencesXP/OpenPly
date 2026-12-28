@@ -1,10 +1,12 @@
 import { clockHistory } from './insightsTime';
 import { describe, expect, it } from 'vitest';
 import type { AnalysisProgress } from '../data/appTypes';
-import type { Claim, InsightsReport, OpeningRow } from '../data/insightsTypes';
+import type { Claim, InsightsReport, OpeningRow, SplitRow } from '../data/insightsTypes';
 import {
+  ALL_OPENINGS,
   AnalyseQueue,
   DEFAULT_INSIGHTS_FILTERS,
+  DEFAULT_OPENING_SORT,
   PERIODS,
   activeInsightsFilters,
   analysedShare,
@@ -19,6 +21,7 @@ import {
   matchesClaimFilter,
   needsMoreText,
   nextSort,
+  openingResults,
   sortOpenings,
   splitGames,
   viewKind,
@@ -147,9 +150,11 @@ describe('claim wording', () => {
   it('says how big the sample is, and how many more an emerging claim needs', () => {
     expect(formatN(claim())).toBe('40 games');
     expect(formatN(claim({ n: 1 }))).toBe('1 game');
-    expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }))).toBe('12 more games needed before this can be established');
-    expect(needsMoreText(claim({ status: 'emerging', needs_more: 1, n_unit: 'losses' }))).toBe('1 more loss needed before this can be established');
-    expect(needsMoreText(claim())).toBeNull();
+    const established = { min_established_n: 20 };
+    expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }), established)).toBe('12 more games needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', n: 19, needs_more: 1, n_unit: 'losses' }), established)).toBe('1 more loss needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', n: 20, needs_more: 10, n_unit: 'blunders' }), established)).toBe('10 more games needed before this can be established');
+    expect(needsMoreText(claim(), established)).toBeNull();
   });
   it('rounds the rating impact honestly', () => {
     expect(formatImpact(43.2)).toBe('about +45 rating');
@@ -190,6 +195,19 @@ describe('opening table sorting', () => {
     expect(nextSort({ key: 'games', dir: 'desc' }, 'games')).toEqual({ key: 'games', dir: 'asc' });
     expect(nextSort({ key: 'games', dir: 'desc' }, 'name')).toEqual({ key: 'name', dir: 'asc' });
     expect(nextSort({ key: 'name', dir: 'asc' }, 'score')).toEqual({ key: 'score', dir: 'desc' });
+  });
+  it('includes games without an opening name in the other-games baseline', () => {
+    const french = row('French', { games: 10, wins: 6, draws: 0, losses: 4, score: 0.6 });
+    const reti = row('Réti', { games: 4, wins: 1, draws: 0, losses: 3, score: 0.25 });
+    // 10 French + 4 Réti + 6 unnamed White games (5 wins, 1 loss) = 20 White games, 12 wins.
+    const splits: SplitRow[] = [{
+      dimension: 'color', key: 'w', label: 'White',
+      games: 20, wins: 12, draws: 0, losses: 8, score: 0.6, score_low: 0.4, score_high: 0.8, accuracy: null,
+    }];
+    const { results } = openingResults([french, reti], DEFAULT_OPENING_SORT, '', ALL_OPENINGS, splits);
+    const frenchResult = results.find((x) => x.row.name === 'French')!;
+    // Other White games = 4 Réti (1 pt) + 6 unnamed (5 pts) = 10 games, 6 pts = 60%.
+    expect(frenchResult.comparison).toEqual({ games: 10, score: 0.6 });
   });
 });
 
@@ -306,6 +324,21 @@ describe('games behind a chart', () => {
 
   it('falls back to the least accurate games', () => {
     expect(leastAccurateGames(r, 2)).toEqual(['chesscom:2', 'lichess:3']);
+  });
+
+  it('prefers the split row own example_ids even when other claims did not include those games', () => {
+    const withOwn = {
+      games: {},
+      filter: {},
+      trends: {
+        splits: [{
+          dimension: 'speed', key: 'rapid', label: 'Rapid',
+          games: 10, wins: 5, draws: 0, losses: 5, score: 0.5, score_low: 0.2, score_high: 0.8, accuracy: null,
+          example_ids: ['g1', 'g2', 'g3', 'g4', 'g5', 'g6'],
+        }],
+      },
+    };
+    expect(splitGames(withOwn, 'speed', 'rapid', 5)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5']);
   });
 
   it('files errors made on the clock with the clock', () => {

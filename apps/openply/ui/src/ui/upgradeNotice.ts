@@ -1,5 +1,6 @@
 import type { AppSource, UpgradeCopy } from '../data/appTypes';
 import { t } from '../i18n';
+import { holdDialogKeys } from './dialogFocus';
 import { escapeHtml as esc, icons } from './icons';
 import { formatBytes } from './updateSettings';
 import './upgrade.css';
@@ -37,34 +38,20 @@ export function upgradeNoticeHtml(copy: UpgradeCopy): string {
 export async function showUpgradeNotice(source: AppSource, openSettings: () => void): Promise<void> {
   const copy = (await source.archiveBackupStatus?.())?.upgrade_notice;
   if (!copy) return;
-  const previous = document.activeElement as HTMLElement | null;
   const scrim = document.createElement('div');
   scrim.className = 'modal-scrim up-scrim';
   scrim.innerHTML = upgradeNoticeHtml(copy);
   document.body.appendChild(scrim);
-  const stops = [...scrim.querySelectorAll<HTMLElement>('[tabindex="0"], button')];
-  scrim.querySelector<HTMLElement>('.modal')?.focus();
+  let release = (): void => undefined;
   const settings = await new Promise<boolean>((resolve) => {
     scrim.addEventListener('click', (event) => {
       const action = (event.target as HTMLElement).closest<HTMLElement>('[data-notice]')?.dataset['notice'];
       if (action) resolve(action === 'settings');
     });
-    scrim.addEventListener('keydown', (event) => {
-      // The page behind stays still: shortcuts listen on the document.
-      event.stopPropagation();
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        resolve(false);
-      } else if (event.key === 'Tab') {
-        event.preventDefault();
-        const at = stops.indexOf(document.activeElement as HTMLElement);
-        const next = event.shiftKey ? (at <= 0 ? stops.length : at) - 1 : (at + 1) % stops.length;
-        stops[next]?.focus();
-      }
-    });
+    release = holdDialogKeys(scrim.querySelector<HTMLElement>('.modal')!, () => resolve(false));
   });
   scrim.remove();
-  previous?.focus?.();
+  release();
   // Seeing the notice again at the next start is harmless.
   await source.dismissUpgradeNotice?.().catch(() => undefined);
   if (settings) openSettings();

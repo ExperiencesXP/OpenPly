@@ -70,6 +70,28 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
   return copy;
 }
 
+/** Rating points between two rungs of the ladder, and the puzzles a run takes from each. */
+const RUNG = 50;
+const PER_RUNG = 2;
+const MAX_RUN = 200;
+
+/**
+ * A run climbs: a couple of random puzzles from each rating step, easiest step first. What is left
+ * over follows, hardest first, so a strong run stays hard instead of ending.
+ */
+function ladder(puzzles: readonly Puzzle[], random: () => number): Puzzle[] {
+  const rungs = new Map<number, Puzzle[]>();
+  for (const puzzle of shuffled(puzzles, random)) {
+    const rung = Math.floor(puzzle.rating / RUNG);
+    rungs.set(rung, [...(rungs.get(rung) ?? []), puzzle]);
+  }
+  const climb = [...rungs].sort(([a], [b]) => a - b).map(([, rung]) => rung);
+  return [
+    ...climb.flatMap((rung) => rung.slice(0, PER_RUNG)),
+    ...climb.reverse().flatMap((rung) => rung.slice(PER_RUNG)),
+  ];
+}
+
 class RushFace {
   constructor(
     readonly puzzle: Puzzle,
@@ -111,16 +133,19 @@ export class PuzzleRushSession {
   }
 
   static start(input: RushStartInput): PuzzleRushSession {
-    const usable = input.puzzles.filter((puzzle) => {
+    const usable: Puzzle[] = [];
+    // A puzzle that cannot be played makes room for the next one.
+    for (const puzzle of ladder(input.puzzles, mulberry32(input.seed))) {
+      if (usable.length === MAX_RUN) break;
       try {
         startPuzzle(puzzle);
-        return true;
+        usable.push(puzzle);
       } catch {
-        return false;
+        /* a broken line */
       }
-    });
+    }
     if (usable.length === 0) throw new Error(tr('training.puzzleRush.puzzleRushNeedsAtLeastOne'));
-    return new PuzzleRushSession(shuffled(usable, mulberry32(input.seed)), input.now, input.minutes);
+    return new PuzzleRushSession(usable, input.now, input.minutes);
   }
 
   snapshot(now: number): RushSnapshot {

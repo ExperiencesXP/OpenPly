@@ -59,6 +59,8 @@ const samples: [english: string, german: string][] = [
     'Du holst 60\u00a0% bei chess.com (20 Partien), in deinen anderen Partien 45\u00a0%: 15 Punkte mehr.'],
   ['9 of your 20 losses (45%) ended on time. In 4 of them the evaluation was still at least equal on your last move.',
     '9 deiner 20 Niederlagen (45\u00a0%) endeten durch Zeitüberschreitung. In 4 davon war die Bewertung bei deinem letzten Zug noch mindestens ausgeglichen.'],
+  ['9 of your 20 losses (45%) ended on time. In 3 of the 4 analysed the evaluation was still at least equal on your last move.',
+    '9 deiner 20 Niederlagen (45\u00a0%) endeten durch Zeitüberschreitung. In 3 der 4 analysierten war die Bewertung bei deinem letzten Zug noch mindestens ausgeglichen.'],
   ['9 of your 20 losses (45%) ended on time.', '9 deiner 20 Niederlagen (45\u00a0%) endeten durch Zeitüberschreitung.'],
   ['Your blitz rating is down 45', 'Deine Wertung ist um 45 gefallen (Blitz)'],
 ];

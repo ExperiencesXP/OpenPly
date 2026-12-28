@@ -173,7 +173,6 @@ describe('the coach the desktop writes', () => {
     setLanguage('es');
     const calls: [string, () => Promise<unknown>][] = [
       ['get_bundle', () => source.getBundle('g')],
-      ['get_summary_line', () => source.getSummaryLine('g')],
       ['position_talk', () => source.positionTalk(evaluation(start, 'e2e4'), null, null)],
       ['blunder_shield', () => source.blunderShield(3)],
       ['practice_coach_move', () => source.practiceCoachMove({ fenBefore: start, uci: 'e2e4', userColor: 'w' })],
@@ -190,8 +189,8 @@ describe('the coach the desktop writes', () => {
   it('asks again when the language changes before the answer is here', async () => {
     const source = new TauriSource();
     vi.mocked(invoke).mockImplementationOnce(async () => { setLanguage('de'); return [text('English')]; }).mockResolvedValueOnce([text('Deutsch')]);
-    expect(plain(await source.getSummaryLine('g'))).toBe('Deutsch');
-    expect(invoke).toHaveBeenLastCalledWith('get_summary_line', { id: 'g', language: 'de' });
+    expect(await source.positionTalk(evaluation(start, 'e2e4'), null, null)).toEqual([text('Deutsch')]);
+    expect(invoke).toHaveBeenLastCalledWith('position_talk', expect.objectContaining({ language: 'de' }));
   });
 
   it('keeps its own sentence about a book move, where the page would write English', async () => {

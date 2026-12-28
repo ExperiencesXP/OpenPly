@@ -56,7 +56,9 @@ pub fn estimate_game_ratings(
             Color::White => (white_rating, black_rating),
             Color::Black => (black_rating, white_rating),
         };
-        let estimate = estimate_rating(acpl, own, opponent);
+        // A rating of 0 means unrated, not infinitely weak.
+        let known = |rating: Option<u16>| rating.filter(|rating| *rating > 0);
+        let estimate = estimate_rating(acpl, known(own), known(opponent));
         match color {
             Color::White => ratings.white = Some(estimate),
             Color::Black => ratings.black = Some(estimate),
@@ -230,6 +232,18 @@ mod tests {
         // Mover's point of view: a negative mate means the opponent mates, i.e. the game is lost.
         mate[0].score_after = Score::Mate(-3);
         assert_eq!(average_centipawn_loss(&mate, Color::White), Some(1000.0));
+    }
+
+    #[test]
+    fn a_rating_of_zero_is_unknown() {
+        let plies = [
+            ply(1, Color::White, MoveClass::Good, 40, 10),
+            ply(2, Color::Black, MoveClass::Good, 40, 10),
+        ];
+        assert_eq!(
+            estimate_game_ratings(&plies, Some(0), Some(1500)),
+            estimate_game_ratings(&plies, None, Some(1500))
+        );
     }
 
     #[test]

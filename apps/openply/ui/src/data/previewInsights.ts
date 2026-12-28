@@ -436,7 +436,12 @@ export function buildPreviewInsights(
     const pts = w + dr / 2;
     const [lo, hi] = wilson(pts, d.length);
     const accs = list.map((f) => accOf.get(f.id)).filter((x): x is number => x != null);
-    return { dimension, key, label, games: d.length, wins: w, draws: dr, losses: d.length - w - dr, score: pts / d.length, score_low: lo, score_high: hi, accuracy: accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null };
+    const example_ids = [...d]
+      .sort((a, b) => score(a.outcome) - score(b.outcome) || b.t - a.t || a.id.localeCompare(b.id))
+      .slice(0, 5)
+      .map((f) => f.id);
+    keep(example_ids);
+    return { dimension, key, label, games: d.length, wins: w, draws: dr, losses: d.length - w - dr, score: pts / d.length, score_low: lo, score_high: hi, accuracy: accs.length ? accs.reduce((a, b) => a + b, 0) / accs.length : null, example_ids };
   };
   const splits: SplitRow[] = [];
   const push = (r: SplitRow | null): void => {

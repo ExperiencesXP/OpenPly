@@ -1,6 +1,6 @@
 import type { AnnotatedPgnExport, AppSource, ExportPgnOptions } from '../data/appTypes';
 import { readReviewBookmarks, reviewBookmarksReady, type ReviewBookmark } from '../data/reviewBookmarks';
-import { MOVE_CLASSES, type MoveClass, type ReviewBundle } from '../data/types';
+import { MOVE_CLASSES, type MoveClass, type ReviewBundle, type ReviewSettings } from '../data/types';
 import { bookmarksToExportPayload, branchFromBundleBestLine, markPgnLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
 import { onLocaleChange, t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
@@ -8,6 +8,7 @@ import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } 
 import { classLabel } from './format';
 import { escapeHtml, icons } from './icons';
 import { downloadPgnFile } from './pgnEditDialog';
+import { replaceHtml } from './replaceHtml';
 
 export class ExportPgnDialog {
   private bundle: ReviewBundle | null = null;
@@ -30,6 +31,7 @@ export class ExportPgnDialog {
     private readonly source: AppSource,
     private readonly onClose: () => void,
     private readonly onToast: (msg: string) => void,
+    private readonly getSettings: () => ReviewSettings,
   ) {
     onLocaleChange(() => {
       if (this.dialog.open) this.render();
@@ -195,16 +197,7 @@ export class ExportPgnDialog {
   private render(): void {
     const bundle = this.bundle;
     if (!bundle) return;
-    const active = document.activeElement instanceof HTMLElement && this.dialog.contains(document.activeElement)
-      ? document.activeElement
-      : null;
-    const keep = active?.dataset['exportAction']
-      ? `[data-export-action="${active.dataset['exportAction']}"]`
-      : active instanceof HTMLInputElement && active.name
-        ? active.value && active.name !== 'includeGrades' && active.name !== 'includeEvals' && active.name !== 'includeClocks' && active.name !== 'includeCoachNotes' && active.name !== 'includePositionNotes' && active.name !== 'includeBranchNotes' && active.name !== 'includeBestLines'
-          ? `input[name="${active.name}"][value="${CSS.escape(active.value)}"]`
-          : `input[name="${active.name}"]`
-        : undefined;
+    const settings = this.getSettings();
     const branches = this.bookmarks.flatMap((bm) =>
       (bm.branches ?? []).map((b) => ({ ply: bm.ply, branch: b })),
     );
@@ -213,7 +206,7 @@ export class ExportPgnDialog {
       ? `<span class="ep-verify ${exp.verified ? 'is-ok' : 'is-warn'}">${exp.verified ? icons.check(14) : icons.warn(14)} ${exp.verified ? escapeHtml(tn('exportPgn.verifiedReimportable', exp.reimported_plies)) : escapeHtml(exp.warning ?? tr('exportPgn.reimportFailed'))}</span>`
       : '';
 
-    this.dialog.innerHTML = `
+    replaceHtml(this.dialog, `
       <header class="ep-head">
         <h2 id="exportPgnTitle">${icons.download(18)} ${escapeHtml(tr('exportPgn.title'))}</h2>
         <button class="chip-btn" data-export-action="close">${escapeHtml(tr('exportPgn.close'))}</button>
@@ -228,7 +221,7 @@ export class ExportPgnDialog {
               <button type="button" class="link" data-export-action="allClasses">${escapeHtml(tr('exportPgn.allClasses'))}</button>
             </div>
             <div class="ep-classes">
-              ${MOVE_CLASSES.map((cls) => `<label><input type="checkbox" name="cls" value="${cls}" ${this.selectedClasses.has(cls) ? 'checked' : ''} ${!this.includeGrades ? 'disabled' : ''}> ${escapeHtml(classLabel(bundle.game ? { class_labels: {} } as never : { class_labels: {} } as never, cls))}</label>`).join('')}
+              ${MOVE_CLASSES.map((cls) => `<label><input type="checkbox" name="cls" value="${cls}" ${this.selectedClasses.has(cls) ? 'checked' : ''} ${!this.includeGrades ? 'disabled' : ''}> ${escapeHtml(classLabel(settings, cls))}</label>`).join('')}
             </div>
           </fieldset>
           <fieldset>
@@ -255,7 +248,6 @@ export class ExportPgnDialog {
             <button class="chip-btn" data-export-action="reimport">${escapeHtml(tr('exportPgn.verifyImporter'))}</button>
           </footer>
         </div>
-      </div>`;
-    if (this.dialog.open) focusDialog(this.dialog, keep);
+      </div>`);
   }
 }

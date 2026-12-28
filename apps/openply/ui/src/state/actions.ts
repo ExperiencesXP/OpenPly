@@ -167,6 +167,9 @@ export class Controller {
   private openPly: number | null = null;
   /** One insights report per speed for the session: the owner's history changes slowly. */
   private personalReports = new Map<string, Promise<InsightsReport>>();
+  /** Bumped by every load of the personal context, so a late report never replaces a newer one. */
+  private personalRun = 0;
+  private readonly rewriteTimers = new Set<ReturnType<typeof setTimeout>>();
   private stopCloudPreview: (() => void) | null;
   private coverageRun = 0;
   private cloudInFlight: Promise<void> | null = null;
@@ -416,6 +419,9 @@ export class Controller {
     this.unpartial?.();
     this.unpartial = null;
     this.clearFocusTimer();
+    if (this.toastTimer != null) globalThis.clearTimeout(this.toastTimer);
+    for (const timer of this.rewriteTimers) globalThis.clearTimeout(timer);
+    this.rewriteTimers.clear();
     this.stopAll();
   }
 
@@ -488,6 +494,7 @@ export class Controller {
       pinnedBoard: null,
       exportOpen: false,
       sessionOwnerOverride: null,
+      savingRepertoireReply: false,
       decisionJournal: null,
       reviewProgress: null,
     });
@@ -555,6 +562,7 @@ export class Controller {
       pinnedBoard: null,
       exportOpen: false,
       sessionOwnerOverride: null,
+      savingRepertoireReply: false,
       decisionJournal: null,
       reviewProgress: null,
       ply: 0,
@@ -747,7 +755,8 @@ export class Controller {
     } catch (e) {
       if (token === this.loadToken) this.toast(tr('reviewAction.couldNotAddReply', { error: errorText(e) }));
     } finally {
-      this.store.set({ savingRepertoireReply: false });
+      // Another game may be saving its own reply by now; opening it cleared this one's flag.
+      if (token === this.loadToken) this.store.set({ savingRepertoireReply: false });
     }
   }
 
@@ -778,19 +787,23 @@ export class Controller {
    * never depends on it.
    */
   private async loadPersonal(id: string, bundle: ReviewBundle): Promise<void> {
-    if (this.s.personal?.gameId !== id) this.store.set({ personal: null });
+    const run = ++this.personalRun;
+    if (this.s.personal && (this.s.personal.gameId !== id || !bundle.game.user_color)) this.store.set({ personal: null });
     if (!bundle.game.user_color || typeof this.source.getInsights !== 'function') return;
     const speed = bundle.game.time_control.speed ?? null;
     const key = speed ?? 'any';
     let pending = this.personalReports.get(key);
     if (!pending) {
-      pending = this.source.getInsights({ speed, ...localClock(Date.now()) });
-      this.personalReports.set(key, pending);
-      pending.catch(() => this.personalReports.delete(key));
+      const asked = this.source.getInsights({ speed, ...localClock(Date.now()) });
+      pending = asked;
+      this.personalReports.set(key, asked);
+      asked.catch(() => {
+        if (this.personalReports.get(key) === asked) this.personalReports.delete(key);
+      });
     }
     try {
       const report = await pending;
-      if (this.s.gameId === id) this.store.set({ personal: { gameId: id, report, loadedAt: Date.now() } });
+      if (run === this.personalRun && this.s.gameId === id) this.store.set({ personal: { gameId: id, report, loadedAt: Date.now() } });
     } catch {
       /* no personal context: the review is complete without it */
     }
@@ -1267,6 +1280,8 @@ export class Controller {
           this.showBundle(id, next);
           continue;
         }
+        // The habits belong to the side that is the reader's own.
+        if (next.game.user_color !== prev.game.user_color) void this.loadPersonal(id, next);
         if (next.analysis.plies.length !== prev.analysis.plies.length) {
           this.store.set({
             bundle: next,
@@ -1316,15 +1331,18 @@ export class Controller {
     const scope = this.s.settings.game_owner_scope ?? 'archive';
 
     if (scope === 'archive' && typeof this.source.setGameOwnerOverride === 'function') {
+      const token = this.loadToken;
       try {
         await this.source.setGameOwnerOverride(id, targetSide);
-        this.store.set({
-          sessionOwnerOverride: null,
-          ...(clearing ? {} : { flipped: false }),
-        });
         this.personalReports.clear();
-        await this.refresh();
-        if (this.s.bundle && this.s.gameId === id) void this.loadPersonal(id, this.s.bundle);
+        // Another game may be open by now: its own side stays as it is.
+        if (token === this.loadToken) {
+          this.store.set({
+            sessionOwnerOverride: null,
+            ...(clearing ? {} : { flipped: false }),
+          });
+          await this.refresh();
+        }
         this.onOwnershipChanged?.();
         this.toast(clearing ? tr('reviewAction.clearedYourSide') : tr('reviewAction.markedSideAsYou', { side: sideLabel }));
       } catch (e) {
@@ -1975,10 +1993,12 @@ export class Controller {
     ply: number,
   ): Promise<void> {
     const grade = this.source.gradeBranchMove;
-    if (!grade || !this.s.bundle) return;
+    const game = this.s.bundle?.game;
+    if (!grade || !game) return;
+    const token = this.loadToken;
     try {
       const result = await grade.call(this.source, {
-        game: this.s.bundle.game,
+        game,
         ply,
         uci,
         san,
@@ -1988,7 +2008,13 @@ export class Controller {
       });
       const ex = this.s.explore;
       const last = ex?.history.at(-1);
-      if (!ex || ex.fen !== fen || !last?.feedback) return;
+      // The same position can be on the board again in another game or after another move.
+      if (token !== this.loadToken || !ex || ex.fen !== fen || !last?.feedback
+        || last.feedback.uci !== uci || last.feedback.fenBefore !== fenBefore || ex.from + ex.history.length - 1 !== ply) return;
+      // The note speaks to the game's owner, who can have changed meanwhile.
+      if (this.s.bundle && this.s.bundle.game.user_color !== game.user_color) {
+        return this.refineBranchFeedback(fen, uci, san, fenBefore, before, after, ply);
+      }
       const feedback: BranchFeedback = {
         ...last.feedback,
         status: 'ready',
@@ -3252,8 +3278,14 @@ export class Controller {
       return note && text(note);
     };
     // A model that takes too long must not leave the coach silent or hold up autoplay.
-    const late = new Promise<null>((done) => globalThis.setTimeout(() => done(null), REWRITE_SPEECH_WAIT_MS));
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<null>((done) => {
+      timer = globalThis.setTimeout(() => done(null), REWRITE_SPEECH_WAIT_MS);
+      this.rewriteTimers.add(timer);
+    });
     return Promise.race([words(), late]).catch(() => null).then((rewrite) => {
+      globalThis.clearTimeout(timer);
+      this.rewriteTimers.delete(timer);
       const note = here() && !isReplayHidden(this.s) ? effectivePlyNote(this.s) : null;
       return note ? { note, rewrite } : undefined;
     });

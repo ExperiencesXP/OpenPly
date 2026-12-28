@@ -303,7 +303,11 @@ describe('a full report', () => {
       { ...base, family: 'Réti', name: 'Réti', games: 4, wins: 1, draws: 1, losses: 2, score: 0.375 },
       { ...base, color: 'b' as const },
     ];
-    const data = { ...r, trends: { ...r.trends, openings } };
+    const splits = [
+      { dimension: 'color', key: 'w', label: 'White', games: 14, wins: 6, draws: 3, losses: 5, score: 7.5 / 14, score_low: 0.3, score_high: 0.8, accuracy: null },
+      { dimension: 'color', key: 'b', label: 'Black', games: 10, wins: 5, draws: 2, losses: 3, score: 0.6, score_low: 0.3, score_high: 0.8, accuracy: null },
+    ];
+    const data = { ...r, trends: { ...r.trends, openings, splits } };
     const search = (query: string, minimum = 5) => renderOpenings(data, state(data, {
       openingFilter: { query, minimum }, expanded: new Set(['op:w:French']),
     }));
@@ -321,7 +325,12 @@ describe('a full report', () => {
 
   it('omits comparisons without peers and leaves closed variations unrendered', () => {
     const family = r.trends.openings.find((row) => row.variation === null)!;
-    const data = { ...r, trends: { ...r.trends, openings: [family] } };
+    const splits = [{
+      dimension: 'color', key: family.color, label: family.color === 'w' ? 'White' : 'Black',
+      games: family.games, wins: family.wins, draws: family.draws, losses: family.losses,
+      score: family.score, score_low: family.score_low, score_high: family.score_high, accuracy: null,
+    }];
+    const data = { ...r, trends: { ...r.trends, openings: [family], splits } };
     const expanded = new Set([`op:${family.color}:${family.name}`]);
     expect(renderOpenings(data, state(data, { expanded }))).not.toContain('ins-benchmark');
     expect(renderOpenings(r, s)).not.toContain('data-variation=');
@@ -722,8 +731,28 @@ describe('views', () => {
     const none = { ...r, claims: [], focus: [] };
     const html = inView(none, 'tactics');
     for (const key of ['phases', 'causes']) expect(html).toMatch(new RegExp(`data-more="${key}">.*?Your least accurate games.*?class="gchip"`, 's'));
-    expect(renderTime(none, state(none))).toMatch(/data-more="pressure">.*?class="gchip"/s);
+    const timeHtml = renderTime(none, state(none));
+    expect(timeHtml).toMatch(/data-more="pressure">.*?class="gchip"/s);
     expect(inView(r, 'progress')).toMatch(/data-more="split:color:w">.*?class="gchip"/s);
+  });
+
+  it('notes the analysed denominator on the lost-on-time tile when some flagged losses are unanalysed', () => {
+    const partial = {
+      ...r,
+      trends: {
+        ...r.trends,
+        time: { ...r.trends.time, losses: 20, losses_on_time: 10, flagged_from_equal: 3, flagged_analysed: 4 },
+      },
+    };
+    expect(renderTime(partial, state(partial))).toContain('3 of 4 analysed when the position was at least equal');
+    const allAnalysed = {
+      ...r,
+      trends: {
+        ...r.trends,
+        time: { ...r.trends.time, losses: 20, losses_on_time: 10, flagged_from_equal: 3, flagged_analysed: 10 },
+      },
+    };
+    expect(renderTime(allAnalysed, state(allAnalysed))).toContain('3 when the position was at least equal');
   });
 
   it('uses plain words', () => {

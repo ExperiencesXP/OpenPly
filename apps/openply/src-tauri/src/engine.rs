@@ -269,9 +269,17 @@ pub trait PositionAnalyser: Send + Sync {
     ) -> BoxFuture<'a, EngineResult<PositionEval>> {
         self.analyse_position(fen, depth)
     }
+
+    /// Stop the engine processes for good; no search starts one again.
+    fn shutdown(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
 }
 
 const POSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How often a game waiting for changed engine settings looks whether the pool is free.
+const RECONFIGURE_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 struct EngineSlot {
     engine: Arc<tokio::sync::Mutex<Option<Engine>>>,
@@ -326,6 +334,8 @@ struct SharedPool {
     branch_done: tokio::sync::Notify,
     /// The running pool's identity and the total thread budget it was configured with.
     identity: Mutex<Option<(EngineIdentity, u16)>>,
+    /// The app is closing: no engine starts any more.
+    closed: std::sync::atomic::AtomicBool,
 }
 
 impl SharedPool {
@@ -344,7 +354,25 @@ impl SharedPool {
             branch_waiting: std::sync::atomic::AtomicUsize::new(0),
             branch_done: tokio::sync::Notify::new(),
             identity: Mutex::new(None),
+            closed: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// Stop every engine, each as soon as its search is over. No engine starts afterwards.
+    async fn shutdown(&self) {
+        self.closed
+            .store(true, std::sync::atomic::Ordering::Release);
+        let slots = self.inner.read().await.slots.clone();
+        let mut stopping = tokio::task::JoinSet::new();
+        for slot in slots {
+            stopping.spawn(async move {
+                if let Some(engine) = slot.engine.lock().await.take() {
+                    let _ = engine.shutdown().await;
+                }
+            });
+        }
+        while stopping.join_next().await.is_some() {}
+        self.state.set_running(false, None);
     }
 
     fn wanted_threads(&self) -> u16 {
@@ -373,19 +401,27 @@ impl SharedPool {
     }
 
     /// Reconfigure the pool between games whenever the configured thread budget or engine path
-    /// changed. Acquiring the write lock naturally waits for in-flight games to finish without
-    /// interrupting them.
+    /// changed, waiting for in-flight games to finish without interrupting them.
+    ///
+    /// It never queues for the write lock: that lock is fair, so every branch search asked for
+    /// after it would wait for the running games as well.
     async fn reconfigure_if_needed(&self, path: Option<&Path>) {
-        if self.is_configured(&*self.inner.read().await, path) {
-            return;
-        }
-        if self.state.is_paused() {
-            // Games held by the pause finish only after it, and a prioritised game runs now: it
+        loop {
+            if self.is_configured(&*self.inner.read().await, path) {
+                return;
+            }
+            // Games held by a pause finish only after it, and a prioritised game runs now: it
             // stays on the engine they started with when there are any.
-            return self.reconfigure_if_idle(path).await;
+            let paused = self.state.is_paused();
+            self.reconfigure_if_idle(path).await;
+            if paused {
+                return;
+            }
+            if self.is_configured(&*self.inner.read().await, path) {
+                return;
+            }
+            tokio::time::sleep(RECONFIGURE_POLL).await;
         }
-        let guard = self.inner.write().await;
-        self.reconfigure(guard, path).await;
     }
 
     /// [`Self::reconfigure_if_needed`] for interactive searches: applies the change only when
@@ -401,7 +437,9 @@ impl SharedPool {
             return;
         }
         let wanted = self.wanted_threads();
-        let old_slots = std::mem::take(&mut guard.slots);
+        // The slots stay in place until the new ones are ready, so that a cancelled caller
+        // leaves a pool that still works.
+        let old_slots = guard.slots.clone();
         let mut shut_down_any = false;
         for slot in old_slots {
             if let Some(engine) = slot.engine.lock().await.take() {
@@ -438,6 +476,9 @@ impl SharedPool {
     ) -> EngineResult<()> {
         if slot_guard.is_some() {
             return Ok(());
+        }
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(EngineError::Cancelled);
         }
         let path = path.ok_or_else(|| {
             EngineError::NotFound("no engine is configured and none was discovered".to_string())
@@ -1047,6 +1088,10 @@ impl PositionAnalyser for PoolPositionAnalyser {
     ) -> BoxFuture<'a, EngineResult<PositionEval>> {
         Box::pin(self.search(fen, depth, true))
     }
+
+    fn shutdown(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.pool.shutdown())
+    }
 }
 
 /// Stop and drain a branch search at the timeout so the UCI stream stays synchronized for the
@@ -1172,7 +1217,11 @@ impl Runner for EngineRunner {
                     "no engine is configured and none was discovered".to_string(),
                 ));
             };
-            self.pool.reconfigure_if_needed(Some(path)).await;
+            tokio::select! {
+                biased;
+                _ = cancel.wait_for(|cancelled| *cancelled) => return Err(EngineError::Cancelled),
+                () = self.pool.reconfigure_if_needed(Some(path)) => {}
+            }
             let mut leases = self
                 .pool
                 .lease_slots(
@@ -1376,6 +1425,69 @@ mod tests {
             shared.wait_while_paused("chesscom:a", &mut cancel_rx).await,
             Err(EngineError::Cancelled)
         ));
+    }
+
+    /// New engine settings wait for the running game, and nothing else waits for them.
+    #[tokio::test]
+    async fn waiting_for_new_settings_never_blocks_a_branch_search() {
+        let soon = std::time::Duration::from_secs(5);
+        let state = Arc::new(EngineState::new());
+        let gate = PauseGate::default();
+        state.attach_pause(gate.clone());
+        state.set_threads(1);
+        let pool = SharedPool::new(state.clone(), 1, 16);
+        let (_cancel, mut cancelled) = watch::channel(false);
+        let running = pool
+            .lease_slots("chesscom:a", 1, PathBuf::from("engine"), &mut cancelled)
+            .await
+            .unwrap();
+
+        state.set_threads(2);
+        let next_game = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.reconfigure_if_needed(None).await }
+        });
+        tokio::time::sleep(RECONFIGURE_POLL * 2).await;
+        assert!(!next_game.is_finished(), "the running game keeps its pool");
+        // What a branch search does first.
+        let read = tokio::time::timeout(soon, pool.inner.read()).await;
+        assert_eq!(read.expect("the pool stays readable").configured_threads, 1);
+
+        drop(running);
+        tokio::time::timeout(soon, next_game)
+            .await
+            .expect("applied once the pool is free")
+            .unwrap();
+        assert_eq!(pool.inner.read().await.configured_threads, 2);
+
+        // A pause that begins during the wait ends it: the held game would never finish.
+        let held = pool
+            .lease_slots("chesscom:a", 1, PathBuf::from("engine"), &mut cancelled)
+            .await
+            .unwrap();
+        state.set_threads(1);
+        let next_game = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.reconfigure_if_needed(None).await }
+        });
+        tokio::time::sleep(RECONFIGURE_POLL).await;
+        gate.set(true);
+        tokio::time::timeout(soon, next_game)
+            .await
+            .expect("not stuck behind the held game")
+            .unwrap();
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn no_engine_starts_after_the_shutdown() {
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(PathBuf::from("engine")));
+        let runner = EngineRunner::new(state, 1, 16);
+        let position = runner.position_analyser();
+        position.shutdown().await;
+        let result = position.analyse_position(openply_core::START_FEN, 1).await;
+        assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
     }
 
     #[test]

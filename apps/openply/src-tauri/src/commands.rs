@@ -16,8 +16,8 @@ use openply_analysis::cause::refresh_blunder_causes;
 pub use openply_analysis::grade_context;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_available_plies, grade_game};
 use openply_coach::{
-    CoachLanguage, CoachNote, CoachVoice, PositionReply, Span, TriedMove, coach_notes_with_evals,
-    coach_notes_with_voice, game_summary_line_with_voice, position_talk,
+    CoachLanguage, CoachNote, CoachVoice, PositionReply, TriedMove, coach_notes_with_evals,
+    coach_notes_with_voice, position_talk,
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
@@ -52,6 +52,7 @@ use crate::engine::{
     resolve_threads,
 };
 use crate::error::AppError;
+use crate::ipc::blocking;
 use crate::queue::{
     AnalysisPhase, AnalysisQueue, BatchItem, EventSink, Jobs, QueueSnapshot, RequestOutcome,
     Runner, SettingsSource, Size, Worker,
@@ -453,7 +454,12 @@ pub struct SettingsCache {
     archive: Arc<Mutex<Archive>>,
     vault: crate::secrets::SecretVault,
     inner: RwLock<Settings>,
+    saving: Mutex<()>,
 }
+
+/// Held from reading the current settings to saving the changed ones, so that two saves at once
+/// cannot overwrite each other. See [`SettingsCache::begin_save`].
+pub struct SettingsSave<'a>(#[allow(dead_code)] MutexGuard<'a, ()>);
 
 impl SettingsCache {
     pub fn load(archive: Arc<Mutex<Archive>>) -> SettingsCache {
@@ -475,7 +481,13 @@ impl SettingsCache {
             archive,
             vault,
             inner: RwLock::new(settings),
+            saving: Mutex::new(()),
         }
+    }
+
+    /// Start a save: read the settings to change only after this.
+    pub fn begin_save(&self) -> SettingsSave<'_> {
+        SettingsSave(lock(&self.saving))
     }
 
     pub fn get(&self) -> Settings {
@@ -487,7 +499,11 @@ impl SettingsCache {
 
     /// Persist and cache. Returns the effective settings read back from the archive, with the
     /// secrets the keychain holds.
-    pub fn apply(&self, settings: Settings) -> Result<Settings, AppError> {
+    pub fn apply(
+        &self,
+        _save: &SettingsSave<'_>,
+        settings: Settings,
+    ) -> Result<Settings, AppError> {
         crate::diagnostics::protect_secrets(&settings);
         let previous = self.get();
         let for_archive = self.vault.persist(&previous, &settings)?;
@@ -541,7 +557,7 @@ pub struct ReviewSeed {
 /// reach the raw `EventSink` (the webview or test recorder) without touching `link_queue.rs`.
 struct BackendEvents {
     raw: Arc<dyn EventSink>,
-    publisher: crate::link_queue::QueuePublisher,
+    publisher: Arc<crate::link_queue::QueuePublisher>,
 }
 
 impl EventSink for BackendEvents {
@@ -566,6 +582,15 @@ impl EventSink for BackendEvents {
     }
 }
 
+/// Says that the worker has ended, however it did.
+struct WorkerRunning(tokio::sync::watch::Sender<bool>);
+
+impl Drop for WorkerRunning {
+    fn drop(&mut self) {
+        self.0.send_replace(false);
+    }
+}
+
 /// Everything the commands need.
 pub struct Backend {
     archive: Arc<Mutex<Archive>>,
@@ -579,7 +604,10 @@ pub struct Backend {
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
     events: Arc<dyn EventSink>,
+    publisher: Arc<crate::link_queue::QueuePublisher>,
     position: Option<Arc<dyn PositionAnalyser>>,
+    /// Whether the future [`Backend::worker`] handed out still exists.
+    worker_running: tokio::sync::watch::Sender<bool>,
     runner: Mutex<Option<Box<dyn Runner>>>,
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
@@ -635,10 +663,13 @@ impl Backend {
         ));
         // The Link host (a separate process) reads the queue from the archive to tell the
         // browser extension which games are queued.
-        let publisher = crate::link_queue::QueuePublisher::start(events.clone(), archive.clone());
+        let publisher = Arc::new(crate::link_queue::QueuePublisher::start(
+            events.clone(),
+            archive.clone(),
+        ));
         let events: Arc<dyn EventSink> = Arc::new(BackendEvents {
             raw: events,
-            publisher,
+            publisher: publisher.clone(),
         });
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         let restored = queue.restore(&resume);
@@ -661,7 +692,9 @@ impl Backend {
             engine,
             queue: Arc::new(queue),
             events,
+            publisher,
             position: None,
+            worker_running: tokio::sync::watch::Sender::new(false),
             runner: Mutex::new(Some(runner)),
             jobs: Mutex::new(Some(jobs)),
             threads,
@@ -683,17 +716,39 @@ impl Backend {
     pub fn worker(&self) -> Option<WorkerFuture> {
         let jobs = take(&self.jobs)?;
         let runner = take(&self.runner)?;
-        Some(Box::pin(
-            Worker {
-                archive: self.archive.clone(),
-                runner,
-                events: self.events.clone(),
-                settings: self.settings.clone(),
-                state: self.queue.state(),
-                engine: self.engine.clone(),
-            }
-            .run(jobs),
-        ))
+        let worker = Worker {
+            archive: self.archive.clone(),
+            runner,
+            events: self.events.clone(),
+            settings: self.settings.clone(),
+            state: self.queue.state(),
+            engine: self.engine.clone(),
+        }
+        .run(jobs);
+        self.worker_running.send_replace(true);
+        let running = WorkerRunning(self.worker_running.clone());
+        Some(Box::pin(async move {
+            let _running = running;
+            worker.await;
+        }))
+    }
+
+    /// Stop everything that works on the archive, in order, when the app closes: the queue and
+    /// the live search, then the engines, then the queue's own notes for the next start. Finished
+    /// passes are stored on the way. The caller limits how long this may take; the archive is
+    /// sound at any moment, and an analysis cut short is taken up again at the next start.
+    pub async fn shutdown(&self) {
+        self.queue.close();
+        self.live_search.send_replace(None);
+        let _ = self
+            .worker_running
+            .subscribe()
+            .wait_for(|running| !running)
+            .await;
+        self.publisher.flush().await;
+        if let Some(position) = &self.position {
+            position.shutdown().await;
+        }
     }
 
     pub fn engine(&self) -> Arc<EngineState> {
@@ -859,18 +914,19 @@ impl Backend {
         };
         // Same positions, new clocks or ratings: the stored evals still hold, so grade again now
         // (milliseconds, no engine) instead of sending the user back to the analysis queue.
-        let analysis_regraded = edit.invalidated
-            && edit.positions_unchanged
-            && match archive.get_game(&game.id) {
-                Ok(Some(saved)) => self
-                    .regrade_from_stored_evals(&archive, &saved, profile.as_deref())
-                    .is_some(),
-                Ok(None) => false,
-                Err(error) => {
-                    tracing::warn!(game = %game.id, %error, "could not reload the edited game");
-                    false
-                }
-            };
+        let saved = if edit.invalidated && edit.positions_unchanged {
+            archive.get_game(&game.id).unwrap_or_else(|error| {
+                tracing::warn!(game = %game.id, %error, "could not reload the edited game");
+                None
+            })
+        } else {
+            None
+        };
+        drop(archive);
+        let analysis_regraded = saved.is_some_and(|saved| {
+            self.regrade_from_stored_evals(&saved, profile.as_deref())
+                .is_some()
+        });
         Ok(PgnEditOutcome {
             analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original
@@ -1121,7 +1177,7 @@ impl Backend {
 
     /// One grounded "Ask Coach" answer (opt-in; refused while Coach AI is off).
     pub async fn coach_ai_chat(
-        &self,
+        self: &Arc<Self>,
         request: crate::coach_ai::CoachChatRequest,
         report: impl FnMut(crate::coach_ai::CoachProgress) + Send,
     ) -> Result<crate::coach_ai::CoachChatReply, AppError> {
@@ -1190,28 +1246,6 @@ impl Backend {
         self.refuse_local_only(game_id, fen)?;
         let token = self.settings.get().lichess_explorer_token;
         self.explorer.lookup(database, fen, token.as_deref()).await
-    }
-
-    pub fn get_coach_notes(
-        &self,
-        id: &str,
-        language: CoachLanguage,
-    ) -> Result<Vec<CoachNote>, AppError> {
-        let game = self.game(id)?;
-        let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice_in(language);
-        Ok(coach_notes_with_voice(&game, &analysis, voice))
-    }
-
-    pub fn get_summary_line(
-        &self,
-        id: &str,
-        language: CoachLanguage,
-    ) -> Result<Vec<Span>, AppError> {
-        let game = self.game(id)?;
-        let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice_in(language);
-        Ok(game_summary_line_with_voice(&game, &analysis, voice))
     }
 
     /// Grade one branch move through the exact mainline pipeline (sacrifice detection, missed
@@ -1605,6 +1639,7 @@ impl Backend {
         incoming: Settings,
         acknowledged_warning: Option<bool>,
     ) -> Result<Settings, AppError> {
+        let save = self.settings.begin_save();
         let current = self.settings.get();
         let stored_live = current.sealed_live_enabled();
         let requested_live = incoming.sealed_live.unwrap_or(stored_live);
@@ -1665,7 +1700,7 @@ impl Backend {
         next.engine_threads = next
             .engine_threads
             .map(|threads| resolve_threads(Some(threads), max_threads()));
-        let stored = self.settings.apply(next)?;
+        let stored = self.settings.apply(&save, next)?;
         // Picked up by the engine at the start of the next game (see `EngineRunner`).
         self.engine.set_threads(resolve_threads(
             stored.engine_threads.or(Some(self.threads)),
@@ -2056,7 +2091,7 @@ impl Backend {
     /// Sync a linked account. Uses the import crate's public-API clients; each monthly batch is
     /// stored as it arrives.
     pub async fn sync_account(
-        &self,
+        self: &Arc<Self>,
         platform: Platform,
         username: &str,
     ) -> Result<SyncOutcome, AppError> {
@@ -2080,26 +2115,29 @@ impl Backend {
         let previous = lock(&self.archive).account_sync_checkpoint(&account)?;
         let now = crate::now_ms();
 
-        let mut outcome = SyncOutcome {
-            platform: format!("{platform:?}").to_lowercase(),
-            username: username.to_string(),
-            ..SyncOutcome::default()
-        };
-        let mut failed = 0;
-        let mut on_batch = |games: Vec<Game>| {
-            failed += self.report_sync_batch(username, &games, &mut outcome);
+        let (batches, stored) = self.store_sync_batches(
+            username,
+            SyncOutcome {
+                platform: format!("{platform:?}").to_lowercase(),
+                username: username.to_string(),
+                ..SyncOutcome::default()
+            },
+        );
+        // Moved in, so that the writer ends when the last batch is in.
+        let mut on_batch = move |games: Vec<Game>| {
+            let _ = batches.send(games);
         };
 
-        let checkpoint = match platform {
+        let fetched = match platform {
             Platform::ChessCom => {
                 let previous_scan = previous.as_ref().map(|checkpoint| checkpoint.through_ms);
                 ChessComClient::new()
                     .sync_finished_games(username, previous_scan, now, &mut on_batch)
-                    .await?;
-                AccountSyncCheckpoint {
-                    through_ms: now,
-                    ..AccountSyncCheckpoint::default()
-                }
+                    .await
+                    .map(|_| AccountSyncCheckpoint {
+                        through_ms: now,
+                        ..AccountSyncCheckpoint::default()
+                    })
             }
             Platform::Lichess => {
                 // Opt-in: ask Lichess for its own analysis so the import can seed the review.
@@ -2107,12 +2145,18 @@ impl Backend {
                     .with_evals(self.get_settings().cloud_import_evals_enabled());
                 client
                     .sync_finished_games(username, previous.as_ref(), now, &mut on_batch)
-                    .await?
+                    .await
             }
             Platform::Otb | Platform::Unknown | Platform::Practice => {
                 unreachable!("rejected above")
             }
         };
+        // Also after a failed download: what arrived before it is stored.
+        drop(on_batch);
+        let (outcome, failed) = stored
+            .await
+            .map_err(|error| AppError::Archive(error.to_string()))?;
+        let checkpoint = fetched?;
 
         account.last_sync_at = Some(now);
         self.finish_account_sync(
@@ -2261,6 +2305,7 @@ impl Backend {
     /// next launch, so the first available alternative is a session-only fallback.
     pub fn adopt_engine(&self, candidates: Vec<Candidate>) -> Option<PathBuf> {
         self.engine.set_candidates(candidates);
+        let save = self.settings.begin_save();
         let mut settings = self.get_settings();
         if let Some(path) = settings.engine_path.as_deref().filter(|s| !s.is_empty()) {
             if self.engine.is_candidate(Path::new(path)) {
@@ -2268,7 +2313,7 @@ impl Backend {
             }
         } else if let Some(chosen) = self.engine.chosen() {
             settings.engine_path = Some(chosen.to_string_lossy().into_owned());
-            if let Err(error) = self.settings.apply(settings) {
+            if let Err(error) = self.settings.apply(&save, settings) {
                 tracing::warn!(%error, "could not record the discovered engine path");
             }
         }
@@ -2299,9 +2344,12 @@ impl Backend {
     }
 
     fn activate_installed(&self, candidate: Candidate) -> Result<EngineReport, AppError> {
-        let mut settings = self.get_settings();
-        settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
-        self.settings.apply(settings)?;
+        {
+            let save = self.settings.begin_save();
+            let mut settings = self.get_settings();
+            settings.engine_path = Some(candidate.path.to_string_lossy().into_owned());
+            self.settings.apply(&save, settings)?;
+        }
         self.engine.activate(candidate);
         Ok(self.engine_status())
     }
@@ -2403,7 +2451,7 @@ impl Backend {
     /// a discovered engine or an executable outside OpenPly's own folders that answers the UCI
     /// handshake, and a new updater build folder must be one the updater may use.
     pub async fn set_settings_from_webview(
-        &self,
+        self: &Arc<Self>,
         incoming: Settings,
         acknowledged_warning: Option<bool>,
     ) -> Result<Settings, AppError> {
@@ -2425,23 +2473,33 @@ impl Backend {
             if stored.map(str::trim) == Some(wanted) {
                 continue;
             }
-            let path = crate::engine_path::check_engine_file(wanted, &data_dir)?;
+            // Reads all of a Stockfish that OpenPly installed.
+            let (wanted, data_dir) = (wanted.to_string(), data_dir.clone());
+            let path = blocking(self, move |_| {
+                crate::engine_path::check_engine_file(&wanted, &data_dir)
+            })
+            .await?;
             if !self.engine.is_candidate(&path) {
                 crate::engine_path::probe(&path).await?;
             }
         }
-        if let Some(dir) = incoming
-            .update_build_dir
-            .as_deref()
-            .map(str::trim)
-            .filter(|dir| !dir.is_empty())
-            && current.update_build_dir.as_deref().map(str::trim) != Some(dir)
-        {
-            let default_dir =
-                crate::updater::AppUpdater::default_root(&self.database_path).join("repo");
-            crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
-        }
-        let stored = self.set_settings(incoming, acknowledged_warning)?;
+        let stored_build_dir = current.update_build_dir.clone();
+        // The system keychain can take a while to answer.
+        let stored = blocking(self, move |backend| {
+            if let Some(dir) = incoming
+                .update_build_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|dir| !dir.is_empty())
+                && stored_build_dir.as_deref().map(str::trim) != Some(dir)
+            {
+                let default_dir =
+                    crate::updater::AppUpdater::default_root(&backend.database_path).join("repo");
+                crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
+            }
+            backend.set_settings(incoming, acknowledged_warning)
+        })
+        .await?;
         if stored.engine_path != current.engine_path {
             self.engine.choose(
                 stored
@@ -2500,7 +2558,7 @@ impl Backend {
     }
 
     /// The stored analysis, regraded first when it predates the current grading rules. Every
-    /// review read (analysis, bundle, coach notes, summary line) goes through here.
+    /// review read (analysis, bundle) goes through here.
     pub(crate) fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         let stored = {
             let archive = lock(&self.archive);
@@ -2532,8 +2590,7 @@ impl Backend {
         let Ok(game) = self.game(id) else {
             return stored;
         };
-        let archive = lock(&self.archive);
-        match self.regrade_from_stored_evals(&archive, &game, Some(&stored.profile.id)) {
+        match self.regrade_from_stored_evals(&game, Some(&stored.profile.id)) {
             Some(regraded) => {
                 tracing::info!(
                     game = %id,
@@ -2548,14 +2605,25 @@ impl Backend {
     }
 
     /// Grade `game` from the stored evals for `profile_id` with the current settings and store the
-    /// result. `None` (logged) when there are no evals, grading fails, or the result cannot be stored.
+    /// result. `None` (logged) when there are no evals, grading fails, the game or its evals
+    /// changed meanwhile, or the result cannot be stored. The archive is free while it grades.
     fn regrade_from_stored_evals(
         &self,
-        archive: &Archive,
         game: &Game,
         profile_id: Option<&str>,
     ) -> Option<GameAnalysis> {
-        let evals = match archive.get_evals(&game.id, profile_id) {
+        let (evals, regraded) = self.grade_stored_evals(game, profile_id)?;
+        self.store_regrade(game, &evals, &regraded)
+            .then_some(regraded)
+    }
+
+    fn grade_stored_evals(
+        &self,
+        game: &Game,
+        profile_id: Option<&str>,
+    ) -> Option<(GameEvals, GameAnalysis)> {
+        let stored = lock(&self.archive).get_evals(&game.id, profile_id);
+        let evals = match stored {
             Ok(Some(evals)) => evals,
             Ok(None) => return None,
             Err(error) => {
@@ -2569,24 +2637,48 @@ impl Backend {
             turning_points: settings.turning_point_layer,
             boundary_margin_ep: settings.boundary_margin_ep(),
         };
-        let regraded = match grade_game(
+        match grade_game(
             game,
             &evals,
             &grade_context(game),
             &options,
             crate::now_ms(),
         ) {
-            Ok(regraded) => regraded,
+            Ok(regraded) => Some((evals, regraded)),
             Err(error) => {
                 tracing::warn!(game = %game.id, %error, "regrading from the stored evals failed");
-                return None;
+                None
             }
-        };
-        if let Err(error) = archive.put_analysis(&regraded) {
-            tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
-            return None;
         }
-        Some(regraded)
+    }
+
+    /// Store a regrade unless the game or the evals it was graded from changed in the meantime.
+    fn store_regrade(&self, game: &Game, evals: &GameEvals, regraded: &GameAnalysis) -> bool {
+        let archive = lock(&self.archive);
+        let stored = (|| -> CoreResult<bool> {
+            let current = archive.get_game(&game.id)?;
+            if !current.is_some_and(|current| current.analysis_inputs_match(game))
+                || archive
+                    .get_evals(&game.id, Some(&evals.profile.id))?
+                    .as_ref()
+                    != Some(evals)
+            {
+                return Ok(false);
+            }
+            archive.put_analysis(regraded)?;
+            Ok(true)
+        })();
+        match stored {
+            Ok(true) => true,
+            Ok(false) => {
+                tracing::info!(game = %game.id, "the game changed while it was regraded");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
+                false
+            }
+        }
     }
 
     /// Where the archive stands against the current grading rules: how many analysed games still
@@ -2654,16 +2746,21 @@ impl Backend {
             .filter(|row| row.has_evals && !is_excluded(row))
             .take(limit.max(1))
         {
-            let archive = lock(&self.archive);
-            let Some(game) = archive.get_game(&row.game_id)? else {
+            let (game, before) = {
+                let archive = lock(&self.archive);
+                (
+                    archive.get_game(&row.game_id)?,
+                    archive.get_analysis(&row.game_id, Some(&row.profile_id))?,
+                )
+            };
+            let Some(game) = game else {
                 report.failed += 1;
                 report
                     .failed_keys
                     .push((row.game_id.0.clone(), row.profile_id.clone()));
                 continue;
             };
-            let before = archive.get_analysis(&row.game_id, Some(&row.profile_id))?;
-            match self.regrade_from_stored_evals(&archive, &game, Some(&row.profile_id)) {
+            match self.regrade_from_stored_evals(&game, Some(&row.profile_id)) {
                 Some(after) => {
                     report.updated += 1;
                     if let Some(before) = before {
@@ -2750,6 +2847,29 @@ impl Backend {
             }
         }
         counts
+    }
+
+    /// Store the batches of one sync on the blocking pool, in the order they are sent. Ends with
+    /// the totals and the number of games that could not be stored once the sender is dropped.
+    fn store_sync_batches(
+        self: &Arc<Self>,
+        username: &str,
+        mut outcome: SyncOutcome,
+    ) -> (
+        std::sync::mpsc::Sender<Vec<Game>>,
+        tokio::task::JoinHandle<(SyncOutcome, usize)>,
+    ) {
+        let (sender, batches) = std::sync::mpsc::channel::<Vec<Game>>();
+        let backend = Arc::clone(self);
+        let username = username.to_string();
+        let stored = tokio::task::spawn_blocking(move || {
+            let mut failed = 0;
+            for games in batches {
+                failed += backend.report_sync_batch(&username, &games, &mut outcome);
+            }
+            (outcome, failed)
+        });
+        (sender, stored)
     }
 
     /// Store one synced batch and report the running totals, so the import screen can count along.
@@ -3455,6 +3575,148 @@ pub(crate) mod tests {
         (dir, backend, game)
     }
 
+    /// Keep the archive locked from another thread until the answer is dropped.
+    pub(crate) fn hold_archive(backend: &Backend) -> std::sync::mpsc::Sender<()> {
+        let archive = backend.archive();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (locked, is_locked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _guard = lock(&archive);
+            locked.send(()).unwrap();
+            let _ = released.recv_timeout(Duration::from_secs(20));
+        });
+        is_locked.recv().unwrap();
+        release
+    }
+
+    /// Runs `work` while the archive is locked and requires that the async thread stays free.
+    pub(crate) async fn stays_responsive<T>(backend: &Backend, work: impl Future<Output = T>) -> T {
+        let mut work = std::pin::pin!(work);
+        let held = hold_archive(backend);
+        let started = std::time::Instant::now();
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut work).await;
+        assert!(early.is_err(), "the work needs the archive");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the async thread was blocked"
+        );
+        drop(held);
+        work.await
+    }
+
+    #[tokio::test]
+    async fn saving_settings_leaves_the_async_thread_free() {
+        let (_dir, backend) = backend();
+        let backend = Arc::new(backend);
+        let settings = Settings {
+            cloud_evals: Some(true),
+            ..backend.get_settings()
+        };
+        let saved = stays_responsive(&backend, backend.set_settings_from_webview(settings, None))
+            .await
+            .unwrap();
+        assert_eq!(saved.cloud_evals, Some(true));
+    }
+
+    #[tokio::test]
+    async fn synced_batches_are_stored_off_the_async_thread_and_counted() {
+        let (_dir, backend) = backend();
+        let backend = Arc::new(backend);
+        let (batches, stored) = backend.store_sync_batches("Me", SyncOutcome::default());
+        let first = testing::game();
+        let mut second = first.clone();
+        second.id = GameId("chesscom:another".into());
+        second.external_id = None;
+        second.url = None;
+        second.alternate_ids = Vec::new();
+        let (outcome, failed) = stays_responsive(&backend, async {
+            batches.send(vec![first]).unwrap();
+            batches.send(vec![second]).unwrap();
+            drop(batches);
+            stored.await.unwrap()
+        })
+        .await;
+        assert_eq!(failed, 0);
+        assert_eq!(outcome.fetched, 2);
+    }
+
+    #[test]
+    fn two_saves_at_once_keep_both_changes() {
+        let (_dir, backend) = backend();
+        for round in 0..40 {
+            let on = Some(round % 2 == 0);
+            let start = std::sync::Barrier::new(2);
+            let save = |change: fn(&mut Settings, Option<bool>)| {
+                // Fields left out mean "unchanged".
+                let mut settings = Settings {
+                    cloud_evals: None,
+                    opening_wikibooks: None,
+                    ..Settings::default()
+                };
+                change(&mut settings, on);
+                start.wait();
+                backend.set_settings(settings, None).unwrap();
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| save(|settings, on| settings.cloud_evals = on));
+                scope.spawn(|| save(|settings, on| settings.opening_wikibooks = on));
+            });
+            let stored = backend.get_settings();
+            assert_eq!(stored.cloud_evals, on, "round {round}");
+            assert_eq!(stored.opening_wikibooks, on, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_regrade_is_dropped_when_the_game_or_its_evals_changed_meanwhile() {
+        let (_dir, backend, _) = with_fixture_game();
+        let id = testing::game().id;
+        let game = backend.get_game(id.as_str()).unwrap();
+        let (evals, regraded) = backend.grade_stored_evals(&game, None).unwrap();
+        assert!(backend.store_regrade(&game, &evals, &regraded));
+
+        let mut deeper = evals.clone();
+        deeper.positions[0].depth += 6;
+        lock(&backend.archive).put_evals(&deeper).unwrap();
+        assert!(!backend.store_regrade(&game, &evals, &regraded));
+        lock(&backend.archive).put_evals(&evals).unwrap();
+        assert!(backend.store_regrade(&game, &evals, &regraded));
+
+        let shown = backend.get_editable_pgn(id.as_str()).unwrap().pgn;
+        backend
+            .save_game_pgn(id.as_str(), &shown, "1. e4 *")
+            .unwrap();
+        assert!(!backend.store_regrade(&game, &evals, &regraded));
+        assert!(backend.get_analysis(id.as_str()).is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closing_ends_the_worker_and_the_live_search_and_keeps_the_queue() {
+        let (dir, backend) = backend();
+        let worker = tokio::spawn(backend.worker().unwrap());
+        backend.pause_analysis();
+        backend
+            .queue()
+            .request("chesscom:waiting", AnalysisDepth::Deep);
+        let live = backend.run_live_search(1, std::future::pending());
+        let close = async {
+            while backend.live_search.borrow().is_none() {
+                tokio::task::yield_now().await;
+            }
+            backend.shutdown().await;
+        };
+        let closed = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(live, close).0
+        });
+        closed.await.expect("closes promptly").unwrap();
+        worker.await.unwrap();
+        let saved =
+            crate::link_queue::saved_resume_state(&Archive::open(&archive_in(dir.path())).unwrap());
+        assert!(saved.paused);
+        assert_eq!(saved.jobs.len(), 1);
+        assert_eq!(saved.jobs[0].id, "chesscom:waiting");
+    }
+
     #[tokio::test]
     async fn comparison_requires_a_primary_engine() {
         let (_dir, backend) = backend();
@@ -3486,6 +3748,7 @@ pub(crate) mod tests {
     async fn webview_settings_refuse_files_in_the_data_folder_and_non_engines() {
         use std::os::unix::fs::PermissionsExt;
         let (dir, backend) = backend();
+        let backend = Arc::new(backend);
         let downloaded = dir.path().join("data").join("lichess_db_puzzle.csv.zst");
         std::fs::write(&downloaded, "#!/bin/sh\nexit 0\n").unwrap();
         std::fs::set_permissions(&downloaded, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3538,6 +3801,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn webview_settings_keep_unchanged_paths_and_refuse_missing_build_folders() {
         let (dir, backend) = backend();
+        let backend = Arc::new(backend);
         // Stored before checks existed (or by discovery): echoing it back is not a change.
         let mut settings = backend.get_settings();
         settings.engine_path = Some("C:/other/stockfish.exe".to_string());
@@ -4271,10 +4535,7 @@ pub(crate) mod tests {
         assert_eq!(drills[0].trap, "g2g4");
         assert_eq!(drills[0].safe, "e2e4");
         assert_eq!(drills[0].refutation, ["d8h4"]);
-        assert_eq!(
-            drills[0].note,
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap()[2]
-        );
+        assert_eq!(drills[0].note, backend.get_bundle(id).unwrap().coach[2]);
 
         backend
             .set_game_owner_override(id, Some(OwnerSide::Black))
@@ -4363,20 +4624,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_five_individual_reads_agree_with_the_bundle() {
+    fn the_individual_reads_agree_with_the_bundle() {
         let (_dir, backend, game) = with_fixture_game();
         let id = game.id.as_str();
         let bundle = backend.get_bundle(id).unwrap();
         assert_eq!(backend.get_game(id).unwrap(), bundle.game);
         assert_eq!(backend.get_analysis(id).unwrap(), bundle.analysis);
-        assert_eq!(
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
-            bundle.coach
-        );
-        assert_eq!(
-            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
-            bundle.summary_line
-        );
     }
 
     #[test]
@@ -4450,14 +4703,6 @@ pub(crate) mod tests {
         let mentor = backend.get_bundle(id).unwrap();
         assert_ne!(mentor.coach, colors_bundle.coach);
         assert_ne!(mentor.summary_line, colors_bundle.summary_line);
-        assert_eq!(
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
-            mentor.coach
-        );
-        assert_eq!(
-            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
-            mentor.summary_line
-        );
     }
 
     #[test]
@@ -4477,11 +4722,6 @@ pub(crate) mod tests {
                 assert_eq!(ours.class, theirs.class);
             }
             assert_eq!(bundle.analysis, english.analysis);
-            assert_eq!(backend.get_coach_notes(id, language).unwrap(), bundle.coach);
-            assert_eq!(
-                backend.get_summary_line(id, language).unwrap(),
-                bundle.summary_line
-            );
         }
         // The page asks each time and nothing is kept, so what Ask Coach reads does not change.
         assert_eq!(

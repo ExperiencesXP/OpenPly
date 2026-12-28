@@ -107,9 +107,11 @@ impl Stockfish {
             _ = cancel.wait_for(|cancelled| *cancelled) => return Err(failed(&EngineError::Cancelled)),
         };
         let threads = resolve_threads(self.threads.or(preferences.threads), max_threads());
-        let workers = Workers::start(&path, threads)
-            .await
-            .map_err(|e| failed(&e))?;
+        // Engines that were already started are killed when the unfinished start is dropped.
+        let workers = tokio::select! {
+            workers = Workers::start(&path, threads) => workers.map_err(|e| failed(&e))?,
+            _ = cancel.wait_for(|cancelled| *cancelled) => return Err(failed(&EngineError::Cancelled)),
+        };
         let evals = search(&workers, game, pass, preferences, report, cancel).await;
         workers.shutdown().await;
         evals.map_err(|error| failed(&error))
@@ -287,5 +289,50 @@ impl GameEngine for Worker {
             let mut engine = self.0.lock().await;
             GameEngine::analyse_one(&mut *engine, fen, limit, multipv, cancel).await
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A program that reads its input and never answers as an engine.
+    #[cfg(windows)]
+    const SILENT: &str = r"C:\Windows\System32\sort.exe";
+    #[cfg(not(windows))]
+    const SILENT: &str = "/bin/cat";
+
+    #[tokio::test]
+    async fn a_cancel_is_heard_while_the_engine_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = openply_import::pgn::parse_pgn("[Result \"*\"]\n\n1. e4 e5 *", None, 0)
+            .remove(0)
+            .unwrap();
+        let stockfish = Stockfish::new(Some(PathBuf::from(SILENT)), Some(1));
+        let (cancel, cancelled) = watch::channel(false);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = cancel.send(true);
+            std::future::pending::<()>().await;
+        });
+        let preferences = Preferences::default();
+        let evaluated = stockfish.evaluate(Request {
+            game: &game,
+            pass: Pass {
+                limit: SearchLimit::Depth(1),
+                multipv: 1,
+            },
+            preferences: &preferences,
+            data_dir: dir.path(),
+            report: Arc::new(|_, _| {}),
+            cancel: cancelled,
+        });
+        // The start itself gives up after ten seconds.
+        let answer = tokio::time::timeout(Duration::from_secs(6), evaluated)
+            .await
+            .expect("the cancel ends the start");
+        assert_eq!(answer.unwrap_err(), "the analysis was cancelled");
     }
 }

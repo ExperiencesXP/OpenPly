@@ -87,6 +87,26 @@ describe('Game Review repertoire deviations', () => {
     }
   });
 
+  it('leaves the busy flag of another game alone when an older save ends', async () => {
+    const { source, store, ctl, live } = await opponentReview();
+    try {
+      let end!: () => void;
+      vi.spyOn(source, 'practiceAddRepertoireReply').mockImplementationOnce(() => new Promise((resolve) => { end = () => resolve(undefined as never); }));
+      const adding = ctl.addRepertoireReply('d7d6');
+      await vi.waitFor(() => expect(end).toBeTypeOf('function'));
+      expect(store.state.savingRepertoireReply).toBe(true);
+      await ctl.loadGame('game-2');
+      expect(store.state.savingRepertoireReply).toBe(false);
+      store.set({ savingRepertoireReply: true });
+      end();
+      await adding;
+      expect(store.state.savingRepertoireReply).toBe(true);
+    } finally {
+      ctl.dispose();
+      live.dispose();
+    }
+  });
+
   it('keeps the callout available if the save fails', async () => {
     const { source, store, ctl, live } = await opponentReview();
     try {

@@ -54,6 +54,13 @@ function writeLocal(items: DecisionEntry[]): void {
   }
 }
 
+/** Drop entries from what could not be moved into the archive, or the next start would bring them back. */
+function dropLocal(drop: (entry: DecisionEntry) => boolean): void {
+  const local = readLocal();
+  const rest = local.filter((e) => !drop(e));
+  if (rest.length !== local.length) writeLocal(rest);
+}
+
 function sortNewest(items: DecisionEntry[]): DecisionEntry[] {
   return items.slice().sort((a, b) => (b.createdAt - a.createdAt) || a.id.localeCompare(b.id));
 }
@@ -85,6 +92,7 @@ export function removeDecisionEntry(id: string): DecisionEntry[] {
     writeLocal(next);
     return next;
   }
+  dropLocal((e) => e.id === id);
   const store = archive;
   cache = cache.filter((e) => e.id !== id);
   writes += 1;
@@ -101,12 +109,8 @@ export function removeDecisionEntry(id: string): DecisionEntry[] {
 export function forgetDecisionEntriesOfGames(gameIds: readonly string[]): Promise<void> {
   const deleted = new Set(gameIds);
   const kept = (items: DecisionEntry[]) => items.filter((e) => !deleted.has(e.gameId));
-  if (!archive) {
-    const local = readLocal();
-    const rest = kept(local);
-    if (rest.length !== local.length) writeLocal(rest);
-    return Promise.resolve();
-  }
+  dropLocal((e) => deleted.has(e.gameId));
+  if (!archive) return Promise.resolve();
   const store = archive;
   cache = kept(cache);
   const asked = writes;
@@ -136,19 +140,26 @@ export function connectDecisionJournal(
     }
     const local = readLocal();
     const seen = new Set(stored.map((e) => e.id));
+    const missing = local.filter((e) => !seen.has(e.id));
     archive = store;
-    cache = sortNewest(stored);
-    for (const item of local) {
-      if (!seen.has(item.id)) {
-        cache = sortNewest([item, ...cache]);
-        try {
-          await store.save(item);
-        } catch (error) {
-          onError(error);
-        }
+    cache = sortNewest([...missing, ...stored]);
+    let keep = false;
+    for (const item of missing) {
+      // Edited or removed since: that change has its own write.
+      if (!cache.includes(item)) {
+        keep = true;
+        continue;
+      }
+      try {
+        await store.save(item);
+      } catch (error) {
+        keep = true;
+        onError(error);
       }
     }
-    if (local.length > 0 && typeof localStorage !== 'undefined') {
+    // The local copy is the only one of an entry that was not saved. The next start tries again
+    // and skips the ids the archive has by then.
+    if (local.length > 0 && !keep && typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(KEY);
       } catch {

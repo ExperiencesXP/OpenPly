@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   arrowPath,
+  arrowShape,
   crowdedDests,
   isKnightVector,
   pointToSquare,
   resolveAnnotationColor,
+  lichessCircle,
   splitAutoShapes,
+  toArrowStyle,
   squareCenter,
   squareOrigin,
   toggleUserArrow,
@@ -100,6 +103,78 @@ describe('boardAnnotations arrow geometry', () => {
 
   it('returns null for identical origin and destination', () => {
     expect(arrowPath('e4', 'e4', 'w')).toBeNull();
+  });
+});
+
+describe('arrow styles', () => {
+  const arrow = (from: string, to: string) => ({ from, to, color: 'green' as const });
+
+  it("leaves OpenPly's own arrows exactly as they were", () => {
+    expect(arrowShape(arrow('e2', 'e4'), 'w', 'openply')).toEqual({ d: 'M4.612 6.225 L4.612 4.96 L4.775 4.96 L4.5 4.54 L4.225 4.96 L4.388 4.96 L4.388 6.225 Z', fill: '#81b64c', opacity: 0.82 });
+    expect(arrowShape(arrow('e2', 'e4'), 'b', 'openply', true)!.d).toBe('M3.388 1.775 L3.388 2.94 L3.225 2.94 L3.5 3.36 L3.775 2.94 L3.612 2.94 L3.612 1.775 Z');
+    expect(arrowShape(arrow('g1', 'f3'), 'w', 'openply')!.d).toBe('M6.388 7.225 L6.388 5.612 L5.96 5.612 L5.96 5.775 L5.54 5.5 L5.96 5.225 L5.96 5.388 L6.612 5.388 L6.612 7.225 Z');
+    expect(arrowShape(arrow('g1', 'f3'), 'b', 'openply')!.d).toBe('M1.612 0.775 L1.612 2.388 L2.04 2.388 L2.04 2.225 L2.46 2.5 L2.04 2.775 L2.04 2.612 L1.388 2.612 L1.388 0.775 Z');
+    expect(arrowShape(arrow('a1', 'b2'), 'w', 'openply')!.d).toBe('M0.7737 7.3847 L1.2539 6.9045 L1.3692 7.0197 L1.4717 6.5283 L0.9803 6.6308 L1.0955 6.7461 L0.6153 7.2263 Z');
+    // A line further down the list looks the same here; the position of the user's drag is paler.
+    expect(arrowShape({ ...arrow('e2', 'e4'), secondary: true }, 'w', 'openply')).toEqual(arrowShape(arrow('e2', 'e4'), 'w', 'openply'));
+    expect((['auto', 'user', 'drawing', 'erasing'] as const).map((s) => arrowShape(arrow('e2', 'e4'), 'w', 'openply', false, s)!.opacity)).toEqual([0.82, 0.84, 0.64, 0.42]);
+  });
+
+  /** Tail, neck and tip along the line between the two centres, and the widest part of the head. */
+  function measure(from: string, to: string, orientation: 'w' | 'b', crowded = false, secondary = false) {
+    const [ax, ay] = squareCenter(from, orientation)!;
+    const [bx, by] = squareCenter(to, orientation)!;
+    const len = Math.hypot(bx - ax, by - ay);
+    const d = arrowShape({ ...arrow(from, to), secondary }, orientation, 'lichess', crowded)!.d;
+    const points = parseVertices(d.replace(/A.*/, '')).map(([x, y]) => ({
+      along: ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / len,
+      side: ((y - ay) * (bx - ax) - (x - ax) * (by - ay)) / len,
+    }));
+    return { len, points };
+  }
+
+  it('draws straight Lichess arrows from centre to centre, also for knights, one square and a flipped board', () => {
+    for (const orientation of ['w', 'b'] as const) {
+      for (const [from, to] of [['e2', 'e4'], ['g1', 'f3'], ['b8', 'd7'], ['e4', 'e5'], ['e4', 'd5'], ['a1', 'h8']] as const) {
+        const { len, points } = measure(from, to, orientation);
+        expect(points).toHaveLength(7);
+        expect(points[0]!.along).toBeCloseTo(0, 3);
+        expect(points[0]!.side).toBeCloseTo(5 / 64, 3);
+        expect(points[2]!.side).toBeCloseTo(20 / 64, 3);
+        expect(points[3]!.side).toBeCloseTo(0, 3);
+        expect(Math.abs(len - points[3]!.along)).toBeLessThan(0.01);
+        expect(points[1]!.along).toBeGreaterThan(0.3);
+        for (const [i, p] of points.entries()) expect(p.side).toBeCloseTo(-points[6 - i]!.side, 3);
+      }
+    }
+    expect(arrowShape(arrow('e4', 'e4'), 'w', 'lichess')).toBeNull();
+  });
+
+  it('draws secondary Lichess lines thinner and paler, and stops short on a shared target', () => {
+    expect(measure('g1', 'f3', 'w', false, true).points[0]!.side).toBeCloseTo(3 / 64, 3);
+    expect(arrowShape({ ...arrow('g1', 'f3'), secondary: true }, 'w', 'lichess')!.opacity).toBeLessThan(1);
+    expect(measure('g1', 'f3', 'w').points[3]!.along - measure('g1', 'f3', 'w', true).points[3]!.along).toBeCloseTo(10 / 64, 3);
+    expect(splitAutoShapes([{ orig: 'e2', dest: 'e4', brush: 'blue', modifiers: { lineWidth: 6 } }]).arrows).toEqual([
+      { from: 'e2', to: 'e4', color: 'blue', secondary: true },
+    ]);
+  });
+
+  it('rings a marked square inside its edges on both sides of the board', () => {
+    const { cx, cy, r, 'stroke-width': width } = lichessCircle({ square: 'e4', color: 'red' }, 'w')! as Record<string, number>;
+    expect([cx, cy, r + width / 2]).toEqual([4.5, 4.5, 0.5]);
+    expect(lichessCircle({ square: 'a1', color: 'red' }, 'b')).toMatchObject({ cx: 7.5, cy: 0.5 });
+  });
+
+  it('gives every colour its own look in both styles', () => {
+    for (const style of ['openply', 'lichess'] as const) {
+      const fills = (['green', 'red', 'orange', 'blue', 'yellow'] as const).map((color) => arrowShape({ from: 'e2', to: 'e4', color }, 'w', style)!.fill);
+      expect(new Set(fills).size).toBe(5);
+    }
+  });
+
+  it('falls back to its own style for a missing or unknown value', () => {
+    expect([undefined, null, '', 'curly', 7, 'openply'].map(toArrowStyle)).toEqual(Array(6).fill('openply'));
+    expect(toArrowStyle('lichess')).toBe('lichess');
   });
 });
 

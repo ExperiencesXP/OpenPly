@@ -36,8 +36,10 @@ export function puzzleTone(correct: boolean): void {
 export function comboLabel(streak: number): string {
   let best = streak;
   try {
-    const saved = Number(localStorage.getItem(bestKey));
-    if (Number.isSafeInteger(saved)) best = Math.max(saved, streak);
+    const stored = Number(localStorage.getItem(bestKey));
+    // An unreadable value counts as no best yet, so the next streak replaces it.
+    const saved = Number.isSafeInteger(stored) ? stored : 0;
+    best = Math.max(saved, streak);
     if (best > saved) localStorage.setItem(bestKey, String(best));
   } catch { /* Keep the current streak visible if storage is disabled. */ }
   return t('training.puzzles.combo', { value: streak, value2: best });

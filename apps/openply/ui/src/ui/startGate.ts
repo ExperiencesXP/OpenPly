@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import type { AppSource, ArchiveCopyFailure, StartChoice } from '../data/appTypes';
 import { t } from '../i18n';
 import { escapeHtml as esc, icons } from './icons';
@@ -77,7 +78,7 @@ export async function passStartGate(host: HTMLElement, source: AppSource): Promi
         }
         state = { ...state, failure: again, busy: null, error: null };
       } catch (e) {
-        state = { ...state, busy: null, error: e instanceof Error ? e.message : String(e), touched: true };
+        state = { ...state, busy: null, error: localizeError(e), touched: true };
       }
       render();
       // The reason may have changed: read it again, with the button one Tab away.

@@ -101,13 +101,14 @@ export class AnalysisBoard {
     this.overlay.setLastMove(lastMove);
   }
 
-  /** Engine arrows: the best move in green, the next candidates fainter. */
+  /** Engine arrows: the best move in green, the next candidate as a secondary line. */
   arrows(ucis: readonly string[]): void {
     const brushes = ['green', 'blue'];
     const shapes: DrawShape[] = ucis.slice(0, 2).filter((u) => u.length >= 4).map((u, i) => ({
       orig: u.slice(0, 2) as never,
       dest: u.slice(2, 4) as never,
       brush: brushes[i] ?? 'blue',
+      ...(i ? { modifiers: { lineWidth: 6 } } : {}),
     }));
     this.overlay.setAutoShapes(shapes);
   }

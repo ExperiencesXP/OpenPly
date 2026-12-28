@@ -420,16 +420,6 @@
   font: inherit;
   font-size: var(--fs-sm);
 }
-.app[data-layout='stack'] #openingHeader { order: 2; }
-.app[data-layout='stack'] .coach { order: 3; }
-.app[data-layout='stack'] .boardwrap { order: 4; }
-.app[data-layout='stack'] #openingExplorer { order: 5; }
-.app[data-layout='stack'] #pbarBottom { order: 6; }
-.app[data-layout='stack'] .under,
-.app[data-layout='stack'] .summary { order: 7; }
-.app[data-layout='stack'] .mstrip,
-.app[data-layout='stack'] .moves { order: 8; }
-.app[data-layout='stack'] .controls { order: 9; }
 .app[data-layout='stack'][data-screen='review'] .stage {
   overflow-x: hidden;
   overflow-y: auto;

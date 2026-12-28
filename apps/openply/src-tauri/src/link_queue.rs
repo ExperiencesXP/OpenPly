@@ -43,6 +43,8 @@ pub fn marker_for(snapshot: &QueueSnapshot, now_ms: i64) -> QueueMarker {
 enum Write {
     Marker(QueueMarker),
     Resume(ResumeState),
+    /// Answered once everything sent before it is stored.
+    Flush(tokio::sync::oneshot::Sender<()>),
 }
 
 /// Forwards every event to `inner` and mirrors queue changes into the archive: the marker the
@@ -70,6 +72,17 @@ impl QueuePublisher {
             sender: Mutex::new(sender),
         }
     }
+
+    /// Resolves once everything published so far is in the archive.
+    pub fn flush(&self) -> impl Future<Output = ()> + Send + 'static {
+        let (done, stored) = tokio::sync::oneshot::channel();
+        if let Ok(sender) = self.sender.lock() {
+            let _ = sender.send(Write::Flush(done));
+        }
+        async move {
+            let _ = stored.await;
+        }
+    }
 }
 
 fn write_markers(receiver: &Receiver<Write>, archive: &Mutex<Archive>) {
@@ -77,10 +90,12 @@ fn write_markers(receiver: &Receiver<Write>, archive: &Mutex<Archive>) {
         // Keep only the newest of each kind of whatever piled up while the last write ran.
         let mut marker = None;
         let mut resume = None;
+        let mut flushed = Vec::new();
         for write in std::iter::once(first).chain(std::iter::from_fn(|| receiver.try_recv().ok())) {
             match write {
                 Write::Marker(newer) => marker = Some(newer),
                 Write::Resume(newer) => resume = Some(newer),
+                Write::Flush(done) => flushed.push(done),
             }
         }
         let guard = archive.lock().unwrap_or_else(|error| error.into_inner());
@@ -100,6 +115,10 @@ fn write_markers(receiver: &Receiver<Write>, archive: &Mutex<Archive>) {
             if let Err(error) = saved {
                 tracing::warn!(%error, "could not save the analysis queue for the next start");
             }
+        }
+        drop(guard);
+        for done in flushed {
+            let _ = done.send(());
         }
     }
 }

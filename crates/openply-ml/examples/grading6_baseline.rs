@@ -44,7 +44,8 @@ struct Output {
 fn mover_score(search: &Value, cp_key: &str, mate_key: &str, sign: i32) -> Option<Score> {
     if let Some(mate) = search.get(mate_key).and_then(Value::as_i64) {
         if mate == 0 {
-            return Some(Score::Mate(-1));
+            // Only the board after the move can be mate already, so the mover gave it.
+            return Some(Score::Mate(1));
         }
         return Some(Score::Mate(sign * i32::try_from(mate).ok()?));
     }
@@ -239,6 +240,17 @@ mod tests {
             mover_score(&search, "best_cp_white", "best_mate_white", -1),
             Some(Score::Cp(-70))
         );
+    }
+
+    #[test]
+    fn a_mate_on_the_board_belongs_to_the_mover() {
+        let search = json!({"best_cp_white": null, "best_mate_white": 0});
+        for sign in [1, -1] {
+            assert_eq!(
+                mover_score(&search, "best_cp_white", "best_mate_white", sign),
+                Some(Score::Mate(1))
+            );
+        }
     }
 
     #[test]

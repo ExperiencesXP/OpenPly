@@ -4,7 +4,6 @@
 //! User-Agent, and a sixty-second backoff after HTTP 429. The endpoint and backoff are injectable
 //! so the normal test suite uses loopback fixtures and never accesses the network.
 
-use std::cmp::Ordering;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -57,7 +56,7 @@ pub struct MoveJudgement {
     pub best_san: Option<String>,
     pub drawing_move: Option<String>,
     /// Extra plies (half-moves) to mate compared with the fastest tablebase-equivalent move.
-    /// Lichess reports DTM in plies.
+    /// Lichess reports DTM in plies. `None` when a distance is unknown or the results differ.
     pub dtm_cost: Option<i32>,
     /// Extra DTZ plies compared with the fastest tablebase-equivalent move.
     pub dtz_cost: Option<i32>,
@@ -131,36 +130,82 @@ impl TablebaseClient {
     }
 }
 
-fn magnitude(value: Option<i32>) -> i64 {
-    value.map(|value| i64::from(value).abs()).unwrap_or(0)
+fn magnitude(value: i32) -> i64 {
+    i64::from(value).abs()
 }
 
-fn compare_resistance(a: &TablebaseMove, b: &TablebaseMove) -> Ordering {
-    (magnitude(a.dtm), magnitude(a.dtz)).cmp(&(magnitude(b.dtm), magnitude(b.dtz)))
-}
-
-/// Choose the side-to-move's best defence. In a lost position every winning reply for the other
-/// side is compared by DTM first and DTZ second, so the opponent resists as long as possible.
-/// Drawn positions keep the draw; won positions use the fastest conversion.
-pub fn best_defence(response: &TablebaseResponse) -> Option<&TablebaseMove> {
-    match response.category.as_str() {
-        "loss" | "blessed-loss" => response
-            .moves
-            .iter()
-            .filter(|candidate| candidate.category == "win" || candidate.category == "cursed-win")
-            .max_by(|a, b| compare_resistance(a, b).then_with(|| b.uci.cmp(&a.uci))),
-        "draw" => response
-            .moves
-            .iter()
-            .find(|candidate| candidate.category == "draw"),
-        _ => response
-            .moves
-            .iter()
-            .filter(|candidate| {
-                candidate.category == "loss" || candidate.category == "blessed-loss"
-            })
-            .min_by(|a, b| compare_resistance(a, b).then_with(|| a.uci.cmp(&b.uci))),
+/// Plies to mate after this move, if the tablebase knows them.
+fn plies_to_mate(candidate: &TablebaseMove) -> Option<i64> {
+    if candidate.checkmate {
+        return Some(0);
     }
+    candidate.dtm.map(magnitude)
+}
+
+/// How good a move is for the player who makes it, or `None` when the result is not certain. The
+/// category of a move belongs to the side to move after it, the opponent, so `loss` is a win here.
+/// The three results in the middle are all draws under the 50-move rule.
+fn result_rank(candidate: &TablebaseMove) -> Option<u8> {
+    if candidate.checkmate {
+        return Some(4);
+    }
+    match candidate.category.as_str() {
+        "loss" => Some(4),
+        "blessed-loss" => Some(3),
+        "draw" => Some(2),
+        "cursed-win" => Some(1),
+        "win" => Some(0),
+        _ => None,
+    }
+}
+
+/// The best of these moves: the better result first, then the fastest win or the longest defence.
+/// Mates are compared by DTM only when every move with that result has one. Otherwise all of them
+/// are compared by DTZ, and a move without a known distance comes last.
+fn best_of<'a>(candidates: impl Iterator<Item = &'a TablebaseMove>) -> Option<&'a TablebaseMove> {
+    let ranked: Vec<_> = candidates
+        .filter_map(|candidate| Some((result_rank(candidate)?, candidate)))
+        .collect();
+    let rank = ranked.iter().map(|(rank, _)| *rank).max()?;
+    let mut tied: Vec<_> = ranked
+        .into_iter()
+        .filter(|(candidate, _)| *candidate == rank)
+        .map(|(_, candidate)| candidate)
+        .collect();
+    if rank == 2 {
+        // Plain draws have no distance to compare; keep the order of the tablebase.
+        return tied.first().copied();
+    }
+    let by_mate = tied.iter().all(|mv| plies_to_mate(mv).is_some());
+    let distance = |mv: &TablebaseMove| match plies_to_mate(mv) {
+        Some(plies) if by_mate || mv.checkmate => Some(plies),
+        _ => mv.dtz.map(magnitude),
+    };
+    tied.sort_by_key(|mv| {
+        let key = |plies: Option<i64>| match plies {
+            Some(plies) if rank > 2 => (0, plies),
+            Some(plies) => (0, -plies),
+            None => (1, 0),
+        };
+        (key(distance(mv)), key(mv.dtz.map(magnitude)), &mv.uci)
+    });
+    tied.first().copied()
+}
+
+/// Choose the side-to-move's best move: keep the result, resist as long as possible in a lost
+/// position and convert as fast as possible in a won one.
+pub fn best_defence(response: &TablebaseResponse) -> Option<&TablebaseMove> {
+    let wanted = match response.category.as_str() {
+        "loss" => 0..=0,
+        "draw" | "blessed-loss" | "cursed-win" => 1..=3,
+        _ => 4..=4,
+    };
+    best_of(
+        response
+            .moves
+            .iter()
+            .filter(|candidate| result_rank(candidate).is_some_and(|rank| wanted.contains(&rank))),
+    )
 }
 
 /// Categories that are a draw under the 50-move rule, from either side's point of view. This is
@@ -181,9 +226,7 @@ fn keeps_goal(candidate: &TablebaseMove, goal: Goal) -> bool {
             let max_plies = 2 * (i64::from(limit) - 1).max(0);
             candidate.checkmate
                 || (candidate.category == "loss"
-                    && candidate
-                        .dtm
-                        .is_some_and(|dtm| magnitude(Some(dtm)) <= max_plies))
+                    && candidate.dtm.is_some_and(|dtm| magnitude(dtm) <= max_plies))
         }
     }
 }
@@ -201,17 +244,30 @@ pub fn judge_move(
         .find(|candidate| candidate.uci == uci)
         .ok_or_else(|| PracticeError::Invalid(format!("{uci} is not a legal tablebase move")))?;
     let keeps_result = keeps_goal(played, goal);
-    let best = before
-        .moves
-        .iter()
-        .filter(|candidate| keeps_goal(candidate, goal))
-        .min_by(|a, b| compare_resistance(a, b).then_with(|| a.uci.cmp(&b.uci)));
-    let dtm_cost = best.map(|best| {
-        (magnitude(played.dtm) - magnitude(best.dtm)).clamp(0, i64::from(i32::MAX)) as i32
+    let best = best_of(
+        before
+            .moves
+            .iter()
+            .filter(|candidate| keeps_goal(candidate, goal)),
+    );
+    // A cost compares two known distances to the same result, and is unknown otherwise.
+    let cost = |distance: fn(&TablebaseMove) -> Option<i64>| {
+        let best = best.filter(|best| result_rank(best) == result_rank(played))?;
+        let extra = distance(played)? - distance(best)?;
+        Some(extra.clamp(0, i64::from(i32::MAX)) as i32)
+    };
+    // Without a mate distance for every move of that result, the best one was chosen by DTZ. Its own
+    // mate may be further away than another's, so it is no measure of the fastest win.
+    let by_mate = best.is_some_and(|best| {
+        best.checkmate
+            || before
+                .moves
+                .iter()
+                .filter(|mv| keeps_goal(mv, goal) && result_rank(mv) == result_rank(best))
+                .all(|mv| plies_to_mate(mv).is_some())
     });
-    let dtz_cost = best.map(|best| {
-        (magnitude(played.dtz) - magnitude(best.dtz)).clamp(0, i64::from(i32::MAX)) as i32
-    });
+    let dtm_cost = cost(plies_to_mate).filter(|_| by_mate);
+    let dtz_cost = cost(|candidate| candidate.dtz.map(magnitude));
     let best_san = best.map(|candidate| candidate.san.clone());
     let drawing_move = is_drawn(&played.category).then(|| played.san.clone());
     let feedback = if keeps_result {
@@ -222,7 +278,7 @@ pub fn judge_move(
                     played.san
                 )
             }
-            (_, Some(cost)) if cost > 0 => {
+            (Goal::Win | Goal::MateIn(_), Some(cost)) if cost > 0 => {
                 // DTM is in plies; each extra solver move costs two of them.
                 let moves = (cost + 1) / 2;
                 let unit = if moves == 1 { "move" } else { "moves" };

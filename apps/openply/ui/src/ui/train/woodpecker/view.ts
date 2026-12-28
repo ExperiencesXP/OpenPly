@@ -40,6 +40,7 @@ class WoodpeckerView {
   private busy = false;
   private disposed = false;
   private unsaved?: WoodpeckerProgress;
+  private lastSave?: Promise<unknown>;
 
   constructor(private readonly host: HTMLElement, private readonly deps: TrainSectionDeps) {
     host.addEventListener('click', this.onClick);
@@ -221,11 +222,21 @@ class WoodpeckerView {
     // A close/reload may skip disposal. Persist each unfinished decision as well.
     // Later saves include the entire prefix and reject stale slots or shorter times.
     const current = this.set;
-    void this.deps.source.saveWoodpecker!(this.progress(null)).catch(() => {
+    void this.send(this.progress(null)).catch(() => {
       if (!this.disposed && this.set === current && this.timer !== undefined) {
         this.deps.toast(tr('training.woodpecker.couldNotSaveThisStepThe'));
       }
     });
+  }
+
+  /** One save at a time: the store refuses an earlier step that arrives after a later one. */
+  private send(progress: WoodpeckerProgress): Promise<WoodpeckerSet> {
+    const write = () => this.deps.source.saveWoodpecker!(progress);
+    const save = this.lastSave ? this.lastSave.then(write, write) : write();
+    this.lastSave = save;
+    const done = () => { if (this.lastSave === save) this.lastSave = undefined; };
+    void save.then(done, done);
+    return save;
   }
 
   private finish(solved: boolean): void {
@@ -256,7 +267,7 @@ class WoodpeckerView {
       actions.textContent = tr('training.woodpecker.saving');
     }
     try {
-      const updated = await this.deps.source.saveWoodpecker!(progress);
+      const updated = await this.send(progress);
       if (this.disposed) return;
       this.unsaved = undefined;
       this.sets = this.sets.map((set) => set.id === updated.id ? updated : set);
