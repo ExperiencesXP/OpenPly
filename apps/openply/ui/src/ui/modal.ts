@@ -114,7 +114,7 @@ export function openShortcutsModal(groups: ShortcutGroup[]): () => void {
           <dl>${group.items.map(item => `<div class="shortcut-row"><dt>${escapeHtml(tr(item.label))}</dt><dd>${item.keys.map(key => `<kbd>${escapeHtml(key)}</kbd>`).join(' ')}</dd></div>`).join('')}</dl>
         </section>`).join('')}
       </div>
-      <footer class="modal-foot"><button class="btn-primary" type="button" data-close>${escapeHtml(tr('modal.cancel'))}</button></footer>
+      <footer class="modal-foot"><button class="btn-primary" type="button" data-close>${escapeHtml(tr('settings.close'))}</button></footer>
     </section>`;
   const dialog = scrim.querySelector<HTMLElement>('[role="dialog"]')!;
   const close = () => { scrim.remove(); release(); };

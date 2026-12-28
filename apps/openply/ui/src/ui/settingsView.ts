@@ -44,6 +44,7 @@ interface Deps {
   accounts: AccountsModel;
   live: LiveModel;
   go(route: Route): void;
+  openShortcuts(): void;
 }
 
 interface Section {
@@ -123,7 +124,9 @@ export class SettingsView {
     });
     host.setAttribute('aria-labelledby', 'setTitle');
     host.innerHTML = `
-      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div></header>
+      <header class="view-head"><div class="vh-title"><h1 id="setTitle" tabindex="-1">${tr('nav.settings')}</h1></div>
+        <button class="chip-btn" id="setShortcuts" type="button" data-action="openShortcuts" aria-keyshortcuts="?" aria-label="${tr('shortcuts.title')}" title="${tr('shortcuts.title')}"><kbd aria-hidden="true">?</kbd><span data-shortcuts-label>${tr('shortcuts.title')}</span></button>
+      </header>
       <div class="view-body set-body">
         <nav class="set-nav" aria-label="${tr('settings.settingsSections')}">${sections().map(([id, label]) => `<a href="#/settings?section=${id}" data-jump="${id}">${label}</a>`).join('')}</nav>
         <div class="set-main" id="setMain">${sections().map(([id, label]) => `<section class="card set-card" id="set-${id}" aria-labelledby="set-${id}-h" data-section="${id}"><h2 id="set-${id}-h" class="sr-only">${label}</h2><div class="set-inner"></div></section>`).join('')}</div>
@@ -175,6 +178,13 @@ export class SettingsView {
     ];
     onLocaleChange(() => {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
+      const shortcutsButton = host.querySelector<HTMLElement>('#setShortcuts');
+      if (shortcutsButton) {
+        shortcutsButton.title = tr('shortcuts.title');
+        shortcutsButton.setAttribute('aria-label', shortcutsButton.title);
+        const label = shortcutsButton.querySelector<HTMLElement>('[data-shortcuts-label]');
+        if (label) label.textContent = tr('shortcuts.title');
+      }
       host.querySelector('.set-nav')!.setAttribute('aria-label', tr('settings.settingsSections'));
       for (const [id, label] of sections()) {
         host.querySelector(`[data-jump="${id}"]`)!.textContent = label;
@@ -500,6 +510,9 @@ export class SettingsView {
       if (!el || (el as HTMLButtonElement).disabled) return;
       if (handleSettingsAction(ctl, el, this.host)) return;
       switch (el.dataset['action']) {
+        case 'openShortcuts':
+          this.deps.openShortcuts();
+          break;
         case 'pickEngine':
           void this.pickEngine();
           break;

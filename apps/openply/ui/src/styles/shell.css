@@ -178,7 +178,8 @@
   grid-column: 1;
 }
 .shell[data-nav='bar'] .nav-logo,
-.shell[data-nav='bar'] .nav-foot {
+.shell[data-nav='bar'] .nav-foot,
+.shell[data-nav='bar'] .nav-list li.nav-help-item {
   display: none;
 }
 .shell[data-nav='bar'] .nav-list {

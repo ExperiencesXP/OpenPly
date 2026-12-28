@@ -46,6 +46,7 @@ import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
 import { replaceHtml } from './replaceHtml';
+import { hasOpenDialog, isSearchFocusKey } from './shortcuts';
 import { readSpoilerFreeLibrary, writeSpoilerFreeLibrary } from '../data/libraryPrefs';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
 import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
@@ -377,6 +378,12 @@ export class LibraryView {
       if (e.key === 'Escape' && this.selected.size > 0 && !(e.target instanceof HTMLInputElement && e.target.type === 'search')) this.clearSelection();
     });
     this.els.rows.addEventListener('keydown', (e) => this.onKey(e));
+    document.addEventListener('keydown', (e) => {
+      if (!this.active || e.defaultPrevented || !isSearchFocusKey(e) || hasOpenDialog(document)) return;
+      e.preventDefault();
+      this.els.search.focus();
+      this.els.search.select();
+    });
     this.els.rows.addEventListener('focusin', (e) => {
       const li = (e.target as HTMLElement).closest<HTMLElement>('.lib-row');
       if (li) this.focusIndex = Number(li.dataset['index']);

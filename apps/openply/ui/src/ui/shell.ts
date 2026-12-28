@@ -93,7 +93,7 @@ export class Shell {
             <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>${t('nav.review')}</span></a><button class="nav-close" id="navReviewClose" aria-label="${t('nav.closeReview')}" title="${t('nav.closeReview')}">${icons.close(12)}</button></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>${t('nav.import')}</span></a></li>
             <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>${t('nav.settings')}</span><i class="nav-dot" id="navUpdateDot" hidden aria-hidden="true"></i></a></li>
-            <li><button class="nav-item nav-help" id="navHelp" aria-label="${t('shortcuts.title')}" title="${t('shortcuts.title')}"><kbd>?</kbd><span>${t('shortcuts.title')}</span></button></li>
+            <li class="nav-help-item"><button class="nav-item nav-help" id="navHelp" type="button" aria-label="${t('shortcuts.title')}" title="${t('shortcuts.title')}"><kbd aria-hidden="true">?</kbd><span>${t('shortcuts.title')}</span></button></li>
           </ul>
           <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="${t('engine.label')}" title="${t('engine.label')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
             <div class="eng-pop" id="engPop" role="dialog" aria-label="${t('engine.dialog')}" hidden></div></div>
@@ -192,6 +192,7 @@ export class Shell {
       accounts: this.accounts,
       live: this.live,
       go: (r) => this.navigate(r),
+      openShortcuts: () => openShortcutsModal(shortcutGroupsFor(this.route)),
     });
   }
 
@@ -322,10 +323,9 @@ export class Shell {
   }
 
   private bindNav(): void {
-    this.host.querySelector<HTMLButtonElement>('#navHelp')?.addEventListener('click', () => {
-      openShortcutsModal(shortcutGroupsFor(this.route.name));
-    });
-    bindShortcutHelp(() => openShortcutsModal(shortcutGroupsFor(this.route.name)), document);
+    const openShortcuts = () => openShortcutsModal(shortcutGroupsFor(this.route));
+    this.host.querySelector<HTMLButtonElement>('#navHelp')?.addEventListener('click', openShortcuts);
+    bindShortcutHelp(openShortcuts, document);
     this.host.querySelector('#navReviewClose')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.review.close();

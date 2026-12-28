@@ -938,7 +938,7 @@ export class AnalysisView {
       End: () => this.tree.last(),
       f: () => { this.orientation = this.orientation === 'w' ? 'b' : 'w'; },
     };
-    const fn = moves[e.key];
+    const fn = moves[e.key === 'F' ? 'f' : e.key];
     if (!fn) return;
     e.preventDefault();
     fn();
