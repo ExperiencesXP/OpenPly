@@ -731,6 +731,15 @@ async function runDialogsSuite(browser, base, theme) {
         },
       });
 
+      // The paste panel, and the line about the pasted game.
+      await page.locator('.an-tools [data-an="load"]').click();
+      recordResult(results, `analysis paste panel (${theme})`, await axe(page), []);
+      await page.locator('#anLoadText').fill('[White "Quiet_Otter"]\n[Black "MapleRook"]\n\n1. e4 e5 1-0');
+      await page.locator('[data-an="loadApply"]').click();
+      await page.locator('#anGame').waitFor({ timeout: READY_TIMEOUT });
+      const focused = await page.evaluate(() => document.activeElement?.id);
+      recordResult(results, `analysis pasted game (${theme})`, await axe(page), focused === 'analysisTitle' ? [] : [`focus went to "${focused}" after loading`]);
+
       // Promotion chooser dialog on Analysis board.
       await page.locator('.an-tools [data-an="load"]').click();
       await page.locator('#anLoadText').fill('4k3/P7/8/8/8/8/8/4K3 w - - 0 1');
