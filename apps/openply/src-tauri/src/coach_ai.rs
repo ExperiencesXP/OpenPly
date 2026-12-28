@@ -14,6 +14,7 @@
 //!   the configured endpoint. It is never logged, never sent to the webview and is scrubbed from
 //!   any error text.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use openply_coach::CoachPersona;
@@ -28,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::Backend;
 use crate::error::AppError;
+use crate::ipc::blocking;
 use crate::settings::{CoachAiProvider, DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_URL, Settings};
 
 /// How long one model answer may take (local models on a laptop can be slow).
@@ -438,10 +440,16 @@ fn scrub(text: &str, key: Option<&str>) -> String {
 }
 
 fn client_for(endpoint: &str, reasoning: CoachReasoning) -> Result<reqwest::Client, AppError> {
-    let timeout = match reasoning {
-        CoachReasoning::High | CoachReasoning::Max => LONG_REQUEST_TIMEOUT,
-        _ => REQUEST_TIMEOUT,
-    };
+    client_with(
+        endpoint,
+        match reasoning {
+            CoachReasoning::High | CoachReasoning::Max => LONG_REQUEST_TIMEOUT,
+            _ => REQUEST_TIMEOUT,
+        },
+    )
+}
+
+fn client_with(endpoint: &str, timeout: Duration) -> Result<reqwest::Client, AppError> {
     let mut builder = reqwest::Client::builder().timeout(timeout);
     // A local model must never be routed through a system proxy, or redirected off this computer.
     if reqwest::Url::parse(endpoint).is_ok_and(|url| is_loopback(&url)) {
@@ -1111,7 +1119,7 @@ fn attach_unanalysed_game_facts(
 }
 
 async fn position_facts(
-    backend: &Backend,
+    backend: &Arc<Backend>,
     request: &CoachChatRequest,
 ) -> Result<PositionFacts, AppError> {
     let fen = request
@@ -1119,12 +1127,40 @@ async fn position_facts(
         .as_deref()
         .map(str::trim)
         .filter(|f| !f.is_empty())
-        .ok_or_else(|| AppError::Invalid("a position chat needs a FEN".to_string()))?;
-    let game_id = request.game_id.as_deref();
+        .ok_or_else(|| AppError::Invalid("a position chat needs a FEN".to_string()))?
+        .to_string();
     let settings = backend.get_settings();
+    let (cached_sources, cached_eval) = {
+        let (request, settings, fen) = (request.clone(), settings.clone(), fen.clone());
+        blocking(backend, move |backend| {
+            Ok(cached_position(backend, &request, &settings, &fen))
+        })
+        .await?
+    };
+    let eval = match cached_eval {
+        Some(found) => Some(found),
+        None => backend.analyse_position(&fen, CONTEXT_DEPTH).await.ok(),
+    };
+    let request = request.clone();
+    blocking(backend, move |backend| {
+        position_facts_from(backend, &request, &settings, &fen, cached_sources, eval)
+    })
+    .await
+}
+
+/// The evaluations already stored for the requested position's game, and the position's own.
+fn cached_position(
+    backend: &Backend,
+    request: &CoachChatRequest,
+    settings: &Settings,
+    fen: &str,
+) -> (
+    Option<CachedGameSources>,
+    Option<openply_core::PositionEval>,
+) {
+    let game_id = request.game_id.as_deref();
     let hint = request.ply.and_then(|p| p.checked_sub(1));
-    let cached_sources =
-        game_id.and_then(|id| load_game_and_cached_sources(backend, id, &settings));
+    let cached_sources = game_id.and_then(|id| load_game_and_cached_sources(backend, id, settings));
     let cached_eval = if let Some(sources) = &cached_sources {
         let target_fen = request
             .ply
@@ -1136,15 +1172,23 @@ async fn position_facts(
             })
             .filter(|f| epd4(f) == epd4(fen));
         let lookup_fen = target_fen.as_deref().unwrap_or(fen);
-        sources.find_eval(backend, &settings, hint, lookup_fen)
+        sources.find_eval(backend, settings, hint, lookup_fen)
     } else {
         let evals = crate::review_tools::cached_game_evals(backend, game_id);
         crate::review_tools::find_cached_eval(evals.as_ref(), hint, fen)
     };
-    let eval = match cached_eval {
-        Some(found) => Some(found),
-        None => backend.analyse_position(fen, CONTEXT_DEPTH).await.ok(),
-    };
+    (cached_sources, cached_eval)
+}
+
+fn position_facts_from(
+    backend: &Backend,
+    request: &CoachChatRequest,
+    settings: &Settings,
+    fen: &str,
+    cached_sources: Option<CachedGameSources>,
+    eval: Option<openply_core::PositionEval>,
+) -> Result<PositionFacts, AppError> {
+    let game_id = request.game_id.as_deref();
     let lines = eval.as_ref().map(|e| e.lines.as_slice()).unwrap_or(&[]);
     let mut facts = PositionFacts::from_engine(fen, lines)
         .map_err(|error| AppError::Invalid(error.to_string()))?;
@@ -1162,7 +1206,7 @@ async fn position_facts(
                 return Ok(attach_unanalysed_game_facts(
                     backend,
                     sources,
-                    &settings,
+                    settings,
                     fen,
                     request.ply,
                     eval.as_ref(),
@@ -1441,7 +1485,7 @@ pub(crate) fn language_name(code: Option<&str>) -> Option<&'static str> {
 /// Answer one question with the configured model, grounded in the requested position or archive.
 /// `report` hears which skills are loaded and what the model is thinking.
 pub async fn chat(
-    backend: &Backend,
+    backend: &Arc<Backend>,
     request: CoachChatRequest,
     mut report: impl FnMut(CoachProgress) + Send,
 ) -> Result<CoachChatReply, AppError> {
@@ -1465,7 +1509,13 @@ pub async fn chat(
     // Checked after the box's model pick, and before anything is gathered or sent. The request's
     // flag is not relied on alone: the archive's own record decides too.
     if !config.answers_on_this_computer()
-        && (request.local_only || recorded_as_local_only(backend, &request)?)
+        && (request.local_only || {
+            let request = request.clone();
+            blocking(backend, move |backend| {
+                recorded_as_local_only(backend, &request)
+            })
+            .await?
+        })
     {
         return Err(AppError::CoachAi(
             "this position came from a screenshot, so it stays on this computer. Ask Coach can \
@@ -1478,13 +1528,18 @@ pub async fn chat(
         CoachChatScope::Position => {
             GroundingContext::Position(Box::new(position_facts(backend, &request).await?))
         }
-        CoachChatScope::Game => GroundingContext::Game(Box::new(whole_game(backend, &request)?)),
+        CoachChatScope::Game => {
+            let request = request.clone();
+            let facts = blocking(backend, move |backend| whole_game(backend, &request)).await?;
+            GroundingContext::Game(Box::new(facts))
+        }
         CoachChatScope::Archive => {
-            let (facts, names) = archive_facts(
-                backend,
-                request.insights_filter.clone(),
-                config.answers_on_this_computer(),
-            )?;
+            let filter = request.insights_filter.clone();
+            let on_this_computer = config.answers_on_this_computer();
+            let (facts, names) = blocking(backend, move |backend| {
+                archive_facts(backend, filter, on_this_computer)
+            })
+            .await?;
             opponents = names;
             GroundingContext::Archive(facts)
         }
@@ -1668,10 +1723,12 @@ pub struct ModelList {
     pub models: Vec<String>,
 }
 
-/// The models endpoint and key for a discovery request.
+/// The models endpoint and key for a discovery request. Like the saved key, one from the
+/// environment (`environment_key` finds it for a base URL) only goes to the saved server.
 fn discovery_target(
     settings: &Settings,
     request: &ListModelsRequest,
+    environment_key: impl FnOnce(Option<&str>) -> Option<String>,
 ) -> Result<(String, Option<String>), AppError> {
     let typed = |value: &Option<String>| {
         value
@@ -1697,8 +1754,12 @@ fn discovery_target(
                 })?;
             let url = check_url(&base)?;
             let key = typed(&request.api_key).or_else(|| {
-                typed(&settings.coach_ai_api_key)
-                    .filter(|_| same_origin(settings.coach_ai_base_url.as_deref(), Some(&base)))
+                same_origin(settings.coach_ai_base_url.as_deref(), Some(&base))
+                    .then(|| {
+                        typed(&settings.coach_ai_api_key)
+                            .or_else(|| clean_api_key(environment_key(Some(&base))))
+                    })
+                    .flatten()
             });
             if key.is_some() && url.scheme() == "http" && !is_loopback(&url) {
                 return Err(AppError::CoachAi(
@@ -1742,15 +1803,8 @@ pub async fn list_models(
     settings: &Settings,
     request: ListModelsRequest,
 ) -> Result<ModelList, AppError> {
-    let (endpoint, key) = discovery_target(settings, &request)?;
-    let mut builder = reqwest::Client::builder().timeout(DISCOVERY_TIMEOUT);
-    if reqwest::Url::parse(&endpoint).is_ok_and(|url| is_loopback(&url)) {
-        builder = builder.no_proxy();
-    }
-    let client = builder
-        .build()
-        .map_err(|_| AppError::CoachAi("could not start the HTTP client".to_string()))?;
-    let mut http = client.get(&endpoint);
+    let (endpoint, key) = discovery_target(settings, &request, environment_api_key)?;
+    let mut http = client_with(&endpoint, DISCOVERY_TIMEOUT)?.get(&endpoint);
     if let Some(key) = key.as_deref() {
         http = http.bearer_auth(key);
     }
@@ -2392,9 +2446,21 @@ pub(crate) mod tests {
                 url: Some(base.into()),
                 api_key: None,
             };
+            let key = |settings: &Settings, environment: Option<&str>| {
+                discovery_target(settings, &request, |_| environment.map(str::to_string))
+                    .unwrap()
+                    .1
+            };
+            assert_eq!(key(&saved, None).is_some(), same);
+            // The saved key comes first; the environment's follows the same rule.
+            assert_ne!(key(&saved, Some("env")).as_deref(), Some("env"));
+            let without_key = Settings {
+                coach_ai_api_key: None,
+                ..saved.clone()
+            };
             assert_eq!(
-                discovery_target(&saved, &request).unwrap().1.is_some(),
-                same
+                key(&without_key, Some(" env ")).as_deref(),
+                same.then_some("env")
             );
             let mut next = Settings {
                 coach_ai_base_url: Some(base.into()),
@@ -2497,7 +2563,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn chat_is_refused_while_the_coach_is_off() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let error = chat(
             &backend,
             CoachChatRequest {
@@ -2561,7 +2627,11 @@ pub(crate) mod tests {
         ));
     }
 
-    async fn assert_local_only_refused(backend: &Backend, settings: Settings, model: Option<&str>) {
+    async fn assert_local_only_refused(
+        backend: &Arc<Backend>,
+        settings: Settings,
+        model: Option<&str>,
+    ) {
         backend.set_settings(settings, None).unwrap();
         let mut progress = Vec::new();
         let error = chat(backend, local_only_question(model), |event| {
@@ -2577,7 +2647,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_local_only_position_is_not_sent_off_this_computer() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
 
         // `.invalid` never resolves, so even a regression cannot reach a real server.
         let remote = Settings {
@@ -2605,7 +2675,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_local_model_still_answers_a_local_only_position() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let (url, server) =
             mock_endpoint(200, r#"{"message":{"content":"Develop."}}"#.to_string()).await;
         backend.set_settings(ollama_settings(&url), None).unwrap();
@@ -2640,9 +2710,62 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn gathering_the_facts_leaves_the_async_thread_free() {
+        let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
+        for scope in [CoachChatScope::Position, CoachChatScope::Game] {
+            let (url, server) = mock_endpoint(
+                200,
+                "{\"message\":{\"content\":\"A quiet game.\"}}\n".to_string(),
+            )
+            .await;
+            backend.set_settings(ollama_settings(&url), None).unwrap();
+            let request = CoachChatRequest {
+                scope,
+                game_id: Some(game.id.as_str().to_string()),
+                ply: Some(1),
+                fen: Some(game.initial_fen.clone()),
+                question: "What happened?".into(),
+                ..CoachChatRequest::default()
+            };
+            let work = chat(&backend, request, |_| {});
+            crate::commands::tests::stays_responsive(&backend, work)
+                .await
+                .unwrap();
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_local_server_cannot_redirect_the_model_list_off_this_computer() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = socket.read(&mut buf).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://coach.invalid/api/tags\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            socket.shutdown().await.ok();
+        });
+        let request = ListModelsRequest {
+            provider: CoachAiProvider::Ollama,
+            url: Some(format!("http://{addr}")),
+            api_key: None,
+        };
+        let error = list_models(&Settings::default(), request)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("answered 307"), "{error}");
+    }
+
+    #[tokio::test]
     async fn a_position_chat_grounds_the_prompt_and_flags_illegal_moves() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let (url, server) = mock_endpoint(
             200,
             "{\"message\":{\"content\":\"[[e4]] is best; [[Qxf7#]] is not possible.\"}}\n"
@@ -2718,6 +2841,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_game_chat_sends_the_whole_game_and_checks_its_numbered_moves() {
         let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let (url, server) = mock_endpoint(
             200,
             r#"{"message":{"content":"It ended with 2...[[Qh4#]], not 2...[[Qf6]]."}}"#.to_string(),
@@ -2755,6 +2879,7 @@ pub(crate) mod tests {
     async fn every_kind_of_question_speaks_with_the_chosen_personality() {
         use openply_coach::grounding::tone_instruction;
         let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let ask = |scope| CoachChatRequest {
             scope,
             question: "What matters here?".into(),
@@ -2807,6 +2932,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_note_is_rewritten_only_when_switched_on() {
         let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let rewrite = || CoachChatRequest {
             task: CoachTask::RewriteNote,
             language: Some("de".into()),
@@ -2855,6 +2981,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_screenshot_note_or_game_is_not_sent_off_this_computer() {
         let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let settings = Settings {
             coach_ai_rewrite_notes: Some(true),
             ..ollama_settings("http://ollama.invalid:11434")
@@ -2887,7 +3014,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_finished_exercise_reaches_the_prompt_as_checked_moves() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let (url, server) =
             mock_endpoint(200, r#"{"message":{"content":"Develop."}}"#.to_string()).await;
         backend.set_settings(ollama_settings(&url), None).unwrap();
@@ -2964,7 +3091,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_archive_record_refuses_a_remote_question_without_the_requests_flag() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         backend
             .mark_local_only_positions(&[SCREEN.to_string()])
             .unwrap();
@@ -2991,6 +3118,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_question_carries_the_built_in_answers_already_shown() {
         let (_dir, backend, game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let (url, server) =
             mock_endpoint(200, r#"{"message":{"content":"Yes."}}"#.to_string()).await;
         backend.set_settings(ollama_settings(&url), None).unwrap();
@@ -3016,6 +3144,7 @@ pub(crate) mod tests {
     #[test]
     fn remote_archive_excludes_local_games_even_after_a_local_report() {
         let (dir, backend, mut game) = crate::commands::tests::with_fixture_game();
+        let backend = Arc::new(backend);
         let public = archive_facts(&backend, None, false).unwrap().0;
         assert_eq!(public.games_considered, 1);
         game.id.0 = "chesscom:98765".into();
@@ -3051,7 +3180,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_unreadable_provenance_record_stops_a_remote_question() {
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -3082,7 +3211,7 @@ pub(crate) mod tests {
         use openply_engine::analyze::game_positions;
 
         let dir = tempfile::tempdir().unwrap();
-        let backend = crate::commands::tests::test_backend(dir.path());
+        let backend = Arc::new(crate::commands::tests::test_backend(dir.path()));
         let game = crate::testing::game();
         backend
             .archive()

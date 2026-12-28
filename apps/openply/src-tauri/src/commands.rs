@@ -52,6 +52,7 @@ use crate::engine::{
     resolve_threads,
 };
 use crate::error::AppError;
+use crate::ipc::blocking;
 use crate::queue::{
     AnalysisPhase, AnalysisQueue, BatchItem, EventSink, Jobs, QueueSnapshot, RequestOutcome,
     Runner, SettingsSource, Size, Worker,
@@ -1176,7 +1177,7 @@ impl Backend {
 
     /// One grounded "Ask Coach" answer (opt-in; refused while Coach AI is off).
     pub async fn coach_ai_chat(
-        &self,
+        self: &Arc<Self>,
         request: crate::coach_ai::CoachChatRequest,
         report: impl FnMut(crate::coach_ai::CoachProgress) + Send,
     ) -> Result<crate::coach_ai::CoachChatReply, AppError> {
@@ -2090,7 +2091,7 @@ impl Backend {
     /// Sync a linked account. Uses the import crate's public-API clients; each monthly batch is
     /// stored as it arrives.
     pub async fn sync_account(
-        &self,
+        self: &Arc<Self>,
         platform: Platform,
         username: &str,
     ) -> Result<SyncOutcome, AppError> {
@@ -2114,23 +2115,26 @@ impl Backend {
         let previous = lock(&self.archive).account_sync_checkpoint(&account)?;
         let now = crate::now_ms();
 
-        let mut outcome = SyncOutcome {
-            platform: format!("{platform:?}").to_lowercase(),
-            username: username.to_string(),
-            ..SyncOutcome::default()
-        };
-        let mut failed = 0;
-        let mut on_batch = |games: Vec<Game>| {
-            failed += self.report_sync_batch(username, &games, &mut outcome);
+        let (batches, stored) = self.store_sync_batches(
+            username,
+            SyncOutcome {
+                platform: format!("{platform:?}").to_lowercase(),
+                username: username.to_string(),
+                ..SyncOutcome::default()
+            },
+        );
+        // Moved in, so that the writer ends when the last batch is in.
+        let mut on_batch = move |games: Vec<Game>| {
+            let _ = batches.send(games);
         };
 
-        let (through_ms, pending_game_ids) = match platform {
+        let fetched = match platform {
             Platform::ChessCom => {
                 let previous_scan = previous.as_ref().map(|checkpoint| checkpoint.through_ms);
                 ChessComClient::new()
                     .sync_finished_games(username, previous_scan, now, &mut on_batch)
-                    .await?;
-                (now, Default::default())
+                    .await
+                    .map(|_| (now, Default::default()))
             }
             Platform::Lichess => {
                 // Opt-in: ask Lichess for its own analysis so the import can seed the review.
@@ -2141,12 +2145,18 @@ impl Backend {
                     .map(|checkpoint| (checkpoint.through_ms, &checkpoint.pending_game_ids));
                 client
                     .sync_finished_games(username, prior, now, &mut on_batch)
-                    .await?
+                    .await
             }
             Platform::Otb | Platform::Unknown | Platform::Practice => {
                 unreachable!("rejected above")
             }
         };
+        // Also after a failed download: what arrived before it is stored.
+        drop(on_batch);
+        let (outcome, failed) = stored
+            .await
+            .map_err(|error| AppError::Archive(error.to_string()))?;
+        let (through_ms, pending_game_ids) = fetched?;
 
         account.last_sync_at = Some(now);
         self.finish_account_sync(
@@ -2444,7 +2454,7 @@ impl Backend {
     /// a discovered engine or an executable outside OpenPly's own folders that answers the UCI
     /// handshake, and a new updater build folder must be one the updater may use.
     pub async fn set_settings_from_webview(
-        &self,
+        self: &Arc<Self>,
         incoming: Settings,
         acknowledged_warning: Option<bool>,
     ) -> Result<Settings, AppError> {
@@ -2466,23 +2476,33 @@ impl Backend {
             if stored.map(str::trim) == Some(wanted) {
                 continue;
             }
-            let path = crate::engine_path::check_engine_file(wanted, &data_dir)?;
+            // Reads all of a Stockfish that OpenPly installed.
+            let (wanted, data_dir) = (wanted.to_string(), data_dir.clone());
+            let path = blocking(self, move |_| {
+                crate::engine_path::check_engine_file(&wanted, &data_dir)
+            })
+            .await?;
             if !self.engine.is_candidate(&path) {
                 crate::engine_path::probe(&path).await?;
             }
         }
-        if let Some(dir) = incoming
-            .update_build_dir
-            .as_deref()
-            .map(str::trim)
-            .filter(|dir| !dir.is_empty())
-            && current.update_build_dir.as_deref().map(str::trim) != Some(dir)
-        {
-            let default_dir =
-                crate::updater::AppUpdater::default_root(&self.database_path).join("repo");
-            crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
-        }
-        let stored = self.set_settings(incoming, acknowledged_warning)?;
+        let stored_build_dir = current.update_build_dir.clone();
+        // The system keychain can take a while to answer.
+        let stored = blocking(self, move |backend| {
+            if let Some(dir) = incoming
+                .update_build_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|dir| !dir.is_empty())
+                && stored_build_dir.as_deref().map(str::trim) != Some(dir)
+            {
+                let default_dir =
+                    crate::updater::AppUpdater::default_root(&backend.database_path).join("repo");
+                crate::updater::validate_build_dir(Path::new(dir), &default_dir)?;
+            }
+            backend.set_settings(incoming, acknowledged_warning)
+        })
+        .await?;
         if stored.engine_path != current.engine_path {
             self.engine.choose(
                 stored
@@ -2830,6 +2850,29 @@ impl Backend {
             }
         }
         counts
+    }
+
+    /// Store the batches of one sync on the blocking pool, in the order they are sent. Ends with
+    /// the totals and the number of games that could not be stored once the sender is dropped.
+    fn store_sync_batches(
+        self: &Arc<Self>,
+        username: &str,
+        mut outcome: SyncOutcome,
+    ) -> (
+        std::sync::mpsc::Sender<Vec<Game>>,
+        tokio::task::JoinHandle<(SyncOutcome, usize)>,
+    ) {
+        let (sender, batches) = std::sync::mpsc::channel::<Vec<Game>>();
+        let backend = Arc::clone(self);
+        let username = username.to_string();
+        let stored = tokio::task::spawn_blocking(move || {
+            let mut failed = 0;
+            for games in batches {
+                failed += backend.report_sync_batch(&username, &games, &mut outcome);
+            }
+            (outcome, failed)
+        });
+        (sender, stored)
     }
 
     /// Store one synced batch and report the running totals, so the import screen can count along.
@@ -3535,6 +3578,148 @@ pub(crate) mod tests {
         (dir, backend, game)
     }
 
+    /// Keep the archive locked from another thread until the answer is dropped.
+    pub(crate) fn hold_archive(backend: &Backend) -> std::sync::mpsc::Sender<()> {
+        let archive = backend.archive();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (locked, is_locked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _guard = lock(&archive);
+            locked.send(()).unwrap();
+            let _ = released.recv_timeout(Duration::from_secs(20));
+        });
+        is_locked.recv().unwrap();
+        release
+    }
+
+    /// Runs `work` while the archive is locked and requires that the async thread stays free.
+    pub(crate) async fn stays_responsive<T>(backend: &Backend, work: impl Future<Output = T>) -> T {
+        let mut work = std::pin::pin!(work);
+        let held = hold_archive(backend);
+        let started = std::time::Instant::now();
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut work).await;
+        assert!(early.is_err(), "the work needs the archive");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the async thread was blocked"
+        );
+        drop(held);
+        work.await
+    }
+
+    #[tokio::test]
+    async fn saving_settings_leaves_the_async_thread_free() {
+        let (_dir, backend) = backend();
+        let backend = Arc::new(backend);
+        let settings = Settings {
+            cloud_evals: Some(true),
+            ..backend.get_settings()
+        };
+        let saved = stays_responsive(&backend, backend.set_settings_from_webview(settings, None))
+            .await
+            .unwrap();
+        assert_eq!(saved.cloud_evals, Some(true));
+    }
+
+    #[tokio::test]
+    async fn synced_batches_are_stored_off_the_async_thread_and_counted() {
+        let (_dir, backend) = backend();
+        let backend = Arc::new(backend);
+        let (batches, stored) = backend.store_sync_batches("Me", SyncOutcome::default());
+        let first = testing::game();
+        let mut second = first.clone();
+        second.id = GameId("chesscom:another".into());
+        second.external_id = None;
+        second.url = None;
+        second.alternate_ids = Vec::new();
+        let (outcome, failed) = stays_responsive(&backend, async {
+            batches.send(vec![first]).unwrap();
+            batches.send(vec![second]).unwrap();
+            drop(batches);
+            stored.await.unwrap()
+        })
+        .await;
+        assert_eq!(failed, 0);
+        assert_eq!(outcome.fetched, 2);
+    }
+
+    #[test]
+    fn two_saves_at_once_keep_both_changes() {
+        let (_dir, backend) = backend();
+        for round in 0..40 {
+            let on = Some(round % 2 == 0);
+            let start = std::sync::Barrier::new(2);
+            let save = |change: fn(&mut Settings, Option<bool>)| {
+                // Fields left out mean "unchanged".
+                let mut settings = Settings {
+                    cloud_evals: None,
+                    opening_wikibooks: None,
+                    ..Settings::default()
+                };
+                change(&mut settings, on);
+                start.wait();
+                backend.set_settings(settings, None).unwrap();
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| save(|settings, on| settings.cloud_evals = on));
+                scope.spawn(|| save(|settings, on| settings.opening_wikibooks = on));
+            });
+            let stored = backend.get_settings();
+            assert_eq!(stored.cloud_evals, on, "round {round}");
+            assert_eq!(stored.opening_wikibooks, on, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_regrade_is_dropped_when_the_game_or_its_evals_changed_meanwhile() {
+        let (_dir, backend, _) = with_fixture_game();
+        let id = testing::game().id;
+        let game = backend.get_game(id.as_str()).unwrap();
+        let (evals, regraded) = backend.grade_stored_evals(&game, None).unwrap();
+        assert!(backend.store_regrade(&game, &evals, &regraded));
+
+        let mut deeper = evals.clone();
+        deeper.positions[0].depth += 6;
+        lock(&backend.archive).put_evals(&deeper).unwrap();
+        assert!(!backend.store_regrade(&game, &evals, &regraded));
+        lock(&backend.archive).put_evals(&evals).unwrap();
+        assert!(backend.store_regrade(&game, &evals, &regraded));
+
+        let shown = backend.get_editable_pgn(id.as_str()).unwrap().pgn;
+        backend
+            .save_game_pgn(id.as_str(), &shown, "1. e4 *")
+            .unwrap();
+        assert!(!backend.store_regrade(&game, &evals, &regraded));
+        assert!(backend.get_analysis(id.as_str()).is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closing_ends_the_worker_and_the_live_search_and_keeps_the_queue() {
+        let (dir, backend) = backend();
+        let worker = tokio::spawn(backend.worker().unwrap());
+        backend.pause_analysis();
+        backend
+            .queue()
+            .request("chesscom:waiting", AnalysisDepth::Deep);
+        let live = backend.run_live_search(1, std::future::pending());
+        let close = async {
+            while backend.live_search.borrow().is_none() {
+                tokio::task::yield_now().await;
+            }
+            backend.shutdown().await;
+        };
+        let closed = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(live, close).0
+        });
+        closed.await.expect("closes promptly").unwrap();
+        worker.await.unwrap();
+        let saved =
+            crate::link_queue::saved_resume_state(&Archive::open(&archive_in(dir.path())).unwrap());
+        assert!(saved.paused);
+        assert_eq!(saved.jobs.len(), 1);
+        assert_eq!(saved.jobs[0].id, "chesscom:waiting");
+    }
+
     #[tokio::test]
     async fn comparison_requires_a_primary_engine() {
         let (_dir, backend) = backend();
@@ -3566,6 +3751,7 @@ pub(crate) mod tests {
     async fn webview_settings_refuse_files_in_the_data_folder_and_non_engines() {
         use std::os::unix::fs::PermissionsExt;
         let (dir, backend) = backend();
+        let backend = Arc::new(backend);
         let downloaded = dir.path().join("data").join("lichess_db_puzzle.csv.zst");
         std::fs::write(&downloaded, "#!/bin/sh\nexit 0\n").unwrap();
         std::fs::set_permissions(&downloaded, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -3618,6 +3804,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn webview_settings_keep_unchanged_paths_and_refuse_missing_build_folders() {
         let (dir, backend) = backend();
+        let backend = Arc::new(backend);
         // Stored before checks existed (or by discovery): echoing it back is not a change.
         let mut settings = backend.get_settings();
         settings.engine_path = Some("C:/other/stockfish.exe".to_string());
