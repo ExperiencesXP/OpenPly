@@ -52,6 +52,41 @@ describe('Library row links', () => {
   });
 });
 
+describe('Library selected games export', () => {
+  it('extends the existing Export PGN action with the annotated export dialog', async () => {
+    const exportDialog = { open: vi.fn() };
+    const source = { exportLibraryPgn: vi.fn(), getEditablePgn: vi.fn() };
+    const view = {
+      selected: new Set(['game-1', 'game-2']),
+      busy: false,
+      exportDialog,
+      deps: { source },
+      renderBatch: vi.fn(),
+    };
+    await (LibraryView.prototype as unknown as { exportSelected(this: typeof view): Promise<void> })
+      .exportSelected.call(view);
+    expect(exportDialog.open).toHaveBeenCalledWith(['game-1', 'game-2']);
+    expect(source.getEditablePgn).not.toHaveBeenCalled();
+    expect(view.busy).toBe(false);
+  });
+
+  it('does nothing without a selection or while another batch action runs', async () => {
+    for (const state of [{ selected: new Set<string>() }, { selected: new Set(['game-1']), busy: true }]) {
+      const exportDialog = { open: vi.fn() };
+      const view = {
+        busy: false,
+        exportDialog,
+        deps: { source: { exportLibraryPgn: vi.fn() } },
+        renderBatch: vi.fn(),
+        ...state,
+      };
+      await (LibraryView.prototype as unknown as { exportSelected(this: typeof view): Promise<void> })
+        .exportSelected.call(view);
+      expect(exportDialog.open).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('Games stored by another process', () => {
   const check = async (state: Record<string, unknown>, count: () => Promise<number>) => {
     const view = {

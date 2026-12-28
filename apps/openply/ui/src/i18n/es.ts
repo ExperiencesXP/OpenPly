@@ -4019,6 +4019,21 @@ export const es = {
   'exportPgn.verifiedReimportable': { one: "Reimportable verificado ({count} media jugada)", other: "Reimportable verificado ({count} medias jugadas)" },
   'exportPgn.verifyImporter': "Verificar en el importador",
 
+  // Library batch PGN export
+  'libraryExport.cancelled': "Exportación cancelada. No se ha escrito ningún archivo.",
+  'libraryExport.cancelling': "Cancelando…",
+  'libraryExport.exported': { one: "Se ha exportado {count} partida a PGN.", other: "Se han exportado {count} partidas a PGN." },
+  'libraryExport.exportedPlain': { one: "{count} partida no estaba analizada y se ha exportado como PGN básico.", other: "{count} partidas no estaban analizadas y se han exportado como PGN básico." },
+  'libraryExport.exportedWithErrors': { one: "PGN exportado. Se ha omitido {count} partida.", other: "PGN exportado. Se han omitido {count} partidas." },
+  'libraryExport.exporting': "Exportando {done} de {total}…",
+  'libraryExport.failedTitle': { one: "{count} partida no se ha podido exportar y se ha omitido:", other: "{count} partidas no se han podido exportar y se han omitido:" },
+  'libraryExport.noneExported': "No se ha podido exportar ninguna partida.",
+  'libraryExport.plainNote': "Las partidas sin analizar se exportan como PGN básico.",
+  'libraryExport.progressLabel': "Progreso de la exportación",
+  'libraryExport.saveDialogTitle': "Exportar partidas seleccionadas como PGN",
+  'libraryExport.selected': { one: "{count} partida seleccionada.", other: "{count} partidas seleccionadas." },
+  'libraryExport.title': "Exportar partidas seleccionadas",
+
   // Stockfish installer & settings
   'engineInstall.browse': "Examinar…",
   'engineInstall.checkingUci': "Comprobando la conexión UCI…",

@@ -749,6 +749,109 @@
   to { background-position: -200% 0; }
 }
 
+/* Batch PGN export */
+.lib-export-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: 92vh;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.lib-export-dialog .le-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.lib-export-dialog .le-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.lib-export-dialog .le-desc {
+  margin: 0 0 var(--sp-3);
+  overflow-wrap: anywhere;
+}
+.lib-export-dialog .le-options {
+  display: grid;
+  gap: var(--sp-3);
+}
+.lib-export-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+}
+.lib-export-dialog legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.lib-export-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lib-export-dialog .ep-classes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 4px 10px;
+}
+.lib-export-dialog .ep-class-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.lib-export-dialog .le-progress {
+  margin-top: var(--sp-3);
+  display: grid;
+  gap: 6px;
+}
+.lib-export-dialog .le-progress-text,
+.lib-export-dialog .le-result p {
+  margin: 0;
+}
+.lib-export-dialog .le-result {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--sp-3);
+}
+.lib-export-dialog .le-failures-wrap {
+  display: grid;
+  gap: 4px;
+}
+.lib-export-dialog .le-failures {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.lib-export-dialog .le-failures li span {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.lib-export-dialog .le-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.lib-export-dialog .modal-err {
+  margin-top: var(--sp-2);
+}
+
 /* PGN editor */
 .lib-pgn-dialog {
   width: min(720px, 92vw);

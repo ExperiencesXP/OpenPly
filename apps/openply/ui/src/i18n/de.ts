@@ -4019,6 +4019,21 @@ export const de = {
   'exportPgn.verifiedReimportable': { one: "Reimport geprüft ({count} Halbzug)", other: "Reimport geprüft ({count} Halbzüge)" },
   'exportPgn.verifyImporter': "Im Archiv-Importer prüfen",
 
+  // Library batch PGN export
+  'libraryExport.cancelled': "Export abgebrochen. Es wurde keine Datei geschrieben.",
+  'libraryExport.cancelling': "Wird abgebrochen…",
+  'libraryExport.exported': { one: "{count} Partie wurde als PGN exportiert.", other: "{count} Partien wurden als PGN exportiert." },
+  'libraryExport.exportedPlain': { one: "{count} Partie war nicht analysiert und wurde als einfaches PGN exportiert.", other: "{count} Partien waren nicht analysiert und wurden als einfaches PGN exportiert." },
+  'libraryExport.exportedWithErrors': { one: "PGN exportiert. {count} Partie wurde ausgelassen.", other: "PGN exportiert. {count} Partien wurden ausgelassen." },
+  'libraryExport.exporting': "Exportiere {done} von {total}…",
+  'libraryExport.failedTitle': { one: "{count} Partie konnte nicht exportiert werden und wurde ausgelassen:", other: "{count} Partien konnten nicht exportiert werden und wurden ausgelassen:" },
+  'libraryExport.noneExported': "Keine Partie konnte exportiert werden.",
+  'libraryExport.plainNote': "Nicht analysierte Partien werden als einfaches PGN exportiert.",
+  'libraryExport.progressLabel': "Exportfortschritt",
+  'libraryExport.saveDialogTitle': "Ausgewählte Partien als PGN exportieren",
+  'libraryExport.selected': { one: "{count} Partie ausgewählt.", other: "{count} Partien ausgewählt." },
+  'libraryExport.title': "Ausgewählte Partien exportieren",
+
   // Stockfish installer & settings
   'engineInstall.browse': "Durchsuchen…",
   'engineInstall.checkingUci': "UCI-Verbindung wird geprüft…",
