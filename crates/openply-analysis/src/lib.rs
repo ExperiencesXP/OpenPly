@@ -36,6 +36,7 @@ pub mod clock;
 pub mod grade;
 pub mod material;
 pub mod rating;
+pub mod recheck;
 pub mod sacrifice;
 pub mod see;
 pub mod tuning;
@@ -271,6 +272,15 @@ pub const KNIGHT_VALUE: u32 = 3;
 pub const BISHOP_VALUE: u32 = 3;
 pub const ROOK_VALUE: u32 = 5;
 pub const QUEEN_VALUE: u32 = 9;
+
+/// The grading context a stored analysis carries: both ratings and the rules version.
+pub fn grade_context(game: &Game) -> GradingContext {
+    GradingContext {
+        white_rating: game.white.rating,
+        black_rating: game.black.rating,
+        rules_version: RULES_VERSION.to_string(),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GradeOptions {

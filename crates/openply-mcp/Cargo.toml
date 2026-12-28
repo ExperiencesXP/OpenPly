@@ -1,0 +1,32 @@
+[package]
+name = "openply-mcp"
+description = "Local MCP server: an AI agent hands over a finished chess game and gets it back graded, with OpenPly's coach comments"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "openply-mcp"
+path = "src/main.rs"
+
+[dependencies]
+openply-core = { workspace = true }
+openply-analysis = { workspace = true }
+openply-coach = { workspace = true }
+openply-engine = { workspace = true }
+openply-import = { workspace = true }
+rmcp = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+shakmaty = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+rusqlite = { workspace = true }
+tempfile = { workspace = true }

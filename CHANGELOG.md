@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Annotated games for AI agents:** `openply-mcp` is a separate, optional program that lets an agent such as
+  Claude or Codex have a finished game graded by your Stockfish and commented by the coach. It is not in the
+  installers and the app does not use it. See `crates/openply-mcp/README.md` to build it and set it up.
+
 ### Fixed
 - **Games that seemed to be missing from the Library:** A PGN copied from Chess.com has no start time and was
   sorted below every other game of its day. It now takes its place by the time it ended. Import the PGN again,

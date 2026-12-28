@@ -4,6 +4,7 @@
 use openply_analysis::GradeError;
 use openply_core::CoreError;
 use openply_engine::EngineError;
+use openply_engine::trust::EngineFileError;
 use openply_import::ImportError;
 use openply_link::manifest::InstallError;
 use serde::{Serialize, Serializer};
@@ -55,6 +56,16 @@ impl From<CoreError> for AppError {
 impl From<EngineError> for AppError {
     fn from(error: EngineError) -> AppError {
         AppError::Engine(error.to_string())
+    }
+}
+
+impl From<EngineFileError> for AppError {
+    fn from(error: EngineFileError) -> AppError {
+        match error {
+            EngineFileError::Invalid(reason) => AppError::Invalid(reason),
+            EngineFileError::Engine(reason) => AppError::Engine(reason),
+            EngineFileError::Io(error) => error.into(),
+        }
     }
 }
 

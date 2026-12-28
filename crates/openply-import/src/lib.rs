@@ -5,6 +5,7 @@
 //!
 //! FROZEN CONTRACT: public signatures are the integration surface.
 
+pub mod annotate;
 pub mod chesscom;
 pub mod lichess;
 pub mod pgn;

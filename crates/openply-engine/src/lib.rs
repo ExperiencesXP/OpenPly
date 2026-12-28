@@ -12,9 +12,13 @@
 
 pub mod analyze;
 mod board;
+pub mod budget;
 pub mod discover;
+pub mod ladder;
+pub mod managed;
 pub mod process;
 pub mod sealed;
+pub mod trust;
 pub mod uci;
 
 use thiserror::Error;

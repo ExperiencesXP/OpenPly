@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use openply_analysis::book::OpeningBook;
 use openply_analysis::cause::refresh_blunder_causes;
+pub use openply_analysis::grade_context;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_available_plies, grade_game};
 use openply_coach::{
     CoachLanguage, CoachNote, CoachVoice, PositionReply, Span, TriedMove, coach_notes_with_evals,
@@ -26,9 +27,9 @@ use openply_core::archive::{
 };
 use openply_core::{
     AccuracyMethod, AccuracyReport, AnalysisStatus, Backend as EvalBackend, BlunderCause, Color,
-    EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameRatings, GameResult, GradingContext,
-    LinkedAccount, MoveClass, MoveRecord, Opening, Platform, Player, PositionEval,
-    Result as CoreResult, SideAccuracy, Speed,
+    EngineProfile, Game, GameAnalysis, GameEvals, GameId, GameRatings, GameResult, LinkedAccount,
+    MoveClass, MoveRecord, Opening, Platform, Player, PositionEval, Result as CoreResult,
+    SideAccuracy, Speed,
 };
 use openply_import::ImportError;
 use openply_import::chesscom::ChessComClient;
@@ -2914,15 +2915,6 @@ fn first_rung(settings: &Settings, stored: Option<u16>) -> usize {
         .iter()
         .take_while(|depth| stored >= **depth)
         .count()
-}
-
-/// The grading context a stored analysis carries: both ratings and the rules version.
-pub fn grade_context(game: &Game) -> GradingContext {
-    GradingContext {
-        white_rating: game.white.rating,
-        black_rating: game.black.rating,
-        rules_version: RULES_VERSION.to_string(),
-    }
 }
 
 /// The app's archive path (from `openply_core::paths`), for callers before the backend exists.
