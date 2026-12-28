@@ -398,6 +398,20 @@ describe('PreviewSource settings and the during-game warning', () => {
     expect(s.engine_threads ?? null).toBeNull();
   });
 
+  it('checks the days until a missed puzzle returns and uses them for the next miss', async () => {
+    const src = new PreviewSource(5, 0);
+    const s = await src.getSettings();
+    expect(s.missed_puzzle_delay).toEqual({ days: 1, up_to: null });
+    await expect(src.setSettings({ ...s, missed_puzzle_delay: { days: 5, up_to: 2 } })).rejects.toThrow('missed puzzles');
+    await src.setSettings({ ...s, missed_puzzle_delay: { days: 4, up_to: null } });
+    // An older caller does not know the setting: absent means unchanged.
+    expect((await src.setSettings({ ...s, missed_puzzle_delay: undefined })).missed_puzzle_delay).toEqual({ days: 4, up_to: null });
+    const [puzzle] = await src.listPuzzles({ limit: 1 });
+    const before = Date.now();
+    const { due_at } = await src.recordPuzzleAttempt(puzzle!.id, false, 'daily', false);
+    expect(Math.floor((due_at! - before) / 86_400_000)).toBe(4);
+  });
+
   it('keeps the threads setting within the machine and reports it', async () => {
     const src = new PreviewSource(5, 0);
     const s = await src.getSettings();

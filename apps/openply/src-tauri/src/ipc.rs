@@ -1438,9 +1438,10 @@ pub async fn record_puzzle_attempt(
     puzzle_id: String,
     solved: bool,
     mode: String,
+    rated: bool,
 ) -> Result<AttemptOutcome, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.record_puzzle_attempt(puzzle_id, solved, mode)
+        backend.record_puzzle_attempt(puzzle_id, solved, mode, rated)
     })
     .await
 }
@@ -1454,8 +1455,12 @@ pub async fn puzzle_stats(state: Shared<'_>) -> Result<PuzzleStats, AppError> {
 pub async fn puzzle_history(
     state: Shared<'_>,
     limit: Option<usize>,
+    rated_only: Option<bool>,
 ) -> Result<Vec<AttemptRecord>, AppError> {
-    blocking(state.inner(), move |backend| backend.puzzle_history(limit)).await
+    blocking(state.inner(), move |backend| {
+        backend.puzzle_history(limit, rated_only)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
