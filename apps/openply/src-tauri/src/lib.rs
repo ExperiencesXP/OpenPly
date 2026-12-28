@@ -381,8 +381,6 @@ pub fn run() {
             ipc::list_review_progress,
             ipc::save_review_progress,
             ipc::reset_review_progress,
-            ipc::get_coach_notes,
-            ipc::get_summary_line,
             ipc::grade_branch_move,
             ipc::get_review_seed,
             ipc::get_bundle,

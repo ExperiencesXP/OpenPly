@@ -16,8 +16,8 @@ use openply_analysis::cause::refresh_blunder_causes;
 pub use openply_analysis::grade_context;
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_available_plies, grade_game};
 use openply_coach::{
-    CoachLanguage, CoachNote, CoachVoice, PositionReply, Span, TriedMove, coach_notes_with_evals,
-    coach_notes_with_voice, game_summary_line_with_voice, position_talk,
+    CoachLanguage, CoachNote, CoachVoice, PositionReply, TriedMove, coach_notes_with_evals,
+    coach_notes_with_voice, position_talk,
 };
 use openply_core::archive::{
     AccountSyncCheckpoint, AnalysisStudy, Archive, DecisionEntry, GameQuery, GameSummary,
@@ -1190,28 +1190,6 @@ impl Backend {
         self.refuse_local_only(game_id, fen)?;
         let token = self.settings.get().lichess_explorer_token;
         self.explorer.lookup(database, fen, token.as_deref()).await
-    }
-
-    pub fn get_coach_notes(
-        &self,
-        id: &str,
-        language: CoachLanguage,
-    ) -> Result<Vec<CoachNote>, AppError> {
-        let game = self.game(id)?;
-        let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice_in(language);
-        Ok(coach_notes_with_voice(&game, &analysis, voice))
-    }
-
-    pub fn get_summary_line(
-        &self,
-        id: &str,
-        language: CoachLanguage,
-    ) -> Result<Vec<Span>, AppError> {
-        let game = self.game(id)?;
-        let analysis = self.analysis(id)?;
-        let voice = self.settings.get().coach_voice_in(language);
-        Ok(game_summary_line_with_voice(&game, &analysis, voice))
     }
 
     /// Grade one branch move through the exact mainline pipeline (sacrifice detection, missed
@@ -2503,7 +2481,7 @@ impl Backend {
     }
 
     /// The stored analysis, regraded first when it predates the current grading rules. Every
-    /// review read (analysis, bundle, coach notes, summary line) goes through here.
+    /// review read (analysis, bundle) goes through here.
     pub(crate) fn analysis(&self, id: &str) -> Result<GameAnalysis, AppError> {
         let stored = {
             let archive = lock(&self.archive);
@@ -4274,10 +4252,7 @@ pub(crate) mod tests {
         assert_eq!(drills[0].trap, "g2g4");
         assert_eq!(drills[0].safe, "e2e4");
         assert_eq!(drills[0].refutation, ["d8h4"]);
-        assert_eq!(
-            drills[0].note,
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap()[2]
-        );
+        assert_eq!(drills[0].note, backend.get_bundle(id).unwrap().coach[2]);
 
         backend
             .set_game_owner_override(id, Some(OwnerSide::Black))
@@ -4366,20 +4341,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_five_individual_reads_agree_with_the_bundle() {
+    fn the_individual_reads_agree_with_the_bundle() {
         let (_dir, backend, game) = with_fixture_game();
         let id = game.id.as_str();
         let bundle = backend.get_bundle(id).unwrap();
         assert_eq!(backend.get_game(id).unwrap(), bundle.game);
         assert_eq!(backend.get_analysis(id).unwrap(), bundle.analysis);
-        assert_eq!(
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
-            bundle.coach
-        );
-        assert_eq!(
-            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
-            bundle.summary_line
-        );
     }
 
     #[test]
@@ -4453,14 +4420,6 @@ pub(crate) mod tests {
         let mentor = backend.get_bundle(id).unwrap();
         assert_ne!(mentor.coach, colors_bundle.coach);
         assert_ne!(mentor.summary_line, colors_bundle.summary_line);
-        assert_eq!(
-            backend.get_coach_notes(id, CoachLanguage::En).unwrap(),
-            mentor.coach
-        );
-        assert_eq!(
-            backend.get_summary_line(id, CoachLanguage::En).unwrap(),
-            mentor.summary_line
-        );
     }
 
     #[test]
@@ -4480,11 +4439,6 @@ pub(crate) mod tests {
                 assert_eq!(ours.class, theirs.class);
             }
             assert_eq!(bundle.analysis, english.analysis);
-            assert_eq!(backend.get_coach_notes(id, language).unwrap(), bundle.coach);
-            assert_eq!(
-                backend.get_summary_line(id, language).unwrap(),
-                bundle.summary_line
-            );
         }
         // The page asks each time and nothing is kept, so what Ask Coach reads does not change.
         assert_eq!(
