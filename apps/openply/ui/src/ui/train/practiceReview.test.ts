@@ -47,6 +47,7 @@ describe('Practice mini review links to Review', () => {
     expect(html).toContain('Open in Review');
     expect(html).toContain('data-action="open-mistake"');
     expect(html).toContain('data-ply="3"');
+    expect(html).toContain('<b>&lt;mistake&gt;</b>');
     expect(html).toContain('Nf3');
   });
 
