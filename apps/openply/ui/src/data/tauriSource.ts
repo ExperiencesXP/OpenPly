@@ -974,12 +974,15 @@ export class TauriSource implements AppSource {
     const unlisten = await listen<DeepLinkEvent>('deep-link', (event) => handler(event.payload));
     // Links that arrived before this subscription (the one that launched the app) wait in the
     // shell until asked for; from now on they arrive as events.
+    // If that fails the shell keeps holding them back, so the caller has to know.
+    let pending: DeepLinkEvent[];
     try {
-      const pending = await call<DeepLinkEvent[]>('take_pending_deep_links');
-      for (const link of pending) handler(link);
-    } catch {
-      // An older shell without the command delivers everything as events.
+      pending = await call<DeepLinkEvent[]>('take_pending_deep_links');
+    } catch (error) {
+      unlisten();
+      throw error;
     }
+    for (const link of pending) handler(link);
     return unlisten;
   }
 

@@ -590,3 +590,11 @@ describe('getReviewSeed, prioritiseAnalysis, and onAnalysisPartial', () => {
     expect(lateUnlisten).toHaveBeenCalledTimes(1);
   });
 });
+
+it('reports links the shell could not hand over, and stops listening', async () => {
+  const unlisten = vi.fn();
+  vi.mocked(listen).mockResolvedValueOnce(unlisten);
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('inbox unavailable'));
+  await expect(new TauriSource().onDeepLink(vi.fn())).rejects.toThrow('inbox unavailable');
+  expect(unlisten).toHaveBeenCalledOnce();
+});

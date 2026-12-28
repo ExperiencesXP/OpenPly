@@ -98,14 +98,18 @@ describe('QueueModel', () => {
     expect(source.cancelAllAnalysis).toHaveBeenCalledTimes(1);
   });
 
-  it('stays quiet when the shell has no queue command', async () => {
+  it('keeps why the queue could not be read, until it can be', async () => {
     const live = new LiveModel({ onAnalysisProgress: async () => () => undefined });
+    let push: (s: QueueSnapshot) => void = () => undefined;
     const model = new QueueModel(
       {
         analysisQueue: async () => {
-          throw new Error('unknown command');
+          throw new Error('archive locked');
         },
-        onAnalysisQueue: async () => () => undefined,
+        onAnalysisQueue: async (h) => {
+          push = h;
+          return () => undefined;
+        },
         pauseAnalysis: async () => undefined,
         resumeAnalysis: async () => undefined,
         cancelAllAnalysis: async () => 0,
@@ -116,6 +120,9 @@ describe('QueueModel', () => {
     expect(model.snapshot).toBeNull();
     expect(model.count).toBe(0);
     expect(model.paused).toBe(false);
+    expect(model.error).toEqual(new Error('archive locked'));
+    push(snap());
+    expect(model.error).toBeNull();
   });
 
   it('counts all concurrent active games alongside waiting games', () => {

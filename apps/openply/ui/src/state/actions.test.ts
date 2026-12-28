@@ -54,6 +54,24 @@ describe('Controller navigation scheduling', () => {
     expect(off).toHaveBeenCalledOnce();
   });
 
+  it('says when the queue cannot be read', async () => {
+    const broken = new Controller(store, { ...source, analysisQueue: vi.fn().mockRejectedValue(new Error('archive locked')) }, live);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.state.toast).toContain('Could not read the analysis queue: archive locked');
+    broken.dispose();
+  });
+
+  it('says when an opened game could not be moved to the front of the queue', async () => {
+    store.set({ gameId: 'game-1' });
+    const prioritiseAnalysis = vi.fn().mockRejectedValue(new Error('archive locked'));
+    const opened = new Controller(store, { ...source, prioritiseAnalysis }, live);
+    await opened['prioritiseOpen']('another-game');
+    expect(store.state.toast).toBeNull();
+    await opened['prioritiseOpen']('game-1');
+    expect(store.state.toast).toContain('Could not prioritise the analysis: archive locked');
+    opened.dispose();
+  });
+
   afterEach(() => {
     ctl.dispose();
     live.dispose();
