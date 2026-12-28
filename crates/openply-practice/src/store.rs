@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::PracticeError;
 use crate::lessons::lessons;
-use crate::repertoire::{Repertoire, ReviewSchedule};
+use crate::repertoire::{Repertoire, ReviewSchedule, legacy_id};
 use crate::tablebase::TablebaseResponse;
 
 const SCHEMA: &str = r#"
@@ -289,6 +289,19 @@ impl PracticeStore {
             categories: self.category_mastery()?,
             current_streak,
         })
+    }
+
+    /// Save a newly built repertoire. One saved before ids named the colour is refreshed under its
+    /// old id, so that its reviews stay attached.
+    pub fn refresh_repertoire(&self, repertoire: &mut Repertoire) -> Result<(), PracticeError> {
+        let legacy = legacy_id(repertoire);
+        if self
+            .get_repertoire(&legacy)?
+            .is_some_and(|saved| saved.color == repertoire.color)
+        {
+            repertoire.id = legacy;
+        }
+        self.put_repertoire(repertoire)
     }
 
     pub fn put_repertoire(&self, repertoire: &Repertoire) -> Result<(), PracticeError> {

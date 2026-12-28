@@ -265,3 +265,22 @@ fn shield_requires_an_owned_error_and_a_legal_reply_after_the_trap() {
         ["e7e5"]
     );
 }
+
+#[test]
+fn a_mating_alternative_is_accepted_when_the_best_line_has_a_centipawn_score() {
+    let fen = fen_after(SAMPLE, "e8d7");
+    let game = game(&fen, "a2b3");
+    for best in [600, 80] {
+        let analysis = analysis(json!({"kind":"cp","value":best}), vec!["a2e6"]);
+        let evals = evals(
+            &fen,
+            vec![
+                json!({"uci":"a2e6","score":{"kind":"cp","value":best},"pv":["a2e6"],"depth":24,"nodes":null}),
+                json!({"uci":"a2b1","score":{"kind":"mate","value":4},"pv":["a2b1"],"depth":24,"nodes":null}),
+                json!({"uci":"a3c1","score":{"kind":"mate","value":-4},"pv":["a3c1"],"depth":24,"nodes":null}),
+            ],
+        );
+        let puzzles = generate_from_analysis(&game, &analysis, Some(&evals), false);
+        assert_eq!(puzzles[0].accepted_moves, ["a2b1"], "best move at {best}cp");
+    }
+}

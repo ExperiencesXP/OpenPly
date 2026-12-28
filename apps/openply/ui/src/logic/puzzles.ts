@@ -36,6 +36,8 @@ export interface PuzzleSolveState {
   lastMove: { from: string; to: string } | null;
   feedback: SolveFeedback;
   hint: HintLevel | null;
+  /** A hint gave a move of this puzzle away, so solving it no longer counts as solved. */
+  moveShown: boolean;
 }
 
 interface PuzzleLine {
@@ -100,6 +102,7 @@ export function startPuzzle(puzzle: Puzzle): PuzzleSolveState {
     lastMove: line.setupMove,
     feedback: null,
     hint: null,
+    moveShown: false,
   };
 }
 
@@ -222,7 +225,7 @@ export function puzzleHint(state: PuzzleSolveState): PuzzleSolveState {
   const expected = state.solverMoves[state.index];
   if (state.status !== 'active' || !expected || state.hint === 'move') return state;
   const hint = !state.hint ? 'idea' : state.hint === 'idea' ? 'piece' : 'move';
-  return { ...state, hint, message: coachHint(state.fen, expected, hint) };
+  return { ...state, hint, moveShown: state.moveShown || hint === 'move', message: coachHint(state.fen, expected, hint) };
 }
 
 export function showPuzzleSolution(state: PuzzleSolveState): PuzzleSolveState {

@@ -130,4 +130,23 @@ describe('puzzle solving', () => {
     expect(parsePuzzleInput(state.fen, 'a1a8')).toBe('a1a8');
     expect(parsePuzzleInput(state.fen, 'a1b2')).toBeNull();
   });
+
+  it('accepts any immediate mate later in the line too', () => {
+    const start = startPuzzle(puzzle({
+      fen: '7k/5ppp/8/8/8/8/8/RR4K1 w - - 0 1', moves: ['g1f1', 'h8g8', 'a1a8'],
+    }));
+    const solved = playPuzzleMove(playPuzzleMove(start, 'g1f1'), 'b1b8');
+    expect(solved.status).toBe('solved');
+  });
+
+  it('remembers that a hint showed a move until the next puzzle', () => {
+    const piece = puzzleHint(puzzleHint(startPuzzle(multiMove)));
+    expect(piece.moveShown).toBe(false);
+    const shown = puzzleHint(piece);
+    expect(shown.moveShown).toBe(true);
+    const solved = playPuzzleMove(playPuzzleMove(shown, 'e2e3'), 'e3e4');
+    expect(solved).toMatchObject({ status: 'solved', hint: null, moveShown: true });
+    expect(retryPuzzle(shown).moveShown).toBe(true);
+    expect(startPuzzle(multiMove).moveShown).toBe(false);
+  });
 });

@@ -286,6 +286,19 @@ fn accumulate_game(
     }
 }
 
+fn name_slug(name: &str) -> String {
+    name.to_lowercase().replace(' ', "-")
+}
+
+/// The id repertoires had before it named the colour. Saved ones keep it, with their reviews.
+pub(crate) fn legacy_id(repertoire: &Repertoire) -> String {
+    format!(
+        "repertoire:{}:{}",
+        repertoire.source,
+        name_slug(&repertoire.name)
+    )
+}
+
 fn build(name: &str, color: Color, source: &str, games: &[Game], max_plies: u16) -> Repertoire {
     let mut counted = BTreeMap::new();
     for game in games {
@@ -304,10 +317,15 @@ fn build(name: &str, color: Color, source: &str, games: &[Game], max_plies: u16)
         })
         .collect();
     Repertoire {
+        // The capital letter keeps this apart from every older id: those are all lower case.
         id: format!(
-            "repertoire:{}:{}",
+            "repertoire:{}:{}:{}",
             source,
-            name.to_lowercase().replace(' ', "-")
+            match color {
+                Color::White => 'W',
+                Color::Black => 'B',
+            },
+            name_slug(name)
         ),
         name: name.to_string(),
         color,
