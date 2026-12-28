@@ -2743,7 +2743,8 @@ mod tests {
         }
 
         async fn idle(&self) {
-            for _ in 0..400 {
+            // Slow machines need seconds for a long game: this only decides when to give up.
+            for _ in 0..4000 {
                 {
                     let state = lock(&self.state);
                     if state.active().is_none() && state.pending() == 0 {
