@@ -161,12 +161,6 @@ export function ownerSideFor(row: LibraryRow, accountNames: ReadonlySet<string>)
   return 'neither';
 }
 
-/** Exactly one owner side; Both and Neither deliberately have no personal colour. */
-export function userSide(row: LibraryRow, accountNames: ReadonlySet<string>): Color | null {
-  const side = ownerSideFor(row, accountNames);
-  return side === 'white' ? 'w' : side === 'black' ? 'b' : null;
-}
-
 export type Outcome = 'win' | 'loss' | 'draw' | 'unknown';
 
 export function outcomeFor(result: string, side: Color | null): Outcome {

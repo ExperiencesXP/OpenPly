@@ -170,10 +170,6 @@ export function connectDecisionJournal(
   return ready;
 }
 
-export function decisionJournalReady(): Promise<void> {
-  return ready;
-}
-
 export function flushDecisionJournal(): Promise<void> {
   return saving;
 }

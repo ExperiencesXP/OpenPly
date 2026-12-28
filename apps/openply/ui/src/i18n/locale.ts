@@ -82,14 +82,6 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFo
   return cached('d', options, (l) => new Intl.DateTimeFormat(l, options));
 }
 
-export function pluralRules(): Intl.PluralRules {
-  return cached('p', {}, (l) => new Intl.PluralRules(l));
-}
-
-export function relativeFormat(options: Intl.RelativeTimeFormatOptions = { numeric: 'auto', style: 'short' }): Intl.RelativeTimeFormat {
-  return cached('r', options, (l) => new Intl.RelativeTimeFormat(l, options));
-}
-
 /** `1,234` / `1.234` / `1 234`, by locale. */
 export function formatNumber(n: number, options?: Intl.NumberFormatOptions): string {
   return numberFormat(options).format(n);

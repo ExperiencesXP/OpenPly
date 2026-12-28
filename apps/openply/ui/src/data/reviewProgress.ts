@@ -166,10 +166,6 @@ export function connectReviewProgress(
   return ready;
 }
 
-export function reviewProgressReady(): Promise<void> {
-  return ready;
-}
-
 export function flushReviewProgress(): Promise<void> {
   return saving;
 }

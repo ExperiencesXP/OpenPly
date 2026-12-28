@@ -5,7 +5,7 @@
 import { Chess } from 'chess.js';
 import type { ConversionChallenge, PracticeMiniReview } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { Color, Game, GameAnalysis, GameResult, PlyAnalysis, ReviewBundle, Score } from '../data/types';
+import type { Color, Game, GameAnalysis, GameResult, ReviewBundle, Score } from '../data/types';
 import { clocksAtPly } from './clock';
 import { formatScore, toWhitePov } from './evalmath';
 import { THROWN_EP, WINNING_EP } from './personal';
@@ -19,11 +19,6 @@ export const DEFAULT_FALLBACK_CLOCK_MS = 180_000;
 export function scoreBeforeCp(score: Score): number | null {
   if (score.kind === 'mate') return score.value > 0 ? 100_000 : null;
   return score.value >= MIN_CONVERSION_CP ? score.value : null;
-}
-
-/** True when a ply threw away a `+3.0` (or forced mate) winning advantage. */
-export function isPlusThreeMissedWin(ply: PlyAnalysis): boolean {
-  return ply.ep_before >= WINNING_EP && ply.ep_after < THROWN_EP && scoreBeforeCp(ply.score_before) != null;
 }
 
 function gameFens(game: Game): string[] {

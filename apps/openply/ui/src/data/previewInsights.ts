@@ -64,7 +64,6 @@ export interface PreviewFact {
 export type PreviewMode = '' | 'empty' | 'unanalysed' | 'few' | 'error' | 'slow';
 
 const MIN_N = 20;
-const DAY = 86_400_000;
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -794,5 +793,3 @@ export function buildPreviewInsights(
     games: briefs,
   };
 }
-
-export const PREVIEW_DAY = DAY;
