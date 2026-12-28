@@ -4,7 +4,8 @@ import { DEFAULT_POSITION } from 'chess.js';
 import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
 import { DEFAULT_SETTINGS } from '../../../data/types';
-import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
+import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleQuery, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
+import { ratedPool, rushPool } from '../../../logic/puzzlePool';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { solvePanel, themeLabel } from './solvePanel';
@@ -106,18 +107,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }, ms);
   }
 
-  // The local store limits results in ascending rating order. Start near the player's
-  // level even with a large download, then fall back for sparse starter collections.
-  async function ratedPool(): Promise<Puzzle[]> {
-    const rating = Math.round(stats.rating.rating);
-    let list = await deps.source.listPuzzles({ limit: 200, min_rating: Math.max(0, rating - 25) });
-    if (list.length < 20) {
-      const fallback = await deps.source.listPuzzles({ limit: 1000 });
-      const nearby = new Set(list.map(puzzle => puzzle.id));
-      list.push(...fallback.filter(puzzle => !nearby.has(puzzle.id)));
-    }
-    return list.sort((a, b) => Math.abs(a.rating - rating) - Math.abs(b.rating - rating)).slice(0, 200);
-  }
+  const listPuzzles = (query: PuzzleQuery) => deps.source.listPuzzles(query);
 
   async function refreshRating(): Promise<void> {
     try { stats = await deps.source.puzzleStats(); }
@@ -141,7 +131,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     paint();
     try {
       await refreshRating();
-      const initial = await ratedPool();
+      const initial = await ratedPool(listPuzzles, stats.rating.rating);
       if (ticket !== version) return;
       pool = initial;
       if (disposed) return;
@@ -263,7 +253,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     puzzleTone(solved);
     const current = solve;
     try {
-      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved, mode);
+      // After the hint that shows the move, the puzzle was not solved from memory or calculation.
+      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved && !solve.moveShown, mode);
       if (!disposed && solve?.puzzle === current.puzzle && result.due_at) {
         schedule = tr('training.puzzles.returns', { value: formatDayMonth(result.due_at) });
         const status = side.querySelector('[data-puzzle-schedule]');
@@ -365,7 +356,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     try {
       if (next === 'rated') {
         await refreshRating();
-        const puzzles = await ratedPool();
+        const puzzles = await ratedPool(listPuzzles, stats.rating.rating);
         if (ticket !== version) return;
         pool = puzzles;
         startNext();
@@ -387,7 +378,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         busy = false;
         if (pool.length > 0) startNext(); else paint();
       } else if (next === 'rush') {
-        const puzzles = await deps.source.listPuzzles({ limit: 200 });
+        await refreshRating();
+        const puzzles = await rushPool(listPuzzles, stats.rating.rating);
         if (ticket !== version) return;
         pool = puzzles;
         busy = false;
