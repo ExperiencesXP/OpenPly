@@ -292,6 +292,8 @@ struct Job {
 /// The receiving end of the queue, owned by the worker task. Buffering lets the worker honour a
 /// changed pending order instead of being stuck with the channel's original arrival order.
 pub struct Jobs {
+    /// For the worker to queue a game again.
+    sender: mpsc::WeakUnboundedSender<Job>,
     receiver: mpsc::UnboundedReceiver<Job>,
     buffered: Vec<Job>,
 }
@@ -344,6 +346,8 @@ impl Jobs {
 struct Hold {
     paused: bool,
     let_through: BTreeSet<String>,
+    /// The app is closing: no game starts any more.
+    closing: bool,
 }
 
 /// The queue's pause switch. While it is on, the worker starts no new game and the engine searches
@@ -365,12 +369,18 @@ impl PauseGate {
             if hold.paused == paused {
                 return false;
             }
-            *hold = Hold {
-                paused,
-                let_through: BTreeSet::new(),
-            };
+            hold.paused = paused;
+            hold.let_through.clear();
             true
         })
+    }
+
+    fn close(&self) {
+        self.0.send_modify(|hold| hold.closing = true);
+    }
+
+    fn is_closing(&self) -> bool {
+        self.0.borrow().closing
     }
 
     pub fn is_paused(&self) -> bool {
@@ -472,7 +482,19 @@ pub struct QueueState {
     live_evals: BTreeMap<String, LiveGameEvals>,
     focus_senders: BTreeMap<String, watch::Sender<Option<usize>>>,
     pending_focus: BTreeMap<String, usize>,
+    /// Games requested again while their cancelled run was still winding down. They are queued
+    /// when that run has let go of its slot.
+    again: BTreeMap<String, Again>,
+    /// What was left to do when the app began to close, less what still finished since.
+    left_open: Option<ResumeState>,
     local_cache: Arc<crate::local_cache::LocalEvalCache>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Again {
+    target: AnalysisDepth,
+    size: Size,
+    progressive: bool,
 }
 
 impl QueueState {
@@ -528,6 +550,14 @@ impl QueueState {
             .map(str::to_string)
     }
 
+    fn any_let_through(&self) -> bool {
+        self.active
+            .iter()
+            .map(String::as_str)
+            .chain(self.pending.iter().map(GameId::as_str))
+            .any(|id| self.pause.lets_through(id))
+    }
+
     /// Whether another game competes for the engines with the one just started: any other game,
     /// or only the ones let through while the queue is paused.
     fn has_company(&self, id: &str) -> bool {
@@ -548,8 +578,16 @@ impl QueueState {
     }
 
     /// Everything still to do, uncapped: running games first, then the waiting ones in order. A
-    /// game already told to stop is left out.
+    /// game already told to stop is left out, unless it was requested again.
     pub fn resume_state(&self) -> ResumeState {
+        if let Some(left_open) = &self.left_open {
+            return left_open.clone();
+        }
+        let again = self.again.iter().map(|(id, again)| ResumeJob {
+            id: id.clone(),
+            target: again.target,
+            progressive: again.progressive,
+        });
         let jobs = self
             .active
             .iter()
@@ -563,6 +601,7 @@ impl QueueState {
                     progressive: self.is_progressive(id),
                 })
             })
+            .chain(again)
             .collect();
         ResumeState {
             paused: self.paused(),
@@ -626,6 +665,11 @@ impl QueueState {
         self.live_evals.remove(id);
         self.pause.forget(id);
         self.set_status(id, status);
+        if status != AnalysisPhase::Cancelled
+            && let Some(left_open) = &mut self.left_open
+        {
+            left_open.jobs.retain(|job| job.id != id);
+        }
     }
 
     pub(crate) fn clear_live_evals(&mut self, id: &str) {
@@ -689,13 +733,25 @@ impl QueueState {
 
     /// A fresh cancel channel for a job that starts over. `None` when the user cancelled it.
     fn restart(&mut self, id: &str) -> Option<watch::Receiver<bool>> {
-        if self.status(id) == Some(AnalysisPhase::Cancelled) {
+        if self.status(id) == Some(AnalysisPhase::Cancelled) || self.pause.is_closing() {
             return None;
         }
         let (cancel_tx, cancel_rx) = watch::channel(false);
         self.cancels.insert(id.to_string(), cancel_tx);
         self.set_status(id, AnalysisPhase::Running);
         Some(cancel_rx)
+    }
+
+    /// See [`AnalysisQueue::close`].
+    fn close(&mut self) {
+        if self.pause.is_closing() {
+            return;
+        }
+        self.left_open = Some(self.resume_state());
+        self.pause.close();
+        for id in &self.active {
+            self.stop(id);
+        }
     }
 
     fn set_plan(&mut self, id: &str, positions: usize, first_rung: usize) {
@@ -723,6 +779,7 @@ impl AnalysisQueue {
     /// Create the queue and the channel its worker drains.
     pub fn new(events: Arc<dyn EventSink>) -> (AnalysisQueue, Jobs, Arc<Mutex<QueueState>>) {
         let (tx, rx) = mpsc::unbounded_channel();
+        let sender = tx.downgrade();
         let state = Arc::new(Mutex::new(QueueState::default()));
         (
             AnalysisQueue {
@@ -731,6 +788,7 @@ impl AnalysisQueue {
                 events,
             },
             Jobs {
+                sender,
                 receiver: rx,
                 buffered: Vec::new(),
             },
@@ -873,6 +931,13 @@ impl AnalysisQueue {
                             cancel: cancel_rx,
                         });
                     }
+                    EnqueueResult::AfterCancel => {
+                        outcome.queued += 1;
+                        queued_events.push(
+                            AnalysisProgress::new(&item.id, 0, 0, 0, AnalysisPhase::Queued)
+                                .targeted(target),
+                        );
+                    }
                     EnqueueResult::AlreadyQueued => outcome.already_queued += 1,
                     EnqueueResult::AlreadyRunning => outcome.already_running += 1,
                 }
@@ -911,6 +976,12 @@ impl AnalysisQueue {
                     id: GameId(id.to_string()),
                     cancel: cancel_rx,
                 });
+                RequestOutcome::Queued
+            }
+            EnqueueResult::AfterCancel => {
+                self.events.analysis_progress(
+                    &AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Queued).targeted(target),
+                );
                 RequestOutcome::Queued
             }
             EnqueueResult::AlreadyQueued => RequestOutcome::AlreadyQueued,
@@ -1015,18 +1086,29 @@ impl AnalysisQueue {
         self.notify();
     }
 
+    /// The app is closing: start no other game and stop the running ones. Their finished passes
+    /// are stored, and all of them stay in the state the next start resumes from.
+    pub fn close(&self) {
+        lock(&self.state).close();
+        self.notify();
+    }
+
     fn cancel_one(&self, id: &str) -> bool {
         let mut state = lock(&self.state);
         let queued = state.pending.iter().any(|pending| pending.as_str() == id);
         let active = state.is_active(id);
-        if !queued && !active {
+        let requested_again = state.again.remove(id);
+        if !queued && !active && requested_again.is_none() {
             return false;
         }
-        if active && state.status(id) == Some(AnalysisPhase::Cancelled) {
+        if active && state.status(id) == Some(AnalysisPhase::Cancelled) && requested_again.is_none()
+        {
             // Already told to stop; the worker is still winding the search down.
             return false;
         }
-        let target = state.target_of(id);
+        let target = requested_again
+            .map(|again| again.target)
+            .or_else(|| state.target_of(id));
         if let Some(cancel) = state.cancels.remove(id) {
             let _ = cancel.send(true);
         }
@@ -1052,6 +1134,8 @@ impl AnalysisQueue {
 
 enum EnqueueResult {
     Queued(watch::Receiver<bool>),
+    /// Queued as soon as the game's cancelled run has ended (see [`QueueState::again`]).
+    AfterCancel,
     AlreadyQueued,
     AlreadyRunning,
 }
@@ -1064,7 +1148,21 @@ fn enqueue_locked(
     progressive: bool,
 ) -> EnqueueResult {
     if state.is_active(id) {
-        return EnqueueResult::AlreadyRunning;
+        if state.status(id) != Some(AnalysisPhase::Cancelled) {
+            return EnqueueResult::AlreadyRunning;
+        }
+        if let Some(again) = state.again.get_mut(id) {
+            again.target = again.target.max(target);
+            again.progressive |= progressive;
+            return EnqueueResult::AlreadyQueued;
+        }
+        let again = Again {
+            target,
+            size,
+            progressive,
+        };
+        state.again.insert(id.to_string(), again);
+        return EnqueueResult::AfterCancel;
     }
     if state.pending.iter().any(|pending| pending.as_str() == id) {
         let was_progressive = state.is_progressive(id);
@@ -1126,6 +1224,8 @@ struct Context {
     state: Arc<Mutex<QueueState>>,
     engine: Arc<EngineState>,
     local_cache: Arc<crate::local_cache::LocalEvalCache>,
+    /// Weak, so that the worker still ends when the queue is dropped.
+    jobs: mpsc::WeakUnboundedSender<Job>,
 }
 
 impl Context {
@@ -1141,6 +1241,32 @@ impl Context {
         };
         self.events.queue_changed(&snapshot);
         self.events.queue_resume(&resume);
+    }
+
+    /// Queue a game that was requested again while its cancelled run was winding down.
+    fn requeue(&self, id: &str) {
+        let (cancel, target) = {
+            let mut state = lock(&self.state);
+            if state.pause.is_closing() {
+                return;
+            }
+            let Some(again) = state.again.remove(id) else {
+                return;
+            };
+            match enqueue_locked(&mut state, id, again.target, again.size, again.progressive) {
+                EnqueueResult::Queued(cancel) => (cancel, again.target),
+                // Requested once more since the run ended.
+                _ => return,
+            }
+        };
+        self.emit(AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Queued).targeted(target));
+        self.notify();
+        if let Some(jobs) = self.jobs.upgrade() {
+            let _ = jobs.send(Job {
+                id: GameId(id.to_string()),
+                cancel,
+            });
+        }
     }
 
     /// Record the job's final status and free its slot (drops its cancel sender).
@@ -1185,7 +1311,11 @@ impl Worker {
         self.engine.attach_pause(gate.clone());
         // Jobs restored at startup are queued before the engine scan has found anything to run
         // them with. Starting now would fail, and forget, every one of them.
-        self.engine.discovery_finished().await;
+        let mut gate_changes = gate.0.subscribe();
+        tokio::select! {
+            () = self.engine.discovery_finished() => {}
+            _ = gate_changes.wait_for(|hold| hold.closing) => return,
+        }
         let local_cache = lock(&self.state).local_cache.clone();
         let context = Context {
             archive: self.archive,
@@ -1194,12 +1324,12 @@ impl Worker {
             state: self.state,
             engine: self.engine,
             local_cache,
+            jobs: jobs.sender.clone(),
         };
 
         let mut in_flight: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
         let mut channel_closed = false;
         let mut receiving = true;
-        let mut gate_changes = gate.0.subscribe();
 
         loop {
             while in_flight.try_join_next().is_some() {}
@@ -1208,6 +1338,10 @@ impl Worker {
             lock(&context.state).set_workers(max_workers);
 
             gate_changes.mark_unchanged();
+            if gate.is_closing() {
+                while in_flight.join_next().await.is_some() {}
+                break;
+            }
             if gate.is_paused() {
                 // Held games keep their place but leave the engine idle, so they do not count
                 // against the limit.
@@ -1215,6 +1349,11 @@ impl Worker {
                 if let Some(job) = next.and_then(|id| jobs.take(&id)) {
                     start_job(&context, &runner, &mut in_flight, job, max_workers);
                     continue;
+                }
+                // The queue is gone, and with it the way to resume: what the pause holds stays for
+                // the next start. Only games let through are finished.
+                if !receiving && !lock(&context.state).any_let_through() {
+                    break;
                 }
                 tokio::select! {
                     _ = gate_changes.changed() => {}
@@ -1276,7 +1415,7 @@ fn start_job(
     let (target, progressive, max_engines) = {
         let mut state = lock(&context.state);
         // Cancelled while it waited (and possibly requested again since, which queued a fresh job).
-        if *job.cancel.borrow() {
+        if *job.cancel.borrow() || state.pause.is_closing() {
             return;
         }
         let target = state.target_of(&id).unwrap_or(settings.analysis_depth);
@@ -1292,6 +1431,7 @@ fn start_job(
     let context = context.clone();
     let runner = Arc::clone(runner);
     in_flight.spawn(async move {
+        let id = job.id.as_str().to_string();
         handle_job(
             &context,
             runner.as_ref(),
@@ -1302,6 +1442,7 @@ fn start_job(
             max_engines,
         )
         .await;
+        context.requeue(&id);
     });
 }
 
@@ -3049,6 +3190,7 @@ mod tests {
             state: harness.state.clone(),
             engine: harness.engine.clone(),
             local_cache: lock(&harness.state).local_cache.clone(),
+            jobs: harness.queue.jobs.downgrade(),
         };
         lock(&harness.state).begin(&id);
         context.mark(&id, AnalysisPhase::Complete);
@@ -3153,6 +3295,111 @@ mod tests {
             .expect("the early pass is still stored");
         assert!(stored.depth < 24, "stored depth {}", stored.depth);
         assert_eq!(stored.status, openply_core::AnalysisStatus::Partial);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_game_requested_again_while_it_is_being_cancelled_runs_again() {
+        let harness = harness(Settings::default(), Some(Duration::from_millis(200)));
+        let id = harness.id();
+        harness.queue.request(&id, Fast);
+        wait_for(AnalysisPhase::Running, &harness.sink).await;
+        assert!(harness.queue.cancel(&id));
+        assert_eq!(harness.queue.request(&id, Fast), RequestOutcome::Queued);
+        assert_eq!(
+            harness.queue.request(&id, Deep),
+            RequestOutcome::AlreadyQueued
+        );
+        assert_eq!(
+            lock(&harness.state).resume_state().jobs,
+            [resume_job(&id, Deep, true)],
+            "it is not lost when the app closes now"
+        );
+        for _ in 0..1000 {
+            if lock(&harness.state).status(&id) == Some(AnalysisPhase::Complete) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        harness.idle().await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(depths_of(&pass_events(&harness.sink.events())), [12, 18]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_second_cancel_takes_the_repeated_request_back() {
+        let harness = harness(Settings::default(), Some(Duration::from_millis(100)));
+        let id = harness.id();
+        harness.queue.request(&id, Fast);
+        wait_for(AnalysisPhase::Running, &harness.sink).await;
+        assert!(harness.queue.cancel(&id));
+        harness.queue.request(&id, Fast);
+        assert!(harness.queue.cancel(&id));
+        assert!(!harness.queue.cancel(&id), "nothing left to cancel");
+        harness.idle().await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(lock(&harness.state).pending(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_worker_ends_when_the_queue_is_dropped_while_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(&dir.path().join("openply.sqlite")).unwrap();
+        let sink = Arc::new(Sink::default());
+        let (queue, jobs, state) = AnalysisQueue::new(sink.clone());
+        let (runner, log) = FakeRunner::new(None);
+        let worker = Worker {
+            archive: Arc::new(Mutex::new(archive)),
+            runner: Box::new(runner),
+            events: sink,
+            settings: Arc::new(FixedSettings(Settings::default())),
+            state,
+            engine: Arc::new(EngineState::new()),
+        };
+        queue.request("held", Fast);
+        queue.set_paused(true);
+        drop(queue);
+        tokio::time::timeout(Duration::from_secs(5), worker.run(jobs))
+            .await
+            .expect("the worker ends");
+        assert_eq!(log.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closing_stores_the_finished_pass_and_leaves_the_rest_for_the_next_start() {
+        let harness = harness(Settings::default(), None);
+        harness.add_game("other");
+        let id = harness.id();
+        // The app closes just when the first pass is done.
+        let state = harness.state.clone();
+        *lock(&harness.log.before_pass_done) = Some(Box::new(move || lock(&state).close()));
+        harness.queue.set_paused(true);
+        harness.queue.request(&id, Deep);
+        harness.queue.request("other", Fast);
+        harness.queue.set_paused(false);
+        for _ in 0..1000 {
+            if lock(&harness.log.before_pass_done).is_none()
+                && lock(&harness.state).active().is_none()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(lock(&harness.state).active(), None);
+        let stored = lock(&harness.archive)
+            .get_analysis(&harness.game.id, None)
+            .unwrap()
+            .expect("the finished pass is stored");
+        assert_eq!(stored.depth, 12);
+        harness.queue.request("late", Fast);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(lock(&harness.log.games).join(","), id, "nothing else ran");
+        let saved = lock(&harness.sink.resumes).last().cloned().unwrap();
+        assert_eq!(
+            saved.jobs,
+            [resume_job(&id, Deep, true), resume_job("other", Fast, true)]
+        );
+        assert!(!saved.paused);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
