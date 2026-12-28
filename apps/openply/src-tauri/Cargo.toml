@@ -69,3 +69,5 @@ zbus-secret-service-keyring-store = { workspace = true }
 [dev-dependencies]
 # Verify the webview command payloads against a real temporary archive without a display.
 tauri = { workspace = true, features = ["test"] }
+# Only tests/mcp_parity.rs: the app does not use the MCP server.
+openply-mcp = { workspace = true }

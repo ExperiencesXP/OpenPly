@@ -16,6 +16,7 @@ crates/openply-engine         UCI parsing, engine process, progressive passes, s
 crates/openply-import         PGN, chess.com API, Lichess API
 crates/openply-coach          motif detection, coach notes
 crates/openply-link           Ply Link native-messaging host (binary `openply-link`)
+crates/openply-mcp            optional MCP server for AI agents (binary `openply-mcp`)
 apps/openply/                 Tauri 2 app: src-tauri/ (Rust shell) + ui/ (TypeScript, Vite, Chessground)
 spec/                         cross-repo contracts: link/ schemas + transcripts, grading/ golden cases
 design/fixtures/              real analysed games (JSON) for UI work

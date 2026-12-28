@@ -21,6 +21,7 @@ OpenPly is a Rust Cargo workspace paired with a Tauri 2 + TypeScript frontend:
 | `crates/openply-cloud` | Opt-in Lichess cloud evaluation lookup |
 | `crates/openply-ml` | Embedded compact plain-label inference models |
 | `crates/openply-link` | Ply Link native-messaging host (`openply-link`, enabled per browser in **Settings → Ply Link** on `main`; disabled in `0.2.0`) |
+| `crates/openply-mcp` | Optional MCP server (`openply-mcp`) that annotates finished games for AI agents; the app does not use it |
 | `extension/` | First-party Ply Link browser extension for Firefox and Chromium (on `main`) |
 | `apps/openply/src-tauri` | Tauri 2 shell, IPC commands, analysis queue, deep links, updater, CSP, and installers |
 | `apps/openply/ui` | Framework-free TypeScript frontend (Vite, Chessground, `chess.js`, ONNX Runtime Web, Vitest) |

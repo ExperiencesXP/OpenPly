@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 
-use openply_core::{Game, GameResult, Platform, START_FEN};
+use openply_core::{Game, Platform, START_FEN};
 use serde::Deserialize;
 use serde_json::Value;
 use shakmaty::fen::Fen;
@@ -19,7 +19,7 @@ use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, Position};
 
 /// Longest PGN one entry may carry, in bytes.
-pub const MAX_PGN_BYTES: usize = 256 * 1024;
+pub const MAX_PGN_BYTES: usize = openply_import::pgn::MAX_FINISHED_PGN_BYTES;
 /// Most moves one entry may carry (the longest legal games stay far below this).
 pub const MAX_MOVES: usize = 2_000;
 /// Most headers one entry may carry.
@@ -58,18 +58,7 @@ pub fn read(entry: &Value, now_ms: i64) -> Result<Game, String> {
         Entry::Pgn(entry) => entry.pgn,
         Entry::Moves(entry) => pgn_from_moves(&entry)?,
     };
-    if pgn.len() > MAX_PGN_BYTES {
-        return Err(format!("the game is longer than {MAX_PGN_BYTES} bytes"));
-    }
-    let mut games = openply_import::pgn::parse_pgn(&pgn, None, now_ms);
-    let game = match games.len() {
-        1 => games.remove(0).map_err(|error| error.to_string())?,
-        0 => return Err("the PGN holds no game".to_string()),
-        _ => return Err("an entry holds exactly one game".to_string()),
-    };
-    if game.result == GameResult::Unknown {
-        return Err("the game has no final result, so it is not finished".to_string());
-    }
+    let game = openply_import::pgn::parse_finished_game(&pgn, now_ms)?;
     if !matches!(game.platform, Platform::ChessCom | Platform::Lichess)
         || game.external_id.is_none()
     {
@@ -153,6 +142,7 @@ fn pgn_from_moves(entry: &MovesEntry) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openply_core::GameResult;
     use serde_json::json;
 
     const NOW: i64 = 1_735_689_600_000;
