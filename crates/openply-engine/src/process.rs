@@ -20,8 +20,9 @@ use crate::{EngineError, Result, board, uci};
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a search may run past its own limit before it is treated as hung.
 const SEARCH_GRACE: Duration = Duration::from_secs(600);
-/// How long `shutdown` waits for the process to exit after `quit`.
-const QUIT_GRACE: Duration = Duration::from_secs(2);
+/// How long `shutdown` waits for the process to exit after `quit`, and how long a stopped search
+/// waits for `bestmove` before the process is killed and poisoned.
+pub(crate) const QUIT_GRACE: Duration = Duration::from_secs(2);
 /// Windows: start the console child without a console window of its own.
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -437,17 +438,23 @@ impl Engine {
             Ok(true)
         );
         if !drained {
-            self.poisoned = true;
-            let _ = self.child.start_kill();
-            tracing::warn!("engine did not answer `stop` after a timed-out search; it was killed");
+            self.poison("engine did not answer `stop` after a timed-out search; it was killed");
         }
+    }
+
+    /// Marks the process unusable and kills it so no later request can read stale output from an
+    /// undrained search.
+    pub(crate) fn poison(&mut self, reason: &str) {
+        self.poisoned = true;
+        let _ = self.child.start_kill();
+        tracing::warn!("{reason}");
     }
 
     fn ensure_in_sync(&self) -> Result<()> {
         if self.poisoned {
             return Err(EngineError::Protocol(
-                "the engine stopped answering after a timed-out search and was shut down; \
-                 start a new engine"
+                "the engine stopped answering after a timed-out or cancelled search and was shut \
+                 down; start a new engine"
                     .to_string(),
             ));
         }
@@ -711,7 +718,7 @@ impl Hasher {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use openply_core::Score;
 
@@ -901,7 +908,7 @@ mod tests {
         engine
     }
 
-    fn channel_engine() -> (
+    pub(crate) fn channel_engine() -> (
         Engine,
         mpsc::UnboundedReceiver<String>,
         mpsc::UnboundedSender<EngineMessage>,
