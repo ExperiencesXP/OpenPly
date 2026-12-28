@@ -86,7 +86,8 @@ try {
   await mode('themes');
   await app.locator('[data-theme="mateIn1"]').click();
   await click('solution');
-  await checkBadge('best', 4, 8);
+  // The 1465 mateIn1 is nearest the 1482 rating; its solver move c5e3 shows at d6 on a black board.
+  await checkBadge('best', 4, 6);
   await click('themes');
   await app.locator('[data-theme="fork"]').click();
   await coach.waitFor();
