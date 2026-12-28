@@ -1,12 +1,12 @@
 {
-  "commit": "a32575c8e6771c9a1abf1e49d74413d20e8bd8c0",
+  "commit": "5e0bee0d86e39db2eb70e1850905ce4ec4ffc72c",
   "grading_inputs_modified": false,
-  "rules_version": "openply-grading-19",
+  "rules_version": "openply-grading-20",
   "sha256": {
     "chesscom-reference-games.json": "15b44a7985d394b73694d95f4c6dfc9b3b2aa807f30ef1f1657db05da89f0d09",
     "real-brilliant-cases.json": "c4e572669d637568dbc7dde0c48db11e336eed9ca34833441fa87c28598f23a7",
     "obf-heldout-games.json.gz": "be97ee657f479eeb33d50cd964ddaffe5bfb5bf74d55638da27bb800519aa2ba",
-    "great-only-move-corpus.json": "d97f507c9c57fbecd82814e3b8ce0912484cb568721d3687b4929b773c51f1f4",
+    "great-only-move-corpus.json": "100e00e38e3be71872224f60e138fb95b29c53a31860f1b0e83d1967ec77d2e1",
     "chesscom-parity-kjsdiweh.json": "4cb38753cad0f08e705f654b1d0ebeb6b800bfdf61d5f523191a8d2340d65402",
     "chesscom-reference-labels.json": "1acbdad1abec43ba8eb6b911fe0fbfe683e7514630ecbb9dde02d71d3e1bb382"
   },
@@ -6699,7 +6699,7 @@
       "depth": 18,
       "fen": "5rk1/2p5/p3qBp1/2pp4/P3bQPP/1P6/2P2R2/6K1 b - - 0 33",
       "ply": 66,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Bxc2",
       "expected": "brilliant",
       "source": "chesscom"
@@ -119529,7 +119529,7 @@
       "depth": 18,
       "fen": "r5k1/pppqn1bR/5rP1/3p1bNQ/2PP1N2/4P3/PP3PB1/n1B2K2 w - - 3 19",
       "ply": 37,
-      "predicted": "best",
+      "predicted": "brilliant",
       "san": "Rxg7+",
       "expected": "brilliant",
       "source": "chesscom"
@@ -121404,15 +121404,15 @@
     }
   ],
   "combined": {
-    "matched": 10435,
+    "matched": 10437,
     "total": 15060,
     "classes": {
       "brilliant": {
         "support": 240,
-        "called": 232,
-        "precision": 0.8448275862068966,
-        "recall": 0.8166666666666667,
-        "f1": 0.8305084745762712,
+        "called": 234,
+        "precision": 0.8461538461538461,
+        "recall": 0.825,
+        "f1": 0.8354430379746836,
         "overcalls_per_1000": 2.3904382470119523
       },
       "great": {
@@ -121425,11 +121425,11 @@
       },
       "best": {
         "support": 5762,
-        "called": 6181,
-        "precision": 0.7623361915547646,
+        "called": 6179,
+        "precision": 0.7625829422236607,
         "recall": 0.8177716070808747,
-        "f1": 0.7890814703173407,
-        "overcalls_per_1000": 97.54316069057104
+        "f1": 0.7892136336990202,
+        "overcalls_per_1000": 97.41035856573706
       },
       "excellent": {
         "support": 2685,
@@ -121498,9 +121498,9 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 196,
+        "brilliant": 198,
         "great": 7,
-        "best": 19,
+        "best": 17,
         "excellent": 10,
         "good": 3,
         "book": 2,
@@ -121643,15 +121643,15 @@
     }
   },
   "heldout": {
-    "matched": 10307,
+    "matched": 10309,
     "total": 14904,
     "classes": {
       "brilliant": {
         "support": 239,
-        "called": 231,
-        "precision": 0.8441558441558441,
-        "recall": 0.8158995815899581,
-        "f1": 0.8297872340425532,
+        "called": 233,
+        "precision": 0.8454935622317596,
+        "recall": 0.8242677824267782,
+        "f1": 0.8347457627118644,
         "overcalls_per_1000": 2.4154589371980677
       },
       "great": {
@@ -121664,11 +121664,11 @@
       },
       "best": {
         "support": 5718,
-        "called": 6127,
-        "precision": 0.7626897339644197,
+        "called": 6125,
+        "precision": 0.7629387755102041,
         "recall": 0.817243791535502,
-        "f1": 0.7890249050232165,
-        "overcalls_per_1000": 97.5577026301664
+        "f1": 0.7891581524951448,
+        "overcalls_per_1000": 97.42351046698873
       },
       "excellent": {
         "support": 2670,
@@ -121737,9 +121737,9 @@
     },
     "confusion": {
       "brilliant": {
-        "brilliant": 195,
+        "brilliant": 197,
         "great": 7,
-        "best": 19,
+        "best": 17,
         "excellent": 10,
         "good": 3,
         "book": 2,
