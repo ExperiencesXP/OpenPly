@@ -19,6 +19,8 @@ describe('Ask Coach rendering', () => {
     const html = messageHtml({ role: 'assistant', text: 'x', segments: [{ kind: 'text', text: 'Try ' }, illegal], illegal: ['Qxf7#'] }, 0, true);
     expect(html).toContain('<s>[[Qxf7#]]</s>');
     expect(html).toContain('not a legal move');
+    // The same check also fails a legal move with a false + or #.
+    expect(html.match(/not the check or mate it claims to be/g)).toHaveLength(3);
     expect(html).not.toContain('data-cc-play');
     expect(html).toContain('1 move in this answer is not legal here');
   });
