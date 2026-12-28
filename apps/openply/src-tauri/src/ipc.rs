@@ -4,6 +4,7 @@
 //! No logic lives here. Every wrapper is `async` so it runs on Tauri's runtime instead of the main
 //! thread, and the returned JSON is the `Backend` value's own serde shape.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use openply_coach::{CoachLanguage, PositionReply};
@@ -277,8 +278,13 @@ pub async fn export_annotated_pgn(
 
 /// Where the Library batch export writes its file. `None` when the user cancels the dialog.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn pick_pgn_export_path(default_name: String, title: String) -> Option<String> {
+pub async fn pick_pgn_export_path(
+    window: tauri::WebviewWindow,
+    default_name: String,
+    title: String,
+) -> Option<String> {
     rfd::AsyncFileDialog::new()
+        .set_parent(&window)
         .set_title(title)
         .set_file_name(default_name)
         .add_filter("PGN", &["pgn"])
@@ -877,33 +883,135 @@ pub async fn install_stockfish(
         .await
 }
 
+struct DialogSpec {
+    title: &'static str,
+    filter: Option<(&'static str, &'static [&'static str])>,
+}
+
+const ENGINE_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a trusted UCI engine",
+    #[cfg(windows)]
+    filter: Some(("Programs", &["exe"])),
+    #[cfg(not(windows))]
+    filter: None,
+};
+
+const COMPARE_ENGINE_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a comparison UCI engine",
+    #[cfg(windows)]
+    filter: Some(("Programs", &["exe"])),
+    #[cfg(not(windows))]
+    filter: None,
+};
+
+const WATCHED_FOLDER_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a PGN folder to watch",
+    filter: None,
+};
+
+const UPDATE_BUILD_FOLDER_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a build folder for updates",
+    filter: None,
+};
+
+const BACKUP_FILE_DIALOG: DialogSpec = DialogSpec {
+    title: "Save an OpenPly backup",
+    filter: Some(("OpenPly backup", &["sqlite"])),
+};
+
+const RESTORE_FILE_DIALOG: DialogSpec = DialogSpec {
+    title: "Restore an OpenPly backup",
+    filter: Some(("OpenPly backup", &["sqlite"])),
+};
+
+fn file_dialog(window: &tauri::WebviewWindow, spec: DialogSpec) -> rfd::AsyncFileDialog {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(spec.title)
+        .set_parent(window);
+    match spec.filter {
+        Some((name, extensions)) => dialog.add_filter(name, extensions),
+        None => dialog,
+    }
+}
+
+fn picked_path(picked: Option<rfd::FileHandle>) -> Option<PathBuf> {
+    picked.map(|file| file.path().to_path_buf())
+}
+
+async fn pick_file_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
+    picked_path(file_dialog(window, spec).pick_file().await)
+}
+
+async fn pick_folder_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
+    picked_path(file_dialog(window, spec).pick_folder().await)
+}
+
+async fn save_file_path(
+    window: &tauri::WebviewWindow,
+    spec: DialogSpec,
+    file_name: String,
+) -> Option<PathBuf> {
+    picked_path(
+        file_dialog(window, spec)
+            .set_file_name(file_name)
+            .save_file()
+            .await,
+    )
+}
+
+fn path_string(path: PathBuf) -> String {
+    path.to_string_lossy().into_owned()
+}
+
 /// Picking only fills the form. The normal settings checks still gate execution.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn pick_engine_file() -> Option<String> {
-    rfd::AsyncFileDialog::new()
-        .set_title("Choose a trusted UCI engine")
-        .pick_file()
+pub async fn pick_engine_file(window: tauri::WebviewWindow) -> Option<String> {
+    pick_file_path(&window, ENGINE_DIALOG)
         .await
-        .map(|file| file.path().to_string_lossy().into_owned())
+        .map(path_string)
+}
+
+/// Picking only fills the comparison engine form. Saving still runs the engine safety checks.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_compare_engine_file(window: tauri::WebviewWindow) -> Option<String> {
+    pick_file_path(&window, COMPARE_ENGINE_DIALOG)
+        .await
+        .map(path_string)
+}
+
+/// Picking only fills the watched-folder field. Watching starts only after saving.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_watched_pgn_folder(window: tauri::WebviewWindow) -> Option<String> {
+    pick_folder_path(&window, WATCHED_FOLDER_DIALOG)
+        .await
+        .map(path_string)
+}
+
+/// Picking only fills the update build-folder field. Saving applies it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_update_build_folder(window: tauri::WebviewWindow) -> Option<String> {
+    pick_folder_path(&window, UPDATE_BUILD_FOLDER_DIALOG)
+        .await
+        .map(path_string)
 }
 
 /// Save a copy of the archive where the user chooses. `None` when the dialog was cancelled.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn backup_archive(
+    window: tauri::WebviewWindow,
     state: Shared<'_>,
     include_preferences: Option<bool>,
     web_preferences: Option<serde_json::Value>,
 ) -> Result<Option<crate::archive_backup::BackupSaved>, AppError> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Save an OpenPly backup")
-        .set_file_name(openply_core::backup::backup_file_name(crate::now_ms()))
-        .add_filter("OpenPly backup", &["sqlite"])
-        .save_file()
-        .await
+    let Some(dest) = save_file_path(
+        &window,
+        BACKUP_FILE_DIALOG,
+        openply_core::backup::backup_file_name(crate::now_ms()),
+    )
+    .await
     else {
         return Ok(None);
     };
-    let dest = file.path().to_path_buf();
     let include_preferences = include_preferences.unwrap_or(true);
     blocking(state.inner(), move |backend| {
         crate::archive_backup::write_backup_with(
@@ -920,17 +1028,12 @@ pub async fn backup_archive(
 /// Check a backup the user picks and stage it for the next start. `None` when cancelled.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn stage_archive_restore(
+    window: tauri::WebviewWindow,
     state: Shared<'_>,
 ) -> Result<Option<openply_core::backup::BackupInfo>, AppError> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Restore an OpenPly backup")
-        .add_filter("OpenPly backup", &["sqlite"])
-        .pick_file()
-        .await
-    else {
+    let Some(source) = pick_file_path(&window, RESTORE_FILE_DIALOG).await else {
         return Ok(None);
     };
-    let source = file.path().to_path_buf();
     blocking(state.inner(), move |backend| {
         crate::archive_backup::stage_restore(&backend.database_path, &source)
     })
@@ -1280,6 +1383,29 @@ pub async fn practice_repertoires(state: PracticeShared<'_>) -> Result<Vec<Reper
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn practice_rename_repertoire(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+    name: String,
+) -> Result<Repertoire, AppError> {
+    blocking(state.inner(), move |practice| {
+        practice.rename_repertoire(&repertoire_id, &name)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_delete_repertoire(
+    state: PracticeShared<'_>,
+    repertoire_id: String,
+) -> Result<bool, AppError> {
+    blocking(state.inner(), move |practice| {
+        practice.delete_repertoire(&repertoire_id)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn practice_add_repertoire_reply(
     state: PracticeShared<'_>,
     repertoire_id: String,
@@ -1473,6 +1599,23 @@ pub async fn save_woodpecker(
         backend.save_woodpecker(progress)
     })
     .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn rename_woodpecker(
+    state: Shared<'_>,
+    id: i64,
+    name: String,
+) -> Result<WoodpeckerSet, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.rename_woodpecker(id, &name)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn delete_woodpecker(state: Shared<'_>, id: i64) -> Result<bool, AppError> {
+    blocking(state.inner(), move |backend| backend.delete_woodpecker(id)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -338,6 +338,18 @@ impl PracticeBackend {
         Ok(self.store().repertoires()?)
     }
 
+    pub fn rename_repertoire(
+        &self,
+        repertoire_id: &str,
+        name: &str,
+    ) -> Result<Repertoire, AppError> {
+        Ok(self.store().rename_repertoire(repertoire_id, name)?)
+    }
+
+    pub fn delete_repertoire(&self, repertoire_id: &str) -> Result<bool, AppError> {
+        Ok(self.store().delete_repertoire(repertoire_id)?)
+    }
+
     pub fn review_deviation(&self, game: &Game) -> Option<repertoire::RepertoireDeviation> {
         let color = game.user_color?;
         match self.store().repertoires_for_color(Some(color)) {
@@ -1153,7 +1165,9 @@ mod tests {
             .manage(practice.clone())
             .invoke_handler(tauri::generate_handler![
                 ipc::get_bundle,
-                ipc::practice_add_repertoire_reply
+                ipc::practice_add_repertoire_reply,
+                ipc::practice_rename_repertoire,
+                ipc::practice_delete_repertoire,
             ])
             .build(mock_context(noop_assets()))
             .unwrap();
@@ -1219,6 +1233,33 @@ mod tests {
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0].san, "g4");
         assert_eq!((replies[0].games, replies[0].book_weight), (0, 1));
+        let renamed = invoke(
+            "practice_rename_repertoire",
+            json!({"repertoire_id": rep.id, "name": "  Sharp White "}),
+        )
+        .unwrap();
+        assert_eq!(renamed["id"], rep.id);
+        assert_eq!(renamed["name"], "Sharp White");
+        assert!(
+            invoke(
+                "practice_rename_repertoire",
+                json!({"repertoire_id": rep.id, "name": ""}),
+            )
+            .is_err()
+        );
+        assert_eq!(
+            invoke(
+                "practice_delete_repertoire",
+                json!({"repertoire_id": rep.id}),
+            )
+            .unwrap(),
+            json!(true)
+        );
+        assert!(reopened.repertoires().unwrap().is_empty());
+        assert_eq!(
+            invoke("get_bundle", json!({"id": game.id})).unwrap()["game"]["id"],
+            json!(game.id)
+        );
     }
 
     #[test]

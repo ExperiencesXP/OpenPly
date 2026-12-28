@@ -2,10 +2,12 @@ import { themeLabel } from '../puzzles/solvePanel';
 import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests } from '../../../data/chessutil';
+import { MAX_WOODPECKER_NAME_LEN } from '../../../data/previewPuzzles';
 import type { WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet } from '../../../data/puzzleTypes';
 import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { takeWoodpeckerRequest } from '../../../logic/trainingToday';
-import { escapeHtml } from '../../icons';
+import { escapeHtml, icons } from '../../icons';
+import { openRenameModal, openWarningModal } from '../../modal';
 import { PracticeBoard } from '../practice/board';
 import type { TrainSectionDeps } from '../registry';
 import { accuracy, chart, clock, target } from './stats';
@@ -13,15 +15,38 @@ import { accuracy, chart, clock, target } from './stats';
 const themes = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate',
   'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame', 'opening'];
 
-function card(set: WoodpeckerSet): string {
+function defaultSetLabel(set: WoodpeckerSet): string {
+  const { source, min_rating, max_rating, themes } = set.options;
+  return source === 'game' ? tr('training.woodpecker.myMistakes') : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.map(themeLabel).join(', ') : ''}`;
+}
+
+function setTitle(set: WoodpeckerSet): string {
+  return set.options.name?.trim() || defaultSetLabel(set);
+}
+
+function setMenuHtml(set: WoodpeckerSet, canRename: boolean, canDelete: boolean): string {
+  if (!canRename && !canDelete) return '';
+  const moreLabel = escapeHtml(tr('training.manage.moreActions', { value: setTitle(set) }));
+  return `<details class="tools-more train-item-more">
+    <summary class="icon-btn" aria-label="${moreLabel}" title="${escapeHtml(tr('coach.more'))}">${icons.more(16)}</summary>
+    <div class="tm-menu" role="menu">
+      ${canRename ? `<button type="button" class="tm-item" role="menuitem" data-action="rename-set" data-id="${set.id}">${icons.edit(15)}<span>${tr('training.manage.rename')}</span></button>` : ''}
+      ${canDelete ? `<button type="button" class="tm-item is-danger" role="menuitem" data-action="delete-set" data-id="${set.id}">${icons.trash(15)}<span>${tr('training.manage.delete')}</span></button>` : ''}
+    </div>
+  </details>`;
+}
+
+function card(set: WoodpeckerSet, canRename: boolean, canDelete: boolean): string {
   const active = set.cycles.at(-1)!;
-  const { source, size, min_rating, max_rating, themes } = set.options;
-  const label = source === 'game' ? tr('training.woodpecker.myMistakes') : `Lichess · ${min_rating ?? 0}–${max_rating ?? '∞'}${themes.length ? ' · ' + themes.map(themeLabel).join(', ') : ''}`;
-  return `<article class="practice-panel"><p class="practice-kicker">${tr('training.woodpecker.set', { value: set.id })}</p><h3>${escapeHtml(label)}</h3>
+  const { size } = set.options;
+  const title = setTitle(set);
+  const description = defaultSetLabel(set);
+  const subtitle = set.options.name?.trim() ? `<p class="practice-muted">${escapeHtml(description)}</p>` : '';
+  return `<article class="practice-panel"><p class="practice-kicker">${tr('training.woodpecker.set', { value: set.id })}</p><h3>${escapeHtml(title)}</h3>${subtitle}
     <p>${tr('training.woodpecker.cycle', { value: active.cycle, value2: active.completed, value3: size, value4: clock(active.elapsed_ms), value5: target(set) })}</p>
     ${chart(set)}
     <div class="drill-actions"><button class="btn-primary" data-action="resume" data-id="${set.id}">
-      ${tr('training.woodpecker.cycleMore', { value: active.completed || active.elapsed_ms ? tr('engine.resume') : tr('training.woodpecker.start'), value2: active.cycle })}</button></div></article>`;
+      ${tr('training.woodpecker.cycleMore', { value: active.completed || active.elapsed_ms ? tr('engine.resume') : tr('training.woodpecker.start'), value2: active.cycle })}</button>${setMenuHtml(set, canRename, canDelete)}</div></article>`;
 }
 
 export function mountWoodpecker(host: HTMLElement, deps: TrainSectionDeps): () => void {
@@ -32,29 +57,45 @@ export function mountWoodpecker(host: HTMLElement, deps: TrainSectionDeps): () =
 
 class WoodpeckerView {
   private sets: WoodpeckerSet[] = [];
-  private set!: WoodpeckerSet;
+  private set?: WoodpeckerSet;
   private puzzle!: PuzzleSolveState;
   private board?: PracticeBoard;
   private timer?: ReturnType<typeof setInterval>;
   private started = 0;
+  private pausedAt?: number;
   private busy = false;
   private disposed = false;
   private unsaved?: WoodpeckerProgress;
   private lastSave?: Promise<unknown>;
+  private readonly listeners = new AbortController();
 
   constructor(private readonly host: HTMLElement, private readonly deps: TrainSectionDeps) {
-    host.addEventListener('click', this.onClick);
-    host.addEventListener('change', this.onChange);
-    host.addEventListener('submit', this.onSubmit);
+    const signal = this.listeners.signal;
+    host.addEventListener('click', this.onClick, { signal });
+    host.addEventListener('change', this.onChange, { signal });
+    host.addEventListener('submit', this.onSubmit, { signal });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', (event) => {
+        const target = event.target as HTMLElement | null;
+        this.host.querySelectorAll?.<HTMLDetailsElement>('details.train-item-more[open]').forEach((menu) => {
+          if (!target || !menu.contains(target)) menu.open = false;
+        });
+      }, { signal });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        const openMenu = this.host.querySelector?.<HTMLDetailsElement>('details.train-item-more[open]');
+        if (!openMenu) return;
+        openMenu.open = false;
+        openMenu.querySelector<HTMLElement>('summary')?.focus();
+      }, { signal });
+    }
   }
 
   dispose(): void {
     this.disposed = true;
-    if (this.timer !== undefined) void this.save(this.stop(null));
+    this.listeners.abort();
+    if (this.timer !== undefined && this.set) void this.save(this.stop(null));
     this.board?.dispose();
-    this.host.removeEventListener('click', this.onClick);
-    this.host.removeEventListener('change', this.onChange);
-    this.host.removeEventListener('submit', this.onSubmit);
   }
 
   async load(): Promise<void> {
@@ -82,10 +123,16 @@ class WoodpeckerView {
     this.deps.coach?.hide();
     this.board?.dispose();
     this.board = undefined;
+    this.set = undefined;
+    this.pausedAt = undefined;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    const canRename = !!this.deps.source.renameWoodpecker;
+    const canDelete = !!this.deps.source.deleteWoodpecker;
     this.host.innerHTML = `<section class="practice-home drill-home">
       <header class="practice-home-head"><div><p class="practice-kicker">${tr('training.woodpecker.timedREPETITION')}</p><h2>${tr('training.woodpecker.woodpeckerMethod')}</h2>
       <p>${tr('training.woodpecker.repeatTheSamePuzzlesInThe')}</p></div></header>
-      ${this.sets.map(card).join('')}
+      ${this.sets.map((set) => card(set, canRename, canDelete)).join('')}
       <form class="practice-panel"><h3>${tr('training.woodpecker.newSet')}</h3>
         <div class="practice-form-row">
           <label>${tr('training.woodpecker.source')}<select name="source"><option value="lichess">${tr('training.woodpecker.localLichessPuzzles')}</option><option value="game">${tr('training.woodpecker.myAnalysedMistakes')}</option></select></label>
@@ -145,14 +192,118 @@ class WoodpeckerView {
     switch (button.dataset['action']) {
       case 'reload': void this.load(); break;
       case 'resume': this.start(this.sets.find((s) => s.id === Number(button.dataset['id']))!); break;
+      case 'rename-set':
+        button.closest?.('details')?.removeAttribute('open');
+        void this.renameSet(Number(button.dataset['id']));
+        break;
+      case 'delete-set':
+        button.closest?.('details')?.removeAttribute('open');
+        void this.deleteSet(Number(button.dataset['id']));
+        break;
       case 'reveal': this.finish(false); break;
-      case 'next': this.start(this.set); break;
-      case 'pause': void this.save(this.stop(null)); break;
+      case 'next': if (this.set) this.start(this.set); break;
+      case 'pause': if (this.set) void this.save(this.stop(null)); break;
       case 'back': this.home(); break;
       case 'retry': if (this.unsaved) void this.save(this.unsaved); break;
       case 'refresh': this.board?.dispose(); this.board = undefined; void this.load(); break;
     }
   };
+
+  private pauseClock(): boolean {
+    if (this.timer === undefined) return false;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.pausedAt = performance.now();
+    return true;
+  }
+
+  private resumeClock(wasRunning: boolean, setId: number): void {
+    if (!wasRunning || this.disposed || this.set?.id !== setId || this.timer !== undefined) return;
+    if (this.pausedAt !== undefined) {
+      this.started += performance.now() - this.pausedAt;
+      this.pausedAt = undefined;
+    }
+    this.timer = setInterval(() => this.tick(), 100);
+  }
+
+  private async renameSet(id: number): Promise<void> {
+    if (!this.deps.source.renameWoodpecker) return;
+    const targetSet = this.sets.find((s) => s.id === id) ?? (this.set?.id === id ? this.set : undefined);
+    if (!targetSet) return;
+    const wasRunning = this.set?.id === id && this.pauseClock();
+    try {
+      await openRenameModal({
+        title: tr('training.woodpecker.renameSet'),
+        label: tr('training.practice.name'),
+        value: setTitle(targetSet),
+        maxLength: MAX_WOODPECKER_NAME_LEN,
+        confirmLabel: tr('training.manage.save'),
+        emptyError: tr('training.woodpecker.nameEmpty'),
+        tooLongError: tr('training.woodpecker.nameTooLong', { value: MAX_WOODPECKER_NAME_LEN }),
+        onSave: async (nextName) => {
+          const key = nextName.toLowerCase();
+          if (this.sets.some((item) => item.id !== id && item.options.name?.trim().toLowerCase() === key)) {
+            throw new Error(tr('training.woodpecker.nameInUse'));
+          }
+          const updated = await this.deps.source.renameWoodpecker!(id, nextName);
+          if (this.disposed) return;
+          this.sets = this.sets.map((item) => item.id === updated.id
+            ? { ...item, options: updated.options }
+            : item);
+          if (this.set?.id === updated.id) {
+            this.set = { ...this.set, options: updated.options };
+            if (wasRunning) {
+              this.paintHeader();
+            } else {
+              const heading = this.host.querySelector?.<HTMLElement>('.drill-banner h2');
+              const active = this.set.cycles.at(-1)!;
+              if (heading) {
+                heading.textContent = active.completed === 0 && this.set.cycles.length > 1
+                  ? `${updated.options.name?.trim() || defaultSetLabel(this.set)} · ${tr('training.woodpecker.cycleComplete', { value: active.cycle - 1 })}`
+                  : `${updated.options.name?.trim() || defaultSetLabel(this.set)} · ${tr('training.woodpecker.cycleMoreMore', { value: active.cycle })}`;
+              }
+              const summary = this.host.querySelector?.<HTMLElement>('.drill-banner .train-item-more > summary');
+              if (summary) summary.setAttribute('aria-label', tr('training.manage.moreActions', { value: setTitle(this.set) }));
+            }
+          } else if (!this.set) {
+            this.home();
+          }
+        },
+      });
+    } finally {
+      this.resumeClock(wasRunning, id);
+    }
+  }
+
+  private async deleteSet(id: number): Promise<void> {
+    if (!this.deps.source.deleteWoodpecker) return;
+    const targetSet = this.sets.find((s) => s.id === id) ?? (this.set?.id === id ? this.set : undefined);
+    if (!targetSet) return;
+    const wasRunning = this.set?.id === id && this.pauseClock();
+    let deleted = false;
+    try {
+      deleted = await openWarningModal({
+        title: tr('training.woodpecker.deleteSet'),
+        text: tr('training.woodpecker.deleteSetWarning', { value: setTitle(targetSet) }),
+        confirmLabel: tr('training.manage.delete'),
+        danger: true,
+        onConfirm: async () => {
+          await this.deps.source.deleteWoodpecker!(id);
+          if (this.disposed) return;
+          this.sets = this.sets.filter((item) => item.id !== id);
+          if (this.set?.id === id) {
+            this.unsaved = undefined;
+            this.busy = false;
+            this.home();
+          } else if (!this.set) {
+            this.home();
+          }
+        },
+      });
+    } finally {
+      if (!deleted) this.resumeClock(wasRunning, id);
+    }
+  }
 
   private start(set: WoodpeckerSet): void {
     this.deps.coach?.hide();
@@ -177,14 +328,22 @@ class WoodpeckerView {
   }
 
   private paintHeader(): void {
-    const active = this.set.cycles.at(-1)!;
-    this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${tr('training.woodpecker.cycleMoreMore', { value: active.cycle })}</h2>
-      <strong>${active.completed}/${this.set.options.size}</strong>
-      <progress aria-label="${tr('training.woodpecker.puzzlesCompleted')}" value="${active.completed}" max="${this.set.options.size}"></progress>
-      <span>${tr('training.woodpecker.accuracy', { value: accuracy(active) })}</span><span role="timer" class="drill-clock">${clock(active.elapsed_ms)}</span>`;
+    const set = this.set;
+    if (!set) return;
+    const active = set.cycles.at(-1)!;
+    const canRename = !!this.deps.source.renameWoodpecker;
+    const canDelete = !!this.deps.source.deleteWoodpecker;
+    const heading = set.options.name?.trim()
+      ? `${escapeHtml(set.options.name.trim())} · ${tr('training.woodpecker.cycleMoreMore', { value: active.cycle })}`
+      : tr('training.woodpecker.cycleMoreMore', { value: active.cycle });
+    this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${heading}</h2>
+      <strong>${active.completed}/${set.options.size}</strong>
+      <progress aria-label="${tr('training.woodpecker.puzzlesCompleted')}" value="${active.completed}" max="${set.options.size}"></progress>
+      <span>${tr('training.woodpecker.accuracy', { value: accuracy(active) })}</span><span role="timer" class="drill-clock">${clock(active.elapsed_ms)}</span>${setMenuHtml(set, canRename, canDelete)}`;
   }
 
   private tick(): number {
+    if (!this.set) return 0;
     const elapsed = Math.round(performance.now() - this.started);
     if (!this.disposed) this.host.querySelector<HTMLElement>('[role="timer"]')!.textContent = clock(this.set.cycles.at(-1)!.elapsed_ms + elapsed);
     return elapsed;
@@ -193,13 +352,15 @@ class WoodpeckerView {
   private stop(solved: boolean | null): WoodpeckerProgress {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.pausedAt = undefined;
     return this.progress(solved);
   }
 
   private progress(solved: boolean | null): WoodpeckerProgress {
-    const active = this.set.cycles.at(-1)!;
-    return { set_id: this.set.id, cycle: active.cycle, slot: active.completed,
-      step: this.puzzle.index, solved, elapsed_ms: this.set.pending_ms + this.tick() };
+    const set = this.set!;
+    const active = set.cycles.at(-1)!;
+    return { set_id: set.id, cycle: active.cycle, slot: active.completed,
+      step: this.puzzle.index, solved, elapsed_ms: set.pending_ms + this.tick() };
   }
 
   private paintBoard(): void {
@@ -268,8 +429,9 @@ class WoodpeckerView {
     }
     try {
       const updated = await this.send(progress);
-      if (this.disposed) return;
+      if (this.disposed || (progress.solved !== null && this.set?.id !== updated.id)) return;
       this.unsaved = undefined;
+      if (!this.sets.some((set) => set.id === updated.id)) return;
       this.sets = this.sets.map((set) => set.id === updated.id ? updated : set);
       this.set = updated;
       if (progress.solved === null) {
@@ -278,8 +440,13 @@ class WoodpeckerView {
       }
       const complete = updated.cycles.at(-1)!.cycle !== progress.cycle;
       if (complete) {
+        const canRename = !!this.deps.source.renameWoodpecker;
+        const canDelete = !!this.deps.source.deleteWoodpecker;
+        const title = updated.options.name?.trim()
+          ? `${escapeHtml(updated.options.name.trim())} · ${tr('training.woodpecker.cycleComplete', { value: progress.cycle })}`
+          : tr('training.woodpecker.cycleComplete', { value: progress.cycle });
         this.host.querySelector<HTMLElement>('.practice-kicker')!.textContent = tr('training.woodpecker.setCYCLENEXT', { value: updated.id, value2: progress.cycle + 1 });
-        this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${tr('training.woodpecker.cycleComplete', { value: progress.cycle })}</h2><strong>${target(updated)}</strong>`;
+        this.host.querySelector<HTMLElement>('.drill-banner')!.innerHTML = `<h2>${title}</h2><strong>${target(updated)}</strong>${setMenuHtml(updated, canRename, canDelete)}`;
         this.host.querySelector<HTMLElement>('[data-history]')!.innerHTML = chart(updated);
       } else this.paintHeader();
       actions.innerHTML = `<button class="btn-primary" data-action="next">${complete ? tr('training.woodpecker.startNextCycle') : tr('training.woodpecker.nextPuzzle')}</button>

@@ -24,6 +24,20 @@
 .practice-panel .drill-themes label { flex-direction: row; align-items: center; padding: 6px 10px; margin: 0; border-radius: var(--radius-sm); background: var(--surface-3); cursor: pointer; }
 .practice-panel .drill-themes input { width: auto; accent-color: var(--primary); }
 .drill-actions [aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }
+.drill-home .practice-panel h3,
+.drill-banner h2 { min-width: 0; overflow-wrap: anywhere; }
+.train-item-more { flex: none; margin-left: auto; }
+.train-item-more > summary { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--text-muted); }
+.train-item-more > summary:hover,
+.train-item-more > summary:focus-visible,
+.train-item-more[open] > summary { color: var(--text); background: var(--surface-hover); border-color: var(--border); }
+.train-item-more .tm-menu { min-width: 164px; }
+.app[data-layout='stack'] .train-item-more .tm-menu { top: calc(100% + 6px); bottom: auto; }
+.train-item-more .tm-item { align-items: center; font-size: var(--fs-sm); cursor: pointer; }
+.train-item-more .tm-item.is-danger { color: var(--loss); }
+.train-item-more .tm-item.is-danger:hover,
+.train-item-more .tm-item.is-danger:focus-visible { background: color-mix(in srgb, var(--loss) 12%, transparent); }
+.drill-banner .train-item-more { margin-left: auto; }
 
 /* When a conversation opens, give it its own scroll region alongside the exercise. */
 @media (min-width: 1024px) {

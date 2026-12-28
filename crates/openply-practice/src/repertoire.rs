@@ -11,6 +11,24 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position};
 
 use crate::PracticeError;
 
+pub const MAX_REPERTOIRE_NAME_LEN: usize = 80;
+
+/// Trim and validate a repertoire name. Rejects empty and overly long names.
+pub fn validate_repertoire_name(name: &str) -> Result<String, PracticeError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(PracticeError::Invalid(
+            "repertoire name cannot be empty".to_string(),
+        ));
+    }
+    if trimmed.chars().count() > MAX_REPERTOIRE_NAME_LEN {
+        return Err(PracticeError::Invalid(format!(
+            "repertoire name must be {MAX_REPERTOIRE_NAME_LEN} characters or fewer"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MoveStat {
     pub uci: String,

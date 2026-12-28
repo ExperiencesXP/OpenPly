@@ -577,6 +577,7 @@ export interface AppSource extends ReviewSource {
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
   watchedPgnStatus?(): Promise<WatchedPgnStatus>;
   setWatchedPgnFolder?(folder: string | null): Promise<WatchedPgnStatus>;
+  pickWatchedPgnFolder?(): Promise<string | null>;
   onWatchedPgnUpdate?(handler: (update: WatchedPgnUpdate) => void): Promise<Unsubscribe>;
   /** Sync this account automatically every `minutes` (and when the app starts); null turns it off. */
   setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void>;
@@ -613,6 +614,8 @@ export interface AppSource extends ReviewSource {
   woodpeckerSets?(): Promise<WoodpeckerSet[]>;
   createWoodpecker?(options: WoodpeckerOptions): Promise<WoodpeckerSet>;
   saveWoodpecker?(progress: WoodpeckerProgress): Promise<WoodpeckerSet>;
+  renameWoodpecker?(id: number, name: string): Promise<WoodpeckerSet>;
+  deleteWoodpecker?(id: number): Promise<boolean>;
   blunderShield?(limit: number): Promise<ShieldDrill[]>;
   /** Store one finished drill; false when its game was deleted. Desktop: `record_training_result`. */
   recordTrainingResult?(result: TrainingResult): Promise<boolean>;
@@ -664,6 +667,8 @@ export interface AppSource extends ReviewSource {
   /** Install a release, or switch to it when it is already installed. */
   installStockfish?(version: string, buildId: string, progress: (event: EngineInstallProgress) => void): Promise<EngineStatus>;
   pickEngineFile?(): Promise<string | null>;
+  pickCompareEngineFile?(): Promise<string | null>;
+  pickUpdateBuildFolder?(): Promise<string | null>;
 
   /** Desktop only: why the user has to be asked before the archive is opened, or null once it is open. */
   startStatus?(): Promise<ArchiveCopyFailure | null>;
@@ -718,6 +723,8 @@ export interface AppSource extends ReviewSource {
   practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire>;
   practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire>;
   practiceRepertoires(): Promise<OpeningRepertoire[]>;
+  practiceRenameRepertoire?(repertoireId: string, name: string): Promise<OpeningRepertoire>;
+  practiceDeleteRepertoire?(repertoireId: string): Promise<boolean>;
   practiceAddRepertoireReply(input: RepertoireReply): Promise<void>;
   practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
   practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;

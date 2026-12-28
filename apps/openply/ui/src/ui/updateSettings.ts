@@ -275,7 +275,7 @@ function jobHtml(job: UpdaterStatus['job'] | null): string {
   return '';
 }
 
-export function updaterSection(settings: ReviewSettings, view: UpdateSectionState): string {
+export function updaterSection(settings: ReviewSettings, view: UpdateSectionState, canBrowseBuildDir = false): string {
   const mode = effectiveMode(settings);
   const branch = effectiveBranch(settings);
   const channel = settings.update_channel ?? 'stable';
@@ -396,6 +396,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
         <div class="set-text"><span class="set-label">${tr('updateSettings.managedBuildFolder')}</span><span class="set-hint">${tr('updateSettings.branchModeKeepsAClean')}</span></div>
         <form class="inline-form" data-form="updateBuildDir">
           <label class="field"><span class="sr-only">${tr('updateSettings.buildFolder')}</span><input name="build_dir" type="text" value="${esc(settings.update_build_dir ?? '')}" placeholder="${esc(status?.default_build_dir || tr('updateSettings.defaultAppDataFolder'))}" spellcheck="false" autocomplete="off" aria-label="${tr('updateSettings.buildFolder')}" ${active ? 'disabled' : ''} /></label>
+          ${canBrowseBuildDir ? `<button class="chip-btn" type="button" data-action="pickUpdateBuildDir" ${active ? 'disabled' : ''}>${esc(tr('engineInstall.browse'))}</button>` : ''}
           <button class="chip-btn" type="submit" ${active ? 'disabled' : ''}>${tr('updateSettings.useThisFolder')}</button>
           <button class="chip-btn" type="button" data-action="clearUpdateBuildDir" ${!settings.update_build_dir || active ? 'disabled' : ''}>${tr('updateSettings.useDefault')}</button>
         </form>

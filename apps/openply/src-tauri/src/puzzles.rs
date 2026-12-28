@@ -413,6 +413,14 @@ impl Backend {
         Ok(self.puzzles.save_woodpecker(&progress, crate::now_ms())?)
     }
 
+    pub fn rename_woodpecker(&self, id: i64, name: &str) -> Result<WoodpeckerSet, AppError> {
+        Ok(self.puzzles.rename_woodpecker(id, name)?)
+    }
+
+    pub fn delete_woodpecker(&self, id: i64) -> Result<bool, AppError> {
+        Ok(self.puzzles.delete_woodpecker(id)?)
+    }
+
     pub fn blunder_shield(
         &self,
         limit: usize,
