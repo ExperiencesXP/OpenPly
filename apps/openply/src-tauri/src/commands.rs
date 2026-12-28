@@ -874,18 +874,19 @@ impl Backend {
         };
         // Same positions, new clocks or ratings: the stored evals still hold, so grade again now
         // (milliseconds, no engine) instead of sending the user back to the analysis queue.
-        let analysis_regraded = edit.invalidated
-            && edit.positions_unchanged
-            && match archive.get_game(&game.id) {
-                Ok(Some(saved)) => self
-                    .regrade_from_stored_evals(&archive, &saved, profile.as_deref())
-                    .is_some(),
-                Ok(None) => false,
-                Err(error) => {
-                    tracing::warn!(game = %game.id, %error, "could not reload the edited game");
-                    false
-                }
-            };
+        let saved = if edit.invalidated && edit.positions_unchanged {
+            archive.get_game(&game.id).unwrap_or_else(|error| {
+                tracing::warn!(game = %game.id, %error, "could not reload the edited game");
+                None
+            })
+        } else {
+            None
+        };
+        drop(archive);
+        let analysis_regraded = saved.is_some_and(|saved| {
+            self.regrade_from_stored_evals(&saved, profile.as_deref())
+                .is_some()
+        });
         Ok(PgnEditOutcome {
             analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original
@@ -2533,8 +2534,7 @@ impl Backend {
         let Ok(game) = self.game(id) else {
             return stored;
         };
-        let archive = lock(&self.archive);
-        match self.regrade_from_stored_evals(&archive, &game, Some(&stored.profile.id)) {
+        match self.regrade_from_stored_evals(&game, Some(&stored.profile.id)) {
             Some(regraded) => {
                 tracing::info!(
                     game = %id,
@@ -2549,14 +2549,25 @@ impl Backend {
     }
 
     /// Grade `game` from the stored evals for `profile_id` with the current settings and store the
-    /// result. `None` (logged) when there are no evals, grading fails, or the result cannot be stored.
+    /// result. `None` (logged) when there are no evals, grading fails, the game or its evals
+    /// changed meanwhile, or the result cannot be stored. The archive is free while it grades.
     fn regrade_from_stored_evals(
         &self,
-        archive: &Archive,
         game: &Game,
         profile_id: Option<&str>,
     ) -> Option<GameAnalysis> {
-        let evals = match archive.get_evals(&game.id, profile_id) {
+        let (evals, regraded) = self.grade_stored_evals(game, profile_id)?;
+        self.store_regrade(game, &evals, &regraded)
+            .then_some(regraded)
+    }
+
+    fn grade_stored_evals(
+        &self,
+        game: &Game,
+        profile_id: Option<&str>,
+    ) -> Option<(GameEvals, GameAnalysis)> {
+        let stored = lock(&self.archive).get_evals(&game.id, profile_id);
+        let evals = match stored {
             Ok(Some(evals)) => evals,
             Ok(None) => return None,
             Err(error) => {
@@ -2570,24 +2581,48 @@ impl Backend {
             turning_points: settings.turning_point_layer,
             boundary_margin_ep: settings.boundary_margin_ep(),
         };
-        let regraded = match grade_game(
+        match grade_game(
             game,
             &evals,
             &grade_context(game),
             &options,
             crate::now_ms(),
         ) {
-            Ok(regraded) => regraded,
+            Ok(regraded) => Some((evals, regraded)),
             Err(error) => {
                 tracing::warn!(game = %game.id, %error, "regrading from the stored evals failed");
-                return None;
+                None
             }
-        };
-        if let Err(error) = archive.put_analysis(&regraded) {
-            tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
-            return None;
         }
-        Some(regraded)
+    }
+
+    /// Store a regrade unless the game or the evals it was graded from changed in the meantime.
+    fn store_regrade(&self, game: &Game, evals: &GameEvals, regraded: &GameAnalysis) -> bool {
+        let archive = lock(&self.archive);
+        let stored = (|| -> CoreResult<bool> {
+            let current = archive.get_game(&game.id)?;
+            if !current.is_some_and(|current| current.analysis_inputs_match(game))
+                || archive
+                    .get_evals(&game.id, Some(&evals.profile.id))?
+                    .as_ref()
+                    != Some(evals)
+            {
+                return Ok(false);
+            }
+            archive.put_analysis(regraded)?;
+            Ok(true)
+        })();
+        match stored {
+            Ok(true) => true,
+            Ok(false) => {
+                tracing::info!(game = %game.id, "the game changed while it was regraded");
+                false
+            }
+            Err(error) => {
+                tracing::warn!(game = %game.id, %error, "could not store the regraded analysis");
+                false
+            }
+        }
     }
 
     /// Where the archive stands against the current grading rules: how many analysed games still
@@ -2655,16 +2690,21 @@ impl Backend {
             .filter(|row| row.has_evals && !is_excluded(row))
             .take(limit.max(1))
         {
-            let archive = lock(&self.archive);
-            let Some(game) = archive.get_game(&row.game_id)? else {
+            let (game, before) = {
+                let archive = lock(&self.archive);
+                (
+                    archive.get_game(&row.game_id)?,
+                    archive.get_analysis(&row.game_id, Some(&row.profile_id))?,
+                )
+            };
+            let Some(game) = game else {
                 report.failed += 1;
                 report
                     .failed_keys
                     .push((row.game_id.0.clone(), row.profile_id.clone()));
                 continue;
             };
-            let before = archive.get_analysis(&row.game_id, Some(&row.profile_id))?;
-            match self.regrade_from_stored_evals(&archive, &game, Some(&row.profile_id)) {
+            match self.regrade_from_stored_evals(&game, Some(&row.profile_id)) {
                 Some(after) => {
                     report.updated += 1;
                     if let Some(before) = before {
