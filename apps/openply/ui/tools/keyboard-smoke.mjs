@@ -149,6 +149,23 @@ async function language() {
   await done(page);
 }
 
+/** The move strip and the controls are both in sight before any scrolling, one above the other. */
+async function pinnedControls(width, height) {
+  const page = await open('#/review/game-1?ply=6', { width, height }, 3);
+  await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
+  for (const pinned of [false, true]) {
+    if (pinned) await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
+    await page.waitForTimeout(300);
+    const [strip, controls, tools, card, board] = await page.evaluate(() => ['#mstrip', '#controls', '#reviewTools', '#pinnedBoard', '#pinnedBoard .pinned-board']
+      .map((sel) => document.querySelector(sel)?.getBoundingClientRect().toJSON()));
+    const seen = JSON.stringify({ width, height, pinned, strip, controls, tools, card, board });
+    assert.ok(strip.height > 0 && strip.top >= 0 && strip.bottom <= controls.top && controls.bottom <= height, seen);
+    if (!pinned) assert.ok(tools.height > 0 && tools.bottom <= strip.top, seen);
+    if (pinned) assert.ok(board.width > 0 && board.left >= card.left && board.right <= card.right && board.bottom <= card.bottom, seen);
+  }
+  await done(page);
+}
+
 async function narrow() {
   const page = await open('#/review/game-1?ply=6', { width: 390, height: 844 }, 3);
   await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
@@ -157,8 +174,8 @@ async function narrow() {
   const shown = await page.evaluate(() => ['pbarTop', 'openingHeader', 'coach', 'boardwrap', 'pinnedBoard', 'pbarBottom', 'openingExplorer', 'reviewTools', 'under', 'coachChat', 'mstrip', 'controls']
     .map((id) => ({ id, box: document.getElementById(id).getBoundingClientRect() }))
     .filter(({ box }) => box.height > 0)
-    // The controls stick to the bottom of the window, whatever is above them.
-    .filter(({ id }) => id !== 'controls')
+    // The move strip and the controls stick to the bottom of the window, whatever is above them.
+    .filter(({ id }) => id !== 'controls' && id !== 'mstrip')
     .map(({ id, box }) => ({ id, top: Math.round(box.top) })));
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'narrow-review.png') });
   assert.ok(shown.some(({ id }) => id === 'pinnedBoard'), JSON.stringify(shown));
@@ -169,7 +186,7 @@ async function narrow() {
 try {
   browser = await launch();
   await Promise.all([library(), analysis(), exportDialog()]);
-  await Promise.all([dialogs(), language(), narrow()]);
+  await Promise.all([dialogs(), language(), narrow(), pinnedControls(390, 750), pinnedControls(360, 560)]);
   console.log('The focus survives redraws, dialogs keep their keys, and the narrow review keeps its order.');
 } catch (error) {
   await saveFailure(browser, error).catch(console.error);

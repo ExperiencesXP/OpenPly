@@ -423,13 +423,20 @@
 .app[data-layout='stack'][data-screen='review'] .stage {
   overflow-x: hidden;
   overflow-y: auto;
-  scroll-padding-bottom: 72px;
+  scroll-padding-bottom: 112px;
+}
+/* The move strip stays with the controls: 54px of them and the column's gap, which it covers. */
+.app[data-layout='stack'][data-screen='review'] .mstrip {
+  position: sticky;
+  bottom: calc(54px + var(--col-gap));
+  z-index: 5;
+  box-shadow: 0 var(--col-gap) 0 var(--bg);
 }
 .app[data-layout='stack'][data-screen='review'] .controls {
   position: sticky;
   bottom: 0;
   z-index: 5;
-  background: linear-gradient(to top, var(--bg) 72%, transparent);
+  background: var(--bg);
 }
 @media (max-width: 430px) {
   .opening-card {
