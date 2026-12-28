@@ -286,7 +286,8 @@ pub struct Claim {
     /// Sample size the claim stands on (games, moves or blunders, see `n_unit`).
     pub n: u32,
     pub n_unit: String,
-    /// More observations needed before it can be established (0 once n >= 20).
+    /// More needed before it can be established: observations (`n_unit`) or games, whichever is
+    /// further from 20. More than `20 - n` always means games.
     pub needs_more: u32,
     pub unit: Unit,
     /// Segment value minus baseline, in `unit`.

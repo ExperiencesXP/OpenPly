@@ -5,7 +5,7 @@ import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
 import { DEFAULT_SETTINGS } from '../../../data/types';
 import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleQuery, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
-import { ratedPool, rushPool } from '../../../logic/puzzlePool';
+import { ratedPool, rushPool, themePool } from '../../../logic/puzzlePool';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { solvePanel, themeLabel } from './solvePanel';
@@ -411,7 +411,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     busy = true;
     paint();
     try {
-      const puzzles = await deps.source.listPuzzles({ theme, limit: 200 });
+      const puzzles = await themePool(listPuzzles, theme, stats.rating.rating);
       if (ticket !== version) return;
       pool = puzzles;
       poolIndex = 0;
