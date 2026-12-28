@@ -26,6 +26,8 @@ use std::ops::ControlFlow;
 use openply_core::{Game, Line, Platform, PositionEval, Score};
 use pgn_reader::{RawComment, Reader, SanPlus, Visitor};
 
+use crate::pgn::{directive_value, first_block, movetext_start};
+
 /// Depth stamped on an imported server-analysis seed.
 ///
 /// The PGN annotations carry no depth, so this is deliberately the harness's *standard* pass depth:
@@ -53,9 +55,10 @@ impl EvalAnnotation {
 
 /// One annotation per ply of the game's movetext, `None` where a move has none.
 pub fn eval_annotations(pgn: &str) -> Vec<Option<EvalAnnotation>> {
-    let start = movetext_start(pgn);
+    let block = first_block(pgn);
+    let start = movetext_start(&block);
     let mut visitor = EvalVisitor::default();
-    let mut reader = Reader::new(Cursor::new(&pgn.as_bytes()[start..]));
+    let mut reader = Reader::new(Cursor::new(&block.as_bytes()[start..]));
     // A movetext that does not read leaves whatever was collected: the seed is a bonus, never a
     // reason to fail the import.
     let _ = reader.read_game(&mut visitor);
@@ -114,21 +117,6 @@ pub fn server_evals(game: &Game, depth: u16) -> Vec<PositionEval> {
     seeds
 }
 
-/// Where the movetext starts: after the last header line.
-fn movetext_start(pgn: &str) -> usize {
-    let mut offset = 0;
-    for line in pgn.split_inclusive('\n') {
-        let body = line.trim_end_matches(['\n', '\r']);
-        let trimmed = body.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('[') {
-            offset += line.len();
-            continue;
-        }
-        return offset;
-    }
-    offset.min(pgn.len())
-}
-
 /// The side to move of a FEN (`None` when it is not even two fields long).
 fn white_to_move(fen: &str) -> Option<bool> {
     match fen.split_whitespace().nth(1)? {
@@ -140,13 +128,7 @@ fn white_to_move(fen: &str) -> Option<bool> {
 
 /// The value of `[%eval …]` inside a comment, e.g. `0.15` or `#-3`.
 fn eval_value(comment: &str) -> Option<&str> {
-    let lower = comment.to_ascii_lowercase();
-    let needle = "[%eval";
-    let start = lower.find(needle)? + needle.len();
-    let rest = comment.get(start..)?.trim_start();
-    let end = rest.find(']')?;
-    let value = rest[..end].trim();
-    (!value.is_empty()).then_some(value)
+    directive_value(comment, "eval")
 }
 
 /// `0.15` (pawns, White's view) or `#-3` (mate in 3 for Black) as an [`EvalAnnotation`].
@@ -326,6 +308,17 @@ mod tests {
         let pgn = "[Event \"x\"]\n[White \"a\"]\n\n1. e4 *\n";
         assert_eq!(pgn[movetext_start(pgn)..].trim(), "1. e4 *");
         assert_eq!(movetext_start("1. e4 *"), 0);
+    }
+
+    #[test]
+    fn evals_are_read_however_the_headers_are_laid_out() {
+        let moves = "1. e4 { [%eval 0.24] } 1... e5 { [%eval 0.22] } *";
+        for headers in [
+            "[White \"a\"] [Black \"b\"] ",
+            "\u{feff}[White \"a\"]\r[Black \"b\"]\r\r",
+        ] {
+            assert_eq!(server_analysis_plies(&format!("{headers}{moves}")), 2);
+        }
     }
 
     fn game_with_pgn(pgn: &str) -> Game {

@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 
 use openply_coach::{CoachNote, Span};
-use openply_core::{Color, Game, GameAnalysis, MoveClass, PlyAnalysis, START_FEN, Score};
+use openply_core::{Color, Game, GameAnalysis, MoveClass, PlyAnalysis, Score};
 use serde::{Deserialize, Serialize};
 
-use crate::pgn::parse_pgn;
+use crate::pgn::{format_clock, fullmove_number, parse_pgn, write_headers};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportVariationNode {
@@ -61,8 +61,6 @@ pub struct AnnotatedPgnExport {
     pub warning: Option<String>,
 }
 
-const SEVEN_TAG_ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
-
 /// The game as PGN with the chosen annotations, checked by reading it back.
 pub fn render_annotated_pgn(
     game: &Game,
@@ -71,7 +69,7 @@ pub fn render_annotated_pgn(
     options: &ExportPgnOptions,
 ) -> AnnotatedPgnExport {
     let mut out = String::new();
-    write_pgn_headers(&mut out, game);
+    write_headers(&mut out, game);
     out.push('\n');
 
     let selected: HashSet<String> = options
@@ -386,19 +384,6 @@ fn format_pgn_eval(white_pov: Score) -> String {
     }
 }
 
-fn format_clock(ms: u64) -> String {
-    let seconds = ms / 1000;
-    let fraction = ms % 1000;
-    let hours = seconds / 3600;
-    let minutes = (seconds % 3600) / 60;
-    let secs = seconds % 60;
-    if fraction == 0 {
-        format!("{hours}:{minutes:02}:{secs:02}")
-    } else {
-        format!("{hours}:{minutes:02}:{secs:02}.{fraction:03}")
-    }
-}
-
 /// The coach's comment as plain text: the reason, then what was missed or better.
 pub fn coach_note_text(note: &CoachNote) -> String {
     let mut parts = Vec::new();
@@ -442,130 +427,4 @@ fn wrap_tokens(tokens: &[String]) -> String {
         line_len += token.len();
     }
     body
-}
-
-fn write_pgn_headers(out: &mut String, game: &Game) {
-    let headers = scan_headers(&game.pgn);
-    let mut has_fen = false;
-    let mut has_setup = false;
-    if headers.is_empty() {
-        if let Some(url) = &game.url {
-            write_header(out, "Site", url);
-        }
-        write_header(out, "Date", "????.??.??");
-        write_header(out, "Round", "-");
-        write_header(out, "White", &game.white.name);
-        write_header(out, "Black", &game.black.name);
-        write_header(out, "Result", game.result.as_pgn());
-        if !game.time_control.raw.is_empty() {
-            write_header(out, "TimeControl", &game.time_control.raw);
-        }
-        if let Some(termination) = &game.termination {
-            write_header(out, "Termination", termination);
-        }
-    } else {
-        for name in SEVEN_TAG_ROSTER {
-            let value = match name {
-                "White" => Some(game.white.name.clone()),
-                "Black" => Some(game.black.name.clone()),
-                "Result" => Some(game.result.as_pgn().to_string()),
-                _ => headers
-                    .iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                    .map(|(_, v)| v.clone()),
-            };
-            if let Some(value) = value {
-                write_header(out, name, &value);
-            }
-        }
-        for (name, value) in &headers {
-            if SEVEN_TAG_ROSTER
-                .iter()
-                .any(|r| r.eq_ignore_ascii_case(name))
-            {
-                continue;
-            }
-            if name.eq_ignore_ascii_case("FEN") {
-                has_fen = true;
-            }
-            if name.eq_ignore_ascii_case("SetUp") {
-                has_setup = true;
-            }
-            write_header(out, name, value);
-        }
-    }
-    if !game.initial_fen.is_empty() && game.initial_fen != START_FEN {
-        if !has_setup {
-            write_header(out, "SetUp", "1");
-        }
-        if !has_fen {
-            write_header(out, "FEN", &game.initial_fen);
-        }
-    }
-}
-
-fn scan_headers(block: &str) -> Vec<(String, String)> {
-    let mut pairs = Vec::new();
-    for line in block.lines() {
-        let rest = line.trim_start();
-        let Some(rest) = rest.strip_prefix('[') else {
-            if !rest.is_empty() {
-                break;
-            }
-            continue;
-        };
-        let rest = rest.trim_start();
-        let end = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
-        if end == 0 {
-            continue;
-        }
-        let name = rest[..end].to_string();
-        let Some(mut chars) = rest[end..].trim_start().strip_prefix('"').map(str::chars) else {
-            continue;
-        };
-        let mut value = String::new();
-        while let Some(c) = chars.next() {
-            match c {
-                '"' => {
-                    pairs.push((name, value));
-                    break;
-                }
-                '\\' => match chars.next() {
-                    Some(escaped @ ('"' | '\\')) => value.push(escaped),
-                    Some(other) => {
-                        value.push('\\');
-                        value.push(other);
-                    }
-                    None => value.push('\\'),
-                },
-                other => value.push(other),
-            }
-        }
-    }
-    pairs
-}
-
-fn write_header(out: &mut String, name: &str, value: &str) {
-    out.push('[');
-    out.push_str(name);
-    out.push_str(" \"");
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' | '\r' => out.push(' '),
-            other => out.push(other),
-        }
-    }
-    out.push_str("\"]\n");
-}
-
-fn fullmove_number(fen: &str) -> u32 {
-    fen.split_whitespace()
-        .nth(5)
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(1)
-        .max(1)
 }

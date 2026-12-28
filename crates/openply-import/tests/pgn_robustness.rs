@@ -168,3 +168,28 @@ fn both_parsers_number_failing_games_from_one() {
         );
     }
 }
+
+#[test]
+fn a_game_with_headers_but_no_moves_stays_apart_from_the_next_one() {
+    let text = "[Event \"1\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n[Event \"2\"]\n[White \"C\"]\n[Black \"D\"]\n\n1. d4 0-1\n";
+    for games in [parse_pgn(text, None, 0), stream(text.as_bytes())] {
+        let games = ok(&games);
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].white.name, "A");
+        assert!(games[0].moves.is_empty());
+        assert_eq!(games[1].white.name, "C");
+        assert_eq!(games[1].moves.len(), 1);
+    }
+}
+
+#[test]
+fn a_blank_line_between_the_headers_of_one_game_does_not_split_it() {
+    let text = "[Event \"1\"]\n[White \"A\"]\n\n[Black \"B\"]\n[ECO \"C20\"]\n\n1. e4 1-0\n";
+    for games in [parse_pgn(text, None, 0), stream(text.as_bytes())] {
+        let games = ok(&games);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].white.name, "A");
+        assert_eq!(games[0].black.name, "B");
+        assert_eq!(games[0].moves.len(), 1);
+    }
+}
