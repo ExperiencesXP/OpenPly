@@ -84,7 +84,8 @@ jobs:
           test -n "$DMG"
           echo "DMG=$DMG" >> "$GITHUB_ENV"
           MOUNT="$RUNNER_TEMP/openply-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          # The image shows the licence and waits for an answer before it opens.
+          PAGER=cat hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG" < <(yes) > /dev/null
           mkdir -p "$RUNNER_TEMP/installed"
           cp -R "$MOUNT/"*.app "$RUNNER_TEMP/installed/"
           hdiutil detach "$MOUNT" -quiet
