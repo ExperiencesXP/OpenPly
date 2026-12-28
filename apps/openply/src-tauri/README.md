@@ -99,6 +99,10 @@ staples the `.dmg` itself and checks both with `spctl`, `codesign --verify --dee
 before uploading. DMG names carry the arch token the updater matches (`select_release_asset`). The publish job waits
 for the macOS job when it runs and goes ahead without it when it is skipped.
 
+Until those secrets exist, **macOS test build** (`.github/workflows/macos.yml`, started by hand for any tag or branch)
+runs the workspace tests with Stockfish on a Mac, builds a `.dmg` per architecture and starts the app once. The app has
+only an ad hoc signature: the first start needs **System Settings → Privacy & Security → Open Anyway**.
+
 The release also runs **Installed desktop** as a required reusable workflow against the exact resolved tag commit;
 a version tag does not start a second, independent installer-test run. A failed, timed-out or cancelled installer
 test blocks publishing. After fixing or confirming a transient failure, use **Re-run failed jobs** on the release run;
