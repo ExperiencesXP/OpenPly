@@ -212,7 +212,13 @@ fn open_app(
         updater::AppUpdater::default_root(archive_path),
         Arc::new(WebviewEvents { app: app.clone() }),
     )));
+    let legacy = practice.clone();
     app.manage(practice);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = legacy.backfill_origins_once() {
+            tracing::warn!(%error, "could not match old practice games to their source games");
+        }
+    });
 
     // ---- engine discovery (once, in the background) -------------------------------
     let discovery = backend.clone();
