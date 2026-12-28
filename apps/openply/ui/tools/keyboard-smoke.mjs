@@ -154,7 +154,7 @@ async function narrow() {
   await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
   await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
   await page.waitForTimeout(500);
-  const shown = await page.evaluate(() => ['pbarTop', 'openingHeader', 'coach', 'boardwrap', 'pinnedBoard', 'pbarBottom', 'openingExplorer', 'under', 'reviewTools', 'mstrip', 'coachChat', 'controls']
+  const shown = await page.evaluate(() => ['pbarTop', 'openingHeader', 'coach', 'boardwrap', 'pinnedBoard', 'pbarBottom', 'openingExplorer', 'reviewTools', 'under', 'coachChat', 'mstrip', 'controls']
     .map((id) => ({ id, box: document.getElementById(id).getBoundingClientRect() }))
     .filter(({ box }) => box.height > 0)
     // The controls stick to the bottom of the window, whatever is above them.

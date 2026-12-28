@@ -36,7 +36,7 @@ describe('the order of the narrow layout', () => {
     const order = Object.fromEntries(parts);
     expect(Object.keys(order)).toHaveLength(parts.length);
     expect(order['.pinned-col']).toBe(order['.boardwrap']);
-    const column = ['#pbarTop', '#openingHeader', '.coach', '.boardwrap', '#pbarBottom', '#openingExplorer', '.review-tools-bar', '.mstrip', '.controls'];
+    const column = ['#pbarTop', '#openingHeader', '.coach', '.boardwrap', '#pbarBottom', '#openingExplorer', '.review-tools-bar', '.under', '.coach-chat-host', '.mstrip', '.controls'];
     expect(column.map((name) => order[name]!)).toEqual(column.map((name) => order[name]!).sort((a, b) => a - b));
     expect(new Set(column.map((name) => order[name])).size).toBe(column.length);
   });

@@ -468,13 +468,14 @@
 .app[data-layout='stack'] .pinned-col { order: 5; width: var(--pinned-board); flex: none; }
 .app[data-layout='stack'] #pbarBottom { order: 6; }
 .app[data-layout='stack'] #openingExplorer { order: 7; }
-.app[data-layout='stack'] .under { order: 8; }
+/* Tools before the graph: on a short window the pinned controls cover what comes last. */
 .app[data-layout='stack'] .review-tools-bar { order: 8; width: 100%; }
 .app[data-layout='stack'] .review-drawer { order: 8; width: 100%; }
-.app[data-layout='stack'] .summary { order: 8; }
-.app[data-layout='stack'] .mstrip { order: 9; }
+.app[data-layout='stack'] .under { order: 9; }
+.app[data-layout='stack'] .summary { order: 9; }
 .app[data-layout='stack'] .coach-chat-host { order: 10; width: 100%; flex: none; }
-.app[data-layout='stack'] .controls { order: 10; }
+.app[data-layout='stack'] .mstrip { order: 11; }
+.app[data-layout='stack'] .controls { order: 12; }
 .app[data-layout='stack'] .moves { display: none; }
 
 .app[data-layout='stack'] .pbar {
