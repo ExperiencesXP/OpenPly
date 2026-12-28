@@ -228,7 +228,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `export_annotated_pgn`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
   `delete_library_games`, `list_library_collections`, `save_library_collection`
 - **Start and quit (`src/start.rs`):** `start_status`, `start_choose`, `quit_app`
-- **Review, bookmarks, journal & studies:** `get_bundle`, `get_coach_notes`, `get_summary_line`,
+- **Review, bookmarks, journal & studies:** `get_bundle`,
   `grade_branch_move`, `get_grading_status`, `regrade_stale_games`, `dismiss_grading_notice`,
   `review_cloud_eval`, `cloud_eval_fen`, `review_threat`, `review_tablebase`, `review_find_position`,
   `mark_local_only_positions`, `game_is_local_only`, `position_is_local_only`,

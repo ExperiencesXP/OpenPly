@@ -2,7 +2,7 @@ import type { ReviewBookmark } from './reviewBookmarks';
 import type { DecisionEntry } from '../logic/decisionJournal';
 import type { AnalysisPartialEvent, BranchGrade, BranchGradeInput, EngineComparison, ReviewSeed } from './appTypes';
 import type { ReviewProgress } from '../logic/reviewProgress';
-import type { CoachNote, GameAnalysis, Game, OwnerSide, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings, Span } from './types';
+import type { GameAnalysis, Game, OwnerSide, PositionEvaluation, PositionReply, ReviewBundle, ReviewSettings } from './types';
 
 export type { AnalysisPartialEvent, BranchGrade, BranchGradeInput, ReviewSeed };
 
@@ -14,8 +14,6 @@ export type { AnalysisPartialEvent, BranchGrade, BranchGradeInput, ReviewSeed };
  * Rust counterparts:
  *   getGame          -> openply_core::archive (Game)
  *   getAnalysis      -> openply_core::GameAnalysis (stored, graded)
- *   getCoachNotes    -> openply_coach::coach_notes
- *   getSummaryLine   -> openply_coach::game_summary_line
  *   get/setSettings  -> app settings store (class_labels, accuracy method, ...)
  */
 export interface SetSettingsOptions {
@@ -33,8 +31,6 @@ export interface ReviewSource {
   listGames(): Promise<{ id: string; title: string; subtitle: string }[]>;
   getGame(id: string): Promise<Game>;
   getAnalysis(id: string): Promise<GameAnalysis>;
-  getCoachNotes(id: string): Promise<CoachNote[]>;
-  getSummaryLine(id: string): Promise<Span[]>;
   /** The review bundle in one round trip (game + analysis + coach + positions). */
   getBundle(id: string, options?: GetBundleOptions): Promise<ReviewBundle>;
   /** Stream local PVs until cancelled, the position is terminal, or the engine exits. */

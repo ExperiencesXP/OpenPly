@@ -442,6 +442,23 @@ impl PracticeStore {
         Ok(())
     }
 
+    /// Whether practice games from before origins were stored have been matched once.
+    pub fn origins_backfilled(&self) -> Result<bool, PracticeError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM practice_settings WHERE key='origins.backfilled')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn set_origins_backfilled(&self) -> Result<(), PracticeError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO practice_settings (key, value) VALUES ('origins.backfilled', '1')",
+            [],
+        )?;
+        Ok(())
+    }
+
     pub fn tablebase_enabled(&self) -> Result<bool, PracticeError> {
         let value: Option<String> = self
             .conn

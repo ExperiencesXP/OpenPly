@@ -151,8 +151,8 @@ fn the_mcp_server_and_the_app_say_the_same() {
             assert!(exported.verified);
             assert_eq!(answer.pgn.unwrap(), exported.pgn);
 
-            let summary = backend.get_summary_line(id, language).unwrap();
-            assert_eq!(answer.summary, spans_text(&summary));
+            let bundle = backend.get_bundle_in(id, None, language).unwrap();
+            assert_eq!(answer.summary, spans_text(&bundle.summary_line));
 
             let reviewed = backend.get_analysis(id).unwrap();
             assert_eq!(answer.moves.len(), reviewed.plies.len());

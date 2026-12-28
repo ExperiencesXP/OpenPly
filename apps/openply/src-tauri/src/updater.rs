@@ -16,7 +16,6 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -1052,7 +1051,7 @@ pub struct AppUpdater {
     signing_keys: &'static str,
     sink: Arc<dyn UpdaterSink>,
     inner: Mutex<UpdaterInner>,
-    cancel: AtomicBool,
+    cancel: tokio::sync::watch::Sender<bool>,
 }
 
 impl AppUpdater {
@@ -1098,7 +1097,7 @@ impl AppUpdater {
                 last_emit: Instant::now() - LOG_EMIT_INTERVAL,
                 effective_build_dir: effective,
             }),
-            cancel: AtomicBool::new(false),
+            cancel: tokio::sync::watch::Sender::new(false),
         }
     }
 
@@ -1829,15 +1828,22 @@ impl AppUpdater {
                 ..UpdateJobState::default()
             };
             inner.last_emit = Instant::now();
+            // Under the lock, like `cancel`: from here on a cancel means this job.
+            self.cancel.send_replace(false);
             self.snapshot_locked(&inner)
         };
-        self.cancel.store(false, AtomicOrdering::Relaxed);
         self.sink.status_changed(&status);
 
         let updater = Arc::clone(self);
         tokio::spawn(async move {
             let outcome = match mode {
-                UpdateMode::Releases => updater.run_release_update(&settings).await,
+                // A stalled request must not hold up the cancel. Dropping the download removes
+                // its temporary file.
+                UpdateMode::Releases => tokio::select! {
+                    biased;
+                    () = updater.cancelled() => Err(AppError::Update("cancelled".to_string())),
+                    outcome = updater.run_release_update(&settings) => outcome,
+                },
                 UpdateMode::Branch => {
                     updater
                         .run_branch_update(&settings, &build_dir, &branch)
@@ -1869,7 +1875,7 @@ impl AppUpdater {
                     inner.job.error = None;
                 }
                 Err(error) => {
-                    if self.cancel.load(AtomicOrdering::Relaxed) {
+                    if self.is_cancelled() {
                         inner.job.phase = UpdatePhase::Cancelled;
                         inner.job.step = Some("Cancelled.".to_string());
                         inner.job.error = None;
@@ -1884,18 +1890,43 @@ impl AppUpdater {
     }
 
     pub fn cancel(&self) -> bool {
-        let (was_active, pid) = {
+        // `track_process` stores a new pid under the same lock, so either this sees the pid or
+        // that sees the cancel.
+        let pid = {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (inner.job.phase.is_active(), inner.active_pid)
+            if !inner.job.phase.is_active() {
+                return false;
+            }
+            self.cancel.send_replace(true);
+            inner.active_pid
         };
-        if !was_active {
-            return false;
-        }
-        self.cancel.store(true, AtomicOrdering::Relaxed);
         if let Some(pid) = pid {
             kill_process_tree(pid);
         }
         true
+    }
+
+    fn is_cancelled(&self) -> bool {
+        *self.cancel.borrow()
+    }
+
+    /// Resolves once the running job is cancelled.
+    async fn cancelled(&self) {
+        // The sender lives in `self`, so the wait can only end because of a cancel.
+        let _ = self.cancel.subscribe().wait_for(|cancel| *cancel).await;
+    }
+
+    /// Remember a command that was just started, so that `cancel` can stop it, or stop it now
+    /// when the cancel came first.
+    fn track_process(&self, pid: Option<u32>) {
+        let cancelled = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.active_pid = pid;
+            self.is_cancelled()
+        };
+        if cancelled && let Some(pid) = pid {
+            kill_process_tree(pid);
+        }
     }
 
     /// Download a small release asset (the checksums or their signature) of at most `limit` bytes.
@@ -1943,9 +1974,7 @@ impl AppUpdater {
         self.mutate_and_emit(|inner| {
             inner.last_check = Some(check.clone());
         });
-        if self.cancel.load(AtomicOrdering::Relaxed) {
-            return Err(AppError::Update("cancelled".to_string()));
-        }
+        self.check_cancelled()?;
         let release = match check.status {
             CheckStatus::NoReleases => return Err(AppError::Update(check.summary)),
             // Never stage the installed version again, or an older one.
@@ -2083,9 +2112,6 @@ impl AppUpdater {
             .await
             .map_err(|e| AppError::Update(format!("installer download interrupted: {e}")))?
         {
-            if self.cancel.load(AtomicOrdering::Relaxed) {
-                return Err(AppError::Update("cancelled".to_string()));
-            }
             hasher.update(&chunk);
             file.write_all(&chunk).await?;
             downloaded += chunk.len() as u64;
@@ -2405,7 +2431,7 @@ impl AppUpdater {
     }
 
     fn check_cancelled(&self) -> Result<(), AppError> {
-        if self.cancel.load(AtomicOrdering::Relaxed) {
+        if self.is_cancelled() {
             Err(AppError::Update("cancelled".to_string()))
         } else {
             Ok(())
@@ -2443,11 +2469,7 @@ impl AppUpdater {
         let mut child = cmd
             .spawn()
             .map_err(|e| AppError::Update(format!("could not start {}: {e}", program.display())))?;
-        let pid = child.id();
-        {
-            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            inner.active_pid = pid;
-        }
+        self.track_process(child.id());
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -2493,9 +2515,7 @@ impl AppUpdater {
             inner.active_pid = None;
         }
 
-        if self.cancel.load(AtomicOrdering::Relaxed) {
-            return Err(AppError::Update("cancelled".to_string()));
-        }
+        self.check_cancelled()?;
         if !status.success() {
             let code = status
                 .code()
@@ -4044,6 +4064,98 @@ mod tests {
             DEFAULT_GIT_REMOTE_URL.into(),
             Arc::new(NullUpdaterSink),
         )
+    }
+
+    #[tokio::test]
+    async fn cancelling_stops_a_stalled_download_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let installer = "OpenPly_0.2.0_x64-setup.exe";
+        let releases = serde_json::json!([{
+            "tag_name": "v0.2.0",
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-01T18:00:00Z",
+            "html_url": "https://github.com/ExperiencesXP/OpenPly/releases/tag/v0.2.0",
+            "assets": [
+                {"name": installer, "url": format!("{base}/{installer}"), "size": 9, "browser_download_url": format!("{base}/{installer}")},
+                {"name": "SHA256SUMS.txt", "url": format!("{base}/SHA256SUMS.txt"), "size": 90, "browser_download_url": format!("{base}/SHA256SUMS.txt")},
+            ],
+        }])
+        .to_string();
+        let (stalled, in_download) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            while let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if request.contains("SHA256SUMS") {
+                    format!("{}  {installer}\n", "0".repeat(64))
+                } else if request.contains(installer) {
+                    // Announces nine bytes, sends three and then nothing more.
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc");
+                    open.push(stream);
+                    let _ = stalled.send(());
+                    continue;
+                } else {
+                    releases.clone()
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let updater = Arc::new(release_updater(dir.path(), base).with_signing_keys(""));
+        updater
+            .start(Settings::default(), Some(UpdateMode::Releases), None)
+            .unwrap();
+        tokio::task::spawn_blocking(move || {
+            in_download
+                .recv_timeout(Duration::from_secs(20))
+                .map_err(|_| ())
+        })
+        .await
+        .unwrap()
+        .unwrap_or_else(|()| panic!("no download: {:?}", updater.inner.lock().unwrap().job));
+        let phase = || updater.inner.lock().unwrap().job.phase;
+        assert!(phase().is_active());
+        assert!(updater.cancel());
+        for _ in 0..200 {
+            if !phase().is_active() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(phase(), UpdatePhase::Cancelled);
+        let left = std::fs::read_dir(updater.staged_dir())
+            .map(|entries| entries.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0, "the unfinished file is gone");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_before_the_pid_is_known_still_stops_the_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = release_updater(dir.path(), "http://127.0.0.1:9".into());
+        updater.inner.lock().unwrap().job.phase = UpdatePhase::BuildingApp;
+        // What happens when the user cancels between the spawn and the stored pid.
+        assert!(updater.cancel());
+        #[cfg(windows)]
+        let (program, args) = ("ping", ["-n", "60", "127.0.0.1"].as_slice());
+        #[cfg(not(windows))]
+        let (program, args) = ("sleep", ["60"].as_slice());
+        let error = tokio::time::timeout(
+            Duration::from_secs(20),
+            updater.run_logged_command(Path::new(program), args, dir.path(), &[]),
+        )
+        .await
+        .expect("the command is stopped")
+        .unwrap_err();
+        assert!(error.to_string().contains("cancelled"), "{error}");
     }
 
     #[tokio::test]

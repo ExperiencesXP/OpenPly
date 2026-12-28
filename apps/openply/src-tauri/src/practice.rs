@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_game};
 use openply_coach::{CoachLanguage, CoachNote, coach_notes_with_voice};
-use openply_core::archive::{Archive, GameQuery, GameSort, mark_pgn_local_only};
+use openply_core::archive::{Archive, GameQuery, GameSort, ImportMode, mark_pgn_local_only};
 use openply_core::{
     Backend as EngineBackend, Color, DelayKind, EngineProfile, Game, GameEvals, GameId, GameOrigin,
     GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source,
@@ -25,9 +25,7 @@ use openply_practice::session::{
     MiniReview, PracticeGameInput, build_practice_game, game_fens, grade_practice, mini_review,
     practice_evals,
 };
-use openply_practice::store::{
-    CategoryMastery, LessonProgress, PracticeOverview, PracticeStore, ReviewItem,
-};
+use openply_practice::store::{LessonProgress, PracticeOverview, PracticeStore, ReviewItem};
 use openply_practice::strength::{MoveChoice, choose_engine_move};
 use openply_practice::tablebase::{TablebaseClient, TablebaseResponse};
 use openply_practice::{PracticeError, repertoire};
@@ -63,15 +61,21 @@ pub struct PracticeBackend {
 
 impl PracticeBackend {
     pub fn open(path: &Path) -> Result<PracticeBackend, AppError> {
-        let backend = PracticeBackend {
+        Ok(PracticeBackend {
             archive_path: path.to_path_buf(),
             store: Mutex::new(PracticeStore::open(path)?),
             tablebase: TablebaseClient::lichess()?,
-        };
-        // Repair practice games archived before origins were stored. Best effort: a failed scan
-        // must never stop the app from opening its archive.
-        let _ = backend.backfill_origins();
-        Ok(backend)
+        })
+    }
+
+    /// Repair practice games archived before origins were stored, once per archive. Reads up to
+    /// 10,000 games: run it off the UI thread. A failed scan is tried again at the next start.
+    pub fn backfill_origins_once(&self) -> Result<(), AppError> {
+        if self.store().origins_backfilled()? {
+            return Ok(());
+        }
+        self.backfill_origins()?;
+        Ok(self.store().set_origins_backfilled()?)
     }
 
     pub fn lessons() -> &'static [Lesson] {
@@ -84,8 +88,9 @@ impl PracticeBackend {
 
     /// Fill `origin` on legacy practice games by locating the position they started from in the
     /// archive. Candidates are visited newest first and must not start after the practice, so the
-    /// game most recently reviewed is the one chosen when positions transposed. Only the stored
-    /// game JSON is rewritten; no analysis is touched.
+    /// game most recently reviewed is the one chosen when positions transposed. A practice from
+    /// the normal start position is left alone: every game has it, so it says nothing. Only the
+    /// stored game JSON is rewritten; no analysis is touched.
     fn backfill_origins(&self) -> Result<(), AppError> {
         let archive = Archive::open(&self.archive_path)?;
         let practice = archive.list_games(&GameQuery {
@@ -102,8 +107,12 @@ impl PracticeBackend {
             let Some(game) = archive.get_game(&row.id)? else {
                 continue;
             };
+            let start = fen_key(&game.initial_fen);
+            if start.is_empty() || start == fen_key(openply_core::START_FEN) {
+                continue;
+            }
             wanted
-                .entry(fen_key(&game.initial_fen))
+                .entry(start)
                 .or_default()
                 .push((row.id.clone(), row.started_at));
         }
@@ -111,8 +120,7 @@ impl PracticeBackend {
             return Ok(());
         }
 
-        // A deep archive is capped: a source older than this many games is left alone rather than
-        // making every startup walk the whole library.
+        // A deep archive is capped: a source older than this many games is left alone.
         let candidates = archive.list_games(&GameQuery {
             sort: Some(GameSort::NewestFirst),
             limit: Some(10_000),
@@ -158,7 +166,8 @@ impl PracticeBackend {
                         label: label.clone(),
                         short_label: Self::origin_short_label(&game),
                     });
-                    archive.upsert_game(&stored)?;
+                    // Automatic: a game deleted in the meantime stays deleted.
+                    archive.import_game(&stored, ImportMode::Automatic)?;
                 }
                 if !keep.is_empty() {
                     wanted.insert(fen_key(fen), keep);
@@ -173,10 +182,6 @@ impl PracticeBackend {
 
     pub fn overview(&self) -> Result<PracticeOverview, AppError> {
         Ok(self.store().overview()?)
-    }
-
-    pub fn category_mastery(&self) -> Result<Vec<CategoryMastery>, AppError> {
-        Ok(self.store().category_mastery()?)
     }
 
     pub fn set_tablebase_enabled(&self, enabled: bool) -> Result<bool, AppError> {
@@ -1001,34 +1006,46 @@ mod tests {
                 })
                 .unwrap();
             archive.upsert_game(&source).unwrap();
+        }
+        let archive = Archive::open(&path).unwrap();
+        let practise = |initial_fen: &str, started_at: i64| {
             let input = PracticeGameInput {
-                initial_fen: fens[3].clone(),
+                initial_fen: initial_fen.to_string(),
                 user_color: Color::White,
                 result: openply_core::GameResult::Unknown,
-                started_at: 1_700_000_900_000,
+                started_at,
                 moves: Vec::new(),
                 origin: None,
                 time_control: None,
                 opponent_name: None,
                 opponent_rating: None,
             };
-            let practice = build_practice_game(&input, 1_700_000_900_000).unwrap();
-            archive.upsert_game(&practice).unwrap();
-        }
+            let game = build_practice_game(&input, started_at).unwrap();
+            archive.upsert_game(&game).unwrap().game_id
+        };
+        let origin_of = |id: &openply_core::GameId| archive.get_game(id).unwrap().unwrap().origin;
+        let from_source = practise(&fens[3], 1_700_000_900_000);
+        let from_start = practise(&fens[0], 1_700_000_901_000);
 
-        let _practice = PracticeBackend::open(&path).unwrap();
-        let archive = Archive::open(&path).unwrap();
-        let rows = archive
-            .list_games(&openply_core::archive::GameQuery {
-                tag: Some("practice".into()),
-                ..Default::default()
-            })
-            .unwrap();
-        let origin = rows[0].origin.as_ref().expect("origin backfilled");
+        let practice = PracticeBackend::open(&path).unwrap();
+        assert_eq!(origin_of(&from_source), None, "opening does not scan");
+        practice.backfill_origins_once().unwrap();
+        assert_eq!(
+            origin_of(&from_start),
+            None,
+            "every game has the normal start"
+        );
+        let origin = origin_of(&from_source).expect("origin backfilled");
         assert_eq!(origin.game_id, source.id);
         assert_eq!(origin.ply, 3);
         assert_eq!(origin.label, "Me vs A");
         assert_eq!(origin.short_label.as_deref(), Some("A"));
+
+        // The scan is over for good, also after a restart.
+        let later = practise(&fens[4], 1_700_000_902_000);
+        let reopened = PracticeBackend::open(&path).unwrap();
+        reopened.backfill_origins_once().unwrap();
+        assert_eq!(origin_of(&later), None);
     }
 
     #[tokio::test]
