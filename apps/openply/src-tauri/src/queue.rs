@@ -1598,8 +1598,33 @@ async fn run_job(
             .ok()
             .flatten()
             .filter(|stored| stored.depth >= seed_depth);
-        if let Some(stored) = stored {
-            // Already at least as deep as asked: nothing to search, nothing to store.
+        // Older rules than the app's: grade the stored evals again. An analysis without its evals
+        // goes on below, where the seed that covers the target is graded and stored.
+        let stale = stored
+            .as_ref()
+            .is_some_and(|stored| stored.grading.rules_version != openply_analysis::RULES_VERSION);
+        let old_evals = stored.as_ref().filter(|_| stale).and_then(|stored| {
+            lock(&context.archive)
+                .get_evals(&game.id, Some(&stored.profile.id))
+                .ok()
+                .flatten()
+        });
+        if let Some(stored) = stored.filter(|_| !stale || old_evals.is_some()) {
+            // Already at least as deep as asked: nothing to search.
+            if let Some(evals) = old_evals {
+                match store_pass(context, &game, settings, &evals, stored.depth).await {
+                    Ok(()) => {}
+                    Err(StoreError::GameChanged) => {
+                        lock(&context.state).clear_live_evals(&id);
+                        return true;
+                    }
+                    Err(StoreError::Failed(error)) => {
+                        lock(&context.state).clear_live_evals(&id);
+                        report_failure(context, &id, &error, Some(target));
+                        return false;
+                    }
+                }
+            }
             lock(&context.state).clear_live_evals(&id);
             tracing::info!(game = %id, depth = stored.depth, "analysis already at the target");
             context.status(&id, AnalysisPhase::Complete);
@@ -2843,6 +2868,34 @@ mod tests {
             .unwrap();
         assert_eq!(done.depth, 12, "reports the stored depth");
         assert_eq!(done.target, Some(Fast));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn asking_again_after_a_rules_change_regrades_without_a_search() {
+        let harness = harness_analysed(Settings::default(), None);
+        let current = {
+            let archive = lock(&harness.archive);
+            let current = archive
+                .get_analysis(&harness.game.id, None)
+                .unwrap()
+                .unwrap();
+            let mut old = current.clone();
+            old.grading.rules_version = "openply-grading-1".to_string();
+            old.plies[0].class = openply_core::MoveClass::Brilliant;
+            archive.put_analysis(&old).unwrap();
+            current
+        };
+        harness.queue.request(&harness.id(), Fast);
+        wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 0);
+        let stored = lock(&harness.archive)
+            .get_analysis(&harness.game.id, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.grading, current.grading);
+        assert_eq!(stored.plies, current.plies);
+        assert_eq!(stored.depth, current.depth);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
