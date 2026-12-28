@@ -21,6 +21,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - **Import:** After importing a single game, "Open game" opens it, also when it was already in the archive.
+- **Grading:** Checkmate is always at least Best, more real sacrifices earn Brilliant, and a blunder that starts
+  with an even trade names what was really lost. Opening principles are judged more fairly, and a rating of 0
+  counts as unrated. Analysing a game again after a grading update refreshes its grades without a new search.
+- **Clock and Calculation training** judge your moves by the same grades as Review.
+- **Puzzle Rush** starts easy, gets harder and varies more. Rated puzzles stay near your rating.
+- **Insights:** Conversion compares your win rate, blunder patterns need at least 20 games, and the openings
+  baseline includes games without an opening name. Charts over more than 1,200 games keep the oldest and newest.
+- **Small windows:** The review tools sit below the player bar and the move strip stays visible above the
+  buttons. The pinned comparison board fits its card.
+- **Settings:** "Highlight key moves for" appears only once and says that Tour and autoplay use it too.
 
 ### Fixed
 - **Games that seemed to be missing from the Library:** A PGN copied from Chess.com has no start time and was
@@ -30,6 +40,49 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Two games with the same moves:** Two games against the same opponent with the same moves and result, such as
   quick resignations, are no longer stored as one. Import the PGN of a game lost this way to get it back.
 - **Library:** Games saved by the browser extension now appear when you return to the Library or the window.
+- **Saved reviews that cannot be read:** OpenPly now says so instead of analysing the game again and replacing
+  them. The coach and the annotated PGN export no longer act as if there were no review either.
+- **Closing OpenPly:** The engine stops properly, a finished analysis is kept and an unfinished one continues at
+  the next start.
+- **Hung engine:** Cancelling takes about two seconds instead of up to ten minutes. The analysis board no longer
+  freezes while changed engine settings wait, and a game you cancel and request again is analysed.
+- **Speed:** OpenPly starts faster with many games and stays responsive while it syncs, saves, grades or asks the
+  coach. Cancelling an update works at once, even when the download has stalled.
+- **Online evaluations:** A service that is offline is skipped for 15 seconds at a time instead of slowing down
+  every position. A "busy" answer from chessdb.cn is no longer remembered for 30 days.
+- **Settings changed at the same moment** are both saved, and your coach personality stays selected when you
+  change something else.
+- **Import:** A quick analysis no longer replaces a deeper one in games that end in mate or stalemate. Set-up
+  positions can be exported and imported again. A game without moves no longer passes its players on to the next.
+- **Think times** are no longer invented for correspondence games or unknown time controls. Importing a copy that
+  has the time control adds it to the game you already have.
+- **Sync:** Lichess games you deleted stay deleted, and a Chess.com account without games can be linked.
+- **Screenshot positions** stay private when the PGN headers are in another order.
+- **Practice:** Endgames cope with the 50-move rule and choose the best defence more often, and your move is kept
+  if the engine fails. A White and a Black repertoire with the same name no longer replace each other. The mini
+  review shows the better move in normal notation and says where your game was saved.
+- **Puzzles:** Solving after the move hint no longer counts as solved. Puzzles from your own games accept another
+  forced mate. A damaged best streak repairs itself, and Woodpecker no longer reports a false save error.
+- **Practice games** from the normal start are no longer linked to an unrelated game.
+- **Insights:** Daily games no longer distort the time-loss and Clock numbers, games with an unknown result no
+  longer count as thrown away, and the colour, speed, hour and platform rows open their own example games.
+- **Coach:** An ordinary recapture is no longer called winning material, nor an even trade a failed sacrifice.
+  Skewers and trapped pieces are named only when they win something, and the buttons no longer give away a
+  better move that is still hidden.
+- **Coach AI** no longer presents a move from another moment as possible now, checks a claimed check or mate, and
+  understands German and Spanish piece letters. The model list also works with a key from the environment.
+- **Reviews and journal notes** are no longer lost when saving fails. Accuracy by phase and after retries is
+  calculated like the main accuracy.
+- **Keyboard:** Focus stays in place when lists and engine lines update, and shortcuts no longer act behind an
+  open dialog.
+- **Late answers** no longer show up in another game.
+- **Error messages:** OpenPly now says when it cannot read the analysis queue, move a game to the front or open
+  a link.
+- **Opening descriptions** that Wikibooks could not deliver properly are tried again instead of staying hidden for
+  a week.
+- **Browser link:** Installing or removing it no longer flashes a console window, and Settings recognises an
+  outdated link program. Links into OpenPly are checked more strictly.
+- **Translations:** More of the app is in Spanish and German.
 
 ## [0.3.0-2] - 2026-12-27
 
