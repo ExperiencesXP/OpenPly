@@ -235,11 +235,15 @@ async fn probe(path: &Path) -> Option<String> {
         // `uciok` must not hide a working engine.
         let mut reader = BufReader::new(stdout);
         let mut buffer = Vec::new();
-        let mut name = None;
+        let mut name: Option<String> = None;
         while let Ok(Some(line)) = read_line_lossy(&mut reader, &mut buffer).await {
             match parse_line(&line) {
-                EngineMessage::Id { name: key, value } if key == "name" => name = Some(value),
-                EngineMessage::UciOk => return name,
+                EngineMessage::Id { name: key, value } if key == "name" => {
+                    if !value.trim().is_empty() {
+                        name = Some(value);
+                    }
+                }
+                EngineMessage::UciOk => return Some(name),
                 _ => {}
             }
         }
@@ -251,8 +255,13 @@ async fn probe(path: &Path) -> Option<String> {
     // Always reap the probe process: a stockfish that is left running would sit on the CPU.
     let _ = child.kill().await;
 
-    let name = answer.ok().flatten()?;
-    Some(name)
+    let reported_name = answer.ok().flatten()?;
+    Some(reported_name.unwrap_or_else(|| {
+        path.file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "unknown engine".to_string())
+    }))
 }
 
 #[cfg(test)]
@@ -381,6 +390,26 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(probe(&script).await.as_deref(), Some("Fake Fish"));
+    }
+
+    #[tokio::test]
+    async fn engine_without_id_name_falls_back_to_file_stem() {
+        let dir = temp_dir();
+        #[cfg(windows)]
+        let script = {
+            let p = dir.path().join("stockfish-nameless.cmd");
+            std::fs::write(&p, "@echo off\r\necho uciok\r\n").unwrap();
+            p
+        };
+        #[cfg(unix)]
+        let script = {
+            use std::os::unix::fs::PermissionsExt;
+            let p = dir.path().join("stockfish-nameless");
+            std::fs::write(&p, "#!/bin/sh\nread line\nprintf 'uciok\\n'\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        assert_eq!(probe(&script).await.as_deref(), Some("stockfish-nameless"));
     }
 
     #[tokio::test]
