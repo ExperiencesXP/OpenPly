@@ -182,6 +182,10 @@ impl Library {
         }
         let analysis = self.analysis(&game, grading)?;
         game.pgn = without_local_paths(&game.pgn);
+        // The link is written as a header when the PGN has none.
+        game.url = game
+            .url
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"));
         Ok((game, analysis))
     }
 

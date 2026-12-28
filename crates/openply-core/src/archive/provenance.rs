@@ -26,8 +26,17 @@ pub(super) const SCHEMA_V17: &str = "
     CREATE TABLE IF NOT EXISTS local_only_identities (identity TEXT PRIMARY KEY NOT NULL);
     CREATE TABLE IF NOT EXISTS local_only_positions (position TEXT PRIMARY KEY NOT NULL);";
 
+/// Other programs may write the header with other spacing or letter case, which still counts.
 pub fn pgn_is_local_only(pgn: &str) -> bool {
-    pgn.lines().any(|line| line.trim() == LOCAL_ONLY_PGN_MARKER)
+    pgn.lines().any(|line| {
+        let line = line.trim_start_matches('\u{feff}').trim();
+        line.strip_prefix('[')
+            .and_then(|tag| tag.strip_suffix(']'))
+            .and_then(|tag| tag.split_once('"'))
+            .is_some_and(|(name, value)| {
+                name.trim().eq_ignore_ascii_case("OpenPlyLocalOnly") && value.trim_end() == "1\""
+            })
+    })
 }
 
 /// `pgn` with the local-only header. It goes after the first header, where a PGN reader that
@@ -292,6 +301,14 @@ mod tests {
             mark_pgn_local_only("1. e4 *"),
             "[OpenPlyLocalOnly \"1\"]\n\n1. e4 *"
         );
+        for other in [
+            "[OpenPlyLocalOnly  \"1\"]",
+            "[openplylocalonly\t\"1\"]",
+            "\u{feff}[ OpenPlyLocalOnly \"1\" ]\r\n\r\n1. e4 *",
+        ] {
+            assert!(pgn_is_local_only(other), "{other}");
+        }
+        assert!(!pgn_is_local_only("[OpenPlyLocalOnly \"0\"]"));
         assert!(!pgn_is_local_only("{ [OpenPlyLocalOnly \"1\"] } 1. e4 *"));
     }
 }

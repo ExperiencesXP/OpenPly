@@ -179,6 +179,22 @@ async fn practice_games_and_very_long_games_are_refused() {
 }
 
 #[tokio::test]
+async fn a_link_to_a_local_file_is_not_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = archive(dir.path());
+    let linked = game(&format!(
+        "[Link \"file:///C:/Users/someone/secret.pgn\"]\n{PGN}"
+    ));
+    assert!(linked.url.is_some());
+    archive.upsert_game(&linked).unwrap();
+    let mut client = Client::start(dir.path(), true, Arc::default()).await;
+    let answer = client
+        .data("get_annotated_game", json!({ "id": linked.id.as_str() }))
+        .await;
+    assert!(!answer.to_string().contains("secret"), "{answer}");
+}
+
+#[tokio::test]
 async fn unfinished_games_are_neither_listed_nor_annotated() {
     let dir = tempfile::tempdir().unwrap();
     let archive = archive(dir.path());

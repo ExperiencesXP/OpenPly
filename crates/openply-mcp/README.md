@@ -127,5 +127,5 @@ was one.
 ## Fair play
 
 Only games with a final result are annotated. An unfinished game is refused, and there is no tool for
-a single position. Do not use this to get help during a game. The program trusts the result written in
+a single position: a game from a set-up position needs at least ten half-moves. Do not use this to get help during a game. The program trusts the result written in
 the PGN; it cannot tell when somebody has invented one.

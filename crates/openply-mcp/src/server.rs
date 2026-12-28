@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use openply_coach::{CoachDetail, CoachLanguage, CoachPersona, CoachVoice};
 use openply_core::archive::{GameQuery, pgn_is_local_only};
-use openply_core::{Color, Game, GameAnalysis, Platform};
+use openply_core::{Color, Game, GameAnalysis, Platform, START_FEN};
 use openply_engine::analyze::Pass;
 use openply_engine::ladder::{AnalysisDepth, ladder};
 use openply_engine::process::SearchLimit;
@@ -32,6 +32,8 @@ use crate::engine::{Evaluator, Report, Request};
 
 /// Most half-moves one game may have: longer than any game on record, short enough to finish.
 pub const MAX_PLIES: usize = 600;
+/// Fewest half-moves of a game from a set-up position, so a lone position does not pass as a game.
+const MIN_PLIES_FROM_SETUP: usize = 10;
 /// Search depths an agent may ask for.
 pub const DEPTHS: std::ops::RangeInclusive<u16> = 8..=24;
 /// Most games `list_games` returns at once.
@@ -448,11 +450,20 @@ fn progress(context: &RequestContext<RoleServer>) -> Report {
     })
 }
 
+fn starts_normally(game: &Game) -> bool {
+    let board = |fen: &str| fen.split_whitespace().next().map(str::to_string);
+    game.initial_fen.is_empty() || board(&game.initial_fen) == board(START_FEN)
+}
+
 fn check_length(game: &Game) -> Result<(), String> {
     match game.moves.len() {
         0 => Err("the game has no moves".to_string()),
         plies if plies > MAX_PLIES => Err(format!(
             "the game has {plies} half-moves; at most {MAX_PLIES} are annotated"
+        )),
+        plies if plies < MIN_PLIES_FROM_SETUP && !starts_normally(game) => Err(format!(
+            "the game starts from a set-up position and has only {plies} half-moves. openply-mcp \
+             annotates games, not single positions; at least {MIN_PLIES_FROM_SETUP} are needed"
         )),
         _ => Ok(()),
     }

@@ -241,6 +241,10 @@ async fn bad_input_is_explained() {
             json!({ "pgn": format!("{}\n{PGN}", openply_core::archive::LOCAL_ONLY_PGN_MARKER) }),
             "screenshot",
         ),
+        (
+            json!({ "pgn": "[FEN \"8/8/8/8/8/8/R3K3/7k w - - 0 1\"]\n[Result \"1-0\"]\n\n1. Kf2 1-0" }),
+            "not single positions",
+        ),
     ] {
         let refusal = client.refusal("annotate_game", arguments).await;
         assert!(refusal.contains(reason), "{reason}: {refusal}");
