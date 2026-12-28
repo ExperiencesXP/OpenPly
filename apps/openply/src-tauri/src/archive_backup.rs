@@ -53,6 +53,22 @@ const PORTABLE_SETTINGS: &[SettingField] = &[
         key: settings::KEY_ARROW_STYLE,
     },
     SettingField {
+        field: "board_theme",
+        key: settings::KEY_BOARD_THEME,
+    },
+    SettingField {
+        field: "piece_set",
+        key: settings::KEY_PIECE_SET,
+    },
+    SettingField {
+        field: "move_sounds",
+        key: settings::KEY_MOVE_SOUNDS,
+    },
+    SettingField {
+        field: "sound_volume",
+        key: settings::KEY_SOUND_VOLUME,
+    },
+    SettingField {
         field: "show_class_on_board",
         key: settings::KEY_SHOW_CLASS_ON_BOARD,
     },

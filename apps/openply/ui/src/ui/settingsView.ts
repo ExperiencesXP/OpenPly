@@ -28,6 +28,8 @@ import {
   handleSettingsAction,
   handleVoiceChange,
   handleVoiceInput,
+  handleVolumeChange,
+  handleVolumeInput,
   layersSection,
   queueSection,
   voiceSection,
@@ -761,7 +763,7 @@ export class SettingsView {
         this.link = { ...this.link, extensionId: t.value };
         return;
       }
-      if (handleVoiceInput(t, this.host)) return;
+      if (handleVoiceInput(t, this.host) || handleVolumeInput(t)) return;
       if (!t.classList?.contains('thr-range')) return;
       const n = Number(t.value);
       const value = this.host.querySelector<HTMLElement>('[data-thr-value]');
@@ -803,7 +805,7 @@ export class SettingsView {
         void this.saveEngine({ engine_threads: n }, tr('settings.usingANewCountApplies', { value: n, value2: n === 1 ? tr('settings.thread') : tr('settings.threads') }));
         return;
       }
-      if (handleVoiceChange(ctl, t as HTMLInputElement, this.host)) return;
+      if (handleVoiceChange(ctl, t as HTMLInputElement, this.host) || handleVolumeChange(ctl, t as HTMLInputElement, this.host)) return;
       handleLabelChange(ctl, t as HTMLInputElement, this.host);
     });
     this.host.addEventListener('submit', (e) => {

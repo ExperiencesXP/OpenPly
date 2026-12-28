@@ -4,6 +4,7 @@ import { Chess } from 'chess.js';
 import type { Color } from '../../../data/types';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
+import { BoardSounds } from '../../../logic/sounds';
 import { boardAnimation } from '../../motion';
 
 export interface CalculationBoardArrow {
@@ -29,6 +30,7 @@ export interface CalculationBoardState {
 export class CalculationBoard {
   private readonly cg: Api;
   private readonly overlay: BoardOverlay;
+  private readonly sounds: BoardSounds;
   private readonly fit: BoardFit;
   private lastFen = '';
 
@@ -49,6 +51,7 @@ export class CalculationBoard {
       disableContextMenu: true,
     });
     this.overlay = new BoardOverlay(host);
+    this.sounds = new BoardSounds(host);
     this.fit = fitBoard(this.cg, root);
   }
 
@@ -82,6 +85,7 @@ export class CalculationBoard {
     }
     this.overlay.setOrientation(state.orientation);
     this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
+    this.sounds.show(state.fen, state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     this.overlay.setAutoShapes(
       (state.arrows ?? []).map((arrow) => ({
         orig: arrow.orig as never,

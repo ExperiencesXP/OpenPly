@@ -12,7 +12,7 @@ import { Chess } from 'chess.js';
  * the shrunken container (the previous fix) cannot help with that.
  *
  * A mini board does not need dragging or animation, so it is drawn here as plain markup in the
- * same Chessground DOM shape (and so the same skin: board.css squares, cburnett pieces,
+ * same Chessground DOM shape (and so the same skin: board.css squares, pieces.css pieces,
  * coordinates). Every square and piece is 12.5% of the board and is moved by a multiple of its
  * own size (`translate(300%, 500%)`), so the pieces and the checkerboard are laid out from the
  * one box the browser sizes. They cannot disagree at any size, zoom or display scale, and need

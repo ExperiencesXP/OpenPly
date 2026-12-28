@@ -34,6 +34,10 @@ pub const KEY_QUEUE_ON_START: &str = "queue.on_start";
 pub const KEY_MISSED_PUZZLE_DELAY: &str = "puzzles.missed_delay";
 pub const KEY_ARROWS: &str = "arrows";
 pub const KEY_ARROW_STYLE: &str = "arrow_style";
+pub const KEY_BOARD_THEME: &str = "board_theme";
+pub const KEY_PIECE_SET: &str = "piece_set";
+pub const KEY_MOVE_SOUNDS: &str = "move_sounds";
+pub const KEY_SOUND_VOLUME: &str = "sound_volume";
 pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
 pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
 pub const KEY_PAUSE_ON_MOVE_TYPES: &str = "pause_on_move_types";
@@ -173,6 +177,29 @@ pub enum ArrowStyle {
     Lichess,
 }
 
+/// The square colours of every board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BoardTheme {
+    #[default]
+    Green,
+    Brown,
+    Blue,
+    Grey,
+    Purple,
+}
+
+/// The pieces on every board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PieceSet {
+    #[default]
+    Cburnett,
+    Merida,
+    Chessnut,
+    Celtic,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyMoveFor {
@@ -291,6 +318,10 @@ pub struct LanguageVoice {
     pub model: Option<String>,
 }
 
+fn default_sound_volume() -> u8 {
+    50
+}
+
 fn one() -> f32 {
     1.0
 }
@@ -302,6 +333,18 @@ pub struct Settings {
     /// See [`ArrowStyle`].
     #[serde(default)]
     pub arrow_style: ArrowStyle,
+    /// See [`BoardTheme`].
+    #[serde(default)]
+    pub board_theme: BoardTheme,
+    /// See [`PieceSet`].
+    #[serde(default)]
+    pub piece_set: PieceSet,
+    /// A short sound for each move on a board.
+    #[serde(default)]
+    pub move_sounds: bool,
+    /// Volume of the move and puzzle sounds, 0 to 100.
+    #[serde(default = "default_sound_volume")]
+    pub sound_volume: u8,
     pub show_class_on_board: bool,
     pub highlight_key_moves_for: KeyMoveFor,
     #[serde(default = "default_pause_types")]
@@ -474,6 +517,10 @@ impl Default for Settings {
             analysis_depth: AnalysisDepth::Deep,
             arrows: ArrowMode::Both,
             arrow_style: ArrowStyle::default(),
+            board_theme: BoardTheme::default(),
+            piece_set: PieceSet::default(),
+            move_sounds: false,
+            sound_volume: default_sound_volume(),
             show_class_on_board: true,
             highlight_key_moves_for: KeyMoveFor::Both,
             pause_on_move_types: default_pause_types(),
@@ -541,6 +588,10 @@ impl std::fmt::Debug for Settings {
             .field("analysis_depth", &self.analysis_depth)
             .field("arrows", &self.arrows)
             .field("arrow_style", &self.arrow_style)
+            .field("board_theme", &self.board_theme)
+            .field("piece_set", &self.piece_set)
+            .field("move_sounds", &self.move_sounds)
+            .field("sound_volume", &self.sound_volume)
             .field("show_class_on_board", &self.show_class_on_board)
             .field("highlight_key_moves_for", &self.highlight_key_moves_for)
             .field("pause_on_move_types", &self.pause_on_move_types)
@@ -626,6 +677,12 @@ impl Settings {
             settings.arrows = value;
         }
         settings.arrow_style = read(archive, KEY_ARROW_STYLE).unwrap_or_default();
+        settings.board_theme = read(archive, KEY_BOARD_THEME).unwrap_or_default();
+        settings.piece_set = read(archive, KEY_PIECE_SET).unwrap_or_default();
+        settings.move_sounds = read(archive, KEY_MOVE_SOUNDS).unwrap_or_default();
+        if let Some(value) = read::<u8>(archive, KEY_SOUND_VOLUME) {
+            settings.sound_volume = value.min(100);
+        }
         if let Some(value) = read(archive, KEY_SHOW_CLASS_ON_BOARD) {
             settings.show_class_on_board = value;
         }
@@ -746,6 +803,13 @@ impl Settings {
             ),
             (KEY_ARROWS, serde_json::to_value(self.arrows)?),
             (KEY_ARROW_STYLE, serde_json::to_value(self.arrow_style)?),
+            (KEY_BOARD_THEME, serde_json::to_value(self.board_theme)?),
+            (KEY_PIECE_SET, serde_json::to_value(self.piece_set)?),
+            (KEY_MOVE_SOUNDS, serde_json::to_value(self.move_sounds)?),
+            (
+                KEY_SOUND_VOLUME,
+                serde_json::to_value(self.sound_volume.min(100))?,
+            ),
             (
                 KEY_SHOW_CLASS_ON_BOARD,
                 serde_json::to_value(self.show_class_on_board)?,
@@ -1276,6 +1340,10 @@ mod tests {
             "analysis_depth",
             "arrows",
             "arrow_style",
+            "board_theme",
+            "piece_set",
+            "move_sounds",
+            "sound_volume",
             "show_class_on_board",
             "highlight_key_moves_for",
             "pause_on_move_types",
@@ -1298,6 +1366,10 @@ mod tests {
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
         assert_eq!(json["arrow_style"], "openply");
+        assert_eq!(json["board_theme"], "green");
+        assert_eq!(json["piece_set"], "cburnett");
+        assert_eq!(json["move_sounds"], false);
+        assert_eq!(json["sound_volume"], 50);
         assert_eq!(json["coach_addressing"], "you");
         assert_eq!(json["coach_persona"], "classic");
         assert_eq!(json["coach_detail"], "normal");
@@ -1341,6 +1413,10 @@ mod tests {
             analysis_depth: AnalysisDepth::Maximum,
             arrows: ArrowMode::Off,
             arrow_style: ArrowStyle::Lichess,
+            board_theme: BoardTheme::Purple,
+            piece_set: PieceSet::Celtic,
+            move_sounds: true,
+            sound_volume: 80,
             show_class_on_board: false,
             highlight_key_moves_for: KeyMoveFor::Me,
             pause_on_move_types: vec![PauseType::Tricky, PauseType::BookEnd],
@@ -1408,6 +1484,14 @@ mod tests {
         archive
             .set_setting(KEY_ARROW_STYLE, &serde_json::json!("curly"))
             .unwrap();
+        for (key, value) in [
+            (KEY_BOARD_THEME, serde_json::json!("plaid")),
+            (KEY_PIECE_SET, serde_json::json!(3)),
+            (KEY_MOVE_SOUNDS, serde_json::json!("loud")),
+            (KEY_SOUND_VOLUME, serde_json::json!(200)),
+        ] {
+            archive.set_setting(key, &value).unwrap();
+        }
         archive
             .set_setting(KEY_VOICE, &serde_json::json!(true))
             .unwrap();
@@ -1418,6 +1502,10 @@ mod tests {
             "unreadable value keeps the default"
         );
         assert_eq!(loaded.arrow_style, ArrowStyle::OpenPly);
+        assert_eq!(loaded.board_theme, BoardTheme::Green);
+        assert_eq!(loaded.piece_set, PieceSet::Cburnett);
+        assert!(!loaded.move_sounds);
+        assert_eq!(loaded.sound_volume, 100);
         assert!(loaded.voice, "a readable neighbour is still applied");
     }
 

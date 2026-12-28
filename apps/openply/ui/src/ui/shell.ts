@@ -8,7 +8,7 @@ import { AccountsModel } from '../state/accounts';
 import { LiveModel } from '../state/live';
 import { QueueModel } from '../state/queue';
 import { AnalysisView } from './analysisView';
-import { setArrowStyle } from './boardOverlay';
+import { applyBoardSettings } from './boardLook';
 import { focusDialog, trapDialogTab } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 import { EngineInstaller } from './engineInstall';
@@ -93,7 +93,7 @@ export class Shell {
             <li id="navReviewItem" class="nav-review" hidden><a class="nav-item" data-nav-route="review" id="navReview" href="#/library">${icons.board(22)}<span>${t('nav.review')}</span></a><button class="nav-close" id="navReviewClose" aria-label="${t('nav.closeReview')}" title="${t('nav.closeReview')}">${icons.close(12)}</button></li>
             <li><a class="nav-item" data-nav-route="import" href="#/import">${icons.importIcon(22)}<span>${t('nav.import')}</span></a></li>
             <li><a class="nav-item" data-nav-route="settings" href="#/settings">${icons.gear(22)}<span>${t('nav.settings')}</span><i class="nav-dot" id="navUpdateDot" hidden aria-hidden="true"></i></a></li>
-            <li class="nav-help-item"><button class="nav-item nav-help" id="navHelp" type="button" aria-label="${t('shortcuts.title')}" title="${t('shortcuts.title')}"><kbd aria-hidden="true">?</kbd><span>${t('shortcuts.title')}</span></button></li>
+            <li class="nav-help-item"><button class="nav-item nav-help" id="navHelp" type="button" aria-label="${t('shortcuts.nav')}" title="${t('shortcuts.title')}"><kbd aria-hidden="true">?</kbd><span>${t('shortcuts.nav')}</span></button></li>
           </ul>
           <div class="nav-foot"><button class="nav-engine" id="navEngine" data-health="missing" aria-label="${t('engine.label')}" title="${t('engine.label')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="engPop">${icons.cpu(18)}<i class="eng-dot" aria-hidden="true"></i></button>
             <div class="eng-pop" id="engPop" role="dialog" aria-label="${t('engine.dialog')}" hidden></div></div>
@@ -238,8 +238,8 @@ export class Shell {
       close.setAttribute('aria-label', close.title);
       const help = this.host.querySelector<HTMLElement>('#navHelp')!;
       help.title = t('shortcuts.title');
-      help.setAttribute('aria-label', help.title);
-      help.querySelector('span')!.textContent = help.title;
+      help.setAttribute('aria-label', t('shortcuts.nav'));
+      help.querySelector('span')!.textContent = t('shortcuts.nav');
       this.view('analysis').setAttribute('aria-label', t('nav.analysisBoard'));
       this.view('review').setAttribute('aria-label', t('nav.review'));
       this.updateQueueBadge();
@@ -264,7 +264,7 @@ export class Shell {
     }).catch(() => undefined);
     await this.review.ctl.initSettings();
     document.documentElement.dataset['theme'] = this.review.store.state.settings.theme;
-    setArrowStyle(this.review.store.state.settings.arrow_style);
+    applyBoardSettings(this.review.store.state.settings);
     this.apply(parseRoute(location.hash), false);
     shell.dataset['ready'] = 'true';
     document.documentElement.dataset['ready'] = 'true';

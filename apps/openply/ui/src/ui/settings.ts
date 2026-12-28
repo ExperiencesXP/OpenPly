@@ -1,11 +1,13 @@
 import { t as tr } from '../i18n';
-import { ARROW_STYLES, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type ArrowStyle, type MoveClass, type ReviewSettings } from '../data/types';
+import { ARROW_STYLES, BOARD_THEMES, PIECE_SETS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type ArrowStyle, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
 import { coachPersonaPicker } from './coach';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
 import { ARROW_LAYER_OPACITY, arrowShape, toArrowStyle } from '../logic/boardAnnotations';
+import { boardVars, toBoardTheme, toPieceSet } from '../logic/boardTheme';
+import { playSample, toVolume } from '../logic/sounds';
 import { START_FEN } from '../logic/analysisTree';
 import { miniBoardClass, miniBoardInner } from './miniBoard';
 import { classBadge, escapeHtml, icons } from './icons';
@@ -68,6 +70,55 @@ function arrowStylePicker(current: ArrowStyle, group: string): string {
     </label>`).join('')}</div>`;
 }
 
+/** One radio per choice. Each picture carries its own colours or pieces; the rest follows the page. */
+function lookPicker(key: 'board_theme' | 'piece_set', label: string, group: string, options: { id: string; label: string; checked: boolean; art: string }[]): string {
+  return row(label, `<div class="look-picks" role="radiogroup" aria-label="${escapeHtml(label)}">${options.map((o) => `<label>
+      <input type="radio" name="${key}_${group}" data-action="set" data-key="${key}" data-value="${o.id}" ${o.checked ? 'checked' : ''}>${o.art}<span>${escapeHtml(o.label)}</span></label>`).join('')}</div>`);
+}
+
+function boardLookRows(st: ReviewSettings, group: string): string {
+  const theme = toBoardTheme(st.board_theme);
+  const pieces = toPieceSet(st.piece_set);
+  const themes = BOARD_THEMES.map((id) => {
+    const vars = boardVars(id);
+    return { id, label: tr(`settings.boardTheme.${id}`), checked: id === theme, art: `<span class="look-swatch" aria-hidden="true" style="--board-light:${vars['--board-light']};--board-dark:${vars['--board-dark']}"></span>` };
+  });
+  const sets = PIECE_SETS.map((id) => ({
+    id, label: tr(`settings.pieceSet.${id}`), checked: id === pieces, art: `<span class="cg-wrap look-swatch is-piece" aria-hidden="true" data-pieces="${id}"><piece class="knight white"></piece></span>`,
+  }));
+  // The board takes its look from the page, like every other board.
+  const preview = miniBoardInner({ fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3', lastMove: 'f1c4', coordinates: true });
+  return `${lookPicker('board_theme', tr('settings.boardTheme'), group, themes)}
+    ${lookPicker('piece_set', tr('settings.pieceSet'), group, sets)}
+    <div class="set-row"><span class="look-preview" aria-hidden="true"><span class="${miniBoardClass()}">${preview}</span></span></div>`;
+}
+
+function soundRows(st: ReviewSettings, group: string): string {
+  const volume = toVolume(st.sound_volume);
+  const id = `soundVolume_${group}`;
+  return `${toggle(st, 'move_sounds', tr('settings.moveSounds'), tr('settings.moveSoundsHelp'))}
+    <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="${id}">${escapeHtml(tr('settings.soundVolume'))}</label><span class="set-hint">${escapeHtml(tr('settings.soundVolumeHelp'))}</span></div>
+      <div class="voice-range"><input id="${id}" class="voice-slider" type="range" data-sound-volume min="0" max="100" step="5" value="${volume}" aria-valuetext="${volume}%"><output for="${id}">${volume}%</output></div></div>`;
+}
+
+/** The volume's readout follows the thumb; nothing is saved until it is let go. */
+export function handleVolumeInput(t: HTMLInputElement): boolean {
+  if (t.dataset?.['soundVolume'] === undefined) return false;
+  t.setAttribute('aria-valuetext', `${t.value}%`);
+  if (t.nextElementSibling) t.nextElementSibling.textContent = `${t.value}%`;
+  return true;
+}
+
+export function handleVolumeChange(ctl: Controller, t: HTMLInputElement, root: ParentNode): boolean {
+  if (t.dataset?.['soundVolume'] === undefined) return false;
+  const volume = toVolume(Number(t.value));
+  void ctl.updateSettings({ sound_volume: volume });
+  playSample(volume);
+  // The drawer is rebuilt on every change: keep keyboard focus on the slider.
+  queueMicrotask(() => root.querySelector<HTMLElement>(`#${t.id}`)?.focus({ preventScroll: true }));
+  return true;
+}
+
 export function boardCoachSection(st: ReviewSettings, group = 'screen'): string {
   const norm: ReviewSettings = {
     ...st,
@@ -78,6 +129,7 @@ export function boardCoachSection(st: ReviewSettings, group = 'screen'): string 
   };
   return `<section>
     <h3>${tr('settings.boardAndCoach')}</h3>
+    ${boardLookRows(norm, group)}
     ${row(tr('settings.arrows'), seg(norm, 'arrows', [
       { value: 'both', label: tr('settings.both') },
       { value: 'coach', label: tr('settings.coach') },
@@ -85,6 +137,7 @@ export function boardCoachSection(st: ReviewSettings, group = 'screen'): string 
       { value: 'off', label: tr('settings.off') },
     ], tr('settings.arrows')), tr('settings.greenIsTheBetterMove'))}
     ${row(tr('settings.arrowStyle'), arrowStylePicker(toArrowStyle(st.arrow_style), group), tr('settings.arrowStyleHelp'))}
+    ${soundRows(norm, group)}
     ${toggle(norm, 'show_class_on_board', tr('settings.showClassOnBoard'), tr('settings.aBadgeOnTheSquare'))}
     ${pauseSettings(norm)}
     ${row(tr('settings.highlightKeyMovesFor'), seg(norm, 'highlight_key_moves_for', [
@@ -265,6 +318,7 @@ export function handleSettingsAction(ctl: Controller, el: HTMLElement, root: Par
     case 'toggleSetting': {
       const key = d['key'] as keyof ReviewSettings;
       void ctl.updateSettings({ [key]: !st[key] } as Partial<ReviewSettings>);
+      if (key === 'move_sounds' && !st[key]) playSample(toVolume(st.sound_volume));
       return true;
     }
     case 'accMethod':

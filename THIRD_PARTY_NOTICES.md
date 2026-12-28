@@ -16,11 +16,39 @@ file to match.
 | What | Where | Source | Licence |
 | --- | --- | --- | --- |
 | cburnett chess pieces (Colin M.L. Burnett) | `apps/openply/ui/src/assets/pieces/cburnett/` | lichess (`public/piece/cburnett` in lichess-org/lila) | GPL-2.0-or-later (author tri-licensed GPLv2+/BSD/GFDL; OpenPly uses the GPLv2+ terms). See the [LICENSE.md](apps/openply/ui/src/assets/pieces/cburnett/LICENSE.md) there. |
-| Merida chess pieces (Armando Hernandez Marroquin) | `apps/openply/ui/src/assets/pieces/merida/` | Lichess, for board recognition training, fixtures and template matching | GPL-2.0-or-later. See [source and licence](apps/openply/ui/src/assets/pieces/merida/LICENSE.md). |
+| Merida chess pieces (Armando Hernandez Marroquin) | `apps/openply/ui/src/assets/pieces/merida/` | Lichess, as a piece set and for board recognition training, fixtures and template matching | GPL-2.0-or-later. See [source and licence](apps/openply/ui/src/assets/pieces/merida/LICENSE.md). |
+| Chessnut chess pieces (Copyright 2015 Alexis Luengas) | `apps/openply/ui/src/assets/pieces/chessnut/` | [LexLuengas/chessnut-pieces](https://github.com/LexLuengas/chessnut-pieces), in the reduced form Lichess ships | Apache-2.0, installed with the app as `LICENSE-chessnut.txt`. See [source and licence](apps/openply/ui/src/assets/pieces/chessnut/LICENSE.md). |
+| Celtic chess pieces (Copyright (c) Maurizio Monge) | `apps/openply/ui/src/assets/pieces/celtic/` | [maurimo/chess-art](https://github.com/maurimo/chess-art), in the form Lichess ships | MIT, full text below. See [source and licence](apps/openply/ui/src/assets/pieces/celtic/LICENSE.md). |
 | Chess.com book-label corrections (positions only) | `crates/openply-analysis/data/openings/grading-book.txt` | Generated from the labels in [Dash1971/open-brilly-finder](https://github.com/Dash1971/open-brilly-finder) by `tools/openply-parity/tools/grading_book.py` | AGPL-3.0. See [PROVENANCE.md](crates/openply-analysis/data/openings/PROVENANCE.md). |
 | Frequent tournament opening positions | `crates/openply-analysis/data/openings/master-book.txt` | Counted from [Lichess/tournament-chess-games](https://huggingface.co/datasets/Lichess/tournament-chess-games) at `03e83b60` by `tools/openply-parity/tools/master_book.py` | CC BY-SA 4.0, attribution: Lichess. See [PROVENANCE.md](crates/openply-analysis/data/openings/PROVENANCE.md). |
 | Chess opening names (ECO, name, line) | `crates/openply-analysis/data/openings/` | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) at commit `48a8c0e7` | CC0-1.0. See [COPYING.txt](crates/openply-analysis/data/openings/COPYING.txt) and [PROVENANCE.md](crates/openply-analysis/data/openings/PROVENANCE.md). |
 | Starter puzzle set (300 rows) | `crates/openply-puzzles/data/lichess-starter.csv` | [Lichess puzzle database](https://database.lichess.org/#puzzles) | CC0-1.0 ("Database exports are released under the Creative Commons CC0 license") |
+
+### Celtic chess pieces: MIT License
+
+```text
+MIT License
+
+Copyright (c) Maurizio Monge
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Frontend (JavaScript and WebAssembly shipped in the app)
 

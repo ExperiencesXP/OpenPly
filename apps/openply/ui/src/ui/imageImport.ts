@@ -1,7 +1,7 @@
 import { t as tr } from '../i18n';
 import { blackAtBottom, detectBoard, LABELS, tileFeatures, type Guess, type Recognition } from '../logic/boardRecognition';
 import { classify } from '../logic/boardModel';
-import { PIECES } from './shareImage';
+import { pieceImages } from './boardLook';
 
 export function isBoardImage(file: File): boolean {
   return /^image\/(png|jpeg)$/i.test(file.type) || (!file.type && /\.(png|jpe?g)$/i.test(file.name));
@@ -37,14 +37,8 @@ function surface(width: number, height: number): CanvasRenderingContext2D {
   return ctx;
 }
 
-const merida = import.meta.glob<string>('../assets/pieces/merida/*.svg', {
-  eager: true, query: '?url', import: 'default',
-});
 const sizes = [48, 41];
-const styles = [PIECES, Object.fromEntries([...LABELS].slice(1).map(piece => {
-  const name = (piece === piece.toUpperCase() ? 'w' : 'b') + piece.toUpperCase();
-  return [piece, merida[`../assets/pieces/merida/${name}.svg`]];
-}))];
+const styles = [pieceImages('cburnett'), pieceImages('merida')];
 
 // Template distance catches unfamiliar shapes even when softmax is confident.
 // The same templates provide a conservative fallback on webviews without WASM.

@@ -8,7 +8,7 @@ import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import type { Controller } from '../state/actions';
 import { initialState, type AppState } from '../state/store';
 import { renderCoach } from './coach';
-import { boardCoachSection, handleSettingsAction } from './settings';
+import { boardCoachSection, handleVolumeChange, handleSettingsAction } from './settings';
 
 const voice: Partial<CoachNote> = {
   aside: [{ kind: 'text', text: 'This is where the game turned.' }],
@@ -223,12 +223,33 @@ describe('coach settings', () => {
   it('keeps the radio groups of the review drawer apart from the Settings screen', () => {
     // Both are in the page at once: one shared name would clear the choice in the other.
     const names = (group: string) => new Set([...boardCoachSection(DEFAULT_SETTINGS, group).matchAll(/type="radio" name="([^"]+)"/g)].map(([, name]) => name));
-    expect(names('screen').size).toBe(2);
+    expect(names('screen').size).toBe(4);
     expect([...names('screen')].filter((name) => names('drawer').has(name))).toEqual([]);
   });
 
   it('asks only once whose key moves to highlight', () => {
     expect(boardCoachSection(DEFAULT_SETTINGS).match(/data-key="highlight_key_moves_for" data-value="me"/g)).toHaveLength(1);
+  });
+
+  it('offers the board looks and sounds; settings from before them show the defaults', () => {
+    const { board_theme: _b, piece_set: _p, move_sounds: _m, sound_volume: _v, ...old } = DEFAULT_SETTINGS;
+    const html = boardCoachSection(old);
+    expect(html).toMatch(/data-value="green" checked/);
+    expect(html).toMatch(/data-value="cburnett" checked/);
+    expect(html).toContain('aria-checked="false" aria-label="Move sounds"');
+    expect(html).toMatch(/data-sound-volume [^>]*value="50"/);
+    expect(html.match(/name="board_theme_screen"/g)).toHaveLength(5);
+    expect(html.match(/name="piece_set_screen"/g)).toHaveLength(4);
+    expect(boardCoachSection({ ...DEFAULT_SETTINGS, board_theme: 'blue', piece_set: 'celtic' })).toMatch(/data-value="blue" checked[\s\S]*data-value="celtic" checked/);
+  });
+
+  it('saves the volume as a number', () => {
+    const updateSettings = vi.fn();
+    const ctl = { updateSettings } as unknown as Controller;
+    const slider = { id: 'soundVolume_screen', value: '35', dataset: { soundVolume: '' } } as unknown as HTMLInputElement;
+    expect(handleVolumeChange(ctl, slider, { querySelector: () => null } as unknown as ParentNode)).toBe(true);
+    expect(updateSettings).toHaveBeenCalledWith({ sound_volume: 35 });
+    expect(handleVolumeChange(ctl, { dataset: {} } as HTMLInputElement, {} as ParentNode)).toBe(false);
   });
 
   it('saves the picked personality', () => {

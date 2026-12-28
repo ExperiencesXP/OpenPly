@@ -166,6 +166,9 @@ After building, run `node tools/coach-smoke.mjs` with Playwright Chromium instal
 Run `node tools/train-boards-smoke.mjs` after building to check that every Train section with a board
 uses the same board size and fits common 16:9 windows without scrolling.
 
+Run `node tools/board-look-smoke.mjs` after building to check that board colours, pieces and move
+sounds from Settings reach the open boards and shared images.
+
 ## Layout
 
 | Path | Role |
@@ -278,5 +281,5 @@ uses the same board size and fits common 16:9 windows without scrolling.
 
 ## Licences
 
-Pieces: cburnett (GPLv2+), see `src/assets/pieces/cburnett/LICENSE.md`. Chessground: GPL-3.0-or-later.
+Pieces: cburnett and Merida (GPLv2+), Chessnut (Apache-2.0) and Celtic (MIT), see the `LICENSE.md` in each folder of `src/assets/pieces/`. Chessground: GPL-3.0-or-later.
 The rest follows the repository (AGPL-3.0).

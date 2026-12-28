@@ -1,4 +1,5 @@
-import { comboLabel, soundsOn } from '../../../logic/puzzleFeedback';
+import { comboLabel } from '../../../logic/puzzleFeedback';
+import { puzzleSoundsOn } from '../../../logic/sounds';
 import { t as tr, tKnown } from '../../../i18n';
 import type { PuzzleStats } from '../../../data/puzzleTypes';
 import type { ReviewSettings } from '../../../data/types';
@@ -106,7 +107,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
       ${canChangeTheme ? `<button data-action="themes">${esc(title)} ${icons.chevronDown(15)}</button>` : `<strong>${esc(title)}</strong>`}
       <span>${tr('insights.rating')} <b data-puzzle-rating>${Math.round(stats.rating.rating)}</b></span><span data-puzzle-streak>${comboLabel(stats.current_streak)}</span>
       ${options.ratedSwitch}
-      <button class="chip-btn" data-action="sounds" aria-pressed="${soundsOn()}">${tr('training.puzzles.sounds')}</button>
+      <button class="chip-btn" data-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
     </header>
     <div class="puzzle-coach">
       <div class="puzzle-coach-head">
