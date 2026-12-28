@@ -4,7 +4,7 @@ import { documentLanguage, formatNumber, t, tn, type MessageKey } from '../i18n'
 import { findingText } from '../i18n/findings';
 import { claimCause } from './blunderCauses';
 import { coachTogether, latestAnswer, markStale, type BuiltInReply, type CoachAbout, type CoachAction, type CoachChatState, type CoachChatView } from './coachChat';
-import { accuracyChange, briefLabel, claimView, DEFAULT_INSIGHTS_FILTERS, effectFigures, formatEffect, formatImpact, formatInterval, formatN, gamesUntilGate, impactPoints, periodLabel, type InsightsFilters } from './insightsModel';
+import { accuracyChange, briefLabel, claimView, DEFAULT_INSIGHTS_FILTERS, effectFigures, formatEffect, formatImpact, formatInterval, formatN, gamesUntilGate, impactPoints, needsMoreUnit, periodLabel, type InsightsFilters } from './insightsModel';
 import { speedLabel } from './library';
 import type { TrainingVoice } from './puzzleCoach';
 import type { InsightsViewName } from './router';
@@ -29,7 +29,7 @@ const amount = (n: number, unit: string): string => formatN({ n, n_unit: unit })
 
 /** What is missing before a finding is established. Enough moves can still be too few games. */
 function missing(c: Claim, r: InsightsReport): string {
-  return amount(c.needs_more, c.n >= r.min_established_n ? 'games' : c.n_unit);
+  return amount(c.needs_more, needsMoreUnit(c, r.min_established_n));
 }
 
 function list(items: string[]): string {

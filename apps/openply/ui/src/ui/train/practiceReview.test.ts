@@ -42,7 +42,7 @@ describe('Practice mini review links to Review', () => {
   });
 
   it('shows Open in Review and makes each mistake open that move when the game was saved', () => {
-    const html = miniReviewHtml(session(review('practice:1')));
+    const html = miniReviewHtml(session(review('practice:1')), (cls) => `<${cls}>`);
     expect(html).toContain('data-action="open-review"');
     expect(html).toContain('Open in Review');
     expect(html).toContain('data-action="open-mistake"');
@@ -51,14 +51,14 @@ describe('Practice mini review links to Review', () => {
   });
 
   it.each(['', '   '])('hides the Review links when the saved game has no id (%j)', (gameId) => {
-    const html = miniReviewHtml(session(review(gameId)));
+    const html = miniReviewHtml(session(review(gameId)), String);
     expect(html).not.toContain('data-action="open-review"');
     expect(html).not.toContain('data-action="open-mistake"');
     expect(html).toContain('class="practice-mistake"');
   });
 
   it('shows no mini review links when saving the game failed', () => {
-    expect(miniReviewHtml(session(null))).toBe('');
+    expect(miniReviewHtml(session(null), String)).toBe('');
   });
 
   it('opens the saved game in Review after stopping the practice timers and speech', async () => {

@@ -7,16 +7,18 @@ const POOL = 200;
 /** How far from the player's rating each wider search looks. */
 const REACH = [25, 75, 200, 500, 1200];
 
+type Filter = Omit<PuzzleQuery, 'limit' | 'min_rating' | 'max_rating'>;
+
 /**
  * The puzzles nearest the player's rating. The list alone would fill up with own-game puzzles of any
  * rating, so ask for a narrow band and widen it only while there are too few. A rating range is an
  * index lookup, also with the whole Lichess database.
  */
-export async function ratedPool(list: ListPuzzles, playerRating: number): Promise<Puzzle[]> {
+async function nearestPool(list: ListPuzzles, playerRating: number, filter: Filter = {}): Promise<Puzzle[]> {
   const rating = Math.round(playerRating);
   const found = new Map<string, Puzzle>();
   const add = async (query: PuzzleQuery) => {
-    for (const puzzle of await list(query)) if (!found.has(puzzle.id)) found.set(puzzle.id, puzzle);
+    for (const puzzle of await list({ ...filter, ...query })) if (!found.has(puzzle.id)) found.set(puzzle.id, puzzle);
   };
   for (const reach of REACH) {
     await add({ limit: POOL, min_rating: Math.max(0, rating - reach), max_rating: rating + reach });
@@ -26,6 +28,15 @@ export async function ratedPool(list: ListPuzzles, playerRating: number): Promis
   return [...found.values()]
     .sort((a, b) => Math.abs(a.rating - rating) - Math.abs(b.rating - rating))
     .slice(0, POOL);
+}
+
+export function ratedPool(list: ListPuzzles, playerRating: number): Promise<Puzzle[]> {
+  return nearestPool(list, playerRating);
+}
+
+/** Theme puzzles nearest the player's rating, widened until a sparse theme has given all it has. */
+export function themePool(list: ListPuzzles, theme: string, playerRating: number): Promise<Puzzle[]> {
+  return nearestPool(list, playerRating, { theme });
 }
 
 const RUSH_STEP = 50;

@@ -1,6 +1,7 @@
 use openply_core::{Color, MoveClass, Speed};
 use openply_puzzles::model::{
-    Puzzle, PuzzleOrigin, PuzzleQuery, PuzzleSource, PuzzleSpeedFilter, PuzzleTimeControl,
+    MissDelay, Puzzle, PuzzleOrigin, PuzzleQuery, PuzzleSource, PuzzleSpeedFilter,
+    PuzzleTimeControl,
 };
 use openply_puzzles::starter::starter_puzzles;
 use openply_puzzles::store::PuzzleStore;
@@ -67,7 +68,7 @@ fn selection_ranks_slow_games_first_and_filters_each_speed() {
 }
 
 #[test]
-fn spaced_repetition_surfaces_slow_mistakes_sooner_and_bullet_later() {
+fn solved_slow_mistakes_return_sooner_and_bullet_ones_later_but_misses_alike() {
     let dir = tempfile::tempdir().unwrap();
     let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
     store
@@ -78,31 +79,73 @@ fn spaced_repetition_surfaces_slow_mistakes_sooner_and_bullet_later() {
         .unwrap();
     assert_eq!(
         store
-            .record_attempt("rapid-review", false, 1_000, "mistakes")
+            .record_attempt(
+                "rapid-review",
+                false,
+                1_000,
+                "mistakes",
+                true,
+                MissDelay::default()
+            )
             .unwrap()
             .due_at,
         Some(1_000 + DAY)
     );
     assert_eq!(
         store
-            .record_attempt("rapid-review", false, 2_000, "mistakes")
+            .record_attempt(
+                "rapid-review",
+                false,
+                2_000,
+                "mistakes",
+                true,
+                MissDelay::default()
+            )
             .unwrap()
             .due_at,
         Some(2_000 + DAY)
     );
     assert_eq!(
         store
-            .record_attempt("rapid-review", true, 3_000, "mistakes")
+            .record_attempt(
+                "rapid-review",
+                true,
+                3_000,
+                "mistakes",
+                true,
+                MissDelay::default()
+            )
             .unwrap()
             .due_at,
         Some(3_000 + 10 * DAY)
     );
     assert_eq!(
         store
-            .record_attempt("bullet-review", false, 1_000, "mistakes")
+            .record_attempt(
+                "bullet-review",
+                false,
+                1_000,
+                "mistakes",
+                true,
+                MissDelay::default()
+            )
             .unwrap()
             .due_at,
-        Some(1_000 + 2 * DAY)
+        Some(1_000 + DAY)
+    );
+    assert_eq!(
+        store
+            .record_attempt(
+                "bullet-review",
+                true,
+                2_000,
+                "mistakes",
+                true,
+                MissDelay::default()
+            )
+            .unwrap()
+            .due_at,
+        Some(2_000 + 42 * DAY)
     );
 }
 

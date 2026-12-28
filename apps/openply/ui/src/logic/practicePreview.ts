@@ -1,6 +1,8 @@
 import { Chess } from 'chess.js';
 import type {
   ConversionChallenge,
+  EngineOpponent,
+  EngineStrength,
   HumanMovePrediction,
   LessonProgress,
   OpeningRepertoire,
@@ -342,7 +344,14 @@ export class PracticePreviewStore {
     return due;
   }
 
-  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
+  /** The ranges Stockfish reports. */
+  async practiceEngineStrength(): Promise<EngineStrength> {
+    return { elo: [1320, 3190], skill: [0, 20] };
+  }
+
+  async practiceChooseMove(fen: string, ratingWanted: number | null, seed: number, opponent?: EngineOpponent | null): Promise<PracticeMoveChoice> {
+    // The preview has no engine: a strength the player set only picks from the same list.
+    const rating = opponent ? (opponent.strength.kind === 'elo' ? opponent.strength.value : null) : ratingWanted;
     const chess = new Chess(fen);
     const moves = chess.moves({ verbose: true });
     if (moves.length === 0) throw new Error('No legal move');

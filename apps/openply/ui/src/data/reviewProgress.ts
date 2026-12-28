@@ -137,7 +137,11 @@ export function connectReviewProgress(
     for (const item of stored) cache.set(item.gameId, item);
     archive = store;
     const local = readLocalMap();
-    const missing = [...local.values()].filter((item) => !cache.has(item.gameId));
+    // Also a newer review of a game the archive has: it was written while the archive was out of reach.
+    const missing = [...local.values()].filter((item) => {
+      const kept = cache.get(item.gameId);
+      return !kept || item.updatedAt > kept.updatedAt;
+    });
     for (const item of missing) cache.set(item.gameId, item);
     let keep = false;
     for (const item of missing) {
@@ -154,7 +158,7 @@ export function connectReviewProgress(
       }
     }
     // The local copy is the only one of a review that was not saved. The next start tries again
-    // and skips the games the archive has by then.
+    // and skips what the archive has by then.
     if (local.size > 0 && !keep && typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(KEY);

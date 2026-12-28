@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import type {
   AppSource,
   ConversionChallenge,
+  EngineOpponent,
   HumanPolicySource,
   PracticeCoachFeedback,
   PracticeGameInput,
@@ -42,6 +43,8 @@ export interface PracticeSessionOptions {
   fen?: string;
   userColor?: Color;
   rating?: number | null;
+  /** A Stockfish opponent whose strength the player set. It plays instead of Maia and `rating`. */
+  opponent?: EngineOpponent | null;
   exact?: boolean;
   startedAt?: number;
   seed?: number;
@@ -59,6 +62,15 @@ export interface PracticeSessionOptions {
   conversionChallenge?: ConversionChallenge | null;
   /** Injectable monotonic clock in ms for deterministic clock tests. */
   clockNow?: () => number;
+}
+
+/** Own moves the tablebase must have confirmed as drawing before a drawn lesson may be claimed. */
+export const HELD_DRAW_MOVES = 10;
+
+/** The name an engine opponent has in the archive. */
+function engineName(strength: EngineOpponent['strength']): string {
+  if (strength.kind === 'elo') return `Stockfish ${strength.value}`;
+  return strength.kind === 'skill' ? `Stockfish Skill Level ${strength.value}` : 'Stockfish';
 }
 
 /** The coach's headline, which is written for English. Other languages have a sentence of their own. */
@@ -82,6 +94,7 @@ export class PracticeSession {
   readonly userColor: Color;
   readonly lesson: PracticeLesson | null;
   readonly rating: number | null;
+  readonly opponent: EngineOpponent | null;
   readonly origin: GameOrigin | null;
   readonly conversionChallenge: ConversionChallenge | null;
   readonly clock: PracticeClock | null;
@@ -96,6 +109,7 @@ export class PracticeSession {
   review: PracticeMiniReview | null = null;
   conversionGrade: ConversionGrade | null = null;
   flaggedColor: Color | null = null;
+  drawClaimed = false;
   lastOpponentSource: HumanPolicySource | 'tablebase' | null = null;
 
   coachMode: boolean;
@@ -106,6 +120,8 @@ export class PracticeSession {
 
   private chess: Chess;
   readonly initialFen: string;
+  /** `initialFen` as chess.js writes it, to compare with the positions of the moves. */
+  private readonly startFen: string;
   private readonly startedAt: number;
   private readonly exactRequested: boolean;
   private readonly maia: MaiaClient | null;
@@ -123,12 +139,16 @@ export class PracticeSession {
     this.conversionChallenge = options.conversionChallenge ?? null;
     this.initialFen = options.fen ?? this.conversionChallenge?.fen ?? options.lesson?.fen ?? new Chess().fen();
     this.chess = new Chess(this.initialFen);
+    this.startFen = this.chess.fen();
     this.userColor = options.userColor ?? this.conversionChallenge?.user_color ?? (this.chess.turn() === 'w' ? 'w' : 'b');
-    this.rating = options.rating !== undefined
+    this.opponent = options.opponent ?? null;
+    const rating = options.rating !== undefined
       ? options.rating
       : this.conversionChallenge
         ? Math.max(800, Math.min(2200, this.conversionChallenge.opponent_rating ?? 1500))
         : null;
+    const strength = this.opponent?.strength;
+    this.rating = strength ? (strength.kind === 'elo' ? strength.value : null) : rating;
     this.origin = options.origin ?? this.conversionChallenge?.origin ?? null;
     this.exactRequested = options.exact === true && this.lesson != null;
     this.startedAt = options.startedAt ?? Date.now();
@@ -186,7 +206,60 @@ export class PracticeSession {
   }
 
   get isGameOver(): boolean {
-    return this.flaggedColor != null || this.chess.isGameOver();
+    return this.flaggedColor != null || this.drawClaimed || this.chess.isCheckmate() || this.isDrawnByRule;
+  }
+
+  /** Half-moves since the last capture or pawn move. */
+  private get quietPlies(): number {
+    return Number(this.fen.split(' ')[4]) || 0;
+  }
+
+  /** How often the position on the board has occurred. `chess` is rebuilt for every move, so it cannot tell. */
+  private get occurrences(): number {
+    const key = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
+    const now = key(this.fen);
+    return [this.startFen, ...this.moves.map((move) => move.fen_after)].filter((fen) => key(fen) === now).length;
+  }
+
+  /**
+   * Draws that need no claim: stalemate, too little material, the same position five times, 75
+   * quiet moves. Where the player has to win, the defender claims after 50 quiet moves.
+   */
+  private get isDrawnByRule(): boolean {
+    const mustWin = this.conversionChallenge != null || (this.lesson != null && this.lesson.goal.kind !== 'draw');
+    return this.chess.isStalemate()
+      || this.chess.isInsufficientMaterial()
+      || this.quietPlies >= (mustWin ? 100 : 150)
+      || this.occurrences >= 5;
+  }
+
+  /**
+   * Own moves still to hold before a drawn lesson may be claimed, or null when that is not on
+   * offer. The start is a draw already, so "the position is drawn" alone would reward giving up at
+   * once. Every own move must have kept the draw by the tablebase, against its best replies.
+   */
+  get heldDrawMovesLeft(): number | null {
+    if (this.lesson?.goal.kind !== 'draw' || this.judging !== 'exact' || !this.resultKept || this.isGameOver) return null;
+    const first = this.startFen.split(' ')[1];
+    const own = this.moves.filter((_, index) => (index % 2 === 0) === (first === this.userColor)).length;
+    return Math.max(0, HELD_DRAW_MOVES - own);
+  }
+
+  /** Why the player may claim a draw now, or null. Only the player to move can claim. */
+  get drawClaim(): 'threefold' | 'fifty' | 'held' | null {
+    if (this.moves.length === 0 || this.isGameOver || this.review || this.awaitingOpponent || this.coachNudge
+      || this.turn !== this.userColor) return null;
+    if (this.occurrences >= 3) return 'threefold';
+    if (this.quietPlies >= 100) return 'fifty';
+    return this.heldDrawMovesLeft === 0 ? 'held' : null;
+  }
+
+  /** End the game as a draw, when one can be claimed. */
+  claimDraw(): boolean {
+    if (!this.drawClaim) return false;
+    this.drawClaimed = true;
+    this.clock?.pause();
+    return true;
   }
 
   get lastMove(): string | null {
@@ -201,7 +274,7 @@ export class PracticeSession {
     if (this.flaggedColor === 'w') return '0-1';
     if (this.flaggedColor === 'b') return '1-0';
     if (this.chess.isCheckmate()) return this.chess.turn() === 'w' ? '0-1' : '1-0';
-    if (this.chess.isDraw()) return '1/2-1/2';
+    if (this.drawClaimed || this.isDrawnByRule) return '1/2-1/2';
     return '*';
   }
 
@@ -477,7 +550,10 @@ export class PracticeSession {
       }
     }
     if (this.judging === 'approximate') {
-      if (this.useMaia && this.maia && this.rating != null && this.rating >= 800 && this.rating <= 2200) {
+      if (this.opponent) {
+        uci = (await this.source.practiceChooseMove(this.fen, null, this.seed++, this.opponent)).uci;
+        this.lastOpponentSource = 'engine_fallback';
+      } else if (this.useMaia && this.maia && this.rating != null && this.rating >= 800 && this.rating <= 2200) {
         const chosen = await this.maia.chooseMove(this.fen, this.rating, this.seed++, {
           fallbackSource: this.source,
         });
@@ -542,6 +618,7 @@ export class PracticeSession {
       this.chess = replayed.chess;
     }
     this.resultKept = this.keptHistory.every(Boolean);
+    this.drawClaimed = false;
     this.awaitingOpponent = false;
     this.lastJudgement = null;
     this.hintArrow = null;
@@ -593,9 +670,11 @@ export class PracticeSession {
     this.clock?.pause();
     const opponentName = this.lastOpponentSource === 'maia_onnx' || this.lastOpponentSource === 'mock_policy'
       ? `Maia-2 ${this.rating ?? 1500}`
-      : this.rating != null
-        ? `Stockfish ${this.rating}`
-        : 'OpenPly Engine';
+      : this.opponent
+        ? engineName(this.opponent.strength)
+        : this.rating != null
+          ? `Stockfish ${this.rating}`
+          : 'OpenPly Engine';
 
     const input: PracticeGameInput = {
       initial_fen: this.initialFen,
