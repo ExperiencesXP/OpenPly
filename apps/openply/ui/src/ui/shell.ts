@@ -138,16 +138,17 @@ export class Shell {
     });
     this.player = new PlayerView(this.view('player'), source, this.accounts, (route) => this.navigate(route), () => this.insights.invalidate());
     this.opening = new OpeningView(this.view('opening'), source, this.accounts, (route) => this.navigate(route));
+    const gamesChanged = () => {
+      this.library.reload();
+      this.insights.invalidate();
+      this.player.refresh();
+      this.opening.refresh();
+    };
     this.importView = new ImportView(this.view('import'), {
       source,
       accounts: this.accounts,
       go: (r) => this.navigate(r),
-      gamesChanged: () => {
-        this.library.reload();
-        this.insights.invalidate();
-        this.player.refresh();
-        this.opening.refresh();
-      },
+      gamesChanged,
       toast,
     });
     this.insights = new InsightsView(this.view('insights'), {
@@ -175,6 +176,8 @@ export class Shell {
       toast,
       getSettings: () => this.review.store.state.settings,
       saveExplorerToken: async (token) => this.review.ctl.updateSettings({ lichess_explorer_token: token }),
+      ownNames: () => this.accounts.names(),
+      gamesChanged,
     });
     this.settings = new SettingsView(this.view('settings'), {
       installHtml: (layout) => this.installer.html(layout),

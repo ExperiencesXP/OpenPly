@@ -11,11 +11,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Annotated games for AI agents:** `openply-mcp` is a separate, optional program that lets an agent such as
   Claude or Codex have a finished game graded by your Stockfish and commented by the coach. It is not in the
   installers and the app does not use it. See `crates/openply-mcp/README.md` to build it and set it up.
+- **Go through a pasted game on the analysis board:** Copy a game, for example from Chess.com, and press Ctrl+V
+  on the analysis board, or use the new Paste PGN button. The game opens at its first position, turned to your
+  side if you linked your account, and is not saved. A line above the board shows whose game it is and has a
+  Save to library button. The board asks before a paste replaces moves you have not saved.
+
+### Changed
+- **Import:** After importing a single game, "Open game" opens it, also when it was already in the archive.
 
 ### Fixed
 - **Games that seemed to be missing from the Library:** A PGN copied from Chess.com has no start time and was
   sorted below every other game of its day. It now takes its place by the time it ended. Import the PGN again,
   or sync it, to correct a game you already have.
+- **Interrupted sync:** The Library now shows the games that were saved before a sync stopped with an error.
+- **Two games with the same moves:** Two games against the same opponent with the same moves and result, such as
+  quick resignations, are no longer stored as one. Import the PGN of a game lost this way to get it back.
 - **Library:** Games saved by the browser extension now appear when you return to the Library or the window.
 
 ## [0.3.0-2] - 2026-12-27

@@ -291,6 +291,8 @@ export interface ImportOutcome {
   inserted: number;
   updated: number;
   duplicates: number;
+  /** The game in the archive the last one was stored as, or was recognised as. */
+  game_id?: string | null;
   errors: string[];
 }
 

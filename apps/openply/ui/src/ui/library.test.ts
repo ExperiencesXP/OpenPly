@@ -55,7 +55,7 @@ describe('Library row links', () => {
 describe('Games stored by another process', () => {
   const check = async (state: Record<string, unknown>, count: () => Promise<number>) => {
     const view = {
-      active: true, loaded: true, loading: false, total: 3, version: 1, query: {}, selected: new Set<string>(),
+      active: true, loaded: true, loading: false, total: 3, version: 1, query: {}, done: true, items: [1, 2, 3], selected: new Set<string>(),
       deps: { source: { countLibrary: vi.fn(count) } }, reload: vi.fn(), ...state,
     };
     await (LibraryView.prototype as unknown as { checkForNewGames(this: typeof view): Promise<void> }).checkForNewGames.call(view);
@@ -65,6 +65,9 @@ describe('Games stored by another process', () => {
   it('reloads the open library only when the number of games changed', async () => {
     expect(await check({}, async () => 4)).toBe(1);
     expect(await check({}, async () => 3)).toBe(0);
+    // Stored between reading the list and the count.
+    expect(await check({ items: [1, 2] }, async () => 3)).toBe(1);
+    expect(await check({ items: [1, 2], done: false }, async () => 3)).toBe(0);
     expect(await check({}, async () => { throw new Error('busy'); })).toBe(0);
   });
 

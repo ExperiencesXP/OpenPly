@@ -479,6 +479,7 @@ describe('PreviewSource import and accounts', () => {
     expect(first.errors).toHaveLength(1);
     const again = await src.importPgn(pgn(1), 'lichess');
     expect(again.duplicates).toBe(1);
+    expect((await src.getGame(again.game_id!)).white.name).toBe('a');
     expect(again.inserted).toBe(0);
   });
 

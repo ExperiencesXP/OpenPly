@@ -221,21 +221,26 @@ const PGN_HEADER = /^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*/;
 const PGN_TOKEN = /\s+|\{[^}]*\}|;[^\r\n]*|^%[^\r\n]*|\d+\.(?:\.\.)?|\.{3}|\$\d+|[!?]+|[()]|[^\s{}();$]+/gym;
 const PGN_RESULT = /^(?:1-0|0-1|1\/2-1\/2|\*)$/;
 
-/** A FEN or a single PGN game, including recursive variations and comments. */
-export function treeFromText(text: string): AnalysisTree | null {
+/** The tags a PGN text begins with, by upper-case name, and the text after them. */
+export function pgnTags(text: string): { tags: Map<string, string>; rest: string } {
+  const tags = new Map<string, string>();
   let rest = text.trim();
-  if (!rest) return null;
-  const fen = normaliseFen(rest);
-  if (fen) return new AnalysisTree(fen);
-  let root = START_FEN;
   for (let match = rest.match(PGN_HEADER); match; match = rest.match(PGN_HEADER)) {
-    if (match[1]?.toUpperCase() === 'FEN') {
-      const start = normaliseFen(match[2] ?? '');
-      if (!start) return null;
-      root = start;
-    }
+    tags.set(match[1]!.toUpperCase(), match[2]!.replace(/\\(.)/g, '$1'));
     rest = rest.slice(match[0].length);
   }
+  return { tags, rest };
+}
+
+/** A FEN or a single PGN game, including recursive variations and comments. */
+export function treeFromText(text: string): AnalysisTree | null {
+  if (!text.trim()) return null;
+  const fen = normaliseFen(text);
+  if (fen) return new AnalysisTree(fen);
+  const { tags, rest } = pgnTags(text);
+  const setup = tags.get('FEN');
+  const root = setup === undefined ? START_FEN : normaliseFen(setup);
+  if (!root) return null;
 
   const tree = new AnalysisTree(root);
   const contexts: { resume: AnalysisNode; position: AnalysisNode; comment: string }[] = [];

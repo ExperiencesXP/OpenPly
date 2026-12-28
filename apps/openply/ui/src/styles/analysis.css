@@ -100,6 +100,27 @@
 }
 .an-load-actions { display: flex; gap: var(--sp-2); }
 
+/* Whose game was pasted. One line, so the board below only gives up a little height. */
+.an-game {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  flex: none;
+  min-height: 42px;
+  padding: 5px var(--sp-6);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-sm);
+}
+.an-game[hidden], .an-game [hidden] { display: none; }
+.an-game > :is(b, span) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.an-game > .chip-btn { flex: none; margin-left: auto; }
+.an-game:not([hidden]) ~ .an-body { --an-game: 42px; }
+
 /*
  * The panel stays still while the board moves: cards that change with the position have a fixed
  * height, and keep their last result until the next one is there. It fades only when that takes a
@@ -162,7 +183,7 @@
 .an-boardwrap {
   display: flex;
   gap: 8px;
-  width: min(100%, calc(100dvh - 190px) + 26px);
+  width: min(100%, calc(100dvh - 190px - var(--an-game, 0px)) + 26px);
   max-width: 900px;
 }
 .an-board {
@@ -406,6 +427,16 @@
     padding: var(--sp-3);
   }
   .an-boardwrap { width: min(100%, 720px); }
+  .an-game { flex-wrap: wrap; }
+  .an-game > :is(b, span) { white-space: normal; }
+  /* The tools stay on one row: the longest label is cut, its tooltip has the rest. */
+  .an-tools { column-gap: var(--sp-1); }
+  .an-tools > [data-an='image'] {
+    display: inline-block;
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .an-side { overflow: visible; }
 }
 @media (orientation: portrait) and (min-width: 721px) {
@@ -422,6 +453,8 @@
   .an-head { padding: var(--sp-2) var(--sp-4); }
   .an-title { font-size: var(--fs-xl); }
   .an-tools { margin-left: 0; }
+  .an-game { padding: 5px var(--sp-4); }
+  .an-game > .chip-btn { margin-left: 0; }
   .an-evalbar { width: 12px; }
 }
 

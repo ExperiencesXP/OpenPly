@@ -814,6 +814,14 @@ impl Archive {
                         [deleted.as_str()],
                     )?;
                 }
+                // Earlier versions could file this game under another one with the same moves.
+                if let Some(wrong) = self.resolve_id(stored.id.as_str())?
+                    && let Some(mut other) = self.load_game(&wrong)?
+                {
+                    other.alternate_ids.retain(|id| id != stored.id.as_str());
+                    self.replace_row(&tx, &other)?;
+                    self.replace_alternates(&tx, &other)?;
+                }
                 self.insert_game(&tx, &stored)?;
                 UpsertResult {
                     game_id: stored.id.clone(),
@@ -2375,6 +2383,7 @@ impl Archive {
             if let Some(deleted) = lookup
                 .query_row([id], |row| row.get(0).map(GameId))
                 .optional()?
+                && !is_other_server_game(game, deleted.as_str(), &[])
             {
                 return Ok(Some(deleted));
             }
@@ -2383,14 +2392,29 @@ impl Archive {
     }
 
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
-        if let Some(id) = self.resolve_id(game.id.as_str())? {
-            return Ok(Some(id));
-        }
-        for alt in &game.alternate_ids {
-            if alt == game.id.as_str() {
+        // A game stored under its public Lichess id also answers to a player's longer link.
+        let public_id =
+            server_game(game.id.as_str()).map(|(platform, number)| format!("{platform}:{number}"));
+        for known in std::iter::once(&game.id.0)
+            .chain(&public_id)
+            .chain(&game.alternate_ids)
+        {
+            let Some(id) = self.resolve_id(known)? else {
                 continue;
+            };
+            if id == game.id {
+                return Ok(Some(id));
             }
-            if let Some(id) = self.resolve_id(alt)? {
+            // Two games with the same players, moves and result share a content id, but a server
+            // never gives two ids to one game.
+            let aliases = match server_game(id.as_str()) {
+                Some(_) => Vec::new(),
+                None => self
+                    .load_game(&id)?
+                    .map(|stored| stored.alternate_ids)
+                    .unwrap_or_default(),
+            };
+            if !is_other_server_game(game, id.as_str(), &aliases) {
                 return Ok(Some(id));
             }
         }
@@ -2842,6 +2866,38 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     )?)
 }
 
+/// The platform and game number of a server id. Content ids and Chess.com uuids have none.
+fn server_game(id: &str) -> Option<(&str, String)> {
+    let (platform, number) = id.split_once(':')?;
+    match platform {
+        "chesscom" if number.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Some((platform, number.to_string()))
+        }
+        // A player's own link carries four more characters than the public id.
+        "lichess" => Some((
+            platform,
+            number.chars().take(8).collect::<String>().to_lowercase(),
+        )),
+        _ => None,
+    }
+}
+
+/// Whether the servers' own ids say that `game` is not the game stored as `id` and `aliases`.
+fn is_other_server_game(game: &Game, id: &str, aliases: &[String]) -> bool {
+    fn first<'a>(id: &'a str, aliases: &'a [String]) -> Option<(&'a str, String)> {
+        std::iter::once(id)
+            .chain(aliases.iter().map(String::as_str))
+            .find_map(server_game)
+    }
+    match (
+        first(game.id.as_str(), &game.alternate_ids),
+        first(id, aliases),
+    ) {
+        (Some(incoming), Some(stored)) => incoming != stored,
+        _ => false,
+    }
+}
+
 /// New records always carry the content ids OpenSkak would derive, so a later link-less paste
 /// of the same game dedupes even when the original arrived with a server id.
 fn normalize_for_insert(game: &Game) -> Game {
@@ -2941,16 +2997,37 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         }
     }
 
-    // A copy that only knew the date was stored at midnight UTC: take the time of day.
+    // A copy that only knew the date was stored at midnight UTC: take the time of day. That date
+    // may have been a local one, which is a day off in UTC for a game played around midnight.
     const DAY_MS: i64 = 86_400_000;
     if same_game
         && let (Some(old), Some(new)) = (stored.started_at, incoming.started_at)
         && old.rem_euclid(DAY_MS) == 0
-        && new != old
-        && new.div_euclid(DAY_MS) == old.div_euclid(DAY_MS)
+        && new.rem_euclid(DAY_MS) != 0
+        && (old - DAY_MS..old + 2 * DAY_MS).contains(&new)
     {
         stored.started_at = Some(new);
         changed = true;
+    }
+
+    if same_game {
+        // Without its players or platform a game cannot be found by searching or filtering.
+        let unnamed = |name: &str| matches!(name.trim(), "" | "?");
+        for (old, new) in [
+            (&mut stored.white, &incoming.white),
+            (&mut stored.black, &incoming.black),
+        ] {
+            if unnamed(&old.name) && !unnamed(&new.name) {
+                old.name = new.name.clone();
+                changed = true;
+            }
+        }
+        if stored.platform == Platform::Unknown
+            && matches!(incoming.platform, Platform::ChessCom | Platform::Lichess)
+        {
+            stored.platform = incoming.platform;
+            changed = true;
+        }
     }
 
     if stored.white.rating.is_none() && incoming.white.rating.is_some() {

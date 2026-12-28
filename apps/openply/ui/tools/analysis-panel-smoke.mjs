@@ -1,16 +1,117 @@
 // Run from the UI directory after npm run build.
-// The panel beside the analysis board stays still while the board moves.
+// The panel beside the analysis board stays still while the board moves, and a pasted game is only
+// stored when asked.
 import assert from 'node:assert/strict';
 import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 // The sample game, whose positions the preview has engine results for.
 const LINE = '1. e4 c5 2. Bc4 d6 3. f4 Nc6 4. Nf3 Bg4 5. O-O Nf6 6. Qe1 Bxf3 7. Rxf3 Nd4 8. Rc3 b5 *';
+// The preview's own account plays Black, so the board turns around.
+const GAME = `[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.12.20"]
+[White "Quiet_Otter"]
+[Black "OWN"]
+[Result "0-1"]
+[WhiteElo "1204"]
+[BlackElo "1251"]
+
+${LINE.replace('*', '0-1')}`;
+
+async function pasteGame(base) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  await page.goto(`${base}?games=3#/analysis`);
+  await page.locator('.an-board cg-board').waitFor();
+  const own = await page.evaluate(() => [...window.openply.accounts.names()][0]);
+  const paste = async (text) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await page.keyboard.press('Control+V');
+  };
+  const bar = page.locator('#anGame');
+  const inLibrary = async () => {
+    await page.evaluate(() => { location.hash = '#/library'; });
+    await page.locator('.lib-row').first().waitFor();
+    await page.waitForTimeout(500);
+    const count = await page.locator('.lib-row', { hasText: 'Quiet_Otter' }).count();
+    await page.evaluate(() => { location.hash = '#/analysis'; });
+    await bar.waitFor();
+    return count;
+  };
+
+  await paste('Lunch at noon, 1. soup 2. salad');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.an-move').count(), 0, 'Other text leaves the board alone');
+  assert.equal(await page.locator('.toast.is-on, .toast.show').count(), 0);
+
+  // In a field the text belongs to the field.
+  await page.locator('#anStudyComment').focus();
+  await paste(GAME);
+  assert.equal(await page.locator('.an-move').count(), 0);
+  await page.locator('#anStudyComment').fill('');
+  await page.evaluate(() => document.activeElement.blur());
+
+  await paste(GAME.replace('OWN', own));
+  await bar.waitFor();
+  assert.match(await bar.innerText(), /Quiet_Otter \(1204\) – .+ \(1251\) · 0-1/);
+  assert.match(await bar.innerText(), /Not saved to your library/);
+  assert.match(await page.locator('#anGameStatus').textContent(), /Quiet_Otter.*Not saved/);
+  assert.equal(await page.locator('.an-move').count(), 16);
+  assert.equal(await page.locator('.an-move.is-current').count(), 0, 'The game opens at its first position');
+  assert.equal(await page.locator('.an-board .orientation-black').count(), 1);
+  assert.equal(await page.locator('#anReview').isChecked(), false);
+  if (process.env.SHOTS) {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      for (const width of [1280, 900]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${process.env.SHOTS}/paste-${width}-${theme}.png` });
+      }
+    }
+    await page.locator('.an-tools [data-an="load"]').click();
+    await page.screenshot({ path: `${process.env.SHOTS}/paste-panel-900.png` });
+    await page.locator('.an-tools [data-an="load"]').click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.keyboard.press('ArrowRight');
+  assert.match(await page.locator('.an-move.is-current').innerText(), /e4/);
+  assert.equal(await inLibrary(), 0, 'Pasting stores nothing');
+
+  // A move of the user's own is not lost to a paste without a question.
+  await page.keyboard.press('Home');
+  await page.locator('.an-pv-move').first().click();
+  await page.locator('#anStudyComment').fill('My idea');
+  await page.evaluate(() => document.activeElement.blur());
+  await paste(GAME);
+  await page.locator('#mdCancel').click();
+  assert.equal(await page.locator('#anStudyComment').inputValue(), 'My idea');
+
+  await page.locator('[data-an="saveGame"]').click();
+  await page.locator('#anGameState', { hasText: 'Saved to your library' }).waitFor();
+  assert.equal(await page.locator('[data-an="saveGame"]').isVisible(), false);
+  assert.equal(await inLibrary(), 1, 'Save adds the game');
+
+  await paste(GAME.replace('OWN', own));
+  await page.locator('#mdOk').click();
+  await page.locator('#anGameState', { hasText: 'Not saved' }).waitFor();
+  await page.locator('[data-an="saveGame"]').click();
+  await page.locator('#anGameState', { hasText: 'Already in your library' }).waitFor();
+  await page.locator('[data-an="reset"]').click();
+  assert.equal(await bar.isVisible(), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([pasteGame(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -53,8 +154,8 @@ try {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/panel-${width}-${review}.png` });
     assert.deepEqual(errors, []);
     await page.close();
-  }));
-  console.log('The analysis panel stays still while the board moves.');
+  })]);
+  console.log('The analysis panel stays still while the board moves. A pasted game is only saved on request.');
 } catch (error) {
   await saveFailure(browser, error).catch(console.error);
   throw error;
