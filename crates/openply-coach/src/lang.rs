@@ -45,18 +45,6 @@ pub enum CoachLanguage {
 
 impl CoachLanguage {
     pub const ALL: [CoachLanguage; 3] = [Self::En, Self::Es, Self::De];
-
-    /// The language of a tag such as "de" or "es-MX". English for every other tag.
-    pub fn from_tag(tag: &str) -> Self {
-        let primary = tag.split(['-', '_']).next().unwrap_or_default();
-        if primary.eq_ignore_ascii_case("es") {
-            Self::Es
-        } else if primary.eq_ignore_ascii_case("de") {
-            Self::De
-        } else {
-            Self::En
-        }
-    }
 }
 
 /// The Spanish and German for one English template.

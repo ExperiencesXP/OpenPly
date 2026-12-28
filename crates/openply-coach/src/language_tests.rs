@@ -610,3 +610,48 @@ fn pronouns_agree_with_the_player() {
         .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn an_exposed_piece_agrees_with_its_gender() {
+    let say = |template, role, language| {
+        crate::prose::say(
+            template,
+            &crate::copy::Slots {
+                piece: crate::helpers::piece_name(role),
+                sq: "d4".into(),
+                ..Default::default()
+            },
+            Vec::new(),
+        )
+        .plain(language)
+    };
+    let spanish = "the {piece} on {sq} is vulnerable to a profitable capture.";
+    let german = "the {piece} on {sq} is exposed to a material gain.";
+    use crate::CoachLanguage::{De, Es};
+    use shakmaty::Role::{Knight, Queen, Rook};
+    assert!(say(spanish, Queen, Es).contains("dama de d4 está expuesta"));
+    assert!(say(spanish, Rook, Es).contains("torre de d4 está expuesta"));
+    assert!(say(spanish, Knight, Es).contains("caballo de d4 está expuesto"));
+    assert!(say(german, Queen, De).contains("dass sie Material"));
+    assert!(say(german, Rook, De).contains("dass er Material"));
+}
+
+#[test]
+fn a_mentor_asks_what_you_threaten() {
+    let slots = crate::copy::Slots {
+        other: crate::actor::Actor::you(),
+        san2: Some(("Qh7#".into(), "h5h7".into())),
+        ..Default::default()
+    };
+    let pool = crate::persona::pool(crate::CoachPersona::Mentor, "why_mate_in_one").unwrap();
+    let said: Vec<String> = pool
+        .iter()
+        .map(|template| {
+            crate::prose::say(template, &slots, Vec::new()).plain(crate::CoachLanguage::En)
+        })
+        .collect();
+    assert!(
+        said.iter().any(|text| text.contains("what you threaten: ")),
+        "{said:?}"
+    );
+}

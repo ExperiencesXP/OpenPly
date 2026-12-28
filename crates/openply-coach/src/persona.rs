@@ -102,7 +102,6 @@ impl CoachPersona {
                 "castle",
                 "development",
                 "escape",
-                "saved target",
                 "evasion",
                 "protects",
                 "first defender",
@@ -473,7 +472,7 @@ fn mentor(key: &str) -> Option<Pool> {
             "this leaves {san2}, and that is mate.",
             "before each move, look for checks against the king. Here {san2} is mate.",
             "{o} can play {san2}, and that is mate, so the king had to come first.",
-            "the question to ask was what {o} threatens: {san2}, mate.",
+            "the question to ask was what {o} {o:threaten|threatens}: {san2}, mate.",
             "{san2} is mate on the next move, which one look at the king would show.",
         ],
         "why_mate_allowed" => &[
