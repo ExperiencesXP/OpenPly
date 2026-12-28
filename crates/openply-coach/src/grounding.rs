@@ -1285,33 +1285,21 @@ const ALTERNATIVE_WORDS: &[&str] = &[
     "pero",
 ];
 
-/// Words that say a move happened in the game, as opposed to being suggested.
+/// Words that say a move happened in the game, as opposed to being suggested. A word for a mistake
+/// or its result is none: "this blunder allows Nxe5" does not say that Nxe5 was played.
 const CLAIMED_WORDS: &[&str] = &[
     "played",
     "ended",
     "continued",
     "followed",
-    "mistake",
-    "blunder",
-    "inaccuracy",
     "occurred",
     "happened",
-    "decided",
-    "turned",
-    "went",
-    "won",
-    "lost",
     // German
     "gespielt",
     "endete",
     "beendete",
     "fortgesetzt",
     "folgte",
-    "fehler",
-    "patzer",
-    "entschied",
-    "gewann",
-    "verlor",
     // Spanish
     "jugó",
     "jugo",
@@ -1323,14 +1311,6 @@ const CLAIMED_WORDS: &[&str] = &[
     "continuo",
     "siguió",
     "siguio",
-    "error",
-    "fallo",
-    "decidió",
-    "decidio",
-    "ganó",
-    "gano",
-    "perdió",
-    "perdio",
 ];
 
 /// Phrases that say a move happened in the game, as opposed to being suggested.
@@ -1825,10 +1805,11 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
             Some((pos, mv, certain)) => {
                 let uci = uci_of(mv);
                 let index = board.index_of(&pos);
-                let wrongly_played = board.known[index]
-                    .played
-                    .as_deref()
-                    .is_some_and(|played| played != uci)
+                let wrongly_played = root.is_none()
+                    && board.known[index]
+                        .played
+                        .as_deref()
+                        .is_some_and(|played| played != uci)
                     && claims_played(reply, token.start, token.end);
                 if wrongly_played {
                     push_text(&mut segments, gap);
@@ -2114,6 +2095,15 @@ mod tests {
         ] {
             let reply = check(text);
             assert_eq!(reply.illegal_moves, ["h6"], "{text}: {reply:?}");
+        }
+        // What a mistake allowed is no claim that it was played.
+        for text in [
+            "The blunder allowed 9...[[h6]].",
+            "Der Fehler erlaubte 9...[[h6]].",
+            "El error permitió 9...[[h6]].",
+        ] {
+            let reply = check(text);
+            assert!(reply.illegal_moves.is_empty(), "{text}: {reply:?}");
         }
         // An unclear moment is neither struck out nor called checked.
         for (text, token) in [
