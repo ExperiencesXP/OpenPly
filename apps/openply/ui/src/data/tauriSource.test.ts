@@ -612,3 +612,78 @@ it('reports links the shell could not hand over, and stops listening', async () 
   await expect(new TauriSource().onDeepLink(vi.fn())).rejects.toThrow('inbox unavailable');
   expect(unlisten).toHaveBeenCalledOnce();
 });
+
+describe('Library batch PGN export over Tauri', () => {
+  const options = {
+    include_grades: true,
+    selected_classes: ['blunder'],
+    include_evals: true,
+    include_clocks: true,
+    include_coach_notes: true,
+  };
+
+  it('asks for a path first and streams the export with progress and language', async () => {
+    setLanguage('es');
+    try {
+      const report = vi.fn();
+      vi.mocked(invoke).mockImplementation(async (command: string) => {
+        if (command === 'pick_pgn_export_path') return 'C:/tmp/selected.pgn';
+        if (command === 'export_library_pgn') return { exported: 2, plain: 1, failed: [], cancelled: false };
+        return null;
+      });
+      const result = await new TauriSource().exportLibraryPgn(
+        { ids: ['a', 'b'], options, filename: 'openply-selected-games.pgn' },
+        report,
+      );
+      expect(result).toEqual({ exported: 2, plain: 1, failed: [], cancelled: false });
+      expect(invoke).toHaveBeenNthCalledWith(1, 'pick_pgn_export_path', {
+        default_name: 'openply-selected-games.pgn',
+        title: 'Exportar partidas seleccionadas como PGN',
+      });
+      const [, args] = vi.mocked(invoke).mock.calls[1]!;
+      expect(args).toEqual(expect.objectContaining({
+        ids: ['a', 'b'],
+        options,
+        path: 'C:/tmp/selected.pgn',
+        language: 'es',
+        progress: expect.objectContaining({ onmessage: expect.any(Function) }),
+      }));
+      const channel = (args as { progress: { onmessage: (event: { done: number; total: number }) => void } }).progress;
+      channel.onmessage({ done: 1, total: 2 });
+      expect(report).toHaveBeenCalledWith(1, 2);
+    } finally {
+      setLanguage('en');
+    }
+  });
+
+  it('writes nothing when the save dialog is cancelled', async () => {
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValueOnce(null);
+    const result = await new TauriSource().exportLibraryPgn(
+      { ids: ['a'], options, filename: 'openply-selected-games.pgn' },
+    );
+    expect(result).toEqual({ exported: 0, plain: 0, failed: [], cancelled: true });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the running backend export when the signal aborts', async () => {
+    vi.mocked(invoke).mockReset();
+    let finish!: (value: unknown) => void;
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === 'pick_pgn_export_path') return Promise.resolve('C:/tmp/selected.pgn');
+      if (command === 'export_library_pgn') return new Promise((resolve) => { finish = resolve; });
+      return Promise.resolve();
+    });
+    const abort = new AbortController();
+    const pending = new TauriSource().exportLibraryPgn(
+      { ids: ['a'], options, filename: 'openply-selected-games.pgn' },
+      undefined,
+      abort.signal,
+    );
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('export_library_pgn', expect.objectContaining({ id: 1 })));
+    abort.abort();
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('cancel_library_pgn_export', { id: 1 }));
+    finish({ exported: 0, plain: 0, failed: [], cancelled: true });
+    await expect(pending).resolves.toEqual({ exported: 0, plain: 0, failed: [], cancelled: true });
+  });
+});

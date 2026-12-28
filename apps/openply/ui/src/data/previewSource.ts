@@ -7,6 +7,9 @@ import type {
   AppSource,
   ArchiveBackupStatus,
   ArchiveCopyFailure,
+  BackupInfo,
+  BackupOptions,
+  BackupSaved,
   BatchReport,
   BranchGrade,
   BranchGradeInput,
@@ -53,6 +56,8 @@ import type {
   PositionMatch,
   ExportPgnOptions,
   AnnotatedPgnExport,
+  LibraryPgnExportRequest,
+  LibraryPgnExportResult,
   UpdaterStatus,
   BranchPrerequisites,
   RemoteBranch,
@@ -60,6 +65,7 @@ import type {
 } from './appTypes';
 import { checkTablebaseEligibility, classifyTablebaseResponse } from '../logic/tablebase';
 import { markPgnLocalOnly, pgnIsLocalOnly, renderAnnotatedPgn } from '../logic/pgnExport';
+import { downloadPgnFile } from '../ui/pgnEditDialog';
 import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
@@ -143,6 +149,30 @@ const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
 const FAVS_KEY = 'openply.preview.favourites.v1';
 const LIBRARY_TAGS_KEY = 'openply.preview.library-tags.v1';
 const LIBRARY_COLLECTIONS_KEY = 'openply.preview.library-collections.v1';
+const PREVIEW_BACKUP_KEY = 'openply.preview.backup.v1';
+const PREVIEW_RESTORE_KEY = 'openply.preview.restore.v1';
+const PREVIEW_RESTORE_RESULT_KEY = 'openply.preview.restore-result.v1';
+const PREVIEW_RESTORED_WEB_KEY = 'openply.preview.restored-web.v1';
+
+/** Browser preview: the allow-listed part of a backup's preference block (no secrets or paths). */
+function previewPortableSettings(settings: ReviewSettings): Record<string, unknown> {
+  const excluded = new Set([
+    'engine_path', 'engine_compare_path', 'update_build_dir', 'update_allow_unprotected', 'coach_ai_ollama_url', 'coach_ai_base_url',
+    'coach_ai_api_key', 'update_github_token', 'lichess_explorer_token', 'secrets_in_keychain',
+  ]);
+  return Object.fromEntries(Object.entries(settings).filter(([key]) => !excluded.has(key)));
+}
+
+interface PreviewBackup {
+  include: boolean;
+  settings: Record<string, unknown>;
+  web: import('./webPrefs').WebPreferences;
+}
+
+interface PreviewPendingRestore {
+  backup: PreviewBackup;
+  usePreferences: boolean | null;
+}
 
 const OPPONENTS = [
   'brile50', 'alainping', 'Revontuli82', 'subziiro98', 'knightfall77', 'e4e5fan', 'QueenGambitX', 'pawnstorm',
@@ -2020,8 +2050,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async archiveBackupStatus(): Promise<ArchiveBackupStatus> {
+    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    const last = this.readJson<ArchiveBackupStatus['last_restore']>(PREVIEW_RESTORE_RESULT_KEY, null);
+    const info: BackupInfo | null = pending
+      ? { schema_version: 18, games: this.games.length, has_preferences: pending.backup.include }
+      : null;
+    const restore_preferences = pending?.backup.include ? pending.usePreferences : null;
     if (this.previewParam('upgrade_notice') !== '1') {
-      return { restore_pending: null, last_restore: null, upgrade_copies: [], upgrade_notice: null };
+      return { restore_pending: info, restore_preferences, last_restore: last, upgrade_copies: [], upgrade_notice: null };
     }
     const copy = {
       name: 'openply-before-v18.sqlite',
@@ -2030,7 +2066,96 @@ export class PreviewSource extends FixtureSource implements AppSource {
       made_ms: Date.now() - 60_000,
       schema_version: 17,
     };
-    return { restore_pending: null, last_restore: null, upgrade_copies: [copy], upgrade_notice: copy };
+    return { restore_pending: info, restore_preferences, last_restore: last, upgrade_copies: [copy], upgrade_notice: copy };
+  }
+
+  async backupArchive(options: BackupOptions = {}): Promise<BackupSaved | null> {
+    await this.latency();
+    const settings = await this.getSettings();
+    const include = options.includePreferences ?? true;
+    const backup: PreviewBackup = {
+      include,
+      settings: include ? previewPortableSettings(settings) : {},
+      web: include ? (options.webPreferences ?? {}) : {},
+    };
+    this.writeJson(PREVIEW_BACKUP_KEY, backup);
+    return { path: 'C:\\Users\\you\\Documents\\OpenPly backup.sqlite', bytes: 18_400_000 };
+  }
+
+  async stageArchiveRestore(): Promise<BackupInfo | null> {
+    await this.latency();
+    const saved = this.readJson<PreviewBackup | null>(PREVIEW_BACKUP_KEY, null);
+    const settings = await this.getSettings();
+    const backup: PreviewBackup = saved ?? {
+      include: true,
+      settings: previewPortableSettings(settings),
+      web: {},
+    };
+    this.writeJson(PREVIEW_RESTORE_KEY, { backup, usePreferences: null } satisfies PreviewPendingRestore);
+    const info: BackupInfo = { schema_version: 18, games: this.games.length, has_preferences: backup.include };
+    return info;
+  }
+
+  async setArchiveRestorePreferences(usePreferences: boolean): Promise<void> {
+    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    if (!pending) return;
+    this.writeJson(PREVIEW_RESTORE_KEY, { ...pending, usePreferences } satisfies PreviewPendingRestore);
+  }
+
+  async cancelArchiveRestore(): Promise<void> {
+    try {
+      localStorage.removeItem(PREVIEW_RESTORE_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  async takeRestoredWebPreferences(): Promise<import('./webPrefs').WebPreferences | null> {
+    const restored = this.readJson<import('./webPrefs').WebPreferences | null>(PREVIEW_RESTORED_WEB_KEY, null);
+    try {
+      localStorage.removeItem(PREVIEW_RESTORED_WEB_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    return restored;
+  }
+
+  async dismissRestoreResult(): Promise<void> {
+    try {
+      localStorage.removeItem(PREVIEW_RESTORE_RESULT_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  async restartApp(): Promise<void> {
+    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    if (pending) {
+      const use = pending.backup.include && pending.usePreferences === true;
+      const settings = await this.getSettings();
+      const next = use
+        ? { ...settings, ...pending.backup.settings } as ReviewSettings
+        : settings;
+      this.settingsCache = next;
+      this.writeJson(SETTINGS_KEY, next);
+      if (use) this.writeJson(PREVIEW_RESTORED_WEB_KEY, pending.backup.web);
+      const result: ArchiveBackupStatus['last_restore'] = {
+        ok: true,
+        at_ms: Date.now(),
+        games: this.games.length,
+        safety_copy: null,
+        error: null,
+        preferences: pending.backup.include ? use : false,
+        engine_choice_needed: false,
+      };
+      this.writeJson(PREVIEW_RESTORE_RESULT_KEY, result);
+      try {
+        localStorage.removeItem(PREVIEW_RESTORE_KEY);
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
   }
 
   async dismissUpgradeNotice(): Promise<void> {}
@@ -2309,6 +2434,49 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     const bundle = await this.getBundle(options.game_id);
     return renderAnnotatedPgn(bundle, options);
+  }
+
+  async exportLibraryPgn(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult> {
+    await this.ready;
+    await this.listAccounts();
+    const total = request.ids.length;
+    const cancelled = (): LibraryPgnExportResult => ({ exported: 0, plain: 0, failed: [], cancelled: true });
+    const games: string[] = [];
+    let plain = 0;
+    const failed: LibraryPgnExportResult['failed'] = [];
+    onProgress?.(0, total);
+    for (let index = 0; index < total; index++) {
+      if (signal?.aborted) return cancelled();
+      const id = request.ids[index]!;
+      try {
+        const row = this.find(id);
+        if (row.analysed) {
+          const bundle = await this.getBundle(id);
+          const options: ExportPgnOptions = {
+            game_id: id,
+            ...request.options,
+            variations: [],
+            notes: [],
+          };
+          games.push(renderAnnotatedPgn(bundle, options).pgn.trim());
+        } else {
+          const { pgn } = await this.getEditablePgn(id);
+          games.push(pgn.trim());
+          plain++;
+        }
+      } catch (error) {
+        failed.push({ game_id: id, error: error instanceof Error ? error.message : String(error) });
+      }
+      onProgress?.(index + 1, total);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    if (signal?.aborted) return cancelled();
+    if (games.length > 0) downloadPgnFile(`${games.join('\n\n')}\n`, request.filename);
+    return { exported: games.length, plain, failed, cancelled: false };
   }
 
   async updaterStatus(): Promise<UpdaterStatus> {

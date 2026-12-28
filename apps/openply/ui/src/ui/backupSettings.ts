@@ -8,9 +8,11 @@ export interface BackupSectionState {
   status: ArchiveBackupStatus | null;
   busy: 'backup' | 'restore' | null;
   msg: { ok: boolean; text: string } | null;
+  /** Whether a new backup offers to carry preferences. */
+  includePreferences: boolean;
 }
 
-export const emptyBackupState = (): BackupSectionState => ({ status: null, busy: null, msg: null });
+export const emptyBackupState = (): BackupSectionState => ({ status: null, busy: null, msg: null, includePreferences: true });
 
 /**
  * Settings → Backup & restore. `available` is false outside the desktop app; `secretsInKeychain`
@@ -26,21 +28,36 @@ export function backupSection(state: BackupSectionState, available: boolean, sec
 
   let lastHtml = '';
   if (last) {
-    const text = last.ok
-      ? `${tn('backup.restored', last.games ?? 0)}${last.safety_copy ? ` ${tr('backup.safetyCopy', { path: esc(last.safety_copy) })}` : ''}`
-      : last.error === null
-        ? tr('backup.restoreInterrupted')
-        : tr('backup.restoreFailed', { error: esc(last.error) });
+    const parts: string[] = [];
+    if (last.ok) {
+      parts.push(tn('backup.restored', last.games ?? 0));
+      if (last.preferences === true) parts.push(tr('backup.preferencesUsed'));
+      else if (last.preferences === false) parts.push(tr('backup.preferencesKept'));
+      if (last.engine_choice_needed) parts.push(tr('backup.engineChoiceNeeded'));
+      if (last.safety_copy) parts.push(tr('backup.safetyCopy', { path: esc(last.safety_copy) }));
+    } else if (last.error === null) {
+      parts.push(tr('backup.restoreInterrupted'));
+    } else {
+      parts.push(tr('backup.restoreFailed', { error: esc(last.error) }));
+    }
+    const text = parts.join(' ');
     lastHtml = `<div class="set-msg ${last.ok ? 'is-ok' : 'is-warn'}" role="status">${last.ok ? icons.check(15) : icons.warn(15)}<span>${text} <button class="link" type="button" data-action="dismissRestoreResult">${tr('backup.dismiss')}</button></span></div>`;
   }
 
+  const pendingPrefs = pending && state.status?.restore_preferences != null
+    ? ` ${tr(state.status.restore_preferences ? 'backup.pendingPreferencesUsed' : 'backup.pendingPreferencesKept')}`
+    : '';
   const pendingHtml = pending
-    ? `<div class="set-msg" role="status">${icons.info(15)}<span>${tn('backup.pending', pending.games)}</span></div>
+    ? `<div class="set-msg" role="status">${icons.info(15)}<span>${tn('backup.pending', pending.games)}${pendingPrefs}</span></div>
       <div class="btn-row"><button class="chip-btn" type="button" data-action="restartApp" data-primary ${busy ? 'disabled' : ''}>${icons.retry(14)}<span>${tr('backup.restartNow')}</span></button><button class="chip-btn" type="button" data-action="cancelRestore" ${busy ? 'disabled' : ''}>${tr('backup.keepCurrent')}</button></div>`
     : '';
 
   const spin = '<i class="an-spin"></i>';
-  const buttons = `<div class="btn-row">
+  const prefsChoice = `<label class="set-row">
+      <span class="set-text"><span class="set-label">${tr('backup.includePreferences')}</span><span class="set-hint">${tr('backup.includePreferencesHelp')}</span></span>
+      <input type="checkbox" data-backup-prefs ${state.includePreferences ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="${esc(tr('backup.includePreferences'))}">
+    </label>`;
+  const buttons = `${prefsChoice}<div class="btn-row">
       <button class="chip-btn" type="button" data-action="backupArchive" ${busy ? 'disabled' : ''}>${state.busy === 'backup' ? spin : icons.download(14)}<span>${tr('backup.backUp')}</span></button>
       <button class="chip-btn" type="button" data-action="restoreArchive" ${busy ? 'disabled' : ''}>${state.busy === 'restore' ? spin : icons.retry(14)}<span>${tr('backup.restore')}</span></button>
     </div>`;

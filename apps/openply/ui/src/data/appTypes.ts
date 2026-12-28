@@ -378,6 +378,15 @@ export interface BackupSaved {
 export interface BackupInfo {
   schema_version: number;
   games: number;
+  /** Whether the backup offers preferences to apply separately from the archive. */
+  has_preferences: boolean;
+}
+
+/** Options for a new backup. Preferences are included unless the user unticks them. */
+export interface BackupOptions {
+  includePreferences?: boolean;
+  /** Choices the webview keeps in its own storage. */
+  webPreferences?: import('./webPrefs').WebPreferences;
 }
 
 /** The outcome of the last restore, shown until dismissed. */
@@ -388,6 +397,10 @@ export interface RestoreResult {
   /** The archive as it was before the restore. */
   safety_copy: string | null;
   error: string | null;
+  /** true: applied from the backup; false: kept current; null/absent: older backup without preferences. */
+  preferences?: boolean | null;
+  /** The backup named an engine program; it waits for the user's choice on this computer. */
+  engine_choice_needed?: boolean;
 }
 
 /** Why the copy of the archive before an upgrade could not be made. */
@@ -417,6 +430,8 @@ export interface UpgradeCopy {
 export interface ArchiveBackupStatus {
   /** The backup the next start restores. */
   restore_pending: BackupInfo | null;
+  /** Whether that restore will use the preferences in the backup (false: keep the current ones). */
+  restore_preferences?: boolean | null;
   last_restore: RestoreResult | null;
   /** Newest first. */
   upgrade_copies: UpgradeCopy[];
@@ -659,12 +674,16 @@ export interface AppSource extends ReviewSource {
   startChoose?(choice: StartChoice): Promise<ArchiveCopyFailure | null>;
   quitApp?(): Promise<void>;
 
-  /** Desktop only: save a copy of the archive where the user chooses (null when cancelled). */
-  backupArchive?(): Promise<BackupSaved | null>;
-  /** Desktop only: check a backup the user picks and restore it at the next start (null when cancelled). */
+  /** Save a copy of the archive where the user chooses (null when cancelled). */
+  backupArchive?(options?: BackupOptions): Promise<BackupSaved | null>;
+  /** Check a backup the user picks and restore it at the next start (null when cancelled). */
   stageArchiveRestore?(): Promise<BackupInfo | null>;
+  /** Choose separately whether the staged restore uses the preferences in the backup. */
+  setArchiveRestorePreferences?(usePreferences: boolean): Promise<void>;
   cancelArchiveRestore?(): Promise<void>;
   archiveBackupStatus?(): Promise<ArchiveBackupStatus>;
+  /** Preferences stored in the webview that a restore brought back; consumed once at startup. */
+  takeRestoredWebPreferences?(): Promise<import('./webPrefs').WebPreferences | null>;
   dismissRestoreResult?(): Promise<void>;
   dismissUpgradeNotice?(): Promise<void>;
   deleteUpgradeCopy?(name: string): Promise<void>;
@@ -744,6 +763,15 @@ export interface AppSource extends ReviewSource {
   positionIsLocalOnly?(fen: string, gameId?: string | null): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
+  /**
+   * Export the selected Library games as one PGN file. Desktop streams to a chosen path; the
+   * browser preview builds the file and downloads it. `signal` aborts the export.
+   */
+  exportLibraryPgn?(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult>;
 
   /** In-app updater (Releases and Branch modes). */
   updaterStatus?(): Promise<UpdaterStatus>;
@@ -1146,6 +1174,35 @@ export interface ExportPgnOptions {
   include_coach_notes: boolean;
   variations: ExportVariation[];
   notes: ExportNote[];
+}
+
+/** The global annotated-PGN options a batch export shares with the single-game export. */
+export interface LibraryPgnExportOptions {
+  include_grades: boolean;
+  selected_classes: string[];
+  include_evals: boolean;
+  include_clocks: boolean;
+  include_coach_notes: boolean;
+}
+
+export interface LibraryPgnExportRequest {
+  ids: string[];
+  options: LibraryPgnExportOptions;
+  filename: string;
+}
+
+export interface LibraryPgnExportFailure {
+  game_id: string;
+  error: string;
+}
+
+export interface LibraryPgnExportResult {
+  exported: number;
+  /** How many exported games were not analysed and went in as plain PGN. */
+  plain: number;
+  failed: LibraryPgnExportFailure[];
+  /** Cancelled: no file was written. */
+  cancelled: boolean;
 }
 
 export interface AnnotatedPgnExport {

@@ -29,6 +29,9 @@ use crate::commands::{
     PositionValidation, ReviewSeed, SyncOutcome,
 };
 use crate::error::AppError;
+use crate::library_export::{
+    LibraryPgnExportOptions, LibraryPgnExportProgress, LibraryPgnExportResult,
+};
 use crate::openings::{ArchiveExplorer, ExplorerDatabase, RemoteExplorer};
 use crate::puzzles::{
     CauseTraining, LichessPuzzleInfo, PuzzleDownloadStatus, PuzzleGeneration, PuzzleImportReport,
@@ -271,6 +274,55 @@ pub async fn export_annotated_pgn(
         backend.export_annotated_pgn(&options, language.unwrap_or_default())
     })
     .await
+}
+
+/// Where the Library batch export writes its file. `None` when the user cancels the dialog.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_pgn_export_path(
+    window: tauri::WebviewWindow,
+    default_name: String,
+    title: String,
+) -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_title(title)
+        .set_file_name(default_name)
+        .add_filter("PGN", &["pgn"])
+        .save_file()
+        .await
+        .map(|file| file.path().to_string_lossy().into_owned())
+}
+
+/// Write the selected Library games as one PGN, streaming each game to disk as it is read.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+pub async fn export_library_pgn(
+    state: Shared<'_>,
+    id: u64,
+    ids: Vec<String>,
+    options: LibraryPgnExportOptions,
+    path: String,
+    language: Option<CoachLanguage>,
+    progress: tauri::ipc::Channel<LibraryPgnExportProgress>,
+) -> Result<LibraryPgnExportResult, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.export_library_pgn(
+            id,
+            &ids,
+            &options,
+            std::path::Path::new(&path),
+            language.unwrap_or_default(),
+            |done, total| {
+                let _ = progress.send(LibraryPgnExportProgress { done, total });
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn cancel_library_pgn_export(state: Shared<'_>, id: u64) {
+    state.cancel_library_pgn_export(id);
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -948,6 +1000,8 @@ pub async fn pick_update_build_folder(window: tauri::WebviewWindow) -> Option<St
 pub async fn backup_archive(
     window: tauri::WebviewWindow,
     state: Shared<'_>,
+    include_preferences: Option<bool>,
+    web_preferences: Option<serde_json::Value>,
 ) -> Result<Option<crate::archive_backup::BackupSaved>, AppError> {
     let Some(dest) = save_file_path(
         &window,
@@ -958,8 +1012,14 @@ pub async fn backup_archive(
     else {
         return Ok(None);
     };
+    let include_preferences = include_preferences.unwrap_or(true);
     blocking(state.inner(), move |backend| {
-        crate::archive_backup::write_backup(&backend.database_path, &dest)
+        crate::archive_backup::write_backup_with(
+            &backend.database_path,
+            &dest,
+            include_preferences,
+            web_preferences.as_ref(),
+        )
     })
     .await
     .map(Some)
@@ -985,6 +1045,31 @@ pub async fn stage_archive_restore(
 pub async fn cancel_archive_restore(state: Shared<'_>) -> Result<(), AppError> {
     blocking(state.inner(), |backend| {
         crate::archive_backup::cancel_restore(&backend.database_path)
+    })
+    .await
+}
+
+/// Choose separately whether the staged restore uses the preferences in the backup.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_archive_restore_preferences(
+    state: Shared<'_>,
+    use_preferences: bool,
+) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::set_restore_preferences(&backend.database_path, use_preferences)
+    })
+    .await
+}
+
+/// Preferences stored in the webview that a restore brought back, consumed once at startup.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn take_restored_web_preferences(
+    state: Shared<'_>,
+) -> Result<Option<serde_json::Value>, AppError> {
+    blocking(state.inner(), |backend| {
+        Ok(crate::archive_backup::take_restored_web_preferences(
+            &backend.database_path,
+        ))
     })
     .await
 }
