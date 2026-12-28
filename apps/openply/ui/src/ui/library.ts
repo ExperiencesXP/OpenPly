@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr } from '../i18n';
 import type { AnalysisProgress, AppSource, LibraryRow } from '../data/appTypes';
@@ -44,6 +45,7 @@ import { escapeHtml, icons } from './icons';
 import { LibraryTagsDialog } from './libraryTags';
 import { openConfirmModal } from './modal';
 import { downloadPgnFile, PgnEditDialog } from './pgnEditDialog';
+import { replaceHtml } from './replaceHtml';
 import { readSpoilerFreeLibrary, writeSpoilerFreeLibrary } from '../data/libraryPrefs';
 import { readReviewProgress, subscribeReviewProgress } from '../data/reviewProgress';
 import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
@@ -512,7 +514,7 @@ export class LibraryView {
       this.libraryTags = tags;
       this.renderTagFilter();
     } catch (error) {
-      if (request === this.tagRequest) this.deps.toast(tr('libraryView.library.couldNotLoadGameTags', { value: error instanceof Error ? error.message : String(error) }));
+      if (request === this.tagRequest) this.deps.toast(tr('libraryView.library.couldNotLoadGameTags', { value: localizeError(error) }));
     }
   }
 
@@ -538,7 +540,7 @@ export class LibraryView {
       select?.replaceChildren(new Option(tr('libraryView.library.savedFilters'), ''), ...[...this.collections.keys()].map((name) => new Option(name, name)));
       this.renderCollectionSelection();
     } catch (error) {
-      this.deps.toast(tr('libraryView.library.couldNotLoadSavedFilters', { value: error instanceof Error ? error.message : String(error) }));
+      this.deps.toast(tr('libraryView.library.couldNotLoadSavedFilters', { value: localizeError(error) }));
     }
   }
 
@@ -589,7 +591,7 @@ export class LibraryView {
       dialog.close();
       this.deps.toast(tr('libraryView.library.filtersSaved'));
     } catch (error) {
-      errorEl.textContent = error instanceof Error ? error.message : String(error);
+      errorEl.textContent = localizeError(error);
       errorEl.hidden = false;
     } finally {
       this.savingCollection = false;
@@ -617,7 +619,7 @@ export class LibraryView {
       await this.refreshCollections();
       this.deps.toast(tr('libraryView.library.savedFiltersDeleted'));
     } catch (error) {
-      this.deps.toast(tr('libraryView.library.couldNotDeleteTheSavedFilters', { value: error instanceof Error ? error.message : String(error) }));
+      this.deps.toast(tr('libraryView.library.couldNotDeleteTheSavedFilters', { value: localizeError(error) }));
     } finally {
       this.savingCollection = false;
       this.renderCollectionSelection();
@@ -664,7 +666,7 @@ export class LibraryView {
       this.error = null;
     } catch (e) {
       if (v !== this.version) return;
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = localizeError(e);
     } finally {
       if (v === this.version) this.loading = false;
     }
@@ -911,7 +913,7 @@ export class LibraryView {
         : escapeHtml(row.title);
     const picked = this.selected.has(row.id);
     const reviewLabel = row.review_status === 'reviewed'
-      ? 'reviewed'
+      ? tr('libraryView.library.stateReviewed')
       : row.review_status === 'in_review'
         ? tr('libraryView.library.inReviewMore')
         : '';
@@ -924,14 +926,12 @@ export class LibraryView {
       [tcText, speed].filter(Boolean).join(' '),
       date,
       acc ? tr('libraryView.library.accuracy', { value: acc }) : '',
-      a.state === 'complete' ? (a.depth ? tr('libraryView.library.analysedToDepth', { value: a.depth }) : 'analysed') : a.state === 'none' ? tr('libraryView.library.notAnalysedMore') : tr('libraryView.library.analysis', { value: a.state }),
+      a.state === 'complete' ? (a.depth ? tr('libraryView.library.analysedToDepth', { value: a.depth }) : tr('libraryView.library.stateAnalysed')) : a.state === 'none' ? tr('libraryView.library.notAnalysedMore') : tr('libraryView.library.analysis', { value: tr(`libraryView.library.state.${a.state}`) }),
       reviewLabel,
     ]
       .filter(Boolean)
       .join(', ');
     const fav = !!row.favourite;
-    // A live update must not steal the keyboard focus from the control the user is on.
-    const focused = node.contains(document.activeElement) ? (document.activeElement as HTMLElement).className.split(' ').find((c) => c.startsWith('lr-')) : undefined;
     node.className = `lib-row is-${out}${picked ? ' is-picked' : ''}${origin ? ' has-origin' : ''}`;
     const selBox = `<label class="lr-sel" title="${picked ? tr('libraryView.library.deselectGame') : tr('libraryView.library.selectGame')}"><input class="lr-selbox" type="checkbox" data-action="selectRow" data-id="${escapeHtml(row.id)}" ${picked ? 'checked' : ''} aria-label="${tr('libraryView.library.select', { value: escapeHtml(row.title) })}" /><i aria-hidden="true">${icons.check(12)}</i></label>`;
     const favBtn = `<button class="lr-fav${fav ? ' is-on' : ''}" data-action="toggleFavRow" data-id="${escapeHtml(row.id)}" aria-pressed="${fav}" aria-label="${fav ? tr('libraryView.library.removeFromFavourites') : tr('libraryView.library.addToFavourites')}" title="${fav ? tr('libraryView.library.favourite') : tr('libraryView.library.addToFavourites')}">${fav ? icons.starFilled(17) : icons.star(17)}</button>`;
@@ -949,17 +949,17 @@ export class LibraryView {
         ? `<a class="lr-opening-link" href="${formatRoute({ name: 'opening', opening })}" aria-label="${tr('libraryView.library.openingProfileFor', { value: escapeHtml(opening) })}">${escapeHtml(opening)}</a>`
         : tr('libraryView.library.openingUnknown');
     const openTitle = originText ?? opening ?? '';
-    node.innerHTML = this.compact
+    // A live update must not steal the keyboard focus from the control the user is on.
+    replaceHtml(node, this.compact
       ? `${selBox}${resHtml}${whoHtml}${accHtml}${actions}
       <span class="lr-meta"><span class="lr-open-n">${openInner}</span><i>·</i><span>${escapeHtml([tcText, speed].filter(Boolean).join(' ') || platform)}</span><i>·</i><span>${escapeHtml(date || '–')}</span></span>${statusHtml}`
       : `${selBox}${resHtml}${whoHtml}
       <span class="lr-open" title="${escapeHtml(openTitle)}"><span class="lr-open-n">${openInner}</span>${eco ? `<span class="tag">${escapeHtml(eco)}</span>` : ''}</span>
       <span class="lr-tc"><b>${escapeHtml(tcText || '–')}</b><span>${escapeHtml(speed || platform)}</span></span>
       <span class="lr-date"><span>${escapeHtml(date || '–')}</span><span class="lr-plat">${escapeHtml(platform)}</span></span>
-      ${accHtml}${statusHtml}${actions}`;
+      ${accHtml}${statusHtml}${actions}`);
     node.dataset['id'] = row.id;
     node.dataset['index'] = String(i);
-    if (focused) node.querySelector<HTMLElement>(`.${focused}`)?.focus({ preventScroll: true });
   }
 
   /* -------------------------------------------------------------------- details */
@@ -1230,7 +1230,7 @@ export class LibraryView {
       this.deps.toast(`${favourite ? tr('libraryView.library.favourited') : tr('libraryView.library.unfavourited')} ${formatLibraryCount(ids.length)}`);
       this.reload();
     } catch (error) {
-      this.deps.toast(tr('libraryView.library.couldNotChangeFavourites', { value: error instanceof Error ? error.message : String(error) }));
+      this.deps.toast(tr('libraryView.library.couldNotChangeFavourites', { value: localizeError(error) }));
     } finally {
       this.busy = false;
       this.renderBatch();
@@ -1264,7 +1264,7 @@ export class LibraryView {
       this.anchor = null;
       this.reload();
     } catch (error) {
-      this.deps.toast(tr('libraryView.library.couldNotDeleteTheGames', { value: error instanceof Error ? error.message : String(error) }));
+      this.deps.toast(tr('libraryView.library.couldNotDeleteTheGames', { value: localizeError(error) }));
     } finally {
       this.busy = false;
       this.renderBatch();
@@ -1285,7 +1285,7 @@ export class LibraryView {
       downloadPgnFile(`${games.join('\n\n')}\n`, 'openply-selected-games.pgn');
       this.deps.toast(tr('libraryView.library.exported', { value: formatLibraryCount(ids.length) }));
     } catch (error) {
-      this.deps.toast(tr('libraryView.library.couldNotExportSelectedGames', { value: error instanceof Error ? error.message : String(error) }));
+      this.deps.toast(tr('libraryView.library.couldNotExportSelectedGames', { value: localizeError(error) }));
     } finally {
       this.busy = false;
       this.renderBatch();
@@ -1320,7 +1320,7 @@ export class LibraryView {
         this.sigs.clear();
       }
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotQueueTheGames', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotQueueTheGames', { value: localizeError(e) }));
     } finally {
       this.busy = false;
       this.paint();
@@ -1331,7 +1331,7 @@ export class LibraryView {
     try {
       await this.deps.source.requestAnalysis(id, 'maximum');
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotQueueTheDeeperAnalysis', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotQueueTheDeeperAnalysis', { value: localizeError(e) }));
     }
   }
 
@@ -1340,7 +1340,7 @@ export class LibraryView {
       if (this.deps.queue.paused) await this.deps.queue.resume();
       else await this.deps.queue.pause();
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotChangeTheQueue', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotChangeTheQueue', { value: localizeError(e) }));
     }
   }
 
@@ -1349,7 +1349,7 @@ export class LibraryView {
       const n = await this.deps.queue.cancelAll();
       this.deps.toast(n > 0 ? tr('libraryView.library.stopped', { games: formatLibraryCount(n) }) : tr('libraryView.library.theQueueWasAlreadyEmpty'));
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotCancelTheQueue', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotCancelTheQueue', { value: localizeError(e) }));
     }
   }
 
@@ -1450,7 +1450,7 @@ export class LibraryView {
     el.setAttribute('aria-label', tr('engine.queue.title'));
     if (html !== this.queueHtml) {
       this.queueHtml = html;
-      el.innerHTML = html;
+      replaceHtml(el, html);
     }
   }
 
@@ -1472,7 +1472,7 @@ export class LibraryView {
       this.items[i] = { ...(this.items[i] as LibraryRow), favourite: !next };
       this.sigs.delete(id);
       this.paint();
-      this.deps.toast(tr('libraryView.library.couldNotChangeTheFavourite', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotChangeTheFavourite', { value: localizeError(e) }));
     }
   }
 
@@ -1480,7 +1480,7 @@ export class LibraryView {
     try {
       await this.deps.source.requestAnalysis(id);
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotQueueTheAnalysis', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotQueueTheAnalysis', { value: localizeError(e) }));
     }
   }
 
@@ -1488,7 +1488,7 @@ export class LibraryView {
     try {
       await this.deps.source.cancelAnalysis(id);
     } catch (e) {
-      this.deps.toast(tr('libraryView.library.couldNotCancel', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('libraryView.library.couldNotCancel', { value: localizeError(e) }));
     }
   }
 

@@ -184,14 +184,27 @@ function phaseOf(ply: number, starts: [number | null, number | null]): Phase {
   return 'opening';
 }
 
-function sideAccuracy(
-  moves: (MoveAcc & { phase: Phase })[],
-  color: Color,
-): SideAccuracy {
-  const mine = moves.filter((m) => m.color === color);
-  const by = (ph: Phase) => aggregateAccuracy(mine.filter((m) => m.phase === ph));
+/**
+ * Lichess accuracy of one side. The volatility windows are computed inside each phase, like
+ * `range_samples` in openply-analysis/accuracy.rs.
+ */
+function lichessSide(plies: PlyAnalysis[], wins: number[], color: Color): SideAccuracy {
+  const range = (lo: number, hi: number): number | null => {
+    const weights = volatilityWeights(wins.slice(lo, hi + 1));
+    const moves = plies.slice(lo, hi).map((p, i): MoveAcc => ({
+      color: p.color,
+      acc: p.move_accuracy,
+      excluded: p.class === 'forced',
+      weight: weights[i] ?? 0,
+    }));
+    return aggregateAccuracy(moves.filter((m) => m.color === color));
+  };
+  const by = (ph: Phase) => {
+    const lo = plies.findIndex((p) => p.phase === ph);
+    return lo < 0 ? null : range(lo, plies.findLastIndex((p) => p.phase === ph) + 1);
+  };
   return {
-    overall: aggregateAccuracy(mine),
+    overall: range(0, plies.length),
     opening: by('opening'),
     middlegame: by('middlegame'),
     endgame: by('endgame'),
@@ -204,23 +217,13 @@ export function accuracyReports(plies: PlyAnalysis[]): { lichess: AccuracyReport
   const first = plies[0];
   if (first) wins.push(scoreToWinPct(toWhitePov(first.score_before, first.color)));
   for (const p of plies) wins.push(scoreToWinPct(toWhitePov(p.score_after, p.color)));
-  const weights = volatilityWeights(wins);
-  const build = (acc: (p: PlyAnalysis) => number): (MoveAcc & { phase: Phase })[] =>
-    plies.map((p, i) => ({
-      color: p.color,
-      acc: acc(p),
-      excluded: p.class === 'forced',
-      weight: weights[i] ?? 1,
-      phase: p.phase,
-    }));
-  const lm = build((p) => p.move_accuracy);
   const chesscom = (color: Color): SideAccuracy => {
     const mine = plies.filter((p) => p.color === color);
     const by = (ph: Phase) => chesscomAccuracy(mine.filter((p) => p.phase === ph));
     return { overall: chesscomAccuracy(mine), opening: by('opening'), middlegame: by('middlegame'), endgame: by('endgame') };
   };
   return {
-    lichess: { method: 'lichess', white: sideAccuracy(lm, 'w'), black: sideAccuracy(lm, 'b') },
+    lichess: { method: 'lichess', white: lichessSide(plies, wins, 'w'), black: lichessSide(plies, wins, 'b') },
     ep: { method: 'chess_com_style', white: chesscom('w'), black: chesscom('b') },
   };
 }

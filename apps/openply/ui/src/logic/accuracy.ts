@@ -76,12 +76,15 @@ export interface MoveAcc {
   weight: number;
 }
 
-/** (volatility-weighted mean + harmonic mean) / 2, over the given moves. */
+/**
+ * (volatility-weighted mean + harmonic mean) / 2, over the given moves. The harmonic mean counts a
+ * move as at least 1, as Lichess and `harmonic_mean` in openply-analysis/accuracy.rs do.
+ */
 export function aggregateAccuracy(moves: MoveAcc[]): number | null {
   const m = moves.filter((x) => !x.excluded);
   if (m.length === 0) return null;
   const wsum = m.reduce((a, x) => a + x.weight, 0);
   const weighted = wsum > 0 ? m.reduce((a, x) => a + x.acc * x.weight, 0) / wsum : 0;
-  const harmonic = m.length / m.reduce((a, x) => a + 1 / Math.max(x.acc, 1e-6), 0);
+  const harmonic = m.length / m.reduce((a, x) => a + 1 / Math.max(x.acc, 1), 0);
   return (weighted + harmonic) / 2;
 }

@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
 import { t as tr, tn } from '../i18n';
 import { PLATFORM_LABEL, type Account, type AccountPlatform } from '../data/appTypes';
@@ -86,7 +87,7 @@ export class AccountsPanel {
         case 'owner': {
           const isOwner = this.model.state.accounts.find((a) => accountKey(a.platform, a.username) === key)?.is_owner ?? false;
           void this.model.setOwner(platform as AccountPlatform, user, !isOwner).catch((err) => {
-            this.showError(err instanceof Error ? err.message : String(err));
+            this.showError(localizeError(err));
             this.render(this.model.state);
           });
           break;
@@ -127,7 +128,7 @@ export class AccountsPanel {
       }
       this.showError('');
       this.input.value = '';
-      this.model.link(this.platform, name).catch((err) => this.showError(err instanceof Error ? err.message : String(err)));
+      this.model.link(this.platform, name).catch((err) => this.showError(localizeError(err)));
     });
     this.input.addEventListener('input', () => this.showError(''));
     this.host.addEventListener('change', (e) => {
@@ -141,7 +142,7 @@ export class AccountsPanel {
         .setAutoSync(platform, user, minutes)
         .then(() => this.showError(''))
         .catch((err) => {
-          this.showError(err instanceof Error ? err.message : String(err));
+          this.showError(localizeError(err));
           this.lastHtml = '';
           this.render(this.model.state);
         });

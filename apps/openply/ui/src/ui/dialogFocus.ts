@@ -89,6 +89,41 @@ export function trapDialogTab(dialog: HTMLElement, event: KeyboardEvent): boolea
   return false;
 }
 
+/** The dialogs from `holdDialogKeys` that are open, the newest last. */
+const held: HTMLElement[] = [];
+
+/**
+ * Keyboard contract for a dialog laid over the page with a scrim. While it is open every key belongs
+ * to it, also when nothing inside has the focus (a click beside the dialog, or a pressed button that
+ * was disabled): Tab stays inside, Escape calls `onEscape`, and no shortcut of the page behind runs.
+ * Moves the focus to `dialog`. Call the result once the dialog is gone to give the focus back.
+ */
+export function holdDialogKeys(dialog: HTMLElement, onEscape: () => void): () => void {
+  const opener = captureDialogOpener();
+  const onKey = (event: KeyboardEvent): void => {
+    if (held.at(-1) !== dialog) return;
+    // Before the page's own listeners, which sit on the document and below.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onEscape();
+    } else if (!trapDialogTab(dialog, event) && !dialog.contains(document.activeElement)) {
+      dialog.focus({ preventScroll: true });
+    }
+  };
+  held.push(dialog);
+  window.addEventListener('keydown', onKey, true);
+  dialog.focus({ preventScroll: true });
+  return () => {
+    const at = held.indexOf(dialog);
+    // Closed already: two presses of Escape can both end in a close.
+    if (at < 0) return;
+    held.splice(at, 1);
+    window.removeEventListener('keydown', onKey, true);
+    restoreDialogOpener(opener);
+  };
+}
+
 /**
  * Keyboard contract for inline promotion picker dialogs: initial focus on the first choice,
  * Tab trap across the four pieces, and Escape to cancel without firing board shortcuts behind it.

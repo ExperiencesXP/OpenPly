@@ -1,0 +1,180 @@
+// The keyboard focus survives redraws, dialogs keep their keys, and the narrow review keeps its order.
+// Run from the UI directory after npm run build. CHROMIUM_PATH picks another installed Chromium;
+// SHOTS=<dir> also saves screenshots of the narrow review.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { preview } from 'vite';
+import { launch, saveFailure } from './smoke-browser.mjs';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+const base = server.resolvedUrls.local[0];
+let browser;
+
+async function open(hash, viewport = { width: 1280, height: 860 }, games = 12) {
+  const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-GB' })).newPage();
+  page.setDefaultTimeout(15000);
+  page.errors = [];
+  page.on('pageerror', (error) => page.errors.push(error.message));
+  await page.goto(`${base}?games=${games}${hash}`);
+  await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+  return page;
+}
+const done = async (page) => {
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+};
+const focused = (page) => page.evaluate(() => {
+  const el = document.activeElement;
+  return el.dataset.action ?? el.dataset.an ?? el.dataset.node ?? el.getAttribute('href') ?? el.name ?? el.tagName;
+});
+
+async function library() {
+  const page = await open('#/library');
+  await page.locator('.lib-row').first().waitFor();
+  // Both names of a game that is not the reader's own are links; a live update redraws the row.
+  const kept = await page.evaluate(() => {
+    const view = window.openply.library;
+    const at = view.items.findIndex((row) => row);
+    const node = document.querySelector(`.lib-row[data-index="${at}"]`);
+    const row = { ...view.items[at], user_color: null, owner_side: 'neither', platform: 'lichess', white: { name: 'invented-one', rating: 1500 }, black: { name: 'invented-two', rating: 1500 } };
+    view.fill(node, row, at, new Set());
+    const links = node.querySelectorAll('.lr-player-link');
+    links[1].focus();
+    view.fill(node, row, at, new Set());
+    return { links: links.length, on: document.activeElement.textContent };
+  });
+  assert.deepEqual(kept, { links: 2, on: 'invented-two' });
+
+  await page.evaluate(() => {
+    const view = window.openply.library;
+    let total = 5;
+    view.deps.queue.view = () => ({ current: null, running: 1, position: 1, total, paused: false, searching: 1, fraction: 1 / total, etaMs: null, detail: '' });
+    window.redrawQueue = () => { total += 1; view.renderQueue(); };
+    window.redrawQueue();
+    document.querySelector('[data-action="queueCancel"]').focus();
+    window.redrawQueue();
+  });
+  assert.equal(await focused(page), 'queueCancel');
+  await done(page);
+}
+
+async function analysis() {
+  const page = await open('#/analysis', undefined, 3);
+  await page.locator('[data-an="load"]').first().click();
+  await page.locator('#anLoadText').fill('1. e4 c5 2. Bc4 d6 3. f4 Nc6 4. Nf3 Bg4 5. O-O Nf6 6. Qe1 Bxf3 7. Rxf3 Nd4 8. Rc3 b5 *');
+  await page.locator('[data-an="loadApply"]').click();
+  await page.locator('.an-pv-move').first().focus();
+  await page.evaluate(() => window.openply.analysis.renderEngine());
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.an-pv-move')), 'an engine move keeps the focus');
+  const move = page.locator('.an-move').nth(1);
+  const id = await move.getAttribute('data-node');
+  await move.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  assert.equal(await focused(page), id, 'the pressed move keeps the focus');
+  // Pressed until nothing is left to delete: the focus stays in the card.
+  await page.locator('#anMoves [data-an="delete"]').focus();
+  await page.evaluate(() => { const v = window.openply.analysis; v.tree.goTo(v.tree.root.id); v.renderMoves(); });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'anMoves');
+  await done(page);
+}
+
+async function exportDialog() {
+  const page = await open('#/review/game-1', undefined, 3);
+  await page.waitForFunction(() => window.openply.review.store.state.bundle);
+  await page.evaluate(async () => {
+    const { ctl } = window.openply.review;
+    await ctl.updateSettings({ class_labels: { blunder: 'Howler' } });
+    const { source } = window.openply;
+    const real = source.exportAnnotatedPgn?.bind(source);
+    window.previews = 0;
+    if (real) source.exportAnnotatedPgn = async (options) => { await new Promise((r) => setTimeout(r, 300)); window.previews += 1; return real(options); };
+    ctl.openExportPgn(true);
+  });
+  const dialog = page.locator('#exportPgn');
+  await dialog.locator('textarea').waitFor();
+  assert.equal(await dialog.locator('label', { hasText: 'Howler' }).count(), 1, 'the reader\'s own class name');
+  await dialog.locator('textarea').focus();
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA', 'the preview does not pull the focus away');
+  await dialog.locator('input[name="cls"][value="miss"]').focus();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => document.activeElement.value), 'miss');
+  await done(page);
+}
+
+async function dialogs() {
+  const page = await open('#/settings/live', undefined, 3);
+  await page.locator('[data-action="toggleLive"]').click();
+  await page.locator('.modal-scrim').waitFor();
+  await page.evaluate(() => {
+    window.leaked = 0;
+    document.addEventListener('keydown', () => { window.leaked += 1; });
+    document.activeElement.blur();
+  });
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(() => window.leaked), 0, 'no key reaches the page behind a dialog');
+  assert.ok(await page.evaluate(() => document.querySelector('.modal').contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.modal-scrim').count(), 0);
+  assert.equal(await focused(page), 'toggleLive', 'the focus goes back to the switch');
+  assert.equal(await page.locator('.set-nav [aria-current="location"]').count(), 1);
+  await done(page);
+}
+
+/** The language is chosen in Settings, so every other screen has been left and is built again. */
+async function language() {
+  const page = await open('#/train/clock', undefined, 3);
+  assert.equal(await page.locator('.train-tabs [aria-selected="true"]').getAttribute('aria-controls'), await page.locator('.train-body[role="tabpanel"]').getAttribute('id'));
+  const screens = ['#/train/clock', '#/player/lichess/invented-one', '#/opening/Sicilian%20Defense'];
+  const texts = async () => {
+    const out = [];
+    for (const hash of screens) {
+      await page.evaluate((to) => { location.hash = to; }, hash);
+      await page.waitForTimeout(500);
+      out.push(await page.locator('.view:not([hidden])').innerText());
+    }
+    return out;
+  };
+  const english = await texts();
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await page.locator('[data-language]').selectOption('de');
+  const german = await texts();
+  const words = [['Zeitmanagementtraining', /Clock/], ['Bibliothek', /Library/], ['Bibliothek', /Library/]];
+  for (const [i, [word, old]] of words.entries()) {
+    assert.match(english[i], old, screens[i]);
+    assert.ok(german[i].includes(word) && german[i] !== english[i], `${screens[i]}: ${german[i].slice(0, 200)}`);
+  }
+  await done(page);
+}
+
+async function narrow() {
+  const page = await open('#/review/game-1?ply=6', { width: 390, height: 844 }, 3);
+  await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
+  await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
+  await page.waitForTimeout(500);
+  const shown = await page.evaluate(() => ['pbarTop', 'openingHeader', 'coach', 'boardwrap', 'pinnedBoard', 'pbarBottom', 'openingExplorer', 'reviewTools', 'under', 'coachChat', 'mstrip', 'controls']
+    .map((id) => ({ id, box: document.getElementById(id).getBoundingClientRect() }))
+    .filter(({ box }) => box.height > 0)
+    // The controls stick to the bottom of the window, whatever is above them.
+    .filter(({ id }) => id !== 'controls')
+    .map(({ id, box }) => ({ id, top: Math.round(box.top) })));
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'narrow-review.png') });
+  assert.ok(shown.some(({ id }) => id === 'pinnedBoard'), JSON.stringify(shown));
+  assert.deepEqual(shown.map(({ top }) => top), shown.map(({ top }) => top).sort((a, b) => a - b), JSON.stringify(shown));
+  await done(page);
+}
+
+try {
+  browser = await launch();
+  await Promise.all([library(), analysis(), exportDialog()]);
+  await Promise.all([dialogs(), language(), narrow()]);
+  console.log('The focus survives redraws, dialogs keep their keys, and the narrow review keeps its order.');
+} catch (error) {
+  await saveFailure(browser, error).catch(console.error);
+  throw error;
+} finally {
+  await browser?.close();
+  await server.close();
+}

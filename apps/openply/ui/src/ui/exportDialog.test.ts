@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSource } from '../data/appTypes';
 import { FixtureSource } from '../data/fixtureSource';
-import type { ReviewBundle } from '../data/types';
+import { DEFAULT_SETTINGS, type ReviewBundle } from '../data/types';
 import { pgnIsLocalOnly } from '../logic/pgnExport';
 import { ExportPgnDialog } from './exportDialog';
 
@@ -12,7 +12,7 @@ async function fallback(bundle: ReviewBundle, gameIsLocalOnly: () => Promise<boo
     gameIsLocalOnly,
   } as unknown as AppSource;
   const dialog = { addEventListener: vi.fn(), open: false } as unknown as HTMLDialogElement;
-  const view = new ExportPgnDialog(dialog, source, vi.fn(), vi.fn()) as unknown as {
+  const view = new ExportPgnDialog(dialog, source, vi.fn(), vi.fn(), () => DEFAULT_SETTINGS) as unknown as {
     bundle: ReviewBundle;
     lastExport: { pgn: string } | null;
     render: () => void;

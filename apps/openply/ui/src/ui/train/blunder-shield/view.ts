@@ -1,3 +1,4 @@
+import { localizeError } from '../../../i18n/errors';
 import { t as tr, tn } from '../../../i18n';
 import { playUci } from '../../../data/chessutil';
 import { spansToText } from '../../../data/coachGen';
@@ -56,7 +57,7 @@ class ShieldView {
       this.drills = drills;
       this.home(drills.length ? '' : tr('training.blunderShield.noTrapsReadyYetAnalyseGames'));
     } catch (error) {
-      if (!this.disposed) this.home(String(error), true);
+      if (!this.disposed) this.home(localizeError(error), true);
     }
   }
 

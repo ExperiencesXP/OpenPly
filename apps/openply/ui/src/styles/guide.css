@@ -170,10 +170,6 @@
 }
 
 /* Stack: the move strip already lists the moves, and every row is taken from the coach card. */
-.app[data-layout='stack'] .guide-host {
-  order: 2;
-  width: 100%;
-}
 .app[data-layout='stack'] .gd-body {
   gap: 3px;
   padding: 2px 4px 4px 10px;

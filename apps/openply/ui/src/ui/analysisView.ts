@@ -16,7 +16,7 @@ import { isTextEntry } from '../logic/keyboard';
 import { hasPgnTags, isForTheBoard, ownSide, readPastedText, type PastedGame } from '../logic/pastedGame';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
 import { formatRoute, type Route } from '../logic/router';
-import { checkTablebaseEligibility } from '../logic/tablebase';
+import { checkTablebaseEligibility, tablebaseOutcome } from '../logic/tablebase';
 import { candidateMoves, traceLine } from '../logic/lineStudy';
 import { markPgnLocalOnly, pgnIsLocalOnly } from '../logic/pgnExport';
 import { openLineStudy } from './lineStudy';
@@ -33,6 +33,7 @@ import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
+import { replaceHtml } from './replaceHtml';
 import { analysisCoachView, analysisReplies, analysisTalk } from '../logic/analysisCoach';
 import { CoachConversation, coachAiConfigured, emptyCoachChat, retell, type CoachAbout } from '../logic/coachChat';
 
@@ -991,7 +992,7 @@ export class AnalysisView {
     try {
       await action();
     } catch (error) {
-      this.studyStatus(error instanceof Error ? error.message : String(error));
+      this.studyStatus(localizeError(error));
     } finally {
       this.studyBusy = false;
       this.renderStudy(true);
@@ -1199,7 +1200,7 @@ export class AnalysisView {
       }
     } catch (e) {
       this.failed.add(job.fen);
-      if (job.fen === this.tree.current.fen && job.depth > LOCAL_DEPTH) this.deps.toast(tr('boardView.analysis.couldNotAnalyse', { value: e instanceof Error ? e.message : String(e) }));
+      if (job.fen === this.tree.current.fen && job.depth > LOCAL_DEPTH) this.deps.toast(tr('boardView.analysis.couldNotAnalyse', { value: localizeError(e) }));
     } finally {
       this.inFlight = null;
       if (this.active && this.built) this.render(false);
@@ -1256,7 +1257,7 @@ export class AnalysisView {
       this.evals.forEach((v, k) => { if (v.source !== 'local') this.evals.delete(k); });
       this.render();
     } catch (e) {
-      this.deps.toast(tr('boardView.analysis.couldNotEnableTablebaseLookups', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('boardView.analysis.couldNotEnableTablebaseLookups', { value: localizeError(e) }));
     }
   }
 
@@ -1416,14 +1417,14 @@ export class AnalysisView {
             ? tr('boardView.analysis.turnOnTheEngineOrCloud')
             : '';
     const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
-    el.innerHTML = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`;
+    replaceHtml(el, `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`);
   }
 
   private tablebaseLabel(fen: string): string {
     const report = this.tablebase.get(fen);
     if (!report || report === 'error' || !report.outcome) return '';
     const n = report.dtm ?? report.dtz;
-    return `${report.outcome === 'win' ? tr('boardView.analysis.win') : report.outcome === 'loss' ? tr('boardView.analysis.loss') : tr('boardView.analysis.draw')}${n != null && report.outcome !== 'draw' ? ` (${report.dtm != null ? 'DTM' : 'DTZ'} ${Math.abs(n)})` : ''}`;
+    return `${tablebaseOutcome(report.outcome)}${n != null && report.outcome !== 'draw' ? ` (${report.dtm != null ? 'DTM' : 'DTZ'} ${Math.abs(n)})` : ''}`;
   }
 
   private renderCoach(): void {
@@ -1505,7 +1506,7 @@ export class AnalysisView {
     // Always there, so that the first move or a side line does not push the cards below down.
     const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button></div>`;
     const scroll = el.querySelector('.an-movetext')?.scrollTop ?? 0;
-    el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`;
+    replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`);
     // Only the list scrolls: scrollIntoView would move the whole panel along with it.
     const list = el.querySelector<HTMLElement>('.an-movetext')!;
     list.scrollTop = scroll;
@@ -1554,19 +1555,19 @@ export class AnalysisView {
     const held = this.hold('anTablebase', !report);
     if (report) this.painted.anTablebase = this.tree;
     if (!report) {
-      if (!held) el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.checkingTheSyzygyTablebase')}</p>`;
+      if (!held) replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.checkingTheSyzygyTablebase')}</p>`);
       if (!this.queue.some((j) => j.fen === fen) && this.inFlight !== fen) void this.readTablebase(fen).then(() => this.render(false));
       return;
     }
     if (report === 'error') {
-      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.theTablebaseCouldNotBeReached')}</p>`;
+      replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${tr('boardView.analysis.theTablebaseCouldNotBeReached')}</p>`);
       return;
     }
     if (report.requires_opt_in) {
-      el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${escapeHtml(report.reason ?? tr('boardView.analysis.tablebaseLookupsAreOff'))}</p><button class="chip-btn" data-primary data-action="enableTablebase">${tr('boardView.analysis.enableTablebaseLookup')}</button>`;
+      replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2></header><p class="an-muted">${escapeHtml(report.reason ?? tr('boardView.analysis.tablebaseLookupsAreOff'))}</p><button class="chip-btn" data-primary data-action="enableTablebase">${tr('boardView.analysis.enableTablebaseLookup')}</button>`);
       return;
     }
-    const rows = report.moves.map((m) => `<tr><td><button class="link" data-action="playTablebaseMove" data-uci="${escapeHtml(m.uci)}">${escapeHtml(m.san)}</button></td><td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(m.outcome)}</span></td><td>${m.dtz ?? '–'}</td><td>${m.dtm ?? '–'}</td></tr>`).join('');
-    el.innerHTML = `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2>${report.outcome ? `<span class="tb-outcome is-${escapeHtml(report.outcome)}">${escapeHtml(this.tablebaseLabel(fen))}</span>` : ''}</header>${rows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>${tr('insights.move')}</th><th>${tr('boardView.analysis.result')}</th><th>DTZ</th><th>DTM</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+    const rows = report.moves.map((m) => `<tr><td><button class="link" data-action="playTablebaseMove" data-uci="${escapeHtml(m.uci)}">${escapeHtml(m.san)}</button></td><td><span class="tb-outcome is-${escapeHtml(m.outcome)}">${escapeHtml(tablebaseOutcome(m.outcome))}</span></td><td>${m.dtz ?? '–'}</td><td>${m.dtm ?? '–'}</td></tr>`).join('');
+    replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.tablebaseMore', { value: icons.tablebase(16) })}</h2>${report.outcome ? `<span class="tb-outcome is-${escapeHtml(report.outcome)}">${escapeHtml(this.tablebaseLabel(fen))}</span>` : ''}</header>${rows ? `<div class="po-table-wrap"><table class="po-table"><thead><tr><th>${tr('insights.move')}</th><th>${tr('boardView.analysis.result')}</th><th>DTZ</th><th>DTM</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`);
   }
 }

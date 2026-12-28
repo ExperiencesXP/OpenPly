@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { t as tr, tn } from '../i18n';
 import type {
   AppSource,
@@ -182,7 +183,7 @@ export class OpeningExplorer {
       if (ticket !== this.version) return;
       this.local = null;
       this.heldLocal = false;
-      this.localError = error instanceof Error ? error.message : String(error);
+      this.localError = localizeError(error);
       this.paint();
     });
     void remote.then((value) => {
@@ -194,7 +195,7 @@ export class OpeningExplorer {
       if (ticket !== this.version) return;
       this.remote = null;
       this.heldRemote = false;
-      this.remoteError = error instanceof Error ? error.message : String(error);
+      this.remoteError = localizeError(error);
       this.paint();
     });
     const [archive, explorer] = await Promise.allSettled([local, remote]);

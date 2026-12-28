@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkTablebaseEligibility, classifyTablebaseResponse } from './tablebase';
+import { setLanguage } from '../i18n';
+import { checkTablebaseEligibility, classifyTablebaseResponse, tablebaseOutcome } from './tablebase';
 
 describe('tablebase view and 50-move rule', () => {
   it('enforces 7-piece and no-castling eligibility', () => {
@@ -44,4 +45,13 @@ describe('tablebase view and 50-move rule', () => {
     expect(rxa2.zeroing).toBe(true);
     expect(report.outcome).toBe('win');
   });
+});
+
+it('names an outcome in the reader\'s language', () => {
+  setLanguage('de');
+  try {
+    expect(['win', 'draw', 'loss', 'unknown'].map(tablebaseOutcome)).toEqual(['Sieg', 'Remis', 'Niederlage', 'unknown']);
+  } finally {
+    setLanguage('auto');
+  }
 });

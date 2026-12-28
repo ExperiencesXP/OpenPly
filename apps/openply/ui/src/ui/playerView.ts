@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { t as tr } from '../i18n';
 import { PLATFORM_LABEL, type AppSource } from '../data/appTypes';
 import type { Color } from '../data/types';
@@ -142,7 +143,7 @@ export class PlayerView {
     } catch (error) {
       if (signal.aborted) return;
       this.body.innerHTML = `<section class="state-card" role="alert"><h2>${tr('boardView.player.playerGamesCouldNotBeRead')}</h2>
-        <p>${escapeHtml(error instanceof Error ? error.message : String(error))}</p>
+        <p>${escapeHtml(localizeError(error))}</p>
         <button class="chip-btn" data-player-retry>${tr('insights.tryAgain')}</button></section>`;
     }
   }
@@ -225,7 +226,7 @@ export class PlayerView {
       this.go({ name: 'train', section: 'practice', repertoireId: repertoire.id });
     } catch (error) {
       if (signal?.aborted) return;
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = localizeError(error);
     } finally {
       field.disabled = false;
       if (!signal?.aborted) button.focus();
