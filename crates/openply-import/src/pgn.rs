@@ -868,7 +868,9 @@ fn read_rated(headers: &Headers) -> Option<bool> {
     }
 }
 
-/// `(YYYY.MM.DD, started_at)` from `UTCDate`/`UTCTime`, falling back to `Date`/`Time`.
+/// `(YYYY.MM.DD, started_at)` from `UTCDate`/`UTCTime`, falling back to `Date`/`Time`, then to the
+/// `EndTime` of a PGN copied from chess.com, which has no start time. The end is close enough to
+/// keep the games of a day in order; midnight would put the game below all of them.
 fn parse_date(headers: &Headers) -> (String, Option<i64>) {
     let raw_date = headers
         .get("UTCDate")
@@ -890,6 +892,7 @@ fn parse_date(headers: &Headers) -> (String, Option<i64>) {
     let raw_time = headers
         .get("UTCTime")
         .or_else(|| headers.get("Time"))
+        .or_else(|| headers.get("EndTime").and_then(utc_end_time))
         .unwrap_or_default();
     let (hour, minute, second) = parse_time_parts(raw_time);
     let seconds = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
@@ -898,6 +901,13 @@ fn parse_date(headers: &Headers) -> (String, Option<i64>) {
         format!("{year:04}.{month_value:02}.{day_value:02}"),
         Some(started_at),
     )
+}
+
+/// The clock part of `23:10:02 GMT+0000`. Other zones are left out: the date they belong to is
+/// not known in UTC.
+fn utc_end_time(raw: &str) -> Option<&str> {
+    let (time, zone) = raw.trim().split_once(' ')?;
+    matches!(zone.trim(), "GMT+0000" | "GMT" | "UTC").then_some(time)
 }
 
 fn parse_date_parts(raw: &str) -> Option<(i32, u32, u32)> {
@@ -1464,6 +1474,21 @@ mod tests {
             date_string_from_ms(started_at.expect("started")),
             Some(date)
         );
+
+        // A PGN copied from chess.com has no start time.
+        let started = |headers: &str| parse_date(&Headers::scan(headers)).1;
+        let midnight = Some(1_798_329_600_000);
+        let copied = "[Date \"2026.12.27\"]\n[EndTime \"23:10:02 GMT+0000\"]\n";
+        assert_eq!(started(copied), Some(1_798_413_002_000));
+        assert_eq!(
+            started(&format!("{copied}[UTCTime \"23:05:00\"]\n")),
+            Some(1_798_412_700_000)
+        );
+        assert_eq!(
+            started("[Date \"2026.12.27\"]\n[EndTime \"15:10:02 PST\"]\n"),
+            midnight
+        );
+        assert_eq!(started("[Date \"2026.12.27\"]\n"), midnight);
 
         let unknown = Headers::scan("[Date \"????.??.??\"]\n");
         assert_eq!(parse_date(&unknown), (String::new(), None));

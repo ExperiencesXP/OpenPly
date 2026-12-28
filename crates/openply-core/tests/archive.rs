@@ -954,6 +954,38 @@ fn content_ids_are_registered_on_insert_so_a_later_paste_dedupes() {
 }
 
 #[test]
+fn a_game_known_only_by_its_date_takes_the_time_of_day() {
+    const MIDNIGHT: i64 = 1_798_329_600_000;
+    let (_dir, archive) = open_temp();
+    let mut dated = game("chesscom:450");
+    dated.started_at = Some(MIDNIGHT);
+    archive.upsert_game(&dated).unwrap();
+    let import = |id: &str, started_at| {
+        let mut incoming = game(id);
+        incoming.started_at = Some(started_at);
+        let outcome = archive.upsert_game(&incoming).unwrap().outcome;
+        let stored = archive.get_game(&dated.id).unwrap().unwrap();
+        (outcome, stored.started_at)
+    };
+
+    let evening = MIDNIGHT + 83_402_000;
+    let duplicate = UpsertOutcome::Duplicate;
+    // Another day is not the same date with a time.
+    let other_day = MIDNIGHT + 86_400_000 + 5_000;
+    assert_eq!(import("chesscom:450", other_day).1, Some(MIDNIGHT));
+    assert_eq!(
+        import("chesscom:450", evening),
+        (UpsertOutcome::Updated, Some(evening))
+    );
+    // A known time stays, whether the next copy has another time or only the date.
+    assert_eq!(
+        import("chesscom:450", evening - 1_000),
+        (duplicate, Some(evening))
+    );
+    assert_eq!(import("chesscom:450", MIDNIGHT), (duplicate, Some(evening)));
+}
+
+#[test]
 fn get_game_accepts_any_known_id() {
     let (_dir, archive) = open_temp();
     let mut stored = game("chesscom:500");

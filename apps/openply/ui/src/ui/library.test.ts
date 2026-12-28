@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
-import { gameLink, playerLink } from './library';
+import { gameLink, LibraryView, playerLink } from './library';
 
 afterEach(() => setLanguage('auto'));
 
@@ -49,5 +49,28 @@ describe('Library row links', () => {
     const css = (file: string) => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
     expect(css('library.css')).toMatch(/\.lr-main \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);
     expect(css('batch.css').match(/--lr-gutter: \d+px;\s+padding-left: var\(--lr-gutter\);/g)).toHaveLength(2);
+  });
+});
+
+describe('Games stored by another process', () => {
+  const check = async (state: Record<string, unknown>, count: () => Promise<number>) => {
+    const view = {
+      active: true, loaded: true, loading: false, total: 3, version: 1, query: {}, selected: new Set<string>(),
+      deps: { source: { countLibrary: vi.fn(count) } }, reload: vi.fn(), ...state,
+    };
+    await (LibraryView.prototype as unknown as { checkForNewGames(this: typeof view): Promise<void> }).checkForNewGames.call(view);
+    return view.reload.mock.calls.length;
+  };
+
+  it('reloads the open library only when the number of games changed', async () => {
+    expect(await check({}, async () => 4)).toBe(1);
+    expect(await check({}, async () => 3)).toBe(0);
+    expect(await check({}, async () => { throw new Error('busy'); })).toBe(0);
+  });
+
+  it('leaves a hidden library, a running load and a selection alone', async () => {
+    for (const state of [{ active: false }, { loading: true }, { total: null }, { selected: new Set(['game-1']) }]) {
+      expect(await check(state, async () => 4)).toBe(0);
+    }
   });
 });
