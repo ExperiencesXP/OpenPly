@@ -21,8 +21,11 @@ use crate::model::{GameFacts, InsightsFilter, InsightsReport};
 /// Version of the per-game fact derivation and the report rules. Bump it whenever `load` or the
 /// detectors change what they derive from the same stored game and analysis, so facts and
 /// reports cached under the old rules are not reused.
-/// Version 4 includes the expanded coach motif vocabulary and revised skewer detection.
-pub const FACTS_RULES_VERSION: u32 = 4;
+/// Version 5 excludes correspondence/daily games from clock-loss denominators, unifies book-time
+/// share, enforces the game-count gate on descriptive claims, retains the latest point on trend
+/// downsampling, aligns conversion fallback with win rate, excludes unknown results from thrown
+/// games, and carries per-split example ids.
+pub const FACTS_RULES_VERSION: u32 = 5;
 
 /// Reports kept for repeated filter/report combinations (the filters a user flips between).
 pub(crate) const MAX_REPORTS: usize = 8;
@@ -34,6 +37,18 @@ pub(crate) struct FactsKey {
     color: Color,
     method: AccuracyMethod,
     rules_version: u32,
+    /// The number of [`openply_principles::RULES_VERSION`]: the facts hold principle violations.
+    #[serde(default)]
+    principles_version: u32,
+}
+
+/// The number at the end of a rules version such as `openply-principles-3`.
+fn version_number(version: &str) -> u32 {
+    version
+        .rsplit('-')
+        .next()
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(0)
 }
 
 impl FactsKey {
@@ -43,6 +58,7 @@ impl FactsKey {
             color,
             method,
             rules_version: FACTS_RULES_VERSION,
+            principles_version: version_number(openply_principles::RULES_VERSION),
         }
     }
 }

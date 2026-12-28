@@ -68,9 +68,10 @@ fn build_series(ctx: &Ctx<'_>, value: impl Fn(&GameFacts) -> Option<f64>) -> Vec
                 });
             }
             if out.len() > MAX_POINTS {
-                let step = out.len() as f64 / MAX_POINTS as f64;
+                let last = (out.len() - 1) as u64;
+                let denom = (MAX_POINTS - 1) as u64;
                 out = (0..MAX_POINTS)
-                    .map(|k| out[((k as f64 * step) as usize).min(out.len() - 1)].clone())
+                    .map(|k| out[(k as u64 * last / denom) as usize].clone())
                     .collect();
             }
             Series {

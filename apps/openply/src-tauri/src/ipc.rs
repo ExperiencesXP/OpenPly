@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use openply_coach::{CoachLanguage, CoachNote, PositionReply, Span};
+use openply_coach::{CoachLanguage, PositionReply};
 use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
     TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
@@ -445,30 +445,6 @@ pub async fn save_analysis_study(state: Shared<'_>, study: AnalysisStudy) -> Res
 pub async fn delete_analysis_study(state: Shared<'_>, id: String) -> Result<(), AppError> {
     blocking(state.inner(), move |backend| {
         backend.delete_analysis_study(&id)
-    })
-    .await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub async fn get_coach_notes(
-    state: Shared<'_>,
-    id: String,
-    language: Option<CoachLanguage>,
-) -> Result<Vec<CoachNote>, AppError> {
-    blocking(state.inner(), move |backend| {
-        backend.get_coach_notes(&id, language.unwrap_or_default())
-    })
-    .await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-pub async fn get_summary_line(
-    state: Shared<'_>,
-    id: String,
-    language: Option<CoachLanguage>,
-) -> Result<Vec<Span>, AppError> {
-    blocking(state.inner(), move |backend| {
-        backend.get_summary_line(&id, language.unwrap_or_default())
     })
     .await
 }

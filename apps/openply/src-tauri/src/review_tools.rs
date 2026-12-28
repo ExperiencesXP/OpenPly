@@ -646,7 +646,13 @@ fn build_rated_candidate_explanation(
     let class_loss = (class_before - tuning.expected_points(candidate_score, rating)).max(0.0);
     // A tie can earn Best. Only the literal top move gets the arrow.
     let tied = before.is_some_and(|root| {
-        openply_analysis::ties_for_best(root, &candidate_uci, candidate_score, &tuning)
+        openply_analysis::ties_for_best(
+            root,
+            &candidate_uci,
+            candidate_score,
+            after_position.is_checkmate(),
+            &tuning,
+        )
     }) && best_line.as_ref().is_some_and(|line| {
         openply_analysis::grade::mate_change(line.score, candidate_score)
             == openply_analysis::grade::MateChange::None

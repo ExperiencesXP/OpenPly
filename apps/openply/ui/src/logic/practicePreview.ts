@@ -66,20 +66,42 @@ const FIXTURES = new Map<string, TablebaseResponse>([
   ['7k/8/5KQ1/8/8/8/8/8 w - - 0 1', { category: 'win', dtm: 1, dtz: 1, checkmate: false, stalemate: false, insufficient_material: false, moves: [{ uci: 'g6g7', san: 'Qg7#', category: 'loss', dtm: null, dtz: -1, checkmate: true }] }],
 ]);
 
-function magnitude(value: number | null): number {
-  return Math.abs(value ?? 0);
+function magnitude(value: number | null): number | null {
+  return value == null ? null : Math.abs(value);
+}
+
+function pliesToMate(move: TablebaseMove): number | null {
+  return move.checkmate ? 0 : magnitude(move.dtm);
+}
+
+/** Categories belong to the side to move after the move. Mirrors `result_rank` in tablebase.rs. */
+const RESULT_RANK = ['win', 'cursed-win', 'draw', 'blessed-loss', 'loss'];
+function resultRank(move: TablebaseMove): number {
+  return move.checkmate ? 4 : RESULT_RANK.indexOf(move.category);
+}
+function isDrawn(move: TablebaseMove): boolean {
+  const rank = resultRank(move);
+  return rank >= 1 && rank <= 3;
+}
+
+/** The better result first, then the fastest win or the longest defence. Mirrors `best_of` in tablebase.rs. */
+function bestOf(candidates: TablebaseMove[]): TablebaseMove | null {
+  const rank = Math.max(...candidates.map(resultRank));
+  if (rank < 0) return null;
+  const tied = candidates.filter((move) => resultRank(move) === rank);
+  if (rank === 2) return tied[0] ?? null;
+  const byMate = tied.every((move) => pliesToMate(move) !== null);
+  const key = (plies: number | null) => plies === null ? 1_000_000 : rank > 2 ? plies : -plies;
+  const distance = (move: TablebaseMove) => key(byMate || move.checkmate ? pliesToMate(move) : magnitude(move.dtz));
+  return [...tied].sort((a, b) =>
+    distance(a) - distance(b) || key(magnitude(a.dtz)) - key(magnitude(b.dtz)) || a.uci.localeCompare(b.uci),
+  )[0] ?? null;
 }
 
 function bestDefence(before: TablebaseResponse): TablebaseMove | null {
-  const candidates = before.category === 'loss'
-    ? before.moves.filter((move) => move.category === 'win')
-    : before.category === 'draw'
-      ? before.moves.filter((move) => move.category === 'draw')
-      : before.moves.filter((move) => move.category === 'loss');
-  return [...candidates].sort((a, b) => {
-    const resistance = before.category === 'loss' ? -1 : 1;
-    return resistance * ((magnitude(a.dtm) - magnitude(b.dtm)) || (magnitude(a.dtz) - magnitude(b.dtz))) || a.uci.localeCompare(b.uci);
-  })[0] ?? null;
+  if (before.category === 'loss') return bestOf(before.moves.filter((move) => resultRank(move) === 0));
+  if (['draw', 'blessed-loss', 'cursed-win'].includes(before.category)) return bestOf(before.moves.filter(isDrawn));
+  return bestOf(before.moves.filter((move) => resultRank(move) === 4));
 }
 
 function scheduleReview(previous: ReviewSchedule | undefined, correct: boolean, now: number): ReviewSchedule {
@@ -140,18 +162,26 @@ export class PracticePreviewStore {
   async practiceJudge(before: TablebaseResponse, uci: string, goal: PracticeLesson['goal']): Promise<PracticeMoveJudgement> {
     const played = before.moves.find((move) => move.uci === uci);
     if (!played) throw new Error('Illegal tablebase move');
-    const keeps = goal.kind === 'draw' ? played.category === 'draw' : played.category === 'loss';
+    const keeps = goal.kind === 'draw' ? isDrawn(played) : resultRank(played) === 4;
     const best = bestDefence({ ...before, category: goal.kind === 'draw' ? 'draw' : 'win' });
+    // As in tablebase.rs: a best move chosen by DTZ says nothing about the fastest mate.
+    const byMate = !!best && (best.checkmate
+      || before.moves.every((move) => resultRank(move) !== resultRank(best) || pliesToMate(move) !== null));
+    const cost = (distance: (move: TablebaseMove) => number | null) => {
+      const from = best && resultRank(best) === resultRank(played) ? distance(best) : null;
+      const to = distance(played);
+      return from === null || to === null ? null : Math.max(0, to - from);
+    };
     return {
       uci,
       san: played.san,
       keeps_result: keeps,
       best_uci: best?.uci ?? null,
       best_san: best?.san ?? null,
-      drawing_move: played.category === 'draw' ? played.san : null,
-      dtm_cost: best ? Math.max(0, magnitude(played.dtm) - magnitude(best.dtm)) : null,
-      dtz_cost: best ? Math.max(0, magnitude(played.dtz) - magnitude(best.dtz)) : null,
-      feedback: keeps ? `${played.san} keeps the required result.` : goal.kind === 'draw' ? `${played.san} throws away the draw. ${best?.san ?? ''} holds it.` : played.category === 'draw' ? `${played.san} throws away the win. ${best?.san ?? ''} keeps it.` : `${played.san} loses the position. ${best?.san ?? ''} keeps the win.`,
+      drawing_move: isDrawn(played) ? played.san : null,
+      dtm_cost: byMate ? cost(pliesToMate) : null,
+      dtz_cost: cost((move) => magnitude(move.dtz)),
+      feedback: keeps ? `${played.san} keeps the required result.` : goal.kind === 'draw' ? `${played.san} throws away the draw. ${best?.san ?? ''} holds it.` : isDrawn(played) ? `${played.san} throws away the win. ${best?.san ?? ''} keeps it.` : `${played.san} loses the position. ${best?.san ?? ''} keeps the win.`,
     };
   }
 
@@ -208,7 +238,8 @@ export class PracticePreviewStore {
       }
     }
     return {
-      id: `repertoire:${source}:${name.toLowerCase().replace(/\s+/g, '-')}`,
+      // Like the desktop app: each colour has a repertoire of its own.
+      id: `repertoire:${source}:${color === 'w' ? 'W' : 'B'}:${name.toLowerCase().replace(/\s+/g, '-')}`,
       name,
       color,
       source,

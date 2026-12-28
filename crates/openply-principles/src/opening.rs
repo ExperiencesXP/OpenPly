@@ -4,12 +4,13 @@
 //! longer). A move is only called a violation when the grading marked it an inaccuracy or worse
 //! and the board shows the specific pattern; fianchetto, hypermodern and flank set-ups stay legal.
 
+use shakmaty::attacks::pawn_attacks;
 use shakmaty::san::SanPlus;
 use shakmaty::{CastlingSide, Color, File, Position, Role, Square};
 
 use crate::board::{
-    CENTRE, centre_control, centre_pawns, file_letter, is_home_square, no_own_pawn,
-    pawn_attack_set, pieces, relative_rank, role_name, threatened, undeveloped,
+    CENTRE, centre_control, centre_pawns, file_letter, is_home_square, no_own_pawn, pieces,
+    relative_rank, role_name, threatened, undeveloped,
 };
 use crate::replay::Step;
 use crate::text::{pieces_on, squares, violation, with_best};
@@ -69,7 +70,7 @@ pub(crate) fn develop(steps: &[Step<'_>], side: Color) -> Outcome {
             )),
             Role::Pawn
                 if matches!(from.file(), File::A | File::H)
-                    && !(pawn_attack_set(s.after.board(), side)
+                    && !(pawn_attacks(side, to)
                         & s.after.board().by_color(side.other())
                         & !s.after.board().pawns())
                     .any() =>

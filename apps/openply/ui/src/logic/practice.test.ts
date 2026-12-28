@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
   AppSource,
+  ConversionChallenge,
   PracticeLesson,
   TablebaseResponse,
 } from '../data/appTypes';
@@ -148,5 +149,38 @@ describe('PracticeSession', () => {
     const review = await session.finish();
     expect(review.accuracy).toBe(91.2);
     expect(session.review).toBe(review);
+  });
+
+  it('plays the move when the engine fails after the clock was charged', async () => {
+    const backend = source();
+    backend.analysePosition = vi.fn(async () => { throw new Error('engine stopped'); });
+    let now = 0;
+    const session = new PracticeSession(backend, {
+      clockNow: () => now,
+      conversionChallenge: {
+        fen: FEN, user_color: 'w', white_clock_ms: 60_000, black_clock_ms: 60_000, increment_ms: 0, eval_before: '+5',
+      } as unknown as ConversionChallenge,
+    });
+    await session.start();
+    now = 5_000;
+    await session.play('a1e1');
+    expect(session.moves).toMatchObject([{ uci: 'a1e1', clock_ms: 55_000, think_ms: 5_000 }]);
+    expect(session.awaitingOpponent).toBe(true);
+    expect(session.feedback).toBe('Re1 played.');
+  });
+
+  it('leaves the opponent\'s first move on the board when there is nothing to take back', async () => {
+    const backend = source();
+    backend.practiceChooseMove = vi.fn(async () => ({ uci: 'e2e4', probabilities: [1] }));
+    const session = new PracticeSession(backend, { userColor: 'b' });
+    await session.start();
+    await session.respond();
+    session.takeback();
+    expect(session.moves.map((move) => move.uci)).toEqual(['e2e4']);
+    expect(session.turn).toBe('b');
+    await session.play('e7e5');
+    session.takeback();
+    expect(session.moves.map((move) => move.uci)).toEqual(['e2e4']);
+    expect(session.turn).toBe('b');
   });
 });

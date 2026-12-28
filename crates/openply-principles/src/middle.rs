@@ -4,13 +4,14 @@
 //! worse, and the board shows the structural or tactical pattern the rule is about. A move whose
 //! loss the grading attributes to a hung piece or a one-move tactic is left to the tactic.
 
+use openply_analysis::see::capture_gain;
 use openply_core::BlunderCause;
 use shakmaty::san::SanPlus;
 use shakmaty::{Color, File, Move, Position, Role, Square};
 
 use crate::board::{
-    capture_gain, file_letter, king_attackers, material, mobility, no_own_pawn, on_seventh,
-    pawn_attack_set, pieces, relative_rank, role_name, shield, structure, threatened, value,
+    file_letter, king_attackers, material, mobility, no_own_pawn, on_seventh, pawn_attack_set,
+    pieces, relative_rank, role_name, shield, structure, threatened, value,
 };
 use crate::replay::Step;
 use crate::text::{points, squares, violation, with_best};
@@ -20,12 +21,24 @@ fn own<'a, 'b>(steps: &'a [Step<'b>], side: Color) -> impl Iterator<Item = &'a S
     steps.iter().filter(move |s| s.side == side && s.in_rest())
 }
 
-/// The grading explains the loss with a tactic, not with the structure.
+/// The grading explains the loss with a tactic, not with the structure. A mate, a lost pawn and an
+/// endgame slip can still be the structure's fault, so they do not count.
 fn tactical_loss(s: &Step<'_>) -> bool {
     s.grade.is_some_and(|g| {
         matches!(
             g.blunder_cause,
-            Some(BlunderCause::HungPiece | BlunderCause::OneMoveTactic)
+            Some(
+                BlunderCause::HungPiece
+                    | BlunderCause::OneMoveTactic
+                    | BlunderCause::MiscountedExchange
+                    | BlunderCause::AllowedFork
+                    | BlunderCause::PinOrSkewer
+                    | BlunderCause::DiscoveredAttack
+                    | BlunderCause::TrappedPiece
+                    | BlunderCause::RemovedDefender
+                    | BlunderCause::Combination
+                    | BlunderCause::AllowedPromotion
+            )
         ) || s.best_reply_wins_material()
     })
 }

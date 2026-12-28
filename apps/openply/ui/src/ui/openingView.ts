@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { formatDecimal, t as tr, tn } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import type { Color } from '../data/types';
@@ -119,7 +120,7 @@ export class OpeningView {
     } catch (error) {
       if (signal.aborted) return;
       this.body.innerHTML = `<section class="state-card" role="alert"><h2>${tr('boardView.opening.gamesInThisOpeningCouldNot')}</h2>
-        <p>${escapeHtml(error instanceof Error ? error.message : String(error))}</p>
+        <p>${escapeHtml(localizeError(error))}</p>
         <button class="chip-btn" data-opening-retry>${tr('insights.tryAgain')}</button></section>`;
     }
   }

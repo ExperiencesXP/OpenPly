@@ -1,5 +1,6 @@
 import { t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
+import { holdDialogKeys } from './dialogFocus';
 import { escapeHtml, icons } from './icons';
 
 export interface WarningModalOptions {
@@ -24,7 +25,6 @@ export interface WarningModalOptions {
  */
 export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
   return new Promise((resolve) => {
-    const previous = document.activeElement as HTMLElement | null;
     const hasCheck = !opts.readOnly && opts.checkLabel !== undefined;
     const warn = !opts.readOnly && (opts.danger ?? hasCheck);
     const scrim = document.createElement('div');
@@ -55,33 +55,10 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
     const err = scrim.querySelector<HTMLElement>('#mdErr') as HTMLElement;
 
     const close = (result: boolean) => {
-      scrim.removeEventListener('keydown', onKey);
       scrim.remove();
-      previous?.focus?.();
+      release();
       resolve(result);
     };
-    const onKey = (e: KeyboardEvent) => {
-      // The page behind stays still: shortcuts (board navigation, puzzles) listen on the document.
-      e.stopPropagation();
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close(false);
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')].filter((el) => el.offsetParent !== null);
-      if (focusable.length === 0) return;
-      const first = focusable[0] as HTMLElement;
-      const last = focusable[focusable.length - 1] as HTMLElement;
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    scrim.addEventListener('keydown', onKey);
     scrim.addEventListener('mousedown', (e) => {
       if (e.target === scrim) close(false);
     });
@@ -105,7 +82,7 @@ export function openWarningModal(opts: WarningModalOptions): Promise<boolean> {
         });
     });
     document.body.appendChild(scrim);
-    dialog.focus();
+    const release = holdDialogKeys(dialog, () => close(false));
   });
 }
 

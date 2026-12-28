@@ -1,3 +1,4 @@
+import { localizeError } from '../../../i18n/errors';
 import { comboLabel, puzzleTone, soundsOn, toggleSounds } from '../../../logic/puzzleFeedback';
 import { themeLabel } from '../puzzles/solvePanel';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
@@ -215,7 +216,7 @@ class TodayView {
       this.paintOpening();
     } catch (error) {
       if (this.disposed) return;
-      this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
+      this.host.innerHTML = `<section class="training-today" role="alert"><h2>${tr('training.today.todayCouldNotLoad')}</h2><p>${escapeHtml(localizeError(error))}</p><button class="chip-btn" data-today-action="reload">${tr('insights.tryAgain')}</button></section>`;
     }
   }
 
@@ -246,7 +247,7 @@ class TodayView {
       }
     } catch (error) {
       if (this.disposed) return;
-      this.host.innerHTML = `<section class="training-today" role="alert">${header}<h3>${tr('training.today.todayCouldNotLoad')}</h3><p>${escapeHtml(String(error))}</p><button class="chip-btn" data-today-action="retry">${tr('insights.tryAgain')}</button>${exits}</section>`;
+      this.host.innerHTML = `<section class="training-today" role="alert">${header}<h3>${tr('training.today.todayCouldNotLoad')}</h3><p>${escapeHtml(localizeError(error))}</p><button class="chip-btn" data-today-action="retry">${tr('insights.tryAgain')}</button>${exits}</section>`;
     }
   }
 
@@ -421,7 +422,7 @@ class TodayView {
     try {
       await task();
     } catch (error) {
-      this.feedback = error instanceof Error ? error.message : String(error);
+      this.feedback = localizeError(error);
     } finally {
       this.busy = false;
       this.paint();

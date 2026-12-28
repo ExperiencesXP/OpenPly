@@ -155,6 +155,15 @@ pub fn detect_causes(ctx: &Ctx<'_>) -> Vec<Candidate> {
         return vec![];
     }
     let games = analysed_count(ctx);
+    let blunder_games = ctx
+        .games
+        .iter()
+        .filter(|g| {
+            g.analysis
+                .as_ref()
+                .is_some_and(|a| a.plies.iter().any(|p| p.cause.is_some()))
+        })
+        .count() as u32;
     let mut out = Vec::new();
     for (cause, count) in counts {
         let share = count as f64 / total as f64;
@@ -191,6 +200,7 @@ pub fn detect_causes(ctx: &Ctx<'_>) -> Vec<Candidate> {
                 unit: Unit::Share,
                 n_unit: "blunders",
                 n: total,
+                sample_games: blunder_games,
                 value: share,
                 ci: (lo, hi),
                 game_idx: idx,

@@ -212,7 +212,13 @@ fn open_app(
         updater::AppUpdater::default_root(archive_path),
         Arc::new(WebviewEvents { app: app.clone() }),
     )));
+    let legacy = practice.clone();
     app.manage(practice);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = legacy.backfill_origins_once() {
+            tracing::warn!(%error, "could not match old practice games to their source games");
+        }
+    });
 
     // ---- engine discovery (once, in the background) -------------------------------
     let discovery = backend.clone();
@@ -375,8 +381,6 @@ pub fn run() {
             ipc::list_review_progress,
             ipc::save_review_progress,
             ipc::reset_review_progress,
-            ipc::get_coach_notes,
-            ipc::get_summary_line,
             ipc::grade_branch_move,
             ipc::get_review_seed,
             ipc::get_bundle,
@@ -525,6 +529,15 @@ pub fn run() {
         tauri::RunEvent::Exit => {
             let gate = app.try_state::<Arc<start::StartGate>>();
             if gate.is_some_and(|gate| gate.opened()) {
+                if let Some(backend) = app.try_state::<Arc<Backend>>() {
+                    let stopped = tauri::async_runtime::block_on(async {
+                        tokio::time::timeout(SHUTDOWN_LIMIT, backend.shutdown()).await
+                    });
+                    if stopped.is_err() {
+                        tracing::warn!("the analysis did not stop in time; closing anyway");
+                    }
+                }
+                // Last, when nothing of ours writes to the archive any more.
                 archive_backup::finish_archive(&commands::archive_path());
             }
         }
@@ -533,6 +546,9 @@ pub fn run() {
 
     tracing::info!("OpenPly shut down");
 }
+
+/// How long closing the app may wait for a running analysis and the engines to stop.
+const SHUTDOWN_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Set once the window is up and the setup hook has succeeded.
 static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

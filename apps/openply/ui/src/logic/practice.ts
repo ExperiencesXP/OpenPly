@@ -309,8 +309,13 @@ export class PracticeSession {
     }
 
     if (this.judging === 'approximate' && !this.coachMode) {
-      await this.analyse(beforeFen);
-      this.feedback = tr('training.practice.approximateEngineJudgingPlayed', { value: played.move.san });
+      // The clock is already charged, so an engine failure must not take the move back.
+      try {
+        await this.analyse(beforeFen);
+        this.feedback = tr('training.practice.approximateEngineJudgingPlayed', { value: played.move.san });
+      } catch {
+        this.feedback = tr('training.practice.played', { value: played.move.san });
+      }
     }
 
     this.chess = played.chess;
@@ -522,7 +527,10 @@ export class PracticeSession {
       this.retryCoachMove();
       return;
     }
-    const remove = this.chess.turn() === this.userColor && this.moves.length > 1 ? 2 : 1;
+    const userToMove = this.chess.turn() === this.userColor;
+    // Only the opponent's first move is on the board: there is no move of the user to take back.
+    if (userToMove && this.moves.length === 1) return;
+    const remove = userToMove ? 2 : 1;
     for (let index = 0; index < remove; index += 1) {
       this.moves.pop();
       this.keptHistory.pop();

@@ -31,6 +31,7 @@ pub fn game(id: &str, day: i64, color: Color, outcome: Outcome, opening: &str) -
         id: id.to_string(),
         started_at: Some(T0 + day * DAY),
         speed: Some(Speed::Blitz),
+        correspondence: false,
         platform: Platform::ChessCom,
         color,
         outcome: Some(outcome),

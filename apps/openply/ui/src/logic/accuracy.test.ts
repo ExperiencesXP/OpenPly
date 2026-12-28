@@ -75,6 +75,13 @@ describe('aggregateAccuracy', () => {
   });
 });
 
+describe('the harmonic mean', () => {
+  it('counts a move as at least 1, like Lichess and the Rust grader', () => {
+    const v = aggregateAccuracy([100, 100, 100, 0].map((acc) => ({ color: 'w' as const, acc, excluded: false, weight: 1 })));
+    expect(v).toBeCloseTo((75 + 4 / (3 / 100 + 1)) / 2, 9);
+  });
+});
+
 describe('volatilityWeights', () => {
   it('gives one weight per move, clamped to 0.5..12', () => {
     const w = volatilityWeights([50, 52, 51, 20, 80, 50, 49, 50, 50, 51, 50]);

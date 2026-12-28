@@ -966,10 +966,6 @@
 .session-host:empty {
   display: none;
 }
-.app[data-layout='stack'] .session-host {
-  order: 2;
-  width: 100%;
-}
 .session-bar {
   display: flex;
   align-items: center;

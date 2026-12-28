@@ -31,7 +31,11 @@ pub fn blunder_cause(
     let [played, reply, ..] = steps.as_slice() else {
         return BlunderCause::Other;
     };
-    if takes_an_undefended_piece(reply) {
+    // A reply that only takes back what the move just captured is an even trade: the loss is later.
+    let mover = before.turn();
+    if takes_an_undefended_piece(reply)
+        && material::balance(&reply.after, mover) < material::balance(before, mover)
+    {
         return BlunderCause::HungPiece;
     }
     let Some(at) = losing_reply(before, &steps) else {
@@ -433,6 +437,26 @@ mod tests {
             ),
             BlunderCause::RemovedDefender,
             "the bishop was pinned all along; what changed is its guard"
+        );
+    }
+
+    #[test]
+    fn an_even_trade_first_does_not_make_the_later_loss_a_hung_piece() {
+        // Nxd5 Qxd5 trades knights, then Qe5+ forks the king and the rook on b2.
+        assert_eq!(
+            cause(
+                "3qk3/8/8/3n4/8/2N5/PR6/4K3 w - - 0 1",
+                "c3d5 d8d5 a2a3 d5e5 e1d2 e5b2",
+            ),
+            BlunderCause::AllowedFork
+        );
+        // Taking a pawn first does not pay for the knight.
+        assert_eq!(
+            cause(
+                "3qk3/8/8/3p4/8/2N5/PR6/4K3 w - - 0 1",
+                "c3d5 d8d5 a2a3 d5e5 e1d2 e5b2",
+            ),
+            BlunderCause::HungPiece
         );
     }
 

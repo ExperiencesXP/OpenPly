@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
@@ -216,7 +217,7 @@ export class DepthStabilityPanel {
       at.set(depth, evaluation);
       return evaluation;
     } catch (e) {
-      this.deps.toast(tr('boardView.depthStability.couldNotAnalyse', { value: e instanceof Error ? e.message : String(e) }));
+      this.deps.toast(tr('boardView.depthStability.couldNotAnalyse', { value: localizeError(e) }));
       return null;
     }
   }

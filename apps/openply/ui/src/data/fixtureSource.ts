@@ -9,13 +9,11 @@ import { buildFromFixture, type Fixture } from './derive';
 import type { ReviewSource } from './source';
 import {
   DEFAULT_SETTINGS,
-  type CoachNote,
   type Game,
   type GameAnalysis,
   type GamePrinciples,
   type ReviewBundle,
   type ReviewSettings,
-  type Span,
 } from './types';
 
 /**
@@ -81,12 +79,6 @@ export class FixtureSource implements ReviewSource {
   }
   async getAnalysis(id: string): Promise<GameAnalysis> {
     return (await this.getBundle(id)).analysis;
-  }
-  async getCoachNotes(id: string): Promise<CoachNote[]> {
-    return (await this.getBundle(id)).coach;
-  }
-  async getSummaryLine(id: string): Promise<Span[]> {
-    return (await this.getBundle(id)).summaryLine;
   }
 
   async getSettings(): Promise<ReviewSettings> {

@@ -1,3 +1,4 @@
+import { localizeError } from '../i18n/errors';
 import type { AppSource } from '../data/appTypes';
 import { t as tr } from '../i18n';
 import { escapeHtml as esc, icons } from './icons';
@@ -45,7 +46,7 @@ export class DiagnosticsPanel {
       await this.source.openLogFolder?.();
       this.set({ msg: null });
     } catch (e) {
-      this.set({ msg: { ok: false, text: tr('diagnostics.folderFailed', { error: message(e) }) } });
+      this.set({ msg: { ok: false, text: tr('diagnostics.folderFailed', { error: localizeError(e) }) } });
     }
   }
 
@@ -55,7 +56,7 @@ export class DiagnosticsPanel {
       const text = (await this.source.diagnosticsText?.()) ?? '';
       this.set({ busy: false, text }, '[data-diag="copy"]');
     } catch (e) {
-      this.set({ busy: false, msg: { ok: false, text: tr('diagnostics.failed', { error: message(e) }) } }, '[data-diag="show"]');
+      this.set({ busy: false, msg: { ok: false, text: tr('diagnostics.failed', { error: localizeError(e) }) } }, '[data-diag="show"]');
     }
   }
 
@@ -70,7 +71,6 @@ export class DiagnosticsPanel {
   }
 }
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function diagnosticsSection(state: DiagnosticsState, available: boolean): string {
   const head = `<h3>${esc(tr('diagnostics.title'))}</h3><p class="set-hint pad">${esc(tr('diagnostics.intro'))}</p>`;

@@ -1,4 +1,5 @@
-import type { Account, AccountPlatform, AppSource, SyncOutcome, SyncProgress } from '../data/appTypes';
+import type { Account, AccountPlatform, AppSource, SyncOutcome, SyncProgress, Unsubscribe } from '../data/appTypes';
+import { localizeError } from '../i18n/errors';
 import { AUTO_SYNC_TICK_MS, isAutoSyncDue } from '../logic/autoSync';
 
 export interface SyncState {
@@ -39,12 +40,25 @@ export class AccountsModel {
   private autoTimer: ReturnType<typeof setInterval> | null = null;
   private autoRun: Promise<void> | null = null;
   private autoStarted = false;
+  private unlisten: Unsubscribe | null = null;
+  private disposed = false;
 
   constructor(
     private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'setAccountOwner' | 'setAccountAutoSync' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>,
     private readonly opts: { autoSync?: boolean; now?: () => number } = {},
   ) {
-    void this.source.onSyncProgress((progress) => this.onProgress(progress));
+    void this.source.onSyncProgress((progress) => this.onProgress(progress)).then((off) => {
+      if (this.disposed) off();
+      else this.unlisten = off;
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.unlisten?.();
+    this.unlisten = null;
+    this.stopAutoSync();
+    this.listeners.clear();
   }
 
   private now(): number {
@@ -85,7 +99,7 @@ export class AccountsModel {
     }
     // The first read of the accounts is the app starting: catch up the auto-sync accounts, then
     // keep checking. Tests and other hosts opt out with `autoSync: false`.
-    if (!this.autoStarted && (this.opts.autoSync ?? typeof window !== 'undefined')) {
+    if (!this.disposed && !this.autoStarted && (this.opts.autoSync ?? typeof window !== 'undefined')) {
       this.autoStarted = true;
       void this.runAutoSync(true);
       this.autoTimer = setInterval(() => void this.runAutoSync(false), AUTO_SYNC_TICK_MS);
@@ -119,6 +133,7 @@ export class AccountsModel {
       return isAutoSyncDue(a, now, { startup, lastAttemptAt: this.autoAttempts.get(key) ?? null }) && !this.isSyncing(a.platform, a.username);
     });
     for (const a of due) {
+      if (this.disposed) return;
       // Still linked and still on: the list may have changed while an earlier sync ran.
       const key = accountKey(a.platform, a.username);
       const current = this.state.accounts.find((x) => accountKey(x.platform, x.username) === key);
@@ -216,6 +231,5 @@ export class AccountsModel {
 }
 
 export function message(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  return typeof e === 'string' ? e : JSON.stringify(e);
+  return localizeError(e);
 }

@@ -278,6 +278,8 @@ pub struct DescriptiveSpec<'a> {
     pub n_unit: &'static str,
     /// Observations the share is computed over.
     pub n: u32,
+    /// Distinct games those `n` observations come from (used by the established gate).
+    pub sample_games: u32,
     /// The value reported (a share 0..1 or a mean).
     pub value: f64,
     /// Interval around `value` (same unit).
@@ -296,7 +298,8 @@ pub fn describe(spec: DescriptiveSpec<'_>, ctx: &Ctx<'_>) -> Candidate {
         .filter_map(|&g| ctx.games[g].started_at)
         .collect();
     let (title, body, action) = (spec.text)(&spec);
-    let games = order.len() as u32;
+    let evidence_games = order.len() as u32;
+    let sample_games = spec.sample_games.max(evidence_games);
     let impact = spec.impact_score.filter(|s| *s > 0.0).map(|s| Impact {
         score_per_game: s,
         rating_points: stats::rating_points_for_score(s),
@@ -328,7 +331,9 @@ pub fn describe(spec: DescriptiveSpec<'_>, ctx: &Ctx<'_>) -> Candidate {
         },
         n: spec.n,
         n_unit: spec.n_unit.to_string(),
-        needs_more: MIN_ESTABLISHED_N.saturating_sub(spec.n),
+        needs_more: MIN_ESTABLISHED_N
+            .saturating_sub(spec.n)
+            .max(MIN_ESTABLISHED_N.saturating_sub(sample_games)),
         unit: spec.unit,
         effect: spec.value,
         ci_low: spec.ci.0,
@@ -351,8 +356,8 @@ pub fn describe(spec: DescriptiveSpec<'_>, ctx: &Ctx<'_>) -> Candidate {
         old_n: 0,
         recent_n: 0,
         recent_gone: false,
-        promising: spec.n >= 5 && games >= MIN_EMERGING_GAMES,
-        game_count: games,
+        promising: spec.n >= 5 && evidence_games >= MIN_EMERGING_GAMES,
+        game_count: sample_games,
         tested: false,
     }
 }

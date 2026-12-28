@@ -1,6 +1,7 @@
 import type { AppSource, GradingStatus } from '../data/appTypes';
 import { regradeAll, type RegradeSummary } from '../logic/gradingUpdate';
 import { formatDecimal, formatNumber, t, type MessageKey } from '../i18n';
+import { holdDialogKeys } from './dialogFocus';
 import { escapeHtml } from './icons';
 
 export type GradingNoticeResult = 'updated' | 'later';
@@ -33,7 +34,6 @@ export function openGradingUpdateModal(
   hooks: { viewInsights(): void; updated(): void },
 ): Promise<GradingNoticeResult> {
   return new Promise((resolve) => {
-    const previous = document.activeElement as HTMLElement | null;
     const scrim = document.createElement('div');
     scrim.className = 'modal-scrim';
     const notes = status.notes
@@ -67,9 +67,8 @@ export function openGradingUpdateModal(
     let busy = false;
 
     const close = (result: GradingNoticeResult) => {
-      scrim.removeEventListener('keydown', onKey);
       scrim.remove();
-      previous?.focus?.();
+      release();
       resolve(result);
     };
     const dismiss = async () => {
@@ -79,29 +78,6 @@ export function openGradingUpdateModal(
         // Seeing the notice again next launch is harmless.
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        e.preventDefault();
-        e.stopPropagation();
-        void dismiss().then(() => close('later'));
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusable = [...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')].filter(
-        (el) => el.offsetParent !== null,
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    scrim.addEventListener('keydown', onKey);
     scrim.addEventListener('mousedown', (e) => {
       if (e.target === scrim && !busy) void dismiss().then(() => close('later'));
     });
@@ -139,6 +115,8 @@ export function openGradingUpdateModal(
       }
     };
     document.body.appendChild(scrim);
-    dialog.focus();
+    const release = holdDialogKeys(dialog, () => {
+      if (!busy) void dismiss().then(() => close('later'));
+    });
   });
 }

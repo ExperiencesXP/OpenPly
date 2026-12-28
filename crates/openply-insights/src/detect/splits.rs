@@ -211,6 +211,8 @@ pub fn detect(ctx: &Ctx<'_>) -> Vec<Candidate> {
     out
 }
 
+const MAX_SPLIT_EXAMPLES: usize = 5;
+
 pub fn table(ctx: &Ctx<'_>) -> Vec<SplitRow> {
     let mut out = Vec::new();
     for r in rows(ctx) {
@@ -234,6 +236,24 @@ pub fn table(ctx: &Ctx<'_>) -> Vec<SplitRow> {
             .iter()
             .filter_map(|&i| ctx.games[i].analysis.as_ref()?.accuracy)
             .collect();
+        let mut worst = r.games;
+        worst.sort_by(|&a, &b| {
+            let sa = ctx.games[a].outcome.map_or(1.0, Outcome::score);
+            let sb = ctx.games[b].outcome.map_or(1.0, Outcome::score);
+            sa.total_cmp(&sb)
+                .then(
+                    ctx.games[b]
+                        .started_at
+                        .unwrap_or(i64::MIN)
+                        .cmp(&ctx.games[a].started_at.unwrap_or(i64::MIN)),
+                )
+                .then(ctx.games[a].id.cmp(&ctx.games[b].id))
+        });
+        let example_ids = worst
+            .into_iter()
+            .take(MAX_SPLIT_EXAMPLES)
+            .map(|i| ctx.games[i].id.clone())
+            .collect();
         out.push(SplitRow {
             dimension: r.dimension.to_string(),
             key: r.key,
@@ -246,6 +266,7 @@ pub fn table(ctx: &Ctx<'_>) -> Vec<SplitRow> {
             score_low: lo,
             score_high: hi,
             accuracy: stats::mean(&accs),
+            example_ids,
         });
     }
     out

@@ -468,6 +468,10 @@ mod tests {
         // The knight on a1 is lost wherever it goes (see `see::is_trapped`); a1-b3 is no offer.
         let position = pos("7k/8/8/8/8/r2b4/8/N3K3 w - - 0 1");
         assert_eq!(offered_by(&position, mv(&position, "a1b3")), None);
+        // With the bishop on f6 guarding it, the knight could stay: now the same hop gives it up.
+        let guarded = pos("6k1/8/5B2/8/8/r2b4/8/N3K3 w - - 0 1");
+        let offer = offered_by(&guarded, mv(&guarded, "a1b3")).expect("a knight offer");
+        assert_eq!(offer.material, 3);
     }
 
     #[test]

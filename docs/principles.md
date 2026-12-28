@@ -5,7 +5,7 @@ exact moves that broke them in the Review and the recurring patterns across your
 
 Code: `crates/openply-principles` (the rules), `crates/openply-insights/src/principles.rs` (the
 aggregation), `apps/openply/ui/src/ui/principles.ts` (Review), `ui/insightsRender.ts` (Insights).
-Rules version: `openply-principles-1`; it is bumped whenever a heuristic or the score formula changes.
+Rules version: `openply-principles-3`; it is bumped whenever a heuristic or the score formula changes.
 
 ## What this is, and what it is not
 
@@ -31,7 +31,8 @@ Rules version: `openply-principles-1`; it is bumped whenever a heuristic or the 
 3. **No opening system is invalid.** Fianchetto, hypermodern and flank openings are legal choices;
    the opening rules are written so that they do not call them wrong (see each rule).
 4. **A tactic is not a principle.** When the grading attributes a loss to a hung piece or a
-   one-move tactic, activity, rooks and pawns leave the move to the tactic.
+   tactic (a miscounted exchange, fork, pin or skewer, discovered attack, trapped piece, removed
+   defender or longer sequence), activity, king safety, rooks and pawns leave the move to the tactic.
 5. **Deterministic.** The same game and analysis give byte-identical output. Replay stops at the
    first move that is not legal.
 6. **Graded moves only.** A move with no stored grading is never judged, so a game without an

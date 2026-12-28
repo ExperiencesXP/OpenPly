@@ -7,7 +7,7 @@ use openply_core::archive::{Archive, GameQuery, GameRevision, GameSummary, Owner
 use openply_core::timecontrol::parse_pgn_time_control;
 use openply_core::{
     AccuracyMethod, AccuracyReport, Color, Game, GameAnalysis, GameId, GameResult, Result,
-    SideAccuracy,
+    SideAccuracy, Speed,
 };
 
 use crate::cache::{FactsKey, InsightsCache, Listed};
@@ -19,6 +19,13 @@ pub trait ArchiveReader {
     fn game(&self, id: &GameId) -> Result<Option<Game>>;
     fn analysis(&self, id: &GameId) -> Result<Option<GameAnalysis>>;
     fn count(&self) -> Result<u64>;
+    fn count_matching(&self, query: &GameQuery) -> Result<u64> {
+        if *query == GameQuery::default() {
+            self.count()
+        } else {
+            Ok(self.list(query)?.len() as u64)
+        }
+    }
     fn analysed_game(&self, summary: &GameSummary) -> Result<(Option<Game>, Option<GameAnalysis>)> {
         Ok((self.game(&summary.id)?, self.analysis(&summary.id)?))
     }
@@ -59,6 +66,9 @@ impl ArchiveReader for Archive {
     fn count(&self) -> Result<u64> {
         self.count_games(&GameQuery::default())
     }
+    fn count_matching(&self, query: &GameQuery) -> Result<u64> {
+        self.count_games(query)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,11 +79,13 @@ pub struct Loaded {
 }
 
 /// The query the filter maps to (colour is the archive owner's colour).
+/// Practice sessions are training data, not the player's rated history: exclude them.
 pub fn query_for(filter: &InsightsFilter) -> GameQuery {
     GameQuery {
         platform: filter.platform,
         speed: filter.speed,
         user_color: filter.color,
+        exclude_tag: Some("practice".to_string()),
         started_after: filter.since_ms,
         started_before: filter.until_ms,
         ..GameQuery::default()
@@ -234,24 +246,14 @@ pub(crate) fn list(
     filter: &InsightsFilter,
     method: AccuracyMethod,
 ) -> Result<Listed> {
-    // Practice sessions are training data, not the player's rated history: exclude them from
-    // claims and from the archive total (tagged `practice`, any casing).
-    let practice_ids: std::collections::HashSet<String> = reader
-        .list(&GameQuery {
-            tag: Some("practice".to_string()),
-            ..GameQuery::default()
-        })?
-        .into_iter()
-        .map(|s| s.id.as_str().to_string())
-        .collect();
+    let base_query = query_for(&InsightsFilter::default());
     let query = query_for(filter);
+    let unfiltered = query == base_query;
     let summaries = reader.list_with_revisions(&query)?;
+    let summary_count = summaries.len() as u64;
     let mut games = Vec::with_capacity(summaries.len());
     let mut unattributed = 0u32;
     for (s, revision) in summaries {
-        if practice_ids.contains(s.id.as_str()) {
-            continue;
-        }
         let color = match s.owner_side {
             OwnerSide::White => Color::White,
             OwnerSide::Black => Color::Black,
@@ -264,12 +266,16 @@ pub(crate) fn list(
         let key = revision.map(|revision| FactsKey::new(revision, color, method));
         games.push((s, color, key));
     }
+    let archive_total = if unfiltered {
+        summary_count
+    } else {
+        reader.count_matching(&base_query)?
+    };
     Ok(Listed {
-        unfiltered: query == GameQuery::default(),
+        unfiltered,
         games,
         unattributed,
-        archive_total: u32::try_from(reader.count()?.saturating_sub(practice_ids.len() as u64))
-            .unwrap_or(u32::MAX),
+        archive_total: u32::try_from(archive_total).unwrap_or(u32::MAX),
     })
 }
 
@@ -329,7 +335,9 @@ pub(crate) fn game_facts(
     let has_analysis = s.analysis_depth.is_some();
     // Termination lives in the full game record; only a loss can be a loss on time. The
     // principles need the played moves, so an analysed game is read in full as well.
-    let may_have_flagged = outcome == Some(Outcome::Loss) && !tc.is_correspondence();
+    let may_have_flagged = outcome == Some(Outcome::Loss)
+        && !tc.is_correspondence()
+        && !matches!(s.speed, Some(Speed::Daily | Speed::Correspondence));
     let (full_game, mut stored) = if has_analysis {
         reader.analysed_game(s)?
     } else if may_have_flagged {
@@ -356,6 +364,7 @@ pub(crate) fn game_facts(
         id: s.id.as_str().to_string(),
         started_at: s.started_at,
         speed: s.speed,
+        correspondence: tc.is_correspondence(),
         platform: s.platform,
         color,
         outcome,

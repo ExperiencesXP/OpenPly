@@ -136,3 +136,25 @@ fn one_corrupt_row_does_not_stop_the_store_from_opening_or_listing() {
     assert_eq!(games.len(), 1);
     assert_eq!(games[0].id, "game:fixture:3");
 }
+
+#[test]
+fn a_new_download_brings_the_review_dates_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = PuzzleStore::open(&dir.path().join("archive.sqlite")).unwrap();
+    let puzzles = downloaded(2);
+    store.import_puzzles(&puzzles).unwrap();
+    let due = store
+        .record_attempt(&puzzles[0].id, false, 1_000, "rated")
+        .unwrap()
+        .due_at;
+    let query = PuzzleQuery {
+        due_before: due,
+        ..PuzzleQuery::default()
+    };
+    store.remove_downloaded().unwrap();
+    assert!(store.list(&query).unwrap().is_empty());
+    store.import_puzzles(&puzzles).unwrap();
+    let back = store.list(&query).unwrap();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].id, puzzles[0].id);
+}

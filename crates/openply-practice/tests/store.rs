@@ -94,3 +94,49 @@ fn tablebase_results_cache_and_network_opt_in_is_off_by_default() {
             .unwrap()
     );
 }
+
+#[test]
+fn each_colour_has_its_own_repertoire_and_a_saved_one_keeps_its_id_and_reviews() {
+    let pgn = "[Event \"x\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0";
+    let build = |color, at| {
+        let mut built = repertoire_from_pgn("My lines", color, pgn, 12).unwrap();
+        built.updated_at = at;
+        built
+    };
+    let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    let schedule = ReviewSchedule::new(500).review(true, 500);
+
+    // Saved by an earlier version, when the id did not name the colour.
+    let store = PracticeStore::open_in_memory().unwrap();
+    let mut old = build(Color::White, 1);
+    old.id = "repertoire:pgn:my-lines".into();
+    store.put_repertoire(&old).unwrap();
+    store.save_review(&old.id, fen, "e2e4", &schedule).unwrap();
+
+    let mut black = build(Color::Black, 2);
+    store.refresh_repertoire(&mut black).unwrap();
+    assert_ne!(black.id, old.id);
+    assert_eq!(store.repertoires().unwrap().len(), 2);
+    assert!(store.due_reviews(&black.id, i64::MAX).unwrap().is_empty());
+
+    let mut white = build(Color::White, 3);
+    store.refresh_repertoire(&mut white).unwrap();
+    assert_eq!(white.id, old.id);
+    assert_eq!(store.repertoires().unwrap().len(), 2);
+    assert_eq!(
+        store.get_repertoire(&old.id).unwrap().unwrap().updated_at,
+        3
+    );
+    assert_eq!(store.due_reviews(&old.id, i64::MAX).unwrap().len(), 1);
+
+    // Without an old row, both colours get new ids and refresh in place.
+    let store = PracticeStore::open_in_memory().unwrap();
+    for at in [1, 2] {
+        for color in [Color::White, Color::Black] {
+            store.refresh_repertoire(&mut build(color, at)).unwrap();
+        }
+    }
+    let saved = store.repertoires().unwrap();
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|repertoire| repertoire.updated_at == 2));
+}
