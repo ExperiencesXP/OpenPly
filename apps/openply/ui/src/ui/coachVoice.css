@@ -151,12 +151,14 @@
   width: 100%;
   gap: var(--sp-3);
 }
+.arrow-styles label,
 .persona-list label {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-2);
   cursor: pointer;
 }
+.arrow-styles input,
 .persona-list input {
   flex: none;
   margin-top: 4px;

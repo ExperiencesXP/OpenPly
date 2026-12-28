@@ -3,6 +3,7 @@ import { localizeError } from '../i18n/errors';
 import type { RecapCardModel, ShareCardModel } from '../logic/shareCard';
 import { captureDialogOpener, focusDialog, restoreDialogOpener, trapDialogTab } from './dialogFocus';
 import { classBadge, escapeHtml, icons } from './icons';
+import { ARROW_LAYER_OPACITY, arrowShape } from '../logic/boardAnnotations';
 import wP from '../assets/pieces/cburnett/wP.svg';
 import wN from '../assets/pieces/cburnett/wN.svg';
 import wB from '../assets/pieces/cburnett/wB.svg';
@@ -160,7 +161,16 @@ export async function drawShareCard(model: ShareCardModel, scale = 1): Promise<H
   await drawBoard(ctx, model, PAD, PAD, BOARD);
   const sq = BOARD / 8;
   const white = model.orientation === 'w';
-  if (model.bestArrow) {
+  if (model.bestArrow && model.arrowStyle === 'lichess') {
+    const shape = arrowShape({ ...model.bestArrow, color: 'green' }, model.orientation, 'lichess')!;
+    ctx.save();
+    ctx.translate(PAD, PAD);
+    ctx.scale(sq, sq);
+    ctx.globalAlpha = shape.opacity * ARROW_LAYER_OPACITY.lichess;
+    ctx.fillStyle = shape.fill;
+    ctx.fill(new Path2D(shape.d));
+    ctx.restore();
+  } else if (model.bestArrow) {
     const centre = (s: string): [number, number] => {
       const [x, y] = squareXY(s, white, PAD, PAD, sq);
       return [x + sq / 2, y + sq / 2];

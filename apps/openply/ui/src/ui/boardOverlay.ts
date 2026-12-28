@@ -1,20 +1,23 @@
 import type { DrawShape } from '@lichess-org/chessground/draw';
-import type { Color } from '../data/types';
+import type { ArrowStyle, Color } from '../data/types';
 import {
-  ARROW_COLORS,
+  ARROW_LAYER_OPACITY,
   MARK_COLORS,
-  arrowPath,
+  arrowShape,
   crowdedDests,
+  lichessCircle,
   pointToSquare,
   resolveAnnotationColor,
   splitAutoShapes,
   squareOrigin,
+  toArrowStyle,
   toggleUserArrow,
   toggleUserMark,
   type AnnotationColor,
   type AnnotationModifiers,
   type BoardArrow,
   type BoardMark,
+  type ShapeState,
 } from '../logic/boardAnnotations';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -36,14 +39,27 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
+/** The style of every board, and the boards to redraw when it changes. */
+let arrowStyle: ArrowStyle = 'openply';
+const overlays = new Set<BoardOverlay>();
+
+/** Apply the setting to all boards, open ones included. */
+export function setArrowStyle(value: unknown): void {
+  const next = toArrowStyle(value);
+  if (next === arrowStyle) return;
+  arrowStyle = next;
+  for (const overlay of overlays) overlay.render();
+}
+
 /**
  * Custom SVG board overlay for redesigned arrows and chess.com/lichess user annotations.
  *
  * - Right-click a square to mark/unmark a tile (below pieces, coordinates stay legible).
- * - Right-drag between squares to draw/remove an arrow (straight or L-shaped for knights).
+ * - Right-drag between squares to draw/remove an arrow (L-shaped for knights in OpenPly's style).
  * - Modifiers select colours: plain (orange arrow / red tile), Shift (green), Alt (blue),
  *   Ctrl/Cmd (red arrow / orange tile), Shift+Alt (yellow). Shift+Left-click also draws.
  * - Left-click anywhere on the board clears user arrows and tile marks.
+ * - In the Lichess style marks are circles, drawn above the pieces with the arrows.
  */
 export class BoardOverlay {
   private readonly marksSvg: SVGSVGElement;
@@ -70,6 +86,7 @@ export class BoardOverlay {
       'aria-hidden': 'true',
     });
     this.ensureMounted();
+    overlays.add(this);
 
     // Chessground's redrawAll() clears host.innerHTML and recreates cg-container; re-attach immediately.
     this.observer = new MutationObserver(() => this.ensureMounted());
@@ -118,6 +135,7 @@ export class BoardOverlay {
   }
 
   destroy(): void {
+    overlays.delete(this);
     this.cancelActive();
     this.observer.disconnect();
     this.host.removeEventListener('contextmenu', this.onContextMenu);
@@ -204,13 +222,14 @@ export class BoardOverlay {
     return pointToSquare(clientX, clientY, board.getBoundingClientRect(), this.orientation);
   }
 
-  private render(force = false): void {
+  render(force = false): void {
     this.ensureMounted();
     const active = this.active;
     const activeKind = active && active.currentSq ? (active.currentSq === active.orig ? 'mark' : 'arrow') : null;
     const activeColor = active && activeKind ? resolveAnnotationColor(activeKind, active.mods) : null;
 
     const key = JSON.stringify([
+      arrowStyle,
       this.orientation,
       this.lastMoveSquares,
       this.autoArrows,
@@ -224,11 +243,15 @@ export class BoardOverlay {
     if (!force && key === this.renderKey) return;
     this.renderKey = key;
 
-    this.renderMarks(active, activeKind, activeColor);
-    this.renderArrows(active, activeKind, activeColor);
+    const above = document.createDocumentFragment();
+    this.renderMarks(above, active, activeKind, activeColor);
+    this.renderArrows(above, active, activeKind, activeColor);
+    this.arrowsSvg.setAttribute('opacity', String(ARROW_LAYER_OPACITY[arrowStyle]));
+    this.arrowsSvg.replaceChildren(above);
   }
 
   private renderMarks(
+    above: DocumentFragment,
     active: ActiveDraw | null,
     activeKind: 'mark' | 'arrow' | null,
     activeColor: AnnotationColor | null,
@@ -252,6 +275,11 @@ export class BoardOverlay {
       );
     }
 
+    const circle = (mark: BoardMark, state?: ShapeState): void => {
+      const attrs = lichessCircle(mark, this.orientation, state);
+      if (attrs) above.appendChild(svgEl('circle', attrs));
+    };
+
     const pendingEraseSquare =
       activeKind === 'mark' && active && activeColor
         ? this.userMarks.find((m) => m.square === active.orig && m.color === activeColor)?.square ?? null
@@ -262,6 +290,10 @@ export class BoardOverlay {
       if (!origin) continue;
       // If replacing a different colour on the same square, hide the old one under the preview.
       if (activeKind === 'mark' && active && active.orig === m.square && pendingEraseSquare !== m.square) continue;
+      if (arrowStyle === 'lichess') {
+        circle(m, pendingEraseSquare === m.square ? 'erasing' : 'user');
+        continue;
+      }
       frag.appendChild(
         svgEl('rect', {
           x: origin[0],
@@ -276,7 +308,8 @@ export class BoardOverlay {
 
     if (activeKind === 'mark' && active && activeColor && !pendingEraseSquare) {
       const origin = squareOrigin(active.orig, this.orientation);
-      if (origin) {
+      if (origin && arrowStyle === 'lichess') circle({ square: active.orig, color: activeColor }, 'drawing');
+      else if (origin) {
         frag.appendChild(
           svgEl('rect', {
             x: origin[0],
@@ -294,6 +327,10 @@ export class BoardOverlay {
     for (const hm of this.hoverMarks) {
       const origin = squareOrigin(hm.square, this.orientation);
       if (!origin) continue;
+      if (arrowStyle === 'lichess') {
+        circle(hm);
+        continue;
+      }
       const color = MARK_COLORS[hm.color];
       const inset = 0.04;
       frag.appendChild(
@@ -315,11 +352,15 @@ export class BoardOverlay {
   }
 
   private renderArrows(
+    frag: DocumentFragment,
     active: ActiveDraw | null,
     activeKind: 'mark' | 'arrow' | null,
     activeColor: AnnotationColor | null,
   ): void {
-    const frag = document.createDocumentFragment();
+    const draw = (a: BoardArrow, state: ShapeState): void => {
+      const shape = arrowShape(a, this.orientation, arrowStyle, crowded.has(a.to), state);
+      if (shape) frag.appendChild(svgEl('path', { d: shape.d, fill: shape.fill, 'fill-opacity': shape.opacity }));
+    };
 
     const userEndpointSet = new Set(this.userArrows.map((a) => `${a.from}-${a.to}`));
     const visibleAuto = this.autoArrows.filter((a) => !userEndpointSet.has(`${a.from}-${a.to}`));
@@ -343,45 +384,14 @@ export class BoardOverlay {
     ];
     const crowded = crowdedDests(allForCrowding);
 
-    for (const a of visibleAuto) {
-      const d = arrowPath(a.from, a.to, this.orientation, crowded.has(a.to));
-      if (!d) continue;
-      frag.appendChild(
-        svgEl('path', {
-          d,
-          fill: ARROW_COLORS[a.color],
-          'fill-opacity': 0.82,
-        }),
-      );
-    }
+    for (const a of visibleAuto) draw(a, 'auto');
 
     for (const [idx, a] of this.userArrows.entries()) {
       // If replacing a different colour on the same endpoints, hide the old one under the preview.
       if (previewArrow && a.from === previewArrow.from && a.to === previewArrow.to) continue;
-      const d = arrowPath(a.from, a.to, this.orientation, crowded.has(a.to));
-      if (!d) continue;
-      frag.appendChild(
-        svgEl('path', {
-          d,
-          fill: ARROW_COLORS[a.color],
-          'fill-opacity': idx === pendingEraseIdx ? 0.42 : 0.84,
-        }),
-      );
+      draw(a, idx === pendingEraseIdx ? 'erasing' : 'user');
     }
 
-    if (previewArrow) {
-      const d = arrowPath(previewArrow.from, previewArrow.to, this.orientation, crowded.has(previewArrow.to));
-      if (d) {
-        frag.appendChild(
-          svgEl('path', {
-            d,
-            fill: ARROW_COLORS[previewArrow.color],
-            'fill-opacity': 0.64,
-          }),
-        );
-      }
-    }
-
-    this.arrowsSvg.replaceChildren(frag);
+    if (previewArrow) draw(previewArrow, 'drawing');
   }
 }

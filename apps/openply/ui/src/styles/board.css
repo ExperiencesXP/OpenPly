@@ -148,3 +148,24 @@ cg-board square.hint {
 .op-board-arrows {
   z-index: 5;
 }
+
+/* Settings: both arrow styles, each on the lower right quarter of a board. */
+.arrow-styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  width: 100%;
+  gap: var(--sp-3);
+}
+.arrow-preview {
+  display: block;
+  width: 144px;
+  aspect-ratio: 1;
+  margin-top: var(--sp-2);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.arrow-preview .mini-board {
+  width: 200%;
+  height: 200%;
+  transform: translate(-50%, -50%);
+}
