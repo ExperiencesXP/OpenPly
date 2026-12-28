@@ -10,7 +10,7 @@ mod support;
 use std::sync::Arc;
 
 use openply_cloud::cache::MemoryCache;
-use openply_cloud::{CloudClient, CloudError, CloudSeeder, Lookup, RatePolicy, SeedPolicy};
+use openply_cloud::{Clock, CloudClient, CloudError, CloudSeeder, Lookup, RatePolicy, SeedPolicy};
 use openply_core::Score;
 use support::{Recorded, Response, Server};
 
@@ -287,4 +287,86 @@ async fn an_oversized_body_is_refused() {
         }
         other => panic!("expected a size refusal, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn retry_after_header_extends_and_caps_429_pause() {
+    let clock = Arc::new(openply_cloud::ManualClock::new(10_000));
+    let server =
+        Server::start(|_: &Recorded| Response::status(429).header("Retry-After", "180")).await;
+    let client = CloudClient::with_base_url(&server.base)
+        .with_policy(RatePolicy {
+            min_interval_ms: 0,
+            backoff_ms: 60_000,
+        })
+        .with_clock(clock.clone());
+    assert!(matches!(
+        client.lookup(AFTER_E4, 3).await,
+        Err(CloudError::RateLimited)
+    ));
+    assert_eq!(client.limiter().wait_for(clock.now_ms()), 180_000);
+
+    let huge =
+        Server::start(|_: &Recorded| Response::status(429).header("Retry-After", "999999")).await;
+    let client = CloudClient::with_base_url(&huge.base)
+        .with_policy(RatePolicy {
+            min_interval_ms: 0,
+            backoff_ms: 60_000,
+        })
+        .with_clock(clock.clone());
+    assert!(matches!(
+        client.lookup(AFTER_E4, 3).await,
+        Err(CloudError::RateLimited)
+    ));
+    assert_eq!(
+        client.limiter().wait_for(clock.now_ms()),
+        openply_cloud::throttle::MAX_RETRY_AFTER_MS
+    );
+}
+
+#[tokio::test]
+async fn server_5xx_pauses_provider_for_subsequent_games_and_recovers() {
+    let clock = Arc::new(openply_cloud::ManualClock::new(50_000));
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let failing_flag = Arc::clone(&failing);
+    let server = Server::start(move |_: &Recorded| {
+        if failing_flag.load(std::sync::atomic::Ordering::SeqCst) {
+            Response::status(503)
+        } else {
+            Response::json(AFTER_E4_BODY)
+        }
+    })
+    .await;
+
+    let client = CloudClient::with_base_url(&server.base)
+        .with_policy(RatePolicy::default())
+        .with_clock(clock.clone());
+    let seeder = CloudSeeder::new(client);
+    let cache = MemoryCache::new();
+
+    // First game sees 503 and pauses the provider briefly.
+    let (_, stats1) = seeder.seed(&[AFTER_E4.to_string()], &cache, 50_000).await;
+    assert_eq!(stats1.asked, 1);
+    assert!(stats1.stopped_early);
+    assert_eq!(server.targets().len(), 1);
+
+    // Second game immediately skips without hitting the server again.
+    let (_, stats2) = seeder.seed(&[AFTER_E4.to_string()], &cache, 51_000).await;
+    assert_eq!(stats2.asked, 0);
+    assert!(stats2.stopped_early);
+    assert_eq!(server.targets().len(), 1);
+
+    // After the short failure pause elapses, the provider recovers immediately.
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    clock.advance(openply_cloud::throttle::DEFAULT_FAILURE_BACKOFF_MS);
+    let (evals, stats3) = seeder
+        .seed(
+            &[AFTER_E4.to_string()],
+            &cache,
+            50_000 + openply_cloud::throttle::DEFAULT_FAILURE_BACKOFF_MS,
+        )
+        .await;
+    assert_eq!(stats3.asked, 1);
+    assert_eq!(stats3.hits, 1);
+    assert_eq!(evals.len(), 1);
 }

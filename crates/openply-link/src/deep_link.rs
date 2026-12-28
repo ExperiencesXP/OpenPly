@@ -48,8 +48,13 @@ pub fn normalise(raw: &str) -> Result<String, String> {
             ROUTES.join(", ")
         ));
     }
-    for segment in &segments {
-        if !segment.chars().all(safe_segment_char) {
+    for (index, segment) in segments.iter().enumerate() {
+        let allowed = if index == 1 && host == "game" {
+            safe_game_id_char
+        } else {
+            safe_name_char
+        };
+        if !segment.chars().all(allowed) {
             return Err(format!(
                 "route segment \"{segment}\" contains characters a deep link may not carry"
             ));
@@ -84,18 +89,28 @@ pub fn normalise(raw: &str) -> Result<String, String> {
         "import" => {
             let query = query.ok_or_else(|| "openply://import needs a query".to_string())?;
             let mut source = None;
+            let mut user = None;
             for pair in query.split('&') {
-                let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-                if !value.chars().all(safe_segment_char) {
+                let (key, value) = pair.split_once('=').ok_or_else(|| {
+                    format!("openply://import query parameter \"{pair}\" needs a value")
+                })?;
+                if !key.chars().all(safe_name_char) || !value.chars().all(safe_name_char) {
                     return Err(format!(
                         "openply://import {key} contains characters a deep link may not carry"
                     ));
                 }
                 match key {
-                    "source" => source = Some(value),
+                    "source" => {
+                        if source.replace(value).is_some() {
+                            return Err("openply://import must not repeat \"source\"".to_string());
+                        }
+                    }
                     "user" => {
                         if value.is_empty() {
                             return Err("openply://import user must not be empty".to_string());
+                        }
+                        if user.replace(value).is_some() {
+                            return Err("openply://import must not repeat \"user\"".to_string());
                         }
                     }
                     other => return Err(format!("openply://import does not take \"{other}\"")),
@@ -120,10 +135,15 @@ pub fn normalise(raw: &str) -> Result<String, String> {
     Ok(canonical)
 }
 
-/// Characters a route path segment or query value may contain. Everything else (shell
-/// metacharacters, quotes, control characters, spaces) is refused before an opener sees it.
-fn safe_segment_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '%' | '@' | '+')
+/// Characters a `game/<id>` segment may contain (matches `spec/link/schemas/requests/app-open.schema.json`
+/// and every id produced by real imports: `chesscom:<digits>`, `lichess:<id>`, `pgn:<hash>`).
+fn safe_game_id_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '%')
+}
+
+/// Characters a username or query key/value may contain (matches `app-open.schema.json`).
+fn safe_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '%')
 }
 
 /// The program and arguments used to open a deep link on this platform.
@@ -257,6 +277,23 @@ mod tests {
         assert!(normalise("openply://import").is_err());
         assert!(normalise("openply://import?source=lichess&user=").is_err());
         assert!(normalise("openply://import?source=lichess&evil=1").is_err());
+        assert!(normalise("openply://import?source=chesscom&source=lichess").is_err());
+        assert!(normalise("openply://import?source=chesscom&user=a&user=b").is_err());
+    }
+
+    #[test]
+    fn allowed_characters_match_app_open_schema_and_real_import_ids() {
+        // Real imported game ids keep working.
+        assert!(normalise("openply://game/chesscom:1234567890").is_ok());
+        assert!(normalise("openply://game/lichess:AbCd1234").is_ok());
+        assert!(normalise("openply://game/pgn:0123456789abcdef01234567").is_ok());
+        // Characters outside app-open.schema.json are rejected.
+        assert!(normalise("openply://game/chesscom:1+2").is_err());
+        assert!(normalise("openply://game/chesscom:1@2").is_err());
+        assert!(normalise("openply://player/lichess/a:b").is_err());
+        assert!(normalise("openply://player/lichess/a@b").is_err());
+        assert!(normalise("openply://import?source=lichess&user=a+b").is_err());
+        assert!(normalise("openply://import?source=lichess&user=a:b").is_err());
     }
 
     #[test]

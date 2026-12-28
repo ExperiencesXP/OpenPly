@@ -509,7 +509,8 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
     let positions: Vec<String> = meta.iter().map(|m| m.fen.clone()).collect();
     let total = meta.len();
 
-    // Send `ucinewgame` to every worker concurrently.
+    // Send `ucinewgame` to every worker concurrently. Always drain every start task even when one
+    // fails so no worker task stays detached holding an engine or pool lease.
     let mut ready_handles = Vec::with_capacity(engines.len());
     for mut engine in engines {
         ready_handles.push(tokio::spawn(async move {
@@ -518,10 +519,20 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
         }));
     }
     engines = Vec::with_capacity(ready_handles.len());
+    let mut start_error: Option<EngineError> = None;
     for handle in ready_handles {
-        let (engine, res) = handle.await.map_err(|_| EngineError::Crashed)?;
-        res?;
-        engines.push(engine);
+        match handle.await {
+            Ok((engine, Ok(()))) => engines.push(engine),
+            Ok((_engine, Err(err))) => {
+                start_error.get_or_insert(err);
+            }
+            Err(_) => {
+                start_error.get_or_insert(EngineError::Crashed);
+            }
+        }
+    }
+    if let Some(error) = start_error {
+        return Err(error);
     }
 
     let mut cancel = cancel;
@@ -1248,7 +1259,31 @@ fn game_position_meta(game: &Game) -> Result<Vec<PositionMeta>> {
     Ok(out)
 }
 
+/// Resolves when `cancel` becomes `true`, or when its sender is dropped.
+///
+/// A dropped sender is treated as cancellation so an in-flight engine search cannot outlive the
+/// caller that owned its cancel handle. Updates to `false` are ignored.
+async fn wait_for_cancel(cancel: &mut watch::Receiver<bool>) {
+    loop {
+        if *cancel.borrow_and_update() {
+            return;
+        }
+        if cancel.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+fn is_cancelled(cancel: &mut watch::Receiver<bool>) -> bool {
+    *cancel.borrow_and_update() || cancel.has_changed().is_err()
+}
+
 /// Analyse one position, honouring cancellation even in the middle of a search.
+///
+/// Only a `true` value or a dropped cancel sender triggers cancellation; changing the watch value
+/// to `false` is ignored. After sending `stop`, the drain wait is bounded to
+/// [`crate::process::QUIT_GRACE`]: if the engine hangs and never answers with `bestmove`, it is
+/// killed and marked poisoned so subsequent calls fail and replace it.
 async fn analyse_one(
     engine: &mut Engine,
     handle: &EngineHandle,
@@ -1257,18 +1292,31 @@ async fn analyse_one(
     multipv: u16,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<PositionEval> {
-    let future = engine.analyse(fen, limit, multipv);
-    tokio::pin!(future);
-    tokio::select! {
-        result = &mut future => result,
-        _ = cancel.changed() => {
-            // Mid-search stop: the engine is told to stop and the search is drained, so the
-            // stream stays in sync for the next position.
-            handle.stop();
-            match future.await {
-                Ok(_) => Err(EngineError::Cancelled),
-                Err(error) => Err(error),
+    if is_cancelled(cancel) {
+        return Err(EngineError::Cancelled);
+    }
+    let outcome = {
+        let future = engine.analyse(fen, limit, multipv);
+        tokio::pin!(future);
+        tokio::select! {
+            result = &mut future => Some(result),
+            () = wait_for_cancel(cancel) => {
+                // Mid-search stop: tell the engine to stop and wait briefly for `bestmove` so
+                // the stream stays in sync for the next position.
+                handle.stop();
+                match tokio::time::timeout(crate::process::QUIT_GRACE, &mut future).await {
+                    Ok(Ok(_)) => Some(Err(EngineError::Cancelled)),
+                    Ok(Err(error)) => Some(Err(error)),
+                    Err(_) => None,
+                }
             }
+        }
+    };
+    match outcome {
+        Some(result) => result,
+        None => {
+            engine.poison("engine did not answer `stop` after cancellation; it was killed");
+            Err(EngineError::Cancelled)
         }
     }
 }
@@ -2224,5 +2272,197 @@ mod tests {
         let pos_16 = eval_order.iter().position(|&i| i == 16).unwrap();
         let pos_0 = eval_order.iter().position(|&i| i == 0).unwrap();
         assert!(pos_16 < pos_0, "expected 16 before 0 in {eval_order:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn analyse_one_poisons_hung_engine_after_bounded_cancel_wait() {
+        let (mut engine, mut commands, _responses) = crate::process::tests::channel_engine();
+        let handle = engine.handle();
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+
+        let canceller = tokio::spawn(async move {
+            // Wait until the search is in flight, then cancel while the engine ignores `stop`.
+            while let Some(cmd) = commands.recv().await {
+                if cmd.starts_with("go ") {
+                    let _ = cancel_tx.send(true);
+                    break;
+                }
+            }
+            while commands.recv().await.is_some() {}
+        });
+
+        let start = tokio::time::Instant::now();
+        let result = analyse_one(
+            &mut engine,
+            &handle,
+            START_FEN,
+            SearchLimit::Depth(20),
+            1,
+            &mut cancel_rx,
+        )
+        .await;
+        assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "cancel waited too long: {:?}",
+            start.elapsed()
+        );
+        assert!(engine.is_poisoned());
+        assert!(matches!(
+            engine.new_game().await,
+            Err(EngineError::Protocol(_))
+        ));
+        canceller.abort();
+    }
+
+    #[tokio::test]
+    async fn analyse_one_ignores_false_watch_update_and_cancels_on_dropped_sender() {
+        let (mut engine, mut commands, responses) = crate::process::tests::channel_engine();
+        let handle = engine.handle();
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+
+        let script = tokio::spawn(async move {
+            while let Some(cmd) = commands.recv().await {
+                if cmd.starts_with("go ") {
+                    break;
+                }
+            }
+            // Sending `false` must not cancel the running search.
+            cancel_tx.send(false).unwrap();
+            tokio::task::yield_now().await;
+            let crate::uci::EngineMessage::Info(info) =
+                crate::uci::parse_line("info depth 10 score cp 15 pv e2e4")
+            else {
+                unreachable!()
+            };
+            responses
+                .send(crate::uci::EngineMessage::Info(info))
+                .unwrap();
+            responses
+                .send(crate::uci::EngineMessage::BestMove {
+                    uci: "e2e4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+
+            // Second search: drop the cancel sender mid-search; must cancel and drain cleanly.
+            while let Some(cmd) = commands.recv().await {
+                if cmd.starts_with("go ") {
+                    break;
+                }
+            }
+            drop(cancel_tx);
+            while let Some(cmd) = commands.recv().await {
+                if cmd == "stop" {
+                    responses
+                        .send(crate::uci::EngineMessage::BestMove {
+                            uci: "e2e4".into(),
+                            ponder: None,
+                        })
+                        .unwrap();
+                    break;
+                }
+            }
+        });
+
+        let eval = analyse_one(
+            &mut engine,
+            &handle,
+            START_FEN,
+            SearchLimit::Depth(10),
+            1,
+            &mut cancel_rx,
+        )
+        .await
+        .expect("sending false must not cancel");
+        assert_eq!(eval.depth, 10);
+
+        let cancelled = analyse_one(
+            &mut engine,
+            &handle,
+            START_FEN,
+            SearchLimit::Depth(20),
+            1,
+            &mut cancel_rx,
+        )
+        .await;
+        assert!(
+            matches!(cancelled, Err(EngineError::Cancelled)),
+            "{cancelled:?}"
+        );
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn parallel_start_failure_drains_other_workers_before_returning() {
+        struct LeasedStartWorker {
+            active: Arc<AtomicUsize>,
+            fail: bool,
+            delay: std::time::Duration,
+        }
+        impl Drop for LeasedStartWorker {
+            fn drop(&mut self) {
+                self.active.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        impl GameEngine for LeasedStartWorker {
+            fn new_game<'a>(&'a mut self) -> SearchFuture<'a, Result<()>> {
+                let fail = self.fail;
+                let delay = self.delay;
+                Box::pin(async move {
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
+                    if fail {
+                        Err(EngineError::Crashed)
+                    } else {
+                        Ok(())
+                    }
+                })
+            }
+
+            fn analyse_one<'a>(
+                &'a mut self,
+                _fen: &'a str,
+                _limit: SearchLimit,
+                _multipv: u16,
+                _cancel: &'a mut watch::Receiver<bool>,
+            ) -> SearchFuture<'a, Result<PositionEval>> {
+                Box::pin(async { unreachable!("never reached after start failure") })
+            }
+        }
+
+        let active = Arc::new(AtomicUsize::new(2));
+        let workers = vec![
+            LeasedStartWorker {
+                active: Arc::clone(&active),
+                fail: true,
+                delay: std::time::Duration::ZERO,
+            },
+            LeasedStartWorker {
+                active: Arc::clone(&active),
+                fail: false,
+                delay: std::time::Duration::from_millis(40),
+            },
+        ];
+
+        let game = game_with(&[("e4", "e2e4")], START_FEN);
+        let passes = [Pass {
+            limit: SearchLimit::Depth(8),
+            multipv: 1,
+        }];
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+
+        let err = analyse_game_parallel(workers, &profile(), &game, &passes, &[], tx, cancel)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, EngineError::Crashed), "{err:?}");
+        assert_eq!(
+            active.load(Ordering::SeqCst),
+            0,
+            "sibling worker task stayed detached and held its lease"
+        );
     }
 }

@@ -79,6 +79,19 @@ pub(crate) async fn read_body(mut response: reqwest::Response, provider: &str) -
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
+/// Parse a numeric `Retry-After` header (whole delay seconds) into milliseconds.
+/// Non-numeric values (such as HTTP-date strings or negative numbers) return `None`.
+pub(crate) fn retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<i64> {
+    let raw = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
+    let secs: u64 = raw.parse().ok()?;
+    let ms = secs.saturating_mul(1_000);
+    Some(i64::try_from(ms).unwrap_or(i64::MAX))
+}
+
 /// A short, single-line excerpt of a body for a log line or an error message (never the whole
 /// answer).
 pub(crate) fn excerpt(body: &str) -> String {
@@ -205,6 +218,10 @@ impl CloudClient {
 
     /// Look one position up, waiting for the rate limiter first. Never runs two requests at once.
     pub async fn lookup(&self, fen: &str, multipv: u16) -> Result<Lookup> {
+        let http = self
+            .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
         // One at a time, process-wide: the guard lives until the response is read.
         let _gate = self.gate.lock().await;
         let wait = self.limiter.wait_for(self.clock.now_ms());
@@ -213,23 +230,34 @@ impl CloudClient {
         }
         self.limiter.record_request(self.clock.now_ms());
 
-        let http = self
-            .http
-            .as_ref()
-            .map_err(|error| CloudError::Network(error.clone()))?;
         let url = self.lookup_url(fen, multipv);
-        let response = http
+        let response = match http
             .get(&url)
             .header(ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|error| CloudError::Network(error.to_string()))?;
+        {
+            Ok(response) => response,
+            Err(error) => {
+                self.limiter.record_failure(self.clock.now_ms());
+                return Err(CloudError::Network(error.to_string()));
+            }
+        };
         let status = response.status().as_u16();
-        self.limiter.record_response(self.clock.now_ms(), status);
+        let retry_after = retry_after_ms(response.headers());
+        self.limiter
+            .record_response_with_retry_after(self.clock.now_ms(), status, retry_after);
 
         match status {
             200 => {
-                let body = read_body(response, "lichess.org").await?;
+                let body = match read_body(response, "lichess.org").await {
+                    Ok(body) => body,
+                    Err(CloudError::Network(message)) => {
+                        self.limiter.record_failure(self.clock.now_ms());
+                        return Err(CloudError::Network(message));
+                    }
+                    Err(error) => return Err(error),
+                };
                 let eval: CloudEval = serde_json::from_str(&body).map_err(|error| {
                     CloudError::Format(format!(
                         "{error} (body of {} bytes: {})",
@@ -341,5 +369,42 @@ mod tests {
             CloudError::Http { status: 500 }.to_string(),
             "lichess.org answered 500 for the cloud eval request"
         );
+    }
+
+    #[tokio::test]
+    async fn missing_http_client_fails_without_counting_a_request() {
+        let clock = Arc::new(crate::throttle::ManualClock::new(1_000));
+        let client = CloudClient {
+            base: DEFAULT_BASE_URL.to_string(),
+            http: Err("no tls backend".to_string()),
+            limiter: Arc::new(RateLimiter::new(RatePolicy::default())),
+            gate: tokio::sync::Mutex::new(()),
+            clock: clock.clone(),
+        };
+        let err = client
+            .lookup(openply_core::START_FEN, 1)
+            .await
+            .expect_err("missing http client must fail");
+        assert!(matches!(err, CloudError::Network(_)), "{err:?}");
+        assert_eq!(client.limiter().counts(), (0, 0));
+        assert_eq!(client.limiter().wait_for(clock.now_ms()), 0);
+    }
+
+    #[test]
+    fn parses_numeric_retry_after_header_only() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(retry_after_ms(&headers), None);
+
+        headers.insert(reqwest::header::RETRY_AFTER, "120".parse().unwrap());
+        assert_eq!(retry_after_ms(&headers), Some(120_000));
+
+        headers.insert(reqwest::header::RETRY_AFTER, " -5 ".parse().unwrap());
+        assert_eq!(retry_after_ms(&headers), None);
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            "Wed, 21 Oct 2026 07:28:00 GMT".parse().unwrap(),
+        );
+        assert_eq!(retry_after_ms(&headers), None);
     }
 }

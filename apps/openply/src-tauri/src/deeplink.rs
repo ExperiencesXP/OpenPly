@@ -155,6 +155,7 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
         }
     }
     if let Some(query) = query {
+        let mut seen = Vec::new();
         for pair in query.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             if !key.chars().all(safe_char)
@@ -165,6 +166,10 @@ pub fn parse(raw: &str) -> Result<DeepLink, String> {
                     "openply://{head} \"{key}\" contains characters a deep link may not carry"
                 ));
             }
+            if seen.contains(&key) {
+                return Err(format!("openply://{head} must not repeat \"{key}\""));
+            }
+            seen.push(key);
         }
     }
 
@@ -498,6 +503,9 @@ mod tests {
         assert!(parse("openply://import").is_err());
         assert!(parse("openply://open").is_err());
         assert!(parse("openply://open?pgn=").is_err());
+        assert!(parse("openply://import?source=chesscom&source=lichess").is_err());
+        assert!(parse("openply://import?source=chesscom&user=a&user=b").is_err());
+        assert!(parse("openply://open?pgn=1.%20e4%20*&pgn=1.%20d4%20*").is_err());
     }
 
     #[test]

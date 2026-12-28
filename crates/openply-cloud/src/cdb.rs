@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::client::{
-    CloudError, EvalSource, Lookup, Result, encode, excerpt, http_client, read_body,
+    CloudError, EvalSource, Lookup, Result, encode, excerpt, http_client, read_body, retry_after_ms,
 };
 use crate::eval::{CloudEval, CloudPv};
 use crate::throttle::{Clock, RateLimiter, RatePolicy, SystemClock};
@@ -80,6 +80,16 @@ impl CdbClient {
         self
     }
 
+    /// Replace the clock the limiter reads (tests use a [`crate::throttle::ManualClock`]).
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> CdbClient {
+        self.clock = clock;
+        self
+    }
+
+    pub fn limiter(&self) -> &RateLimiter {
+        &self.limiter
+    }
+
     pub fn lookup_url(&self, action: &str, fen: &str) -> String {
         format!(
             "{}/cdb.php?action={}&board={}&json=1&learn=0",
@@ -90,27 +100,42 @@ impl CdbClient {
     }
 
     async fn request<T: DeserializeOwned>(&self, action: &str, fen: &str) -> Result<T> {
+        let http = self
+            .http
+            .as_ref()
+            .map_err(|error| CloudError::Network(error.clone()))?;
         let _gate = self.gate.lock().await;
         let wait = self.limiter.wait_for(self.clock.now_ms());
         if wait > 0 {
             tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(60_000))).await;
         }
-        let http = self
-            .http
-            .as_ref()
-            .map_err(|error| CloudError::Network(error.clone()))?;
         self.limiter.record_request(self.clock.now_ms());
-        let response = http
+        let response = match http
             .get(self.lookup_url(action, fen))
             .header(ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|error| CloudError::Network(format!("chessdb.cn: {error}")))?;
+        {
+            Ok(response) => response,
+            Err(error) => {
+                self.limiter.record_failure(self.clock.now_ms());
+                return Err(CloudError::Network(format!("chessdb.cn: {error}")));
+            }
+        };
         let status = response.status().as_u16();
-        self.limiter.record_response(self.clock.now_ms(), status);
+        let retry_after = retry_after_ms(response.headers());
+        self.limiter
+            .record_response_with_retry_after(self.clock.now_ms(), status, retry_after);
         match status {
             200 => {
-                let body = read_body(response, "chessdb.cn").await?;
+                let body = match read_body(response, "chessdb.cn").await {
+                    Ok(body) => body,
+                    Err(CloudError::Network(message)) => {
+                        self.limiter.record_failure(self.clock.now_ms());
+                        return Err(CloudError::Network(message));
+                    }
+                    Err(error) => return Err(error),
+                };
                 serde_json::from_str(&body).map_err(|error| {
                     CloudError::Format(format!(
                         "chessdb.cn {action}: {error} (body of {} bytes: {})",
@@ -132,11 +157,17 @@ impl CdbClient {
 
     pub async fn lookup(&self, fen: &str, _multipv: u16) -> Result<Lookup> {
         let response: PvResponse = self.request("querypv", fen).await?;
-        if response.status == "unknown" {
-            return Ok(Lookup::Miss);
-        }
-        if response.status != "ok" {
-            return Ok(Lookup::Miss);
+        match response.status.as_str() {
+            "ok" => {}
+            // Documented misses from chessdb.cn: position absent ("unknown") or no move available
+            // ("nobestmove"). Any other status (e.g. "invalid board", server error) is an error
+            // and must not be cached as a 30-day miss.
+            "unknown" | "nobestmove" => return Ok(Lookup::Miss),
+            status => {
+                return Err(CloudError::Format(format!(
+                    "chessdb.cn querypv answered status {status:?}"
+                )));
+            }
         }
         let score = response.score.ok_or_else(|| {
             CloudError::Format("chessdb.cn querypv returned no score".to_string())

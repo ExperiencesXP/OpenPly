@@ -87,24 +87,69 @@ fn probe(program: &Path, args: &[String], timeout: Duration) -> CheckResult {
         Err(error) => return CheckResult::failed("start_failed", Some(error.to_string())),
     };
     let result = match ask(&mut child, timeout) {
-        Ok(Some(hello)) if hello["type"] == "hello" => {
-            if hello["features"]["archive"] == true {
-                CheckResult {
-                    ok: true,
-                    code: "ok",
-                    detail: None,
-                }
-            } else {
-                CheckResult::failed("archive_unavailable", None)
-            }
-        }
-        Ok(_) => CheckResult::failed("bad_answer", None),
+        Ok(Some(hello)) => classify_hello(&hello),
+        Ok(None) => CheckResult::failed("bad_answer", None),
         Err(()) => CheckResult::failed("no_answer", None),
     };
     // The host ends by itself once its input closes; a program that is not the host may not.
     let _ = child.kill();
     let _ = child.wait();
     result
+}
+
+/// Checks a `hello` frame against the protocol and host version expected by this OpenPly build.
+fn classify_hello(hello: &Value) -> CheckResult {
+    if hello["type"].as_str() != Some("hello") {
+        return CheckResult::failed("bad_answer", None);
+    }
+    if hello["host"].as_str() != Some(crate::protocol::HOST_NAME) {
+        return CheckResult::failed(
+            "bad_answer",
+            Some(format!(
+                "unexpected host {:?}",
+                hello["host"].as_str().unwrap_or("")
+            )),
+        );
+    }
+    let expected_protocol = u64::from(crate::protocol::PROTOCOL_VERSION);
+    match hello["protocolVersion"].as_u64() {
+        Some(version) if version == expected_protocol => {}
+        Some(version) => {
+            return CheckResult::failed(
+                "bad_answer",
+                Some(format!(
+                    "host speaks protocol v{version}, expected v{expected_protocol}"
+                )),
+            );
+        }
+        None => {
+            return CheckResult::failed("bad_answer", Some("missing protocolVersion".to_string()));
+        }
+    }
+    let expected_host_version = crate::protocol::HOST_VERSION;
+    match hello["hostVersion"].as_str() {
+        Some(version) if version == expected_host_version => {}
+        Some(version) => {
+            return CheckResult::failed(
+                "bad_answer",
+                Some(format!(
+                    "outdated host version {version}, expected {expected_host_version}"
+                )),
+            );
+        }
+        None => {
+            return CheckResult::failed("bad_answer", Some("missing hostVersion".to_string()));
+        }
+    }
+    match hello["features"]["archive"].as_bool() {
+        Some(true) => CheckResult {
+            ok: true,
+            code: "ok",
+            detail: None,
+        },
+        Some(false) => CheckResult::failed("archive_unavailable", None),
+        None => CheckResult::failed("bad_answer", Some("missing features.archive".to_string())),
+    }
 }
 
 /// The first frame, `Ok(None)` for anything that is not one, `Err` when nothing came in time.
@@ -126,4 +171,58 @@ fn ask(child: &mut Child, timeout: Duration) -> Result<Option<Value>, ()> {
     let answer = receiver.recv_timeout(timeout).map_err(|_| ());
     drop(stdin);
     answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_host_hello_reports_ok_or_archive_unavailable() {
+        let ok = json!({
+            "type": "hello",
+            "host": crate::protocol::HOST_NAME,
+            "protocolVersion": crate::protocol::PROTOCOL_VERSION,
+            "hostVersion": crate::protocol::HOST_VERSION,
+            "features": { "archive": true }
+        });
+        assert_eq!(classify_hello(&ok).code, "ok");
+        assert!(classify_hello(&ok).ok);
+
+        let no_archive = json!({
+            "type": "hello",
+            "host": crate::protocol::HOST_NAME,
+            "protocolVersion": crate::protocol::PROTOCOL_VERSION,
+            "hostVersion": crate::protocol::HOST_VERSION,
+            "features": { "archive": false }
+        });
+        assert_eq!(classify_hello(&no_archive).code, "archive_unavailable");
+        assert!(!classify_hello(&no_archive).ok);
+    }
+
+    #[test]
+    fn outdated_host_is_bad_answer_not_archive_unavailable_or_ok() {
+        // An older v1 host has no `features.archive` and must not be reported as archive_unavailable.
+        let v1 = json!({
+            "type": "hello",
+            "host": crate::protocol::HOST_NAME,
+            "protocolVersion": 1,
+            "hostVersion": crate::protocol::HOST_VERSION,
+        });
+        let result = classify_hello(&v1);
+        assert!(!result.ok);
+        assert_eq!(result.code, "bad_answer");
+
+        // An older v2 host with `features.archive: true` must not be reported as ok.
+        let old_v2 = json!({
+            "type": "hello",
+            "host": crate::protocol::HOST_NAME,
+            "protocolVersion": crate::protocol::PROTOCOL_VERSION,
+            "hostVersion": "0.0.1-outdated",
+            "features": { "archive": true }
+        });
+        let result = classify_hello(&old_v2);
+        assert!(!result.ok);
+        assert_eq!(result.code, "bad_answer");
+    }
 }

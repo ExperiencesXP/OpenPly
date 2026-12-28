@@ -114,10 +114,14 @@ fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
         match kind_tokens[i] {
             "default" => {
                 // A string default runs to the next known key or to the end (it may be empty and
-                // may contain spaces, e.g. a path).
+                // may contain spaces, e.g. a path). For combo options, `var` starts the choice
+                // list and is not part of the default value.
                 let start = i + 1;
                 let mut end = start;
-                while end < kind_tokens.len() && !matches!(kind_tokens[end], "min" | "max") {
+                while end < kind_tokens.len()
+                    && !matches!(kind_tokens[end], "min" | "max")
+                    && !(kind == "combo" && kind_tokens[end] == "var")
+                {
                     end += 1;
                 }
                 default = Some(kind_tokens[start..end].join(" "));
@@ -198,16 +202,22 @@ fn parse_info<'a>(line: &str, tokens: impl Iterator<Item = &'a str>) -> EngineMe
                 recognized |= info.time_ms.is_some();
             }
             "score" => {
-                let kind = tokens.next();
-                let value = tokens.next().and_then(|t| t.parse::<i32>().ok());
-                match (kind, value) {
-                    (Some("cp"), Some(v)) => {
-                        info.score = Some(Score::Cp(v));
-                        recognized = true;
+                match tokens.peek().copied() {
+                    Some("cp") => {
+                        tokens.next();
+                        if let Some(v) = tokens.peek().and_then(|t| t.parse::<i32>().ok()) {
+                            tokens.next();
+                            info.score = Some(Score::Cp(v));
+                            recognized = true;
+                        }
                     }
-                    (Some("mate"), Some(v)) => {
-                        info.score = Some(Score::Mate(v));
-                        recognized = true;
+                    Some("mate") => {
+                        tokens.next();
+                        if let Some(v) = tokens.peek().and_then(|t| t.parse::<i32>().ok()) {
+                            tokens.next();
+                            info.score = Some(Score::Mate(v));
+                            recognized = true;
+                        }
                     }
                     _ => {}
                 }
@@ -549,5 +559,33 @@ mod tests {
         assert_eq!(i.score, None);
         assert_eq!(i.nodes, None);
         assert_eq!(i.pv, vec!["e2e4"]);
+    }
+
+    #[test]
+    fn combo_option_default_stops_before_var_choices() {
+        assert_eq!(
+            parse_line(
+                "option name Style type combo default Normal var Solid var Normal var Risky"
+            ),
+            EngineMessage::Option {
+                name: "Style".into(),
+                kind: "combo".into(),
+                default: Some("Normal".into()),
+                min: None,
+                max: None,
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_score_kind_does_not_swallow_following_keyword() {
+        let i = info("info depth 10 score winrate nodes 500 pv e2e4 e7e5");
+        assert_eq!(i.depth, Some(10));
+        assert_eq!(i.score, None);
+        assert_eq!(i.nodes, Some(500));
+        assert_eq!(i.pv, vec!["e2e4", "e7e5"]);
+
+        let i = info("info depth 10 score unknown pv d2d4");
+        assert_eq!(i.pv, vec!["d2d4"]);
     }
 }
