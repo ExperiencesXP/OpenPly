@@ -970,8 +970,8 @@ fn a_game_known_only_by_its_date_takes_the_time_of_day() {
 
     let evening = MIDNIGHT + 83_402_000;
     let duplicate = UpsertOutcome::Duplicate;
-    // Another day is not the same date with a time.
-    let other_day = MIDNIGHT + 86_400_000 + 5_000;
+    // Another date is not the same date with a time.
+    let other_day = MIDNIGHT + 3 * 86_400_000 + 5_000;
     assert_eq!(import("chesscom:450", other_day).1, Some(MIDNIGHT));
     assert_eq!(
         import("chesscom:450", evening),
@@ -983,6 +983,112 @@ fn a_game_known_only_by_its_date_takes_the_time_of_day() {
         (duplicate, Some(evening))
     );
     assert_eq!(import("chesscom:450", MIDNIGHT), (duplicate, Some(evening)));
+
+    // East of UTC the local date can already be the next one.
+    let mut local = game("chesscom:451");
+    local.started_at = Some(MIDNIGHT + 86_400_000);
+    archive.upsert_game(&local).unwrap();
+    local.started_at = Some(evening);
+    archive.upsert_game(&local).unwrap();
+    let stored = archive.get_game(&local.id).unwrap().unwrap();
+    assert_eq!(stored.started_at, Some(evening));
+}
+
+#[test]
+fn two_server_games_with_the_same_moves_stay_two_games() {
+    let (_dir, archive) = open_temp();
+    let with_content_ids = |id: &str| {
+        let mut game = game(id);
+        game.alternate_ids = openply_core::ids::content_ids_for_game(&game);
+        game
+    };
+    let first = with_content_ids("chesscom:600");
+    let second = with_content_ids("chesscom:601");
+    assert_eq!(first.alternate_ids, second.alternate_ids);
+
+    for game in [&first, &second] {
+        let stored = archive.upsert_game(game).unwrap();
+        assert_eq!(stored.outcome, UpsertOutcome::Inserted);
+        assert_eq!(stored.game_id, game.id);
+    }
+    for game in [&first, &second] {
+        let again = archive.upsert_game(game).unwrap();
+        assert_eq!(again.outcome, UpsertOutcome::Duplicate);
+        assert_eq!(again.game_id, game.id);
+    }
+
+    // Deleting one keeps neither the other nor a third one out.
+    archive
+        .delete_games(std::slice::from_ref(&first.id))
+        .unwrap();
+    for (id, expected) in [
+        ("chesscom:600", UpsertOutcome::Duplicate),
+        ("chesscom:601", UpsertOutcome::Duplicate),
+        ("chesscom:602", UpsertOutcome::Inserted),
+    ] {
+        let result = archive.import_game(
+            &with_content_ids(id),
+            openply_core::archive::ImportMode::Automatic,
+        );
+        assert_eq!(result.unwrap().outcome, expected, "{id}");
+    }
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+}
+
+#[test]
+fn a_players_lichess_link_finds_its_own_game_among_equal_ones() {
+    let (_dir, archive) = open_temp();
+    let with_content_ids = |id: &str| {
+        let mut game = game(id);
+        game.alternate_ids = openply_core::ids::content_ids_for_game(&game);
+        game
+    };
+    for id in ["lichess:aaaa1111", "lichess:bbbb2222"] {
+        archive.upsert_game(&with_content_ids(id)).unwrap();
+    }
+    let own_link = with_content_ids("lichess:bbbb2222wxyz");
+    let found = archive.upsert_game(&own_link).unwrap();
+    assert_eq!(found.game_id, GameId("lichess:bbbb2222".into()));
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+}
+
+#[test]
+fn a_game_filed_under_another_one_comes_back_when_imported() {
+    let (_dir, archive) = open_temp();
+    let mut other = game("chesscom:610");
+    other.alternate_ids = vec!["chesscom:611".into()];
+    archive.upsert_game(&other).unwrap();
+
+    let missing = game("chesscom:611");
+    let stored = archive.upsert_game(&missing).unwrap();
+    assert_eq!(stored.outcome, UpsertOutcome::Inserted);
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+    // The other game no longer claims it, so deleting that one leaves this one alone.
+    let kept = archive.get_game(&other.id).unwrap().unwrap();
+    assert!(!kept.alternate_ids.contains(&"chesscom:611".to_string()));
+    assert_eq!(
+        archive.resolve_id("chesscom:611").unwrap(),
+        Some(missing.id)
+    );
+}
+
+#[test]
+fn a_richer_copy_names_the_players_and_the_platform() {
+    let (_dir, archive) = open_temp();
+    let rich = game("chesscom:460");
+    let mut poor = rich.clone();
+    poor.white.name = "?".into();
+    poor.platform = Platform::Unknown;
+    archive.upsert_game(&poor).unwrap();
+    archive.upsert_game(&rich).unwrap();
+    let found = archive
+        .list_games(&GameQuery {
+            player: Some(rich.white.name.clone()),
+            platform: Some(Platform::ChessCom),
+            ..GameQuery::default()
+        })
+        .unwrap();
+    assert_eq!(found.len(), 1);
 }
 
 #[test]

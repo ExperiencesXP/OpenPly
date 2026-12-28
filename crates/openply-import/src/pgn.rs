@@ -868,46 +868,62 @@ fn read_rated(headers: &Headers) -> Option<bool> {
     }
 }
 
-/// `(YYYY.MM.DD, started_at)` from `UTCDate`/`UTCTime`, falling back to `Date`/`Time`, then to the
-/// `EndTime` of a PGN copied from chess.com, which has no start time. The end is close enough to
-/// keep the games of a day in order; midnight would put the game below all of them.
+/// `(YYYY.MM.DD, started_at)` from `UTCDate`/`UTCTime`, falling back to `Date`/`Time`, then to
+/// chess.com's `StartTime` and `EndTime`. A PGN copied from its website has only the end, which is
+/// close enough to keep the games of a day in order; midnight would put the game below all of them.
 fn parse_date(headers: &Headers) -> (String, Option<i64>) {
     let raw_date = headers
         .get("UTCDate")
         .filter(|value| *value != UNKNOWN_DATE)
         .or_else(|| headers.get("Date"))
         .unwrap_or_default();
-    let Some((year, month, day)) = parse_date_parts(raw_date) else {
+    let Some(date) = calendar_date(raw_date) else {
         return (String::new(), None);
     };
-    let (Ok(month_value), Ok(day_value)) = (u8::try_from(month), u8::try_from(day)) else {
-        return (String::new(), None);
-    };
-    let Ok(month) = Month::try_from(month_value) else {
-        return (String::new(), None);
-    };
-    let Ok(date) = Date::from_calendar_date(year, month, day_value) else {
-        return (String::new(), None);
-    };
-    let raw_time = headers
+    let start_time = headers
         .get("UTCTime")
         .or_else(|| headers.get("Time"))
-        .or_else(|| headers.get("EndTime").and_then(utc_end_time))
-        .unwrap_or_default();
+        .or_else(|| chesscom_time(headers, "StartTime"));
+    let end_time = chesscom_time(headers, "EndTime");
+    // The end belongs to the next day when the game was played over midnight.
+    let played_on = match (start_time, end_time) {
+        (None, Some(_)) => headers
+            .get("EndDate")
+            .and_then(calendar_date)
+            .unwrap_or(date),
+        _ => date,
+    };
+    let raw_time = start_time.or(end_time).unwrap_or_default();
     let (hour, minute, second) = parse_time_parts(raw_time);
     let seconds = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second);
-    let started_at = (i64::from(date.to_julian_day()) - 2_440_588) * 86_400_000 + seconds * 1000;
+    let started_at =
+        (i64::from(played_on.to_julian_day()) - 2_440_588) * 86_400_000 + seconds * 1000;
     (
-        format!("{year:04}.{month_value:02}.{day_value:02}"),
+        format!(
+            "{:04}.{:02}.{:02}",
+            date.year(),
+            u8::from(date.month()),
+            date.day()
+        ),
         Some(started_at),
     )
 }
 
-/// The clock part of `23:10:02 GMT+0000`. Other zones are left out: the date they belong to is
-/// not known in UTC.
-fn utc_end_time(raw: &str) -> Option<&str> {
-    let (time, zone) = raw.trim().split_once(' ')?;
-    matches!(zone.trim(), "GMT+0000" | "GMT" | "UTC").then_some(time)
+/// The clock part of `23:10:02 GMT+0000`, or of `23:10:02` with chess.com's `Timezone "UTC"`.
+/// Other zones are left out: the date they belong to is not known in UTC.
+fn chesscom_time<'a>(headers: &'a Headers, name: &str) -> Option<&'a str> {
+    let raw = headers.get(name)?.trim();
+    let (time, zone) = match raw.split_once(' ') {
+        Some((time, zone)) => (time, zone.trim()),
+        None => (raw, headers.get("Timezone").unwrap_or("UTC")),
+    };
+    matches!(zone, "GMT+0000" | "GMT" | "UTC").then_some(time)
+}
+
+fn calendar_date(raw: &str) -> Option<Date> {
+    let (year, month, day) = parse_date_parts(raw)?;
+    let month = Month::try_from(u8::try_from(month).ok()?).ok()?;
+    Date::from_calendar_date(year, month, u8::try_from(day).ok()?).ok()
 }
 
 fn parse_date_parts(raw: &str) -> Option<(i32, u32, u32)> {
@@ -1489,6 +1505,17 @@ mod tests {
             midnight
         );
         assert_eq!(started("[Date \"2026.12.27\"]\n"), midnight);
+        let bare = "[Date \"2026.12.27\"]\n[EndTime \"23:10:02\"]\n";
+        assert_eq!(started(bare), Some(1_798_413_002_000));
+        assert_eq!(
+            started(&format!("{bare}[StartTime \"23:05:00\"]\n")),
+            Some(1_798_412_700_000)
+        );
+        let over_midnight =
+            "[Date \"2026.12.27\"]\n[EndDate \"2026.12.28\"]\n[EndTime \"00:05:00 GMT+0000\"]\n";
+        assert_eq!(started(over_midnight), Some(1_798_416_300_000));
+        assert_eq!(parse_date(&Headers::scan(over_midnight)).0, "2026.12.27");
+        assert_eq!(started(&format!("{bare}[Timezone \"PST\"]\n")), midnight);
 
         let unknown = Headers::scan("[Date \"????.??.??\"]\n");
         assert_eq!(parse_date(&unknown), (String::new(), None));
