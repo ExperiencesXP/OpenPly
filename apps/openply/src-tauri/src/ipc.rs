@@ -1625,6 +1625,8 @@ pub async fn updater_install_and_restart(
         return Err(error);
     }
     tauri::async_runtime::spawn(async move {
+        // Exiting at once could end the process before this command's reply reaches the webview.
+        // The update helper waits for the process to end, so the delay cannot race it.
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         app.exit(0);
     });

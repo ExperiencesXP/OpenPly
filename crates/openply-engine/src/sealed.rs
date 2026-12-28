@@ -1,16 +1,17 @@
 //! Sealed during-game analysis (docs/review-spec.md section 8). Opt-in, off by default.
 //!
-//! FAIR-PLAY INVARIANT, enforced here and nowhere else:
-//! * The only way to read analysis of a live game is [`SealedStore::end`], which takes the live id
-//!   and the final game and returns the evals, removing the live entry.
+//! FAIR-PLAY INVARIANT, as far as this store enforces it:
+//! * The only way to read stored analysis of a live game is [`SealedStore::end`], which takes the
+//!   live id and the final game's id and returns the evals, removing the live entry.
 //! * `begin`/`ply` return only an acknowledgement ([`Ack`]) that carries no position-dependent
 //!   data (no score, move, depth or timing).
 //! * There is no Debug/Serialize impl that exposes stored evals and no public field.
 //! * Live entries are dropped (not revealed) after `abandon` or `max_age`.
 //!
-//! The store queues positions ([`SealedStore::next_job`]) for a background worker to analyse at
-//! low priority, but no such worker is wired up yet: the link host never drains the queue, so
-//! `end` currently returns no during-game evals and the post-game review does all of the work.
+//! The store queues positions ([`SealedStore::next_job`]) for the background worker of the link
+//! host (`openply-link`, `backend.rs`), which analyses them while the game is played and hands the
+//! results to [`SealedStore::store`]. The worker sees each position and its result, so it must pass
+//! them nowhere else. `end` returns what was finished in time as the seed of the post-game review.
 //!
 //! ```
 //! use std::time::Duration;

@@ -122,17 +122,17 @@ fn score_cp_equiv(score: Score) -> i32 {
     }
 }
 
-pub(crate) fn cached_game_evals(backend: &Backend, game_id: Option<&str>) -> Option<GameEvals> {
-    let id = game_id?.trim();
-    if id.is_empty() {
-        return None;
-    }
+/// The stored evaluations of a game, if any. A failed read is an error, not "none stored".
+pub(crate) fn cached_game_evals(
+    backend: &Backend,
+    game_id: Option<&str>,
+) -> Result<Option<GameEvals>, AppError> {
+    let Some(id) = game_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(None);
+    };
     let archive = backend.archive();
     let guard = archive.lock().unwrap_or_else(|e| e.into_inner());
-    guard
-        .get_evals(&GameId(id.to_string()), None)
-        .ok()
-        .flatten()
+    Ok(guard.get_evals(&GameId(id.to_string()), None)?)
 }
 
 pub(crate) fn find_cached_eval(
@@ -170,7 +170,7 @@ pub async fn compute_threat_report(
     let before_pos = parse_chess(fen_before)?;
     let after_pos = parse_chess(fen_after)?;
     let depth = depth.unwrap_or(12).clamp(4, 16);
-    let evals = cached_game_evals(backend, game_id);
+    let evals = cached_game_evals(backend, game_id)?;
 
     let before_eval = match find_cached_eval(
         evals.as_ref(),
@@ -938,7 +938,7 @@ pub async fn explain_candidate_move(
         ))
     })?;
     let depth = depth.unwrap_or(14).clamp(4, 18);
-    let evals = cached_game_evals(backend, game_id);
+    let evals = cached_game_evals(backend, game_id)?;
     let ply_before = ply.and_then(|p| p.checked_sub(1));
 
     let before = match find_cached_eval(evals.as_ref(), ply_before, fen) {

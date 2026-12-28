@@ -1601,18 +1601,29 @@ async fn run_job(
     let mut partial_throttle = PartialThrottle::default();
 
     let seed = {
-        let stored = {
+        let read = {
             let archive = lock(&context.archive);
-            let stored = archive
-                .get_evals(&game.id, None)
-                .ok()
-                .flatten()
-                .map(|stored| stored.positions)
-                .unwrap_or_default();
             // A PGN edit that changed the moves keeps the evaluations of every position the game
             // still reaches (the unchanged prefix and transpositions): only the rest is searched.
-            let retained = archive.get_retained_evals(&game.id).unwrap_or_default();
-            crate::cloud::merge_seed(stored, retained)
+            archive
+                .get_evals(&game.id, None)
+                .and_then(|stored| Ok((stored, archive.get_retained_evals(&game.id)?)))
+        };
+        let stored = match read {
+            Ok((stored, retained)) => {
+                let stored = stored.map(|stored| stored.positions).unwrap_or_default();
+                crate::cloud::merge_seed(stored, retained)
+            }
+            // Not "nothing stored": a run from scratch would overwrite what could not be read.
+            Err(error) => {
+                report_failure(
+                    context,
+                    &id,
+                    &format!("archive error: {error}"),
+                    Some(target),
+                );
+                return false;
+            }
         };
         // Opt-in: positions Lichess already analysed become seeds, so the local passes skip them.
         // Lichess's own server analysis in an imported PGN seeds first and costs nothing.
@@ -1734,22 +1745,37 @@ async fn run_job(
             .map(|position| position.depth)
             .min()
             .unwrap_or(0);
-        let stored = lock(&context.archive)
-            .get_analysis(&game.id, None)
-            .ok()
-            .flatten()
-            .filter(|stored| stored.depth >= seed_depth);
-        // Older rules than the app's: grade the stored evals again. An analysis without its evals
-        // goes on below, where the seed that covers the target is graded and stored.
-        let stale = stored
-            .as_ref()
-            .is_some_and(|stored| stored.grading.rules_version != openply_analysis::RULES_VERSION);
-        let old_evals = stored.as_ref().filter(|_| stale).and_then(|stored| {
-            lock(&context.archive)
-                .get_evals(&game.id, Some(&stored.profile.id))
-                .ok()
-                .flatten()
-        });
+        let read = {
+            let archive = lock(&context.archive);
+            archive.get_analysis(&game.id, None).and_then(|stored| {
+                let stored = stored.filter(|stored| stored.depth >= seed_depth);
+                // Older rules than the app's: grade the stored evals again. An analysis without
+                // its evals goes on below, where the seed that covers the target is graded and
+                // stored.
+                let stale = stored.as_ref().filter(|stored| {
+                    stored.grading.rules_version != openply_analysis::RULES_VERSION
+                });
+                let old_evals = match stale {
+                    Some(stored) => archive.get_evals(&game.id, Some(&stored.profile.id))?,
+                    None => None,
+                };
+                let stale = stale.is_some();
+                Ok((stored, stale, old_evals))
+            })
+        };
+        let (stored, stale, old_evals) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                lock(&context.state).clear_live_evals(&id);
+                report_failure(
+                    context,
+                    &id,
+                    &format!("archive error: {error}"),
+                    Some(target),
+                );
+                return false;
+            }
+        };
         if let Some(stored) = stored.filter(|_| !stale || old_evals.is_some()) {
             // Already at least as deep as asked: nothing to search.
             if let Some(evals) = old_evals {
@@ -2061,12 +2087,14 @@ async fn recheck_boundaries(
     }
     let depth = base + BOUNDARY_RECHECK_EXTRA_DEPTH;
     let multipv = run.multipv_of(last_pass);
-    let analysis = lock(&context.archive)
-        .get_analysis(&run.game.id, None)
-        .ok()
-        .flatten();
-    let Some(analysis) = analysis else {
-        return false;
+    let read = lock(&context.archive).get_analysis(&run.game.id, None);
+    let analysis = match read {
+        Ok(Some(analysis)) => analysis,
+        Ok(None) => return false,
+        Err(error) => {
+            tracing::warn!(game = %run.game.id.as_str(), %error, "no boundary re-check: the analysis could not be read");
+            return false;
+        }
     };
     let indices = recheck_indices(&analysis, &evals, depth, run.check_turning_point);
     if indices.is_empty() {
@@ -2963,6 +2991,48 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// A failed read is not "nothing stored": a run from scratch would replace the stored record.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unreadable_stored_results_fail_the_job_and_stay_as_they_are() {
+        for table in ["evals", "analyses"] {
+            let harness = harness_analysed(Settings::default(), None);
+            let path = harness._dir.path().join("openply.sqlite");
+            testing::damage_records(&path, table);
+            // The stored depth already satisfies a fast request, so the analysis is read too.
+            harness.queue.request(&harness.id(), Fast);
+            wait_for(AnalysisPhase::Failed, &harness.sink).await;
+            harness.idle().await;
+            assert_eq!(harness.log.calls.load(Ordering::SeqCst), 0, "{table}");
+            let kept: String = rusqlite::Connection::open(&path)
+                .unwrap()
+                .query_row(&format!("SELECT json FROM {table}"), [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(kept, "{", "{table}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn unreadable_kept_evaluations_fail_the_job() {
+        let harness = harness_analysed(Settings::default(), None);
+        {
+            let archive = lock(&harness.archive);
+            let stored = archive.get_game(&harness.game.id).unwrap().unwrap();
+            let edited =
+                openply_import::pgn::edit_game_pgn(&stored, "1. f3 e6 2. g4 Qh4# 0-1", 1).unwrap();
+            archive
+                .save_game_pgn_with_outcome(&stored, &edited)
+                .unwrap();
+        }
+        testing::damage_records(
+            &harness._dir.path().join("openply.sqlite"),
+            "retained_evals",
+        );
+        harness.queue.request(&harness.id(), Deep);
+        wait_for(AnalysisPhase::Failed, &harness.sink).await;
+        harness.idle().await;
+        assert_eq!(harness.log.calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

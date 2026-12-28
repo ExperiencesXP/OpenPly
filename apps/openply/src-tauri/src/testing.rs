@@ -206,6 +206,15 @@ pub fn uncopyable_archive(dir: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
+/// Damages every stored record of `table`, so that reading one fails.
+pub fn damage_records(archive: &std::path::Path, table: &str) {
+    let changed = rusqlite::Connection::open(archive)
+        .expect("open archive")
+        .execute(&format!("UPDATE {table} SET json = '{{'"), [])
+        .expect("damage the records");
+    assert!(changed > 0, "{table} holds a record");
+}
+
 /// An archive containing the fixture game, its evals and its graded analysis.
 pub fn archive_with_analysis() -> (tempfile::TempDir, Archive, Game, GameAnalysis) {
     let dir = tempfile::tempdir().expect("temp dir");

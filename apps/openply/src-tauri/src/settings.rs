@@ -361,11 +361,12 @@ pub struct Settings {
     #[serde(default)]
     pub sealed_live: Option<bool>,
     /// Look positions up in Lichess's cloud database before the local engine searches them
-    /// (`cloud.lichess_evals`). Off by default: it is the only setting that sends anything about a
-    /// game to a server, and all it sends is the FEN of each position it asks about.
+    /// (`cloud.lichess_evals`). Off by default. All it sends is the FEN of each position it asks
+    /// about.
     #[serde(default)]
     pub cloud_evals: Option<bool>,
-    /// Look positions up in chessdb.cn after a Lichess miss (`cloud.cdb_evals`). Off by default.
+    /// Look positions up in chessdb.cn after a Lichess miss (`cloud.cdb_evals`). Off by default. Like
+    /// [`Settings::cloud_evals`], it sends only the FEN.
     #[serde(default)]
     pub cloud_cdb_evals: Option<bool>,
     /// Keep Lichess's own server analysis (`[%eval …]`) for imported Lichess games as an analysis
