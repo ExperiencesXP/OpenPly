@@ -212,6 +212,14 @@ describe('coach settings', () => {
     expect(html).toContain('data-key="coach_detail" data-value="normal" aria-pressed="true"');
   });
 
+  it('offers both arrow styles with a preview; an unknown stored value shows as OpenPly', () => {
+    const html = boardCoachSection({ ...DEFAULT_SETTINGS, arrow_style: 'curly' as never });
+    expect(html).toMatch(/data-value="openply" checked/);
+    expect(html.match(/name="arrow_style_screen"/g)).toHaveLength(2);
+    expect(html.match(/class="arrow-preview"/g)).toHaveLength(2);
+    expect(boardCoachSection({ ...DEFAULT_SETTINGS, arrow_style: 'lichess' })).toMatch(/data-value="lichess" checked/);
+  });
+
   it('saves the picked personality', () => {
     const updateSettings = vi.fn();
     const ctl = { store: { state: { settings: DEFAULT_SETTINGS } }, updateSettings } as unknown as Controller;

@@ -30,6 +30,7 @@ pub const KEY_QUEUE_PRIORITISE_PAUSED: &str = "queue.prioritise_paused";
 pub const KEY_QUEUE_ON_OPEN: &str = "queue.on_open";
 pub const KEY_QUEUE_ON_START: &str = "queue.on_start";
 pub const KEY_ARROWS: &str = "arrows";
+pub const KEY_ARROW_STYLE: &str = "arrow_style";
 pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
 pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
 pub const KEY_PAUSE_ON_MOVE_TYPES: &str = "pause_on_move_types";
@@ -160,6 +161,15 @@ pub enum ArrowMode {
     Off,
 }
 
+/// How arrows and marked squares are drawn on every board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArrowStyle {
+    #[default]
+    OpenPly,
+    Lichess,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyMoveFor {
@@ -286,6 +296,9 @@ fn one() -> f32 {
 pub struct Settings {
     pub analysis_depth: AnalysisDepth,
     pub arrows: ArrowMode,
+    /// See [`ArrowStyle`].
+    #[serde(default)]
+    pub arrow_style: ArrowStyle,
     pub show_class_on_board: bool,
     pub highlight_key_moves_for: KeyMoveFor,
     #[serde(default = "default_pause_types")]
@@ -453,6 +466,7 @@ impl Default for Settings {
         Settings {
             analysis_depth: AnalysisDepth::Deep,
             arrows: ArrowMode::Both,
+            arrow_style: ArrowStyle::default(),
             show_class_on_board: true,
             highlight_key_moves_for: KeyMoveFor::Both,
             pause_on_move_types: default_pause_types(),
@@ -518,6 +532,7 @@ impl std::fmt::Debug for Settings {
         f.debug_struct("Settings")
             .field("analysis_depth", &self.analysis_depth)
             .field("arrows", &self.arrows)
+            .field("arrow_style", &self.arrow_style)
             .field("show_class_on_board", &self.show_class_on_board)
             .field("highlight_key_moves_for", &self.highlight_key_moves_for)
             .field("pause_on_move_types", &self.pause_on_move_types)
@@ -601,6 +616,7 @@ impl Settings {
         if let Some(value) = read(archive, KEY_ARROWS) {
             settings.arrows = value;
         }
+        settings.arrow_style = read(archive, KEY_ARROW_STYLE).unwrap_or_default();
         if let Some(value) = read(archive, KEY_SHOW_CLASS_ON_BOARD) {
             settings.show_class_on_board = value;
         }
@@ -718,6 +734,7 @@ impl Settings {
                 serde_json::to_value(self.analysis_depth)?,
             ),
             (KEY_ARROWS, serde_json::to_value(self.arrows)?),
+            (KEY_ARROW_STYLE, serde_json::to_value(self.arrow_style)?),
             (
                 KEY_SHOW_CLASS_ON_BOARD,
                 serde_json::to_value(self.show_class_on_board)?,
@@ -1213,6 +1230,7 @@ mod tests {
         for key in [
             "analysis_depth",
             "arrows",
+            "arrow_style",
             "show_class_on_board",
             "highlight_key_moves_for",
             "pause_on_move_types",
@@ -1234,6 +1252,7 @@ mod tests {
         }
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
+        assert_eq!(json["arrow_style"], "openply");
         assert_eq!(json["coach_addressing"], "you");
         assert_eq!(json["coach_persona"], "classic");
         assert_eq!(json["coach_detail"], "normal");
@@ -1276,6 +1295,7 @@ mod tests {
         let mut settings = Settings {
             analysis_depth: AnalysisDepth::Maximum,
             arrows: ArrowMode::Off,
+            arrow_style: ArrowStyle::Lichess,
             show_class_on_board: false,
             highlight_key_moves_for: KeyMoveFor::Me,
             pause_on_move_types: vec![PauseType::Tricky, PauseType::BookEnd],
@@ -1341,6 +1361,9 @@ mod tests {
             .set_setting(KEY_THEME, &serde_json::json!("ultraviolet"))
             .unwrap();
         archive
+            .set_setting(KEY_ARROW_STYLE, &serde_json::json!("curly"))
+            .unwrap();
+        archive
             .set_setting(KEY_VOICE, &serde_json::json!(true))
             .unwrap();
         let loaded = Settings::load(&archive);
@@ -1349,6 +1372,7 @@ mod tests {
             ThemeName::Dark,
             "unreadable value keeps the default"
         );
+        assert_eq!(loaded.arrow_style, ArrowStyle::OpenPly);
         assert!(loaded.voice, "a readable neighbour is still applied");
     }
 

@@ -2,9 +2,10 @@ import type { BrilliantMove, InsightsReport } from '../data/insightsTypes';
 import { periodLabel, PRINCIPLE_MIN_HALF, type InsightsFilters } from './insightsModel';
 import { normaliseFen } from './analysisTree';
 import { spansToText } from '../data/coachGen';
-import type { Color, MoveClass, ReviewBundle, ReviewSettings } from '../data/types';
+import type { ArrowStyle, Color, MoveClass, ReviewBundle, ReviewSettings } from '../data/types';
 import { DEFAULT_CLASS_LABELS } from '../data/types';
 import { resolveClassTokens } from '../ui/format';
+import { toArrowStyle } from './boardAnnotations';
 import { describeTimeControl } from './clock';
 import { formatScore, toWhitePov } from './evalmath';
 import { formatMediumDate, t as tr } from '../i18n';
@@ -22,6 +23,7 @@ export interface ShareCardModel {
   lastMove: { from: string; to: string } | null;
   /** The better move as a green arrow, when the engine preferred another one. */
   bestArrow: { from: string; to: string } | null;
+  arrowStyle: ArrowStyle;
   cls: MoveClass;
   /** "Bg4 is a blunder" */
   headline: string;
@@ -46,7 +48,7 @@ function fmtDate(ms: number | null): string {
 export function shareCardModel(
   bundle: ReviewBundle,
   ply: number,
-  settings: Pick<ReviewSettings, 'class_labels'>,
+  settings: Pick<ReviewSettings, 'class_labels' | 'arrow_style'>,
 ): ShareCardModel | null {
   const p = bundle.analysis.plies[ply - 1];
   const note = bundle.coach.find((n) => n.ply === ply);
@@ -71,6 +73,7 @@ export function shareCardModel(
     orientation: p.color,
     lastMove: { from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) },
     bestArrow: best ? { from: best.slice(0, 2), to: best.slice(2, 4) } : null,
+    arrowStyle: toArrowStyle(settings.arrow_style),
     cls: p.class,
     headline,
     body,

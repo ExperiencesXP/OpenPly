@@ -59,6 +59,7 @@ import { handleLabelChange, handleSettingsAction, handleVoiceChange, handleVoice
 import { SummaryView } from './summary';
 import { renderReviewTools } from './reviewTools';
 import { ShareImageDialog } from './shareImage';
+import { setArrowStyle } from './boardOverlay';
 import { shareCardModel } from '../logic/shareCard';
 import type { SessionKind, SessionScope } from '../logic/session';
 import { ReviewBookmarks } from './reviewBookmarks';
@@ -373,6 +374,7 @@ export class ReviewApp {
       return;
     }
     document.documentElement.dataset['theme'] = s.settings.theme;
+    setArrowStyle(s.settings.arrow_style);
     const root = this.root;
     const L = s.layout;
     const wantPinned = !!s.pinnedBoard && s.screen === 'review';

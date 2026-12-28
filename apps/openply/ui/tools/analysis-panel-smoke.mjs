@@ -107,11 +107,83 @@ async function pasteGame(base) {
   await context.close();
 }
 
+// The arrow style changes the arrows of open boards at once, from the keyboard, and is still there after a reload.
+async function arrowStyles(base) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  const paths = (board) => page.locator(`${board} .op-board-arrows path`).evaluateAll((els) => els.map((el) => el.getAttribute('d')));
+  const rightDrag = async (board, from, to) => {
+    const box = await page.locator(`${board} cg-board`).boundingBox();
+    const at = ([file, row]) => [box.x + (file + 0.5) * box.width / 8, box.y + (row + 0.5) * box.height / 8];
+    await page.mouse.move(...at(from));
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(...at(to));
+    await page.mouse.up({ button: 'right' });
+  };
+  const shot = async (name) => {
+    if (!process.env.SHOTS) return;
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `${process.env.SHOTS}/arrows-${name}-${theme}.png` });
+    }
+  };
+  await page.goto(`${base}?games=3#/analysis`);
+  await page.locator('#anBoard .op-board-arrows path').first().waitFor();
+  await rightDrag('#anBoard', [6, 7], [5, 5]);
+  const analysis = await paths('#anBoard');
+  assert.ok(analysis.length >= 2 && analysis.every((d) => !d.includes('A')));
+  await shot('analysis-openply');
+
+  await page.goto(`${base}?games=3#/review/game-1`);
+  await page.locator('#board cg-board').waitFor();
+  const ply = await page.evaluate(() => {
+    const { ctl, store } = window.openply.review;
+    const at = store.state.bundle.analysis.plies.find((p) => p.class === 'blunder' && p.best_uci !== p.uci).ply;
+    ctl.goto(at);
+    return at;
+  });
+  await page.locator('#board .op-board-arrows path').first().waitFor();
+  // Draw a knight move and mark a square too.
+  await rightDrag('#board', [1, 0], [2, 2]);
+  await rightDrag('#board', [7, 4], [7, 4]);
+  const own = await paths('#board');
+  await shot('review-openply');
+
+  await page.locator('[data-action="openSettings"]:visible').first().click();
+  await page.locator('.drawer input[data-key="arrow_style"][data-value="openply"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('.drawer input[data-value="lichess"]')?.checked);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.value), 'lichess', 'The keyboard focus stays');
+  await shot('settings');
+  const changed = await paths('#board');
+  assert.equal(changed.length, own.length);
+  assert.ok(changed.every((d) => d.includes('A')), 'Every arrow on the open board is redrawn');
+  assert.equal(await page.locator('#board .op-board-arrows circle').count(), 1, 'The marked square gets a circle');
+  assert.ok((await paths('#anBoard')).every((d) => d.includes('A')), 'So is the analysis board behind it');
+  await page.keyboard.press('Escape');
+  await shot('review-lichess');
+
+  await page.reload();
+  await page.locator('#board cg-board').waitFor();
+  await page.evaluate((at) => window.openply.review.ctl.goto(at), ply);
+  await page.locator('#board .op-board-arrows path').first().waitFor();
+  assert.ok((await paths('#board')).every((d) => d.includes('A')), 'The choice survives a reload');
+  await page.goto(`${base}?games=3#/analysis`);
+  await page.locator('#anBoard .op-board-arrows path').first().waitFor();
+  await rightDrag('#anBoard', [6, 7], [5, 5]);
+  await shot('analysis-lichess');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([pasteGame(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -155,7 +227,7 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   })]);
-  console.log('The analysis panel stays still while the board moves. A pasted game is only saved on request.');
+  console.log('The analysis panel stays still while the board moves. A pasted game is only saved on request. The arrow style applies at once.');
 } catch (error) {
   await saveFailure(browser, error).catch(console.error);
   throw error;
