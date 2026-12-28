@@ -81,6 +81,8 @@ export interface AttemptRecord {
   rating_after: number;
   deviation_after: number;
   volatility_after: number;
+  /** Whether this attempt changed the rating. */
+  rated: boolean;
 }
 
 export interface ThemeSolveRate {
@@ -94,6 +96,8 @@ export interface PuzzleStats {
   rating: GlickoRating;
   attempts: number;
   solved: number;
+  /** The attempts that changed the rating. */
+  rated_attempts: number;
   current_streak: number;
 }
 

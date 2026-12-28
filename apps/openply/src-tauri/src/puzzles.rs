@@ -607,18 +607,31 @@ impl Backend {
         puzzle_id: String,
         solved: bool,
         mode: String,
+        rated: bool,
     ) -> Result<AttemptOutcome, AppError> {
-        Ok(self
-            .puzzles
-            .record_attempt(&puzzle_id, solved, crate::now_ms(), &mode)?)
+        let miss_delay = self.get_settings().missed_puzzle_delay.unwrap_or_default();
+        Ok(self.puzzles.record_attempt(
+            &puzzle_id,
+            solved,
+            crate::now_ms(),
+            &mode,
+            rated,
+            miss_delay,
+        )?)
     }
 
     pub fn puzzle_stats(&self) -> Result<PuzzleStats, AppError> {
         Ok(self.puzzles.stats()?)
     }
 
-    pub fn puzzle_history(&self, limit: Option<usize>) -> Result<Vec<AttemptRecord>, AppError> {
-        Ok(self.puzzles.history(limit.unwrap_or(100))?)
+    pub fn puzzle_history(
+        &self,
+        limit: Option<usize>,
+        rated_only: Option<bool>,
+    ) -> Result<Vec<AttemptRecord>, AppError> {
+        Ok(self
+            .puzzles
+            .history(limit.unwrap_or(100), rated_only.unwrap_or(false))?)
     }
 
     pub fn puzzle_theme_rates(&self) -> Result<Vec<ThemeSolveRate>, AppError> {

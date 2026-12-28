@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TablebaseMove, TablebaseResponse } from '../data/appTypes';
+import type { PracticeGameInput, TablebaseMove, TablebaseResponse } from '../data/appTypes';
+import type { Game } from '../data/types';
 import { PracticePreviewStore } from './practicePreview';
 
 const move = (uci: string, category: string, dtm: number | null, dtz: number | null): TablebaseMove =>
@@ -70,6 +71,14 @@ describe('browser preview, like the desktop app', () => {
       expect(await local.practiceDueReviews(whiteA.id)).toHaveLength(0);
       expect(await local.practiceRepertoires()).toHaveLength(2);
 
+      // The old name is free again, and using it does not replace the renamed repertoire.
+      const italian = await local.practiceImportRepertoire('London', 'w', pgn, 12);
+      expect(italian.id).toBe(whiteB.id);
+      await local.practiceRenameRepertoire(whiteB.id, 'Systems');
+      const again = await local.practiceImportRepertoire('London', 'w', pgn, 12);
+      expect((await local.practiceRepertoires()).map((item) => item.name).sort()).toEqual(['London', 'Sicilian', 'Systems']);
+      await local.practiceDeleteRepertoire(again.id);
+
       // Deleting the last repertoire keeps the list empty (does not re-seed).
       await local.practiceDeleteRepertoire(whiteB.id);
       await local.practiceDeleteRepertoire(black.id);
@@ -77,5 +86,33 @@ describe('browser preview, like the desktop app', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('saves a finished practice game under the id its mini review carries', async () => {
+    const saved: Game[] = [];
+    const store = new PracticePreviewStore(async () => [], undefined, (game) => { saved.push(game); });
+    const input: PracticeGameInput = {
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'b',
+      result: '*',
+      started_at: 12345,
+      moves: [
+        { ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null },
+        { ply: 2, san: 'e5', uci: 'e7e5', fen_after: '', clock_ms: null, think_ms: null },
+      ],
+      opponent_name: 'Stockfish 1200',
+      opponent_rating: 1200,
+    };
+    const review = await store.practiceFinish(input, []);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      id: review.game_id,
+      platform: 'practice',
+      user_color: 'b',
+      tags: ['practice'],
+    });
+    expect(saved[0]?.white).toMatchObject({ name: 'Stockfish 1200', rating: 1200 });
+    expect(saved[0]?.black).toMatchObject({ name: 'You' });
+    expect(saved[0]?.moves.map((move) => move.san)).toEqual(['e4', 'e5']);
   });
 });

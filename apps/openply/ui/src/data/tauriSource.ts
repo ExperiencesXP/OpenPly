@@ -53,6 +53,8 @@ import type {
   RepertoireMoveStat,
   ReviewSchedule,
   ReviewItem,
+  EngineOpponent,
+  EngineStrength,
   PracticeMoveChoice,
   PracticeGameInput,
   RepertoireReply,
@@ -117,6 +119,9 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     owner_result: query.owner_result ?? null,
     player: query.player?.trim() ? query.player.trim() : null,
     opening_eco: query.opening_eco?.trim() ? query.opening_eco.trim() : null,
+    opening: query.opening?.trim() ? query.opening.trim() : null,
+    opponent_rating_min: query.opponent_rating_min ?? null,
+    opponent_rating_max: query.opponent_rating_max ?? null,
     tag: query.tag ?? null,
     required_tags: query.required_tags ?? [],
     exclude_tag: query.exclude_tag ?? null,
@@ -558,16 +563,16 @@ export class TauriSource implements AppSource {
     return call<TrainingAdd>('add_training_puzzle', { id: gameId, ply });
   }
 
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
-    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode });
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome> {
+    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode, rated });
   }
 
   puzzleStats(): Promise<PuzzleStats> {
     return call<PuzzleStats>('puzzle_stats');
   }
 
-  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
-    return call<AttemptRecord[]>('puzzle_history', { limit });
+  puzzleHistory(limit: number, ratedOnly = false): Promise<AttemptRecord[]> {
+    return call<AttemptRecord[]>('puzzle_history', { limit, rated_only: ratedOnly });
   }
 
   puzzleThemeRates(): Promise<ThemeSolveRate[]> {
@@ -789,8 +794,12 @@ export class TauriSource implements AppSource {
     return call<ReviewItem[]>('practice_due_reviews', { repertoire_id: repertoireId });
   }
 
-  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
-    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed });
+  async practiceChooseMove(fen: string, rating: number | null, seed: number, opponent: EngineOpponent | null = null): Promise<PracticeMoveChoice> {
+    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed, opponent });
+  }
+
+  async practiceEngineStrength(): Promise<EngineStrength> {
+    return call<EngineStrength>('practice_engine_strength');
   }
 
   async practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput> {

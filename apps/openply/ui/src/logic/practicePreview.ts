@@ -1,6 +1,8 @@
 import { Chess } from 'chess.js';
 import type {
   ConversionChallenge,
+  EngineOpponent,
+  EngineStrength,
   HumanMovePrediction,
   LessonProgress,
   OpeningRepertoire,
@@ -134,6 +136,7 @@ export class PracticePreviewStore {
   constructor(
     private readonly games: () => Promise<Game[]>,
     private readonly analysedGames?: () => Promise<Array<{ game: Game; analysis: GameAnalysis | null }>>,
+    private readonly saveGame?: (game: Game) => void | Promise<void>,
   ) {}
 
   async practiceLessons(): Promise<PracticeLesson[]> {
@@ -269,7 +272,7 @@ export class PracticePreviewStore {
   async practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire> {
     this.seededRepertoires = true;
     const repertoire = this.buildRepertoire(name, color, 'games', await this.games(), maxPlies);
-    this.repertoires.set(repertoire.id, repertoire);
+    this.refreshRepertoire(repertoire);
     return repertoire;
   }
 
@@ -295,8 +298,19 @@ export class PracticePreviewStore {
     if (first && first !== new Chess().fen() && games.every((game) => game.initial_fen === first)) {
       repertoire.initial_fen = first;
     }
-    this.repertoires.set(repertoire.id, repertoire);
+    this.refreshRepertoire(repertoire);
     return repertoire;
+  }
+
+  /** Like the desktop: the same name is refreshed, a renamed repertoire under the id is kept. */
+  private refreshRepertoire(repertoire: OpeningRepertoire): void {
+    const key = repertoire.name.trim().toLowerCase();
+    const same = [...this.repertoires.values()].find((saved) =>
+      saved.color === repertoire.color && saved.source === repertoire.source && saved.name.trim().toLowerCase() === key);
+    const base = repertoire.id;
+    if (same) repertoire.id = same.id;
+    else for (let number = 2; this.repertoires.has(repertoire.id); number++) repertoire.id = `${base}:${number}`;
+    this.repertoires.set(repertoire.id, repertoire);
   }
 
   async practiceRepertoires(): Promise<OpeningRepertoire[]> {
@@ -382,7 +396,14 @@ export class PracticePreviewStore {
     return due;
   }
 
-  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
+  /** The ranges Stockfish reports. */
+  async practiceEngineStrength(): Promise<EngineStrength> {
+    return { elo: [1320, 3190], skill: [0, 20] };
+  }
+
+  async practiceChooseMove(fen: string, ratingWanted: number | null, seed: number, opponent?: EngineOpponent | null): Promise<PracticeMoveChoice> {
+    // The preview has no engine: a strength the player set only picks from the same list.
+    const rating = opponent ? (opponent.strength.kind === 'elo' ? opponent.strength.value : null) : ratingWanted;
     const chess = new Chess(fen);
     const moves = chess.moves({ verbose: true });
     if (moves.length === 0) throw new Error('No legal move');
@@ -420,7 +441,65 @@ export class PracticePreviewStore {
   }
 
   async practiceFinish(input: PracticeGameInput, _evaluations: unknown): Promise<PracticeMiniReview> {
-    return { game_id: `practice:preview:${input.started_at}`, accuracy: 90, mistakes: [], analysis: null as never };
+    const gameId = `practice:preview:${input.started_at}`;
+    const initialFen = input.initial_fen.trim() || new Chess().fen();
+    let fen = initialFen;
+    const moves: MoveRecord[] = input.moves.map((record, index) => {
+      const played = playUci(fen, record.uci);
+      if (!played) throw new Error(`Illegal practice move: ${record.uci}`);
+      fen = played.chess.fen();
+      return {
+        ply: index + 1,
+        san: played.move.san,
+        uci: record.uci,
+        fen_after: fen,
+        clock_ms: record.clock_ms ?? null,
+        think_ms: record.think_ms ?? null,
+      };
+    });
+    const final = new Chess(fen);
+    const result: GameResult = input.result !== '*'
+      ? input.result
+      : final.isCheckmate()
+        ? (final.turn() === 'w' ? '0-1' : '1-0')
+        : final.isDraw() ? '1/2-1/2' : '*';
+    const you = { name: 'You', rating: null, title: null };
+    const opponent = {
+      name: input.opponent_name ?? 'OpenPly Engine',
+      rating: input.opponent_rating ?? null,
+      title: null,
+    };
+    await this.saveGame?.({
+      id: gameId,
+      platform: 'practice',
+      external_id: null,
+      url: null,
+      white: input.user_color === 'w' ? you : opponent,
+      black: input.user_color === 'b' ? you : opponent,
+      user_color: input.user_color,
+      result,
+      termination: 'Practice session',
+      time_control: input.time_control ?? {
+        raw: '-',
+        initial_ms: 0,
+        increment_ms: 0,
+        delay_ms: 0,
+        delay_kind: 'none',
+        periods: [],
+        daily_seconds_per_move: null,
+        speed: null,
+        speed_origin: 'derived',
+      },
+      rated: false,
+      started_at: input.started_at,
+      initial_fen: initialFen,
+      moves,
+      opening: null,
+      origin: input.origin ?? null,
+      favourite: false,
+      tags: ['practice'],
+    });
+    return { game_id: gameId, accuracy: 90, mistakes: [], analysis: null as never };
   }
 
   async practicePredictHumanMoves(fen: string, targetElo: number): Promise<HumanMovePrediction> {

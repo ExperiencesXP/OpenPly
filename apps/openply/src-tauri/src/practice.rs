@@ -13,6 +13,7 @@ use openply_core::{
     GameResult, GradingContext, MoveClass, MoveRecord, Platform, Player, PositionEval, Source,
     SpeedOrigin, TimeControl,
 };
+use openply_engine::process::{SearchLimit, Strength};
 use openply_practice::conversion::{ConversionChallenge, extract_conversion_challenges};
 use openply_practice::lessons::{Lesson, lessons};
 use openply_practice::maia::{
@@ -51,6 +52,54 @@ pub struct PracticeCoachFeedback {
     pub note: Option<CoachNote>,
     pub before_eval: PositionEval,
     pub after_eval: PositionEval,
+}
+
+/// A Stockfish opponent whose strength and thinking the player set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct EngineOpponent {
+    pub strength: OpponentStrength,
+    pub thinking: OpponentThinking,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum OpponentStrength {
+    Full,
+    Elo(u16),
+    Skill(u16),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum OpponentThinking {
+    Depth(u16),
+    TimeMs(u64),
+}
+
+impl EngineOpponent {
+    /// The opponent holds an engine that game analysis needs too, so its search stays short. The
+    /// engine pool stops a deep one after 15 seconds.
+    fn limit(&self) -> SearchLimit {
+        match self.thinking {
+            OpponentThinking::Depth(depth) => SearchLimit::Depth(depth.clamp(1, 30)),
+            OpponentThinking::TimeMs(ms) => SearchLimit::MoveTimeMs(ms.clamp(100, 10_000)),
+        }
+    }
+
+    fn strength(&self) -> Strength {
+        match self.strength {
+            OpponentStrength::Full => Strength::Full,
+            OpponentStrength::Elo(elo) => Strength::Elo(elo),
+            OpponentStrength::Skill(level) => Strength::Skill(level),
+        }
+    }
+}
+
+/// The strength limits the engine offers, as lowest and highest value. `None`: not available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct EngineStrength {
+    pub elo: Option<(u16, u16)>,
+    pub skill: Option<(u16, u16)>,
 }
 
 pub struct PracticeBackend {
@@ -366,6 +415,36 @@ impl PracticeBackend {
         Ok(self.store().due_reviews(repertoire_id, crate::now_ms())?)
     }
 
+    /// The move of an opponent whose strength the player set.
+    pub async fn choose_opponent_move(
+        &self,
+        backend: &Backend,
+        fen: &str,
+        opponent: EngineOpponent,
+    ) -> Result<MoveChoice, AppError> {
+        let ranges = backend.strength_ranges().await?;
+        let offered = match opponent.strength {
+            OpponentStrength::Full => true,
+            OpponentStrength::Elo(_) => ranges.elo.is_some(),
+            OpponentStrength::Skill(_) => ranges.skill.is_some(),
+        };
+        if !offered {
+            return Err(AppError::Engine(
+                "the engine cannot play at the chosen strength".to_string(),
+            ));
+        }
+        let uci = backend
+            .choose_opponent_move(fen, opponent.limit(), opponent.strength())
+            .await?;
+        Ok(MoveChoice {
+            uci,
+            probabilities: vec![1.0],
+        })
+    }
+
+    /// The move of an opponent with this rating when Maia does not play it. From the engine's
+    /// lowest `UCI_Elo` upwards the engine limits itself. Below that it cannot, so the error model
+    /// over its first three lines plays, as it does for an engine without that option.
     pub async fn choose_engine_move(
         &self,
         backend: &Backend,
@@ -373,6 +452,17 @@ impl PracticeBackend {
         rating: Option<u16>,
         seed: u64,
     ) -> Result<MoveChoice, AppError> {
+        if let Some(rating) = rating
+            // An engine that does not answer here fails the search below with the real reason.
+            && let Some((lowest, _)) = backend.strength_ranges().await.unwrap_or_default().elo
+            && rating >= lowest
+        {
+            let opponent = EngineOpponent {
+                strength: OpponentStrength::Elo(rating),
+                thinking: OpponentThinking::TimeMs(1_000),
+            };
+            return self.choose_opponent_move(backend, fen, opponent).await;
+        }
         let depth = match rating {
             Some(0..=1_200) => 12,
             Some(1_201..=2_000) => 16,
@@ -792,20 +882,21 @@ fn source_started_before(source: Option<i64>, practice: Option<i64>) -> bool {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use openply_core::archive::{Archive, mark_pgn_local_only};
     use openply_core::{Color, GameEvals, LinkedAccount, Platform};
     use openply_engine::EngineError;
     use openply_engine::analyze::Progress;
+    use openply_engine::process::{SearchLimit, Strength, StrengthRanges};
     use openply_practice::session::{PracticeGameInput, build_practice_game, game_fens};
     use openply_practice::store::PracticeStore;
     use openply_practice::tablebase::TablebaseResponse;
     use tokio::sync::{mpsc, watch};
 
     use crate::commands::Backend;
-    use crate::engine::{EngineState, HASH_MB, default_threads};
-    use crate::practice::PracticeBackend;
+    use crate::engine::{EngineState, HASH_MB, PositionAnalyser, default_threads};
+    use crate::practice::{EngineOpponent, OpponentStrength, OpponentThinking, PracticeBackend};
     use crate::queue::{AnalyseRequest, BoxFuture, EventSink, Runner};
     use crate::testing;
 
@@ -840,6 +931,159 @@ mod tests {
             Arc::new(Silent),
         )
         .unwrap()
+    }
+
+    /// Records what the practice opponent asks of the engine.
+    #[derive(Default)]
+    struct OpponentEngine {
+        ranges: StrengthRanges,
+        chosen: Mutex<Vec<(SearchLimit, Strength)>>,
+        analysed: Mutex<usize>,
+    }
+
+    impl PositionAnalyser for OpponentEngine {
+        fn analyse_position<'a>(
+            &'a self,
+            fen: &'a str,
+            depth: u16,
+        ) -> BoxFuture<'a, Result<openply_core::PositionEval, EngineError>> {
+            Box::pin(async move {
+                *self.analysed.lock().unwrap() += 1;
+                Ok(openply_core::PositionEval {
+                    fen: fen.to_string(),
+                    depth,
+                    source: None,
+                    lines: vec![openply_core::Line {
+                        uci: "e2e4".into(),
+                        score: openply_core::Score::Cp(20),
+                        pv: vec!["e2e4".into()],
+                        depth,
+                        nodes: None,
+                    }],
+                })
+            })
+        }
+
+        fn choose_move<'a>(
+            &'a self,
+            _fen: &'a str,
+            limit: SearchLimit,
+            strength: Strength,
+        ) -> BoxFuture<'a, Result<String, EngineError>> {
+            Box::pin(async move {
+                self.chosen.lock().unwrap().push((limit, strength));
+                Ok("a2a3".to_string())
+            })
+        }
+
+        fn strength_ranges(&self) -> BoxFuture<'_, Result<StrengthRanges, EngineError>> {
+            Box::pin(async { Ok(self.ranges) })
+        }
+    }
+
+    fn practice_with(
+        ranges: StrengthRanges,
+    ) -> (
+        tempfile::TempDir,
+        Backend,
+        PracticeBackend,
+        Arc<OpponentEngine>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = archive_in(dir.path());
+        let engine = Arc::new(OpponentEngine {
+            ranges,
+            ..OpponentEngine::default()
+        });
+        let backend = backend_at(&path).with_position_analyser(engine.clone());
+        let practice = PracticeBackend::open(&path).unwrap();
+        (dir, backend, practice, engine)
+    }
+
+    const STOCKFISH: StrengthRanges = StrengthRanges {
+        elo: Some((1320, 3190)),
+        skill: Some((0, 20)),
+    };
+
+    #[tokio::test]
+    async fn a_rated_opponent_limits_the_engine_from_its_lowest_elo_upwards() {
+        let (_dir, backend, practice, engine) = practice_with(STOCKFISH);
+        let start = openply_core::START_FEN;
+        for rating in [1320, 2600] {
+            let choice = practice
+                .choose_engine_move(&backend, start, Some(rating), 1)
+                .await
+                .unwrap();
+            assert_eq!(choice.uci, "a2a3");
+        }
+        let limit = SearchLimit::MoveTimeMs(1_000);
+        assert_eq!(
+            *engine.chosen.lock().unwrap(),
+            [(limit, Strength::Elo(1320)), (limit, Strength::Elo(2600))]
+        );
+        assert_eq!(*engine.analysed.lock().unwrap(), 0);
+
+        // Below that, and at full strength, the choice is made from the analysed lines.
+        for rating in [Some(1319), None] {
+            let choice = practice
+                .choose_engine_move(&backend, start, rating, 1)
+                .await
+                .unwrap();
+            assert_eq!(choice.uci, "e2e4");
+        }
+        assert_eq!(engine.chosen.lock().unwrap().len(), 2);
+
+        // An engine without the option plays every rating that way.
+        let (_dir, backend, practice, engine) = practice_with(StrengthRanges::default());
+        let choice = practice
+            .choose_engine_move(&backend, start, Some(2600), 1)
+            .await
+            .unwrap();
+        assert_eq!(choice.uci, "e2e4");
+        assert!(engine.chosen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_player_sets_strength_and_thinking_within_safe_limits() {
+        let (_dir, backend, practice, engine) = practice_with(STOCKFISH);
+        let start = openply_core::START_FEN;
+        for json in [
+            r#"{"strength":{"kind":"elo","value":2000},"thinking":{"kind":"time_ms","value":2500}}"#,
+            r#"{"strength":{"kind":"skill","value":3},"thinking":{"kind":"depth","value":200}}"#,
+            r#"{"strength":{"kind":"full"},"thinking":{"kind":"time_ms","value":600000}}"#,
+        ] {
+            let opponent: EngineOpponent = serde_json::from_str(json).unwrap();
+            practice
+                .choose_opponent_move(&backend, start, opponent)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            *engine.chosen.lock().unwrap(),
+            [
+                (SearchLimit::MoveTimeMs(2_500), Strength::Elo(2000)),
+                (SearchLimit::Depth(30), Strength::Skill(3)),
+                (SearchLimit::MoveTimeMs(10_000), Strength::Full),
+            ]
+        );
+
+        // Without the options full strength still plays, and a limit is refused, not ignored.
+        let (_dir, backend, practice, engine) = practice_with(StrengthRanges::default());
+        for (strength, plays) in [
+            (OpponentStrength::Full, true),
+            (OpponentStrength::Elo(1500), false),
+            (OpponentStrength::Skill(5), false),
+        ] {
+            let opponent = EngineOpponent {
+                strength,
+                thinking: OpponentThinking::Depth(5),
+            };
+            let result = practice
+                .choose_opponent_move(&backend, start, opponent)
+                .await;
+            assert_eq!(result.is_ok(), plays, "{strength:?}");
+        }
+        assert_eq!(engine.chosen.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

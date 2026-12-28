@@ -2875,6 +2875,39 @@ pub(crate) mod tests {
         assert!(matches!(reply.context, GroundingContext::Game(_)));
         assert!(reply.reply.illegal_moves.is_empty());
 
+        // Legal on White's first move, but White's second move was already played.
+        let (url, server) = mock_endpoint(
+            200,
+            r#"{"message":{"content":"White played 2. [[f3]], which lost."}}"#.to_string(),
+        )
+        .await;
+        backend.set_settings(ollama_settings(&url), None).unwrap();
+        let wrong = chat(
+            &backend,
+            CoachChatRequest {
+                scope: CoachChatScope::Game,
+                game_id: Some(game.id.0.clone()),
+                question: "What decided this game?".into(),
+                ..CoachChatRequest::default()
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(wrong.reply.illegal_moves, ["f3"]);
+        assert_eq!(
+            wrong
+                .reply
+                .segments
+                .iter()
+                .find_map(|segment| match segment {
+                    ReplySegment::Move { text, check, .. } if text == "f3" => Some(*check),
+                    _ => None,
+                }),
+            Some(MoveCheck::Illegal)
+        );
+
         let missing = CoachChatRequest {
             scope: CoachChatScope::Game,
             question: "What decided this game?".into(),

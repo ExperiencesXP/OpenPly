@@ -330,6 +330,7 @@
 .field input,
 .search input,
 .eco input,
+.lib-range input,
 .card textarea,
 .sel select {
   height: 36px;
@@ -354,6 +355,7 @@
 .field input:focus-visible,
 .search input:focus-visible,
 .eco input:focus-visible,
+.lib-range input:focus-visible,
 .sel select:focus-visible,
 .card textarea:focus-visible {
   outline: 2px solid var(--focus);

@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
-import type { BlunderCause } from './types';
+import type { BlunderCause, MissDelay } from './types';
+import { DEFAULT_MISS_DELAY, pickMissDays } from '../logic/missDelay';
 import starterCsv from '../../../../../crates/openply-puzzles/data/lichess-starter.csv?raw';
 import type {
   AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
@@ -234,16 +235,17 @@ export class PreviewPuzzleStore {
     return generated.sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id));
   }
 
-  async record(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
+  async record(puzzleId: string, solved: boolean, mode: string, rated = false, delay: MissDelay = DEFAULT_MISS_DELAY): Promise<AttemptOutcome> {
     const before = this.rating.rating;
-    this.rating = { ...this.rating, rating: Math.max(100, before + (solved ? 14 : -18)), deviation: Math.max(30, this.rating.deviation * 0.94) };
-    this.attempts.unshift({ puzzle_id: puzzleId, mode, solved, played_at: Date.now(), rating_before: before, rating_after: this.rating.rating, deviation_after: this.rating.deviation, volatility_after: this.rating.volatility });
+    const counts = rated || mode === 'rated';
+    if (counts) this.rating = { ...this.rating, rating: Math.max(100, before + (solved ? 14 : -18)), deviation: Math.max(30, this.rating.deviation * 0.94) };
+    this.attempts.unshift({ puzzle_id: puzzleId, mode, solved, played_at: Date.now(), rating_before: before, rating_after: this.rating.rating, deviation_after: this.rating.deviation, volatility_after: this.rating.volatility, rated: counts });
     const puzzle = this.puzzles.get(puzzleId);
     let dueAt: number | null = null;
     if (puzzle?.source === 'game' || !solved) {
       const previous = this.reviews.get(puzzleId)?.lapses ?? 0;
       const lapses = solved ? 0 : previous + 1;
-      const days = solved ? 21 : [1, 3, 7, 21][Math.min(3, lapses - 1)] as number;
+      const days = solved ? 21 : pickMissDays(delay);
       dueAt = Date.now() + days * 86_400_000;
       this.reviews.set(puzzleId, { dueAt, lapses });
     } else this.reviews.delete(puzzleId);
@@ -251,11 +253,11 @@ export class PreviewPuzzleStore {
   }
 
   async stats(): Promise<PuzzleStats> {
-    return { rating: this.rating, attempts: this.attempts.length, solved: this.attempts.filter((a) => a.solved).length, current_streak: this.attempts.findIndex((a) => !a.solved) < 0 ? this.attempts.length : this.attempts.findIndex((a) => !a.solved) };
+    return { rating: this.rating, attempts: this.attempts.length, solved: this.attempts.filter((a) => a.solved).length, rated_attempts: this.attempts.filter((a) => a.rated).length, current_streak: this.attempts.findIndex((a) => !a.solved) < 0 ? this.attempts.length : this.attempts.findIndex((a) => !a.solved) };
   }
 
-  async history(limit: number): Promise<AttemptRecord[]> {
-    return this.attempts.slice(0, limit);
+  async history(limit: number, ratedOnly = false): Promise<AttemptRecord[]> {
+    return this.attempts.filter((a) => a.rated || !ratedOnly).slice(0, limit);
   }
 
   async themeRates(): Promise<ThemeSolveRate[]> {

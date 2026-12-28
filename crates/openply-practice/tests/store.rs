@@ -226,3 +226,26 @@ fn rename_and_delete_repertoire_preserve_reviews_other_colours_and_games() {
     let archive = openply_core::archive::Archive::open(&path).unwrap();
     assert!(archive.get_game(&game.id).unwrap().is_some());
 }
+
+#[test]
+fn importing_under_a_name_that_was_changed_keeps_the_renamed_repertoire() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = PracticeStore::open(&dir.path().join("practice.sqlite")).unwrap();
+    let import = |pgn: &str| {
+        let mut repertoire = repertoire_from_pgn("My main lines", Color::White, pgn, 12).unwrap();
+        store.refresh_repertoire(&mut repertoire).unwrap();
+        repertoire
+    };
+    let first = import("[Event \"A\"]\n\n1. e4 e5 *\n");
+    store.rename_repertoire(&first.id, "Open games").unwrap();
+    let second = import("[Event \"B\"]\n\n1. d4 d5 *\n");
+    assert_ne!(first.id, second.id);
+    let kept = store.get_repertoire(&first.id).unwrap().unwrap();
+    assert_eq!(kept.name, "Open games");
+    assert_eq!(kept.positions, first.positions);
+
+    // The same name again still refreshes the one that has it now.
+    let third = import("[Event \"C\"]\n\n1. c4 c5 *\n");
+    assert_eq!(third.id, second.id);
+    assert_eq!(store.repertoires().unwrap().len(), 2);
+}

@@ -124,12 +124,23 @@
   filter: invert(0.7);
 }
 .eco input {
-  width: 104px;
+  width: 180px;
   padding: 0 var(--sp-3);
-  text-transform: uppercase;
 }
-.eco input::placeholder {
-  text-transform: none;
+.lib-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.lib-range input {
+  width: 132px;
+  padding: 0 var(--sp-2);
+}
+.lib-range input[type='number'] {
+  width: 76px;
 }
 .lib-active {
   display: flex;

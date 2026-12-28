@@ -291,17 +291,37 @@ impl PracticeStore {
         })
     }
 
-    /// Save a newly built repertoire. One saved before ids named the colour is refreshed under its
-    /// old id, so that its reviews stay attached.
+    /// Save a newly built repertoire. One of the same name is refreshed under the id it has, also an
+    /// id from before they named the colour, so that its reviews stay attached. Ids come from the
+    /// first name, so one that has been renamed since may hold the new id: it is left alone.
     pub fn refresh_repertoire(&self, repertoire: &mut Repertoire) -> Result<(), PracticeError> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let legacy = legacy_id(repertoire);
-        if self
-            .get_repertoire(&legacy)?
-            .is_some_and(|saved| saved.color == repertoire.color)
+        let key = repertoire.name.trim().to_lowercase();
+        let same_name: Vec<Repertoire> = self
+            .repertoires_for_color(Some(repertoire.color))?
+            .into_iter()
+            .filter(|saved| {
+                saved.source == repertoire.source && saved.name.trim().to_lowercase() == key
+            })
+            .collect();
+        if let Some(saved) = same_name
+            .iter()
+            .find(|saved| saved.id == legacy)
+            .or(same_name.first())
         {
-            repertoire.id = legacy;
+            repertoire.id.clone_from(&saved.id);
+        } else {
+            let base = repertoire.id.clone();
+            let mut number = 2;
+            while self.get_repertoire(&repertoire.id)?.is_some() {
+                repertoire.id = format!("{base}:{number}");
+                number += 1;
+            }
         }
-        self.put_repertoire(repertoire)
+        self.put_repertoire(repertoire)?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn put_repertoire(&self, repertoire: &Repertoire) -> Result<(), PracticeError> {

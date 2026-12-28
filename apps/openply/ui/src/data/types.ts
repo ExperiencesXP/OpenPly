@@ -413,6 +413,8 @@ export interface ReviewSettings {
   queue_prioritise_paused?: QueuePrioritisePaused;
   queue_on_open?: QueueOnOpen;
   queue_on_start?: QueueOnStart;
+  /** When a missed puzzle comes back. Read through `readMissDelay`; absent = after one day. */
+  missed_puzzle_delay?: MissDelay | null;
   /** Desktop shell only: explicit engine binary, `null`/absent = discovery. */
   engine_path?: string | null;
   /** Desktop shell only: second UCI engine for Analysis board comparison. */
@@ -502,6 +504,12 @@ export interface ReviewSettings {
   coach_ai_key_mismatch?: boolean;
 }
 
+/** Whole days a missed puzzle stays away: `days`, or a random number from `days` to `up_to`. */
+export interface MissDelay {
+  days: number;
+  up_to: number | null;
+}
+
 /** Mirrors `settings::VoiceOptions` in the desktop shell. */
 export interface VoiceOptions {
   /** `SpeechSynthesisVoice.name`; `null` = pick automatically. */
@@ -562,6 +570,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   queue_prioritise_paused: 'run',
   queue_on_open: 'front',
   queue_on_start: 'keep',
+  missed_puzzle_delay: { days: 1, up_to: null },
   cloud_evals: false,
   cloud_cdb_evals: false,
   cloud_import_evals: false,

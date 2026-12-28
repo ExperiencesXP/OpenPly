@@ -276,6 +276,14 @@ pub struct GameQuery {
     /// Case-insensitive match on either player's name.
     pub player: Option<String>,
     pub opening_eco: Option<String>,
+    /// Search text for the opening. Every word must be part of the opening's name or, when it looks
+    /// like one (`B`, then one or two digits), start its ECO code. Case, accents, apostrophes and
+    /// Defence/Defense do not matter. Games without an opening never match.
+    pub opening: Option<String>,
+    /// Inclusive bounds on the opponent's rating. Games without that rating never match. When no
+    /// single side is the owner's, either player's rating may match, like the `player` filter.
+    pub opponent_rating_min: Option<u16>,
+    pub opponent_rating_max: Option<u16>,
     pub tag: Option<String>,
     /// Extra required tags can be combined with the primary tag and the exclusion filter.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2922,6 +2930,14 @@ fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
             "CREATE INDEX IF NOT EXISTS idx_games_origin ON games(id, {origin})
              WHERE {origin} IS NOT NULL;"
         ))?;
+        // Everything the Library's searches look at, so only games that match are read.
+        // Changing `OPENING_FOLDS` needs a new index name, or this one no longer fits the query.
+        let opening = folded_opening_sql().replace("g.", "");
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_games_search ON games(
+                 started_at, opening_eco, {opening}, white_rating, black_rating,
+                 white_l, black_l, platform, user_color, owner_override, id);"
+        ))?;
     }
     Ok(())
 }
@@ -3470,13 +3486,28 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
             }
         }
     }
+    let (mut search, mut search_values) = search_clauses(query);
+    // The dates go wherever the search is, or alone to the date index.
+    let (dates, date_values) = if search.is_empty() {
+        (&mut clauses, &mut values)
+    } else {
+        (&mut search, &mut search_values)
+    };
     if let Some(after) = query.started_after {
-        clauses.push("g.started_at >= ?".into());
-        values.push(Value::Integer(after));
+        dates.push("g.started_at >= ?".into());
+        date_values.push(Value::Integer(after));
     }
     if let Some(before) = query.started_before {
-        clauses.push("g.started_at <= ?".into());
-        values.push(Value::Integer(before));
+        dates.push("g.started_at <= ?".into());
+        date_values.push(Value::Integer(before));
+    }
+    if !search.is_empty() {
+        // Found in idx_games_search alone, so only the rows of matching games are read.
+        clauses.push(format!(
+            "g.rowid IN (SELECT g.rowid FROM games g WHERE {})",
+            search.join(" AND ")
+        ));
+        values.append(&mut search_values);
     }
 
     let filter = if clauses.is_empty() {
@@ -3485,6 +3516,80 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         clauses.join(" AND ")
     };
     (filter, values)
+}
+
+/// Spellings that make no difference in an opening search: the accents used in opening names, both
+/// apostrophes, and Defence for Defense. Applied to the lower-case name and the search text alike.
+const OPENING_FOLDS: [(&str, &str); 12] = [
+    ("'", ""),
+    ("\u{2019}", ""),
+    ("ü", "u"),
+    ("ö", "o"),
+    ("ó", "o"),
+    ("ø", "o"),
+    ("ä", "a"),
+    ("á", "a"),
+    ("é", "e"),
+    ("ć", "c"),
+    ("č", "c"),
+    ("defence", "defense"),
+];
+
+/// The words of an opening search: letters and digits only, so none needs escaping in a LIKE.
+fn opening_words(text: &str) -> Vec<String> {
+    let folded = OPENING_FOLDS
+        .iter()
+        .fold(text.to_lowercase(), |text, (from, to)| {
+            text.replace(from, to)
+        });
+    folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn folded_opening_sql() -> String {
+    OPENING_FOLDS
+        .iter()
+        .fold("lower(g.opening_name)".to_string(), |sql, (from, to)| {
+            format!("replace({sql}, '{}', '{to}')", from.replace('\'', "''"))
+        })
+}
+
+fn is_eco_prefix(word: &str) -> bool {
+    matches!(word.as_bytes(), [b'a'..=b'e', digits @ ..]
+        if matches!(digits.len(), 1 | 2) && digits.iter().all(u8::is_ascii_digit))
+}
+
+/// The opening and opponent rating searches: conditions on columns of `idx_games_search` only.
+fn search_clauses(query: &GameQuery) -> (Vec<String>, Vec<Value>) {
+    let mut clauses = Vec::new();
+    let mut values = Vec::new();
+    for word in opening_words(query.opening.as_deref().unwrap_or_default()) {
+        let name = format!("{} LIKE ?", folded_opening_sql());
+        values.push(Value::Text(format!("%{word}%")));
+        if is_eco_prefix(&word) {
+            clauses.push(format!("({name} OR g.opening_eco LIKE ?)"));
+            values.push(Value::Text(format!("{word}%")));
+        } else {
+            clauses.push(name);
+        }
+    }
+    if query.opponent_rating_min.is_some() || query.opponent_rating_max.is_some() {
+        let within = |column: &str| {
+            let min = query.opponent_rating_min.unwrap_or(0);
+            let max = query.opponent_rating_max.unwrap_or(u16::MAX);
+            format!("{column} BETWEEN {min} AND {max}")
+        };
+        let (white, black) = (within("g.white_rating"), within("g.black_rating"));
+        // The first half needs no owner lookup and settles most games.
+        clauses.push(format!(
+            "({white} OR {black}) AND CASE {OWNER_SIDE_SQL} \
+             WHEN 'white' THEN {black} WHEN 'black' THEN {white} ELSE 1 END"
+        ));
+    }
+    (clauses, values)
 }
 
 fn escape_like(value: &str) -> String {
