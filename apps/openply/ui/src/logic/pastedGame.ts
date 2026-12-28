@@ -16,7 +16,7 @@ export interface PastedText {
   tree: AnalysisTree;
   /** The part of the text that is on the board. */
   text: string;
-  /** Null for a position without moves. */
+  /** Null for a position: no moves and no players. */
   game: PastedGame | null;
   /** More games follow the first one, which is the one that was read. */
   more: boolean;
@@ -42,12 +42,15 @@ export function readPastedText(pasted: string): PastedText | null {
   if (!tree) return null;
   tree.first();
   const more = text !== pasted;
-  if (!tree.root.children.length) return { tree, text, game: null, more };
   const { tags } = pgnTags(text);
   const name = (tag: string) => {
     const value = tags.get(tag)?.trim();
     return value && value !== '?' ? value : null;
   };
+  const white = name('WHITE');
+  const black = name('BLACK');
+  // A game can end before the first move, so players alone make it a game.
+  if (!tree.root.children.length && !white && !black) return { tree, text, game: null, more };
   const rating = (tag: string) => Number.parseInt(tags.get(tag) ?? '', 10) || null;
   const result = (tags.get('RESULT') ?? /\S*$/.exec(text.trimEnd())?.[0] ?? '').trim();
   return {
@@ -55,8 +58,8 @@ export function readPastedText(pasted: string): PastedText | null {
     text,
     game: {
       pgn: text,
-      white: name('WHITE'),
-      black: name('BLACK'),
+      white,
+      black,
       whiteElo: rating('WHITEELO'),
       blackElo: rating('BLACKELO'),
       result: result === '1/2-1/2' ? '½–½' : /^(?:1-0|0-1)$/.test(result) ? result : null,

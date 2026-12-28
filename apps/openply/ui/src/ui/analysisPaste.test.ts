@@ -25,6 +25,7 @@ interface Inside {
 
 const outcome = (part: Partial<ImportOutcome>): ImportOutcome => ({ parsed: 1, inserted: 0, updated: 0, duplicates: 0, errors: [], ...part });
 const importPgn = vi.fn();
+const positionIsLocalOnly = vi.fn();
 const gamesChanged = vi.fn();
 let view: AnalysisView;
 let inside: Inside;
@@ -32,10 +33,11 @@ let inside: Inside;
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
   importPgn.mockReset().mockResolvedValue(outcome({ inserted: 1 }));
+  positionIsLocalOnly.mockReset().mockResolvedValue(false);
   gamesChanged.mockReset();
   confirm.mockReset().mockResolvedValue(false);
   view = new AnalysisView({} as HTMLElement, {
-    source: { importPgn }, ownNames: () => new Set(['maplerook']), gamesChanged,
+    source: { importPgn, positionIsLocalOnly }, ownNames: () => new Set(['maplerook']), gamesChanged,
   } as unknown as ConstructorParameters<typeof AnalysisView>[1]);
   inside = view as unknown as Inside;
 });
@@ -76,6 +78,18 @@ describe('a game pasted on the analysis board', () => {
     expect(inside.localOnly).toBe(true);
     await inside.savePasted();
     expect(importPgn).toHaveBeenCalledWith(marked);
+  });
+
+  it('waits to know whether the position came from a screenshot before it saves', async () => {
+    let known = (_local: boolean) => undefined as void;
+    positionIsLocalOnly.mockReturnValueOnce(new Promise<boolean>((resolve) => { known = resolve; }));
+    await inside.loadText(GAME);
+    const saving = inside.savePasted();
+    await Promise.resolve();
+    expect(importPgn).not.toHaveBeenCalled();
+    known(true);
+    await saving;
+    expect(importPgn).toHaveBeenCalledWith(markPgnLocalOnly(GAME));
   });
 
   it('is forgotten when another position is opened', async () => {

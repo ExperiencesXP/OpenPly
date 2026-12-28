@@ -156,6 +156,8 @@ export class AnalysisView {
   private studyBusy = false;
   /** The pasted game on the board and whether it is in the library. It is only stored on request. */
   private pasted: (PastedGame & { more: boolean; state: 'unsaved' | 'saving' | 'saved' | 'duplicate'; error: string }) | null = null;
+  /** Whether the board on screen has to stay on this computer, once that is known. */
+  private provenance: Promise<boolean> = Promise.resolve(false);
   /** The tree as it was loaded, to tell the user's own moves from the ones that came with it. */
   private loadedTree: StudyTree | null = null;
   private stabilityPanel: DepthStabilityPanel | null = null;
@@ -499,7 +501,7 @@ export class AnalysisView {
     this.stabilityPanel?.clear();
     this.stabilityMarks = new Map();
     this.orientation = tree.root.fen.split(' ')[1] === 'b' ? 'b' : 'w';
-    if (!localOnly) void this.inheritProvenance();
+    this.provenance = localOnly ? Promise.resolve(true) : this.inheritProvenance();
   }
 
   /* ------------------------------------------------------------ pasted games */
@@ -578,7 +580,8 @@ export class AnalysisView {
     this.renderPasted();
     try {
       // A board that turned out to come from a screenshot keeps that restriction in the library.
-      const outcome = await this.deps.source.importPgn(this.localOnly ? markPgnLocalOnly(game.pgn) : game.pgn);
+      const local = await this.provenance;
+      const outcome = await this.deps.source.importPgn(local ? markPgnLocalOnly(game.pgn) : game.pgn);
       if (outcome.inserted) game.state = 'saved';
       else if (outcome.updated + outcome.duplicates) game.state = 'duplicate';
       else throw new Error(outcome.errors[0] ?? tr('libraryView.import.noGamesWereImported'));
@@ -632,19 +635,21 @@ export class AnalysisView {
    * A board opened from a screenshot-derived game or position keeps that restriction, including
    * for the moves then played on it, which the archive has never seen.
    */
-  private async inheritProvenance(): Promise<void> {
+  private async inheritProvenance(): Promise<boolean> {
     const tree = this.tree;
     await Promise.resolve(); // The caller names the source game after `reset`.
-    if (tree !== this.tree) return;
+    if (tree !== this.tree) return true;
     let local: boolean;
     try {
       local = await this.deps.source.positionIsLocalOnly?.(tree.root.fen, this.sourceGame?.gameId ?? null) ?? false;
     } catch {
       local = true;
     }
-    if (!local || tree !== this.tree) return;
-    this.localOnly = true;
-    this.render();
+    if (local && tree === this.tree) {
+      this.localOnly = true;
+      this.render();
+    }
+    return local;
   }
 
   /**

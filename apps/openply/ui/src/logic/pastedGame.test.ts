@@ -66,3 +66,11 @@ describe('ownSide', () => {
     expect(ownSide(game!, new Set())).toBeNull();
   });
 });
+
+describe('a pasted game without moves', () => {
+  it('is a game when it names the players, and a position otherwise', () => {
+    const forfeit = readPastedText('[White "Quiet_Otter"]\n[Black "MapleRook"]\n[Result "1-0"]\n\n1-0');
+    expect(forfeit?.game).toMatchObject({ white: 'Quiet_Otter', result: '1-0' });
+    expect(readPastedText('[SetUp "1"]\n[FEN "8/8/8/8/8/8/k7/2K5 w - - 0 1"]\n\n*')?.game).toBeNull();
+  });
+});
