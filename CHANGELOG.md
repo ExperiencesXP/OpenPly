@@ -29,7 +29,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   When it is unclear which moment is meant, the move is shown as not checked.
 
 ### Fixed
-- **Repertoires:** Importing a PGN under the old name of a renamed repertoire no longer replaces the renamed one.
 - **File dialogs** belong to the OpenPly window, so they no longer open behind it.
 - **Old backups:** An engine program named in a backup is left out unless this computer already uses it.
 
