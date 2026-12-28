@@ -842,3 +842,91 @@ describe('PreviewSource.getReviewSeed and onAnalysisPartial', () => {
     expect(partials.length).toBe(countAfterOff);
   });
 });
+
+describe('PreviewSource batch PGN export', () => {
+  const options = {
+    include_grades: true,
+    selected_classes: ['blunder', 'mistake'],
+    include_evals: true,
+    include_clocks: true,
+    include_coach_notes: true,
+  };
+
+  function captureDownload() {
+    const blobs: Blob[] = [];
+    const clicks: { download: string }[] = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const link = { href: '', download: '', click: () => clicks.push({ download: link.download }) };
+        return link;
+      },
+    });
+    const create = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:preview-export';
+    });
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    return { blobs, clicks, create, revoke };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('writes analysed and plain games, reports missing ones and reports progress', async () => {
+    const capture = captureDownload();
+    try {
+      const src = new PreviewSource(40, 0);
+      const rows = await src.listLibrary({ limit: 100 });
+      const analysed = rows.find((row) => row.analysed)!;
+      const plain = rows.find((row) => !row.analysed)!;
+      const progress: [number, number][] = [];
+      const result = await src.exportLibraryPgn({
+        ids: [analysed.id, plain.id, 'missing-game'],
+        options,
+        filename: 'selected.pgn',
+      }, (done, total) => progress.push([done, total]));
+      expect(result).toEqual({
+        exported: 2,
+        plain: 1,
+        failed: [{ game_id: 'missing-game', error: expect.any(String) }],
+        cancelled: false,
+      });
+      expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
+      expect(capture.clicks).toEqual([{ download: 'selected.pgn' }]);
+      expect(capture.blobs).toHaveLength(1);
+      const pgn = await capture.blobs[0]!.text();
+      expect(pgn).toContain('[%eval ');
+      expect(pgn).toContain('[%clk ');
+      const plainPgn = (await src.getEditablePgn(plain.id)).pgn.trim();
+      expect(plainPgn).not.toContain('[%eval ');
+      expect(pgn).toContain(plainPgn);
+    } finally {
+      capture.create.mockRestore();
+      capture.revoke.mockRestore();
+    }
+  });
+
+  it('cancels between games and leaves no download', async () => {
+    const capture = captureDownload();
+    try {
+      const src = new PreviewSource(40, 0);
+      const rows = await src.listLibrary({ limit: 2 });
+      const abort = new AbortController();
+      const result = await src.exportLibraryPgn({
+        ids: rows.map((row) => row.id),
+        options,
+        filename: 'selected.pgn',
+      }, (done) => {
+        if (done === 1) abort.abort();
+      }, abort.signal);
+      expect(result).toEqual({ exported: 0, plain: 0, failed: [], cancelled: true });
+      expect(capture.create).not.toHaveBeenCalled();
+      expect(capture.clicks).toEqual([]);
+    } finally {
+      capture.create.mockRestore();
+      capture.revoke.mockRestore();
+    }
+  });
+});

@@ -30,6 +30,7 @@ import { escapeHtml, icons } from './icons';
 import { recapCardModel } from '../logic/shareCard';
 import { ShareImageDialog } from './shareImage';
 import { CoachChatDrawer } from './coachChat';
+import { hasOpenDialog, isSearchFocusKey } from './shortcuts';
 import { spansToPlain } from './format';
 import { CoachConversation, coachAiConfigured } from '../logic/coachChat';
 import { insightsAbout, insightsCoachView, insightsTalk } from '../logic/insightsCoach';
@@ -573,6 +574,15 @@ export class InsightsView {
   }
 
   private onDocumentKey(e: KeyboardEvent): void {
+    if (this.active && !e.defaultPrevented && isSearchFocusKey(e) && !hasOpenDialog(document)) {
+      const search = this.els.body.querySelector<HTMLInputElement>('#insOpeningSearch');
+      if (search) {
+        e.preventDefault();
+        search.focus();
+        search.select();
+        return;
+      }
+    }
     if (e.key !== 'Escape') return;
     if (!this.charts.some((c) => c.state.index != null)) return;
     e.preventDefault();

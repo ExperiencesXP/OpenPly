@@ -745,6 +745,15 @@ export interface AppSource extends ReviewSource {
   positionIsLocalOnly?(fen: string, gameId?: string | null): Promise<boolean>;
   reviewFindPosition?(fen: string, currentGameId?: string | null, limit?: number): Promise<PositionLookupResult>;
   exportAnnotatedPgn?(options: ExportPgnOptions): Promise<AnnotatedPgnExport>;
+  /**
+   * Export the selected Library games as one PGN file. Desktop streams to a chosen path; the
+   * browser preview builds the file and downloads it. `signal` aborts the export.
+   */
+  exportLibraryPgn?(
+    request: LibraryPgnExportRequest,
+    onProgress?: (done: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<LibraryPgnExportResult>;
 
   /** In-app updater (Releases and Branch modes). */
   updaterStatus?(): Promise<UpdaterStatus>;
@@ -1147,6 +1156,35 @@ export interface ExportPgnOptions {
   include_coach_notes: boolean;
   variations: ExportVariation[];
   notes: ExportNote[];
+}
+
+/** The global annotated-PGN options a batch export shares with the single-game export. */
+export interface LibraryPgnExportOptions {
+  include_grades: boolean;
+  selected_classes: string[];
+  include_evals: boolean;
+  include_clocks: boolean;
+  include_coach_notes: boolean;
+}
+
+export interface LibraryPgnExportRequest {
+  ids: string[];
+  options: LibraryPgnExportOptions;
+  filename: string;
+}
+
+export interface LibraryPgnExportFailure {
+  game_id: string;
+  error: string;
+}
+
+export interface LibraryPgnExportResult {
+  exported: number;
+  /** How many exported games were not analysed and went in as plain PGN. */
+  plain: number;
+  failed: LibraryPgnExportFailure[];
+  /** Cancelled: no file was written. */
+  cancelled: boolean;
 }
 
 export interface AnnotatedPgnExport {

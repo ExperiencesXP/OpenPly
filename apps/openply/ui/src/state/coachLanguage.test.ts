@@ -179,6 +179,7 @@ describe('the coach the desktop writes', () => {
       ['review_threat', () => source.reviewThreat({ fenBefore: start, fenAfter: after })],
       ['explain_candidate_move', () => source.explainCandidateMove({ fen: start, candidateUci: 'e2e4' })],
       ['export_annotated_pgn', () => source.exportAnnotatedPgn({} as never)],
+      ['export_library_pgn', () => source.exportLibraryPgn({} as never)],
     ];
     for (const [command, run] of calls) {
       await run();

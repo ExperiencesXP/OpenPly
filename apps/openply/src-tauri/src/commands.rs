@@ -600,6 +600,7 @@ pub struct Backend {
     explorer: crate::openings::OpeningExplorerClient,
     wikibooks: crate::wikibooks::WikibooksClient,
     pub(crate) translation: crate::opening_translation::TranslationJob,
+    pub(crate) library_export: crate::library_export::ExportJobs,
     settings: Arc<SettingsCache>,
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
@@ -688,6 +689,7 @@ impl Backend {
             explorer: crate::openings::OpeningExplorerClient::default(),
             wikibooks: crate::wikibooks::WikibooksClient::default(),
             translation: crate::opening_translation::TranslationJob::default(),
+            library_export: crate::library_export::ExportJobs::default(),
             settings,
             engine,
             queue: Arc::new(queue),
@@ -1235,6 +1237,23 @@ impl Backend {
             exported.pgn = mark_pgn_local_only(&exported.pgn);
         }
         Ok(exported)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_library_pgn(
+        &self,
+        id: u64,
+        ids: &[String],
+        options: &crate::library_export::LibraryPgnExportOptions,
+        path: &std::path::Path,
+        language: CoachLanguage,
+        progress: impl FnMut(usize, usize),
+    ) -> Result<crate::library_export::LibraryPgnExportResult, AppError> {
+        crate::library_export::export_library_pgn(self, id, ids, options, path, language, progress)
+    }
+
+    pub fn cancel_library_pgn_export(&self, id: u64) {
+        self.library_export.cancel(id);
     }
 
     pub async fn opening_explorer(
