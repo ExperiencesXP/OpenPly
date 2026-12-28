@@ -50,6 +50,9 @@ impl ArchiveReader for Counting<'_> {
     fn count(&self) -> openply_core::Result<u64> {
         self.archive.count()
     }
+    fn count_matching(&self, query: &GameQuery) -> openply_core::Result<u64> {
+        self.archive.count_matching(query)
+    }
     fn list_with_revisions(
         &self,
         query: &GameQuery,

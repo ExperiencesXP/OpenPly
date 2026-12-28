@@ -1,7 +1,7 @@
 //! Time management: scrambles, losses on the clock, clock spent on book moves, and the
 //! think-time profile per phase.
 
-use openply_core::{MoveClass, Phase, Pressure};
+use openply_core::{MoveClass, Phase, Pressure, Speed};
 
 use super::phases::{PHASES, phase_index};
 use super::*;
@@ -9,6 +9,31 @@ use crate::stats::Sample;
 
 fn scrambled(p: &PlyFacts) -> bool {
     matches!(p.pressure, Some(Pressure::Scramble | Pressure::Forced))
+}
+
+/// Correspondence and daily games have no live clock and never count as losses on time.
+fn is_correspondence(g: &GameFacts) -> bool {
+    g.correspondence || matches!(g.speed, Some(Speed::Daily | Speed::Correspondence))
+}
+
+/// Minimum timed moves in a game before its book-time share is meaningful.
+const MIN_BOOK_TIME_MOVES: usize = 8;
+
+/// Share of a single game's think time spent on book moves.
+fn game_book_time_share(a: &AnalysisFacts) -> Option<f64> {
+    let mut book = 0u64;
+    let mut all = 0u64;
+    let mut moves = 0usize;
+    for p in &a.plies {
+        if let Some(t) = p.think_ms {
+            all += t;
+            moves += 1;
+            if p.class == MoveClass::Book {
+                book += t;
+            }
+        }
+    }
+    (moves >= MIN_BOOK_TIME_MOVES && all > 0).then(|| book as f64 / all as f64)
 }
 
 /// Games in which the owner spent three or more moves in a scramble.
@@ -94,13 +119,14 @@ pub fn detect_scrambles(ctx: &Ctx<'_>) -> Option<Candidate> {
     Some(c)
 }
 
-/// "Lost on time" as a share of all losses, with the games where the evaluation was still fine.
+/// "Lost on time" as a share of all non-correspondence losses, with the games where the
+/// evaluation was still fine.
 pub fn detect_flags(ctx: &Ctx<'_>) -> Option<Candidate> {
     let losses: Vec<usize> = ctx
         .games
         .iter()
         .enumerate()
-        .filter(|(_, g)| g.outcome == Some(Outcome::Loss))
+        .filter(|(_, g)| g.outcome == Some(Outcome::Loss) && !is_correspondence(g))
         .map(|(i, _)| i)
         .collect();
     let flagged: Vec<usize> = losses
@@ -117,12 +143,14 @@ pub fn detect_flags(ctx: &Ctx<'_>) -> Option<Candidate> {
     }
     let mut equal: Vec<(usize, f64)> = Vec::new();
     let mut lost_points = 0.0;
+    let mut n_analysed_flag = 0u32;
     for &i in &flagged {
-        if let Some(last) = ctx.games[i].analysis.as_ref().and_then(|a| a.plies.last())
-            && last.ep_after >= 0.5
-        {
-            equal.push((i, last.ep_after));
-            lost_points += last.ep_after;
+        if let Some(last) = ctx.games[i].analysis.as_ref().and_then(|a| a.plies.last()) {
+            n_analysed_flag += 1;
+            if last.ep_after >= 0.5 {
+                equal.push((i, last.ep_after));
+                lost_points += last.ep_after;
+            }
         }
     }
     equal.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -135,7 +163,7 @@ pub fn detect_flags(ctx: &Ctx<'_>) -> Option<Candidate> {
     let all = ctx
         .games
         .iter()
-        .filter(|g| g.outcome.is_some())
+        .filter(|g| g.outcome.is_some() && !is_correspondence(g))
         .count()
         .max(1) as f64;
     Some(describe(
@@ -146,6 +174,7 @@ pub fn detect_flags(ctx: &Ctx<'_>) -> Option<Candidate> {
             unit: Unit::Share,
             n_unit: "losses",
             n: n_loss,
+            sample_games: n_loss,
             value: share,
             ci: (lo, hi),
             game_idx: flagged,
@@ -153,9 +182,15 @@ pub fn detect_flags(ctx: &Ctx<'_>) -> Option<Candidate> {
             impact_score: (n_equal > 0).then(|| lost_points / all),
             text: Box::new(move |s| {
                 let tail = if n_equal > 0 {
-                    format!(
-                        " In {n_equal} of them the evaluation was still at least equal on your last move."
-                    )
+                    if n_analysed_flag < n_flag {
+                        format!(
+                            " In {n_equal} of the {n_analysed_flag} analysed the evaluation was still at least equal on your last move."
+                        )
+                    } else {
+                        format!(
+                            " In {n_equal} of them the evaluation was still at least equal on your last move."
+                        )
+                    }
                 } else {
                     String::new()
                 };
@@ -181,20 +216,8 @@ pub fn detect_book_time(ctx: &Ctx<'_>) -> Option<Candidate> {
     let mut idx = Vec::new();
     for (gi, g) in ctx.games.iter().enumerate() {
         let Some(a) = &g.analysis else { continue };
-        let mut book = 0u64;
-        let mut all = 0u64;
-        let mut moves = 0;
-        for p in &a.plies {
-            if let Some(t) = p.think_ms {
-                all += t;
-                moves += 1;
-                if p.class == MoveClass::Book {
-                    book += t;
-                }
-            }
-        }
-        if moves >= 8 && all > 0 {
-            shares.push((gi, book as f64 / all as f64));
+        if let Some(share) = game_book_time_share(a) {
+            shares.push((gi, share));
             idx.push(gi);
         }
     }
@@ -218,6 +241,7 @@ pub fn detect_book_time(ctx: &Ctx<'_>) -> Option<Candidate> {
             unit: Unit::Share,
             n_unit: "games",
             n,
+            sample_games: n,
             value: m,
             ci: ((m - t * se).max(0.0), (m + t * se).min(1.0)),
             game_idx: idx,
@@ -242,23 +266,22 @@ pub fn detect_book_time(ctx: &Ctx<'_>) -> Option<Candidate> {
 pub fn profile(ctx: &Ctx<'_>) -> TimeProfile {
     let mut by_phase: [Vec<f64>; 3] = [vec![], vec![], vec![]];
     let mut with_clock = 0u32;
-    let mut book = 0u64;
-    let mut all = 0u64;
+    let mut book_shares = Vec::new();
     let mut scramble_games = 0u32;
     let mut equal = 0u32;
+    let mut flagged_analysed = 0u32;
     let mut losses = 0u32;
     let mut on_time = 0u32;
     for g in ctx.games {
-        if g.outcome == Some(Outcome::Loss) {
+        if g.outcome == Some(Outcome::Loss) && !is_correspondence(g) {
             losses += 1;
             if g.lost_on_time {
                 on_time += 1;
-                if g.analysis
-                    .as_ref()
-                    .and_then(|a| a.plies.last())
-                    .is_some_and(|p| p.ep_after >= 0.5)
-                {
-                    equal += 1;
+                if let Some(last) = g.analysis.as_ref().and_then(|a| a.plies.last()) {
+                    flagged_analysed += 1;
+                    if last.ep_after >= 0.5 {
+                        equal += 1;
+                    }
                 }
             }
         }
@@ -268,11 +291,10 @@ pub fn profile(ctx: &Ctx<'_>) -> TimeProfile {
             if let Some(t) = p.think_ms {
                 any = true;
                 by_phase[phase_index(p.phase)].push(t as f64 / 1000.0);
-                all += t;
-                if p.class == MoveClass::Book {
-                    book += t;
-                }
             }
+        }
+        if let Some(share) = game_book_time_share(a) {
+            book_shares.push(share);
         }
         // Pressure can be known even when the previous clock reading is missing.
         if any || a.plies.iter().any(|p| p.pressure.is_some()) {
@@ -299,7 +321,9 @@ pub fn profile(ctx: &Ctx<'_>) -> TimeProfile {
         losses,
         losses_on_time: on_time,
         flagged_from_equal: equal,
-        book_time_share: (all > 0).then(|| book as f64 / all as f64),
+        flagged_analysed,
+        book_time_share: stats::mean(&book_shares),
+        book_time_games: book_shares.len() as u32,
         scramble_games,
     }
 }

@@ -39,7 +39,10 @@ pub fn classify_game(game: &GameFacts, analysis: &AnalysisFacts) -> GameQualityB
     if blunders == 0 && mistakes_or_misses <= 1 {
         return GameQualityBandId::Clean;
     }
-    if blunders == 1 && has_single_throw && game.outcome != Some(Outcome::Win) {
+    if blunders == 1
+        && has_single_throw
+        && matches!(game.outcome, Some(Outcome::Draw | Outcome::Loss))
+    {
         return GameQualityBandId::ThrownByOneMove;
     }
     GameQualityBandId::HadBlunder

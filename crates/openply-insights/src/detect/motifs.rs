@@ -63,7 +63,6 @@ pub(crate) fn classify_owner_ply_motif(
     class: MoveClass,
     ep_before: f64,
     ep_loss: f64,
-    ep_if_best: Option<f64>,
     cause: Option<BlunderCause>,
 ) -> MotifOutcome {
     let clean = !matches!(
@@ -76,9 +75,7 @@ pub(crate) fn classify_owner_ply_motif(
     if class == MoveClass::Miss {
         return MotifOutcome::Missed;
     }
-    if cause == Some(BlunderCause::OneMoveTactic)
-        || ep_if_best.is_some_and(|best| best - ep_before >= 0.05)
-    {
+    if cause == Some(BlunderCause::OneMoveTactic) {
         return MotifOutcome::Missed;
     }
     if is_defensive_motif(motif_id)
@@ -129,7 +126,6 @@ pub fn extract_for_game(
                         ply.class,
                         ply.ep_before,
                         ply.ep_loss,
-                        ply.ep_if_best,
                         ply.blunder_cause,
                     );
                     push(ply.ply, &ply.san, id, outcome, ply.ep_loss);
@@ -303,14 +299,8 @@ pub fn aggregate(games: &[GameFacts]) -> Vec<TacticsMotifRow> {
             // Direct `GameFacts` path (e.g. unit tests populating `PlyFacts::motifs` directly).
             for p in &a.plies {
                 for id in &p.motifs {
-                    let outcome = classify_owner_ply_motif(
-                        id,
-                        p.class,
-                        p.ep_before,
-                        p.ep_loss,
-                        None,
-                        p.cause,
-                    );
+                    let outcome =
+                        classify_owner_ply_motif(id, p.class, p.ep_before, p.ep_loss, p.cause);
                     record(&mut map, g, id, outcome, p.ply, &p.san, p.ep_loss);
                 }
             }
@@ -435,5 +425,39 @@ mod tests {
         let labels: HashSet<&str> = MOTIF_IDS.iter().map(|id| motif_label(id)).collect();
         assert_eq!(labels.len(), MOTIF_IDS.len());
         assert!(!labels.contains(motif_label("unknown")));
+    }
+
+    #[test]
+    fn owner_ply_motif_classification_matches_move_class_and_cause() {
+        assert_eq!(
+            classify_owner_ply_motif("fork", MoveClass::Best, 0.5, 0.0, None),
+            MotifOutcome::Found
+        );
+        assert_eq!(
+            classify_owner_ply_motif("fork", MoveClass::Miss, 0.6, 0.2, None),
+            MotifOutcome::Missed
+        );
+        assert_eq!(
+            classify_owner_ply_motif(
+                "fork",
+                MoveClass::Blunder,
+                0.4,
+                0.3,
+                Some(BlunderCause::OneMoveTactic),
+            ),
+            MotifOutcome::Missed
+        );
+        assert_eq!(
+            classify_owner_ply_motif("hanging_piece", MoveClass::Blunder, 0.7, 0.3, None),
+            MotifOutcome::Allowed
+        );
+        assert_eq!(
+            classify_owner_ply_motif("fork", MoveClass::Mistake, 0.6, 0.15, None),
+            MotifOutcome::Missed
+        );
+        assert_eq!(
+            classify_owner_ply_motif("fork", MoveClass::Mistake, 0.45, 0.15, None),
+            MotifOutcome::Allowed
+        );
     }
 }
