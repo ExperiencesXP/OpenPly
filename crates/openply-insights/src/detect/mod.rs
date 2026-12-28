@@ -428,14 +428,3 @@ pub fn under_pressure(p: Option<openply_core::Pressure>) -> Option<bool> {
         Comfortable | Moderate => Some(false),
     }
 }
-
-/// Mean ep_loss of a set of plies.
-pub fn mean_loss<'a>(plies: impl Iterator<Item = &'a PlyFacts>) -> Option<(f64, u32)> {
-    let mut sum = 0.0;
-    let mut n = 0u32;
-    for p in plies {
-        sum += p.ep_loss;
-        n += 1;
-    }
-    (n > 0).then(|| (sum / n as f64, n))
-}

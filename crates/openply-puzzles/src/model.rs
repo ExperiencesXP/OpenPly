@@ -27,12 +27,6 @@ pub enum PuzzleSource {
     Game,
 }
 
-impl PuzzleSource {
-    pub fn is_lichess(self) -> bool {
-        matches!(self, Self::LichessStarter | Self::Lichess)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PuzzleConvention {

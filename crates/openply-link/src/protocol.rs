@@ -195,10 +195,6 @@ impl From<openply_engine::EngineError> for RequestError {
 }
 
 /// Frame constructors. Nothing outside these functions writes a protocol frame.
-pub fn error_frame(request_id: Option<&str>, error: &RequestError) -> Value {
-    error.to_frame(request_id)
-}
-
 pub fn result_frame(request_id: &str, payload: Value) -> Value {
     json!({ "type": "result", "requestId": request_id, "payload": payload })
 }

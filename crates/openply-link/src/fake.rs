@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use openply_core::{Backend as ProfileBackend, EngineProfile};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::protocol::{
     self, AnalysisDone, AnalysisPayload, AnalysisUpdate, ConfigError, ErrorCode, GamePresence,
@@ -47,7 +47,6 @@ struct StoredAnalysis {
 
 #[derive(Debug, Clone, Default)]
 struct LiveSession {
-    initial_fen: String,
     plies: Vec<(u16, String)>,
 }
 
@@ -180,15 +179,6 @@ impl FakeBackend {
             .expect("live lock")
             .get(live_id)
             .map(|session| session.plies.clone())
-    }
-
-    /// The start position a live game was begun with.
-    pub fn live_initial_fen(&self, live_id: &str) -> Option<String> {
-        self.live
-            .lock()
-            .expect("live lock")
-            .get(live_id)
-            .map(|session| session.initial_fen.clone())
     }
 
     pub fn has_live(&self, live_id: &str) -> bool {
@@ -436,20 +426,17 @@ impl Backend for FakeBackend {
         Ok(route.to_string())
     }
 
-    fn live_begin(&self, live_id: &str, initial_fen: &str) -> Result<(), RequestError> {
+    fn live_begin(&self, live_id: &str, _initial_fen: &str) -> Result<(), RequestError> {
         if !self.description.sealed_live {
             return Err(RequestError::new(
                 ErrorCode::Disabled,
                 "sealed live analysis is disabled in OpenPly's settings",
             ));
         }
-        self.live.lock().expect("live lock").insert(
-            live_id.to_string(),
-            LiveSession {
-                initial_fen: initial_fen.to_string(),
-                plies: Vec::new(),
-            },
-        );
+        self.live
+            .lock()
+            .expect("live lock")
+            .insert(live_id.to_string(), LiveSession { plies: Vec::new() });
         Ok(())
     }
 
@@ -587,15 +574,4 @@ pub fn sample_record() -> InsightRecord {
         recent_accuracy: Some(83.0),
         previous_accuracy: Some(79.2),
     }
-}
-
-/// The `insight` claim shape, for fixtures that need one.
-pub fn sample_insight() -> Value {
-    json!({
-        "id": "insight-1",
-        "kind": "weakness",
-        "dimension": "time_pressure",
-        "text": "You lose 0.18 expected points per move under 10 seconds.",
-        "gameIds": ["chesscom:123"],
-    })
 }
