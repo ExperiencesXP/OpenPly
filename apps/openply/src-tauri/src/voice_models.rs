@@ -280,14 +280,7 @@ impl VoiceModels {
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let mut hasher = Sha256::new();
-        let mut offset = 0_u64;
-        if let Ok(existing) = tokio::fs::read(&partial).await
-            && (existing.len() as u64) < file.size
-        {
-            hasher.update(&existing);
-            offset = existing.len() as u64;
-        }
+        let (mut hasher, mut offset) = hash_partial(&partial, file.size).await;
         let mut request = client.get(url);
         if offset > 0 {
             request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
@@ -395,6 +388,36 @@ impl VoiceModels {
         let bytes = std::fs::read(file).ok()?;
         (bytes.len() as u64 == expected).then_some(bytes)
     }
+}
+
+/// The hash and size of what an interrupted download left behind, read in pieces off the async
+/// threads: a model file runs to hundreds of megabytes. Empty when there is nothing to resume.
+pub(crate) async fn hash_partial(partial: &Path, full_size: u64) -> (Sha256, u64) {
+    let partial = partial.to_path_buf();
+    let hashed = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let mut file = std::fs::File::open(&partial).ok()?;
+        if file.metadata().ok()?.len() >= full_size {
+            return None;
+        }
+        let mut hasher = Sha256::new();
+        let mut offset = 0_u64;
+        let mut buffer = vec![0_u8; 256 * 1024];
+        loop {
+            let read = match file.read(&mut buffer) {
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            };
+            if read == 0 {
+                return Some((hasher, offset));
+            }
+            hasher.update(&buffer[..read]);
+            offset += read as u64;
+        }
+    })
+    .await;
+    hashed.ok().flatten().unwrap_or_default()
 }
 
 fn partial_of(path: &Path) -> PathBuf {
@@ -641,6 +664,54 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("checksum"), "{error}");
         assert!(!dir.path().join(&real.path).exists());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_download_is_hashed_and_resumed() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = VoiceModels::new(dir.path().to_path_buf());
+        // Longer than one read of the partial file.
+        let body: Vec<u8> = (0..700_000_u32).map(|i| (i % 251) as u8).collect();
+        let kept = 600_001;
+        let real = find_model("kitten-nano-int8").unwrap().files[0].clone();
+        let target = dir.path().join(&real.path);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(partial_of(&target), &body[..kept]).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/f.bin", listener.local_addr().unwrap());
+        let rest = body[kept..].to_vec();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 2048];
+            let read = stream.read(&mut request).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                rest.len()
+            )
+            .unwrap();
+            stream.write_all(&rest).unwrap();
+            String::from_utf8_lossy(&request[..read]).to_lowercase()
+        });
+        let file = CatalogFile {
+            url,
+            size: body.len() as u64,
+            sha256: hex(&Sha256::digest(&body)),
+            ..real
+        };
+        let client = reqwest::Client::new();
+        models
+            .fetch_file_from(&client, &file, 0, &file.url)
+            .await
+            .unwrap();
+        assert!(server.join().unwrap().contains("range: bytes=600001-"));
+        assert_eq!(std::fs::read(&target).unwrap(), body);
+
+        // Nothing to resume: no file, or one that is already too long.
+        let full = file.size;
+        assert_eq!(hash_partial(&partial_of(&target), full).await.1, 0);
+        assert_eq!(hash_partial(&target, full).await.1, 0);
     }
 
     #[test]

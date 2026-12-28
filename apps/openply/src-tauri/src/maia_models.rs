@@ -264,14 +264,7 @@ impl MaiaModels {
         if let Some(parent) = target.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let mut hasher = Sha256::new();
-        let mut offset = 0_u64;
-        if let Ok(existing) = tokio::fs::read(&partial).await
-            && (existing.len() as u64) < file.size
-        {
-            hasher.update(&existing);
-            offset = existing.len() as u64;
-        }
+        let (mut hasher, mut offset) = crate::voice_models::hash_partial(&partial, file.size).await;
         let mut request = client.get(url);
         if offset > 0 {
             request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
