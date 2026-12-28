@@ -567,7 +567,7 @@ export class CalculationView {
         .map((ply) => {
           if (ply.legal) legalCounter += 1;
           const jumpIdx = ply.legal ? legalCounter : this.replayIndex;
-          const state = !ply.legal ? 'illegal' : ply.cpLoss && ply.cpLoss > 75 ? 'deviated' : 'ok';
+          const state = !ply.legal ? 'illegal' : ply.accurate === false ? 'deviated' : 'ok';
           const detail = !ply.legal
             ? ply.skippedAfterIllegal
               ? tr('training.calculation.notReached')

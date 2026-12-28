@@ -47,12 +47,7 @@ function pauseSettings(st: ReviewSettings): string {
     return `<label><input type="checkbox" data-action="pauseType" value="${type}" ${selected.includes(type) ? 'checked' : ''}> ${label}</label>`;
   }).join('');
   return row(tr('settings.pauseTypes'), `
-    <div class="pause-types" role="group" aria-label="${escapeHtml(tr('settings.pauseTypes'))}">${boxes}</div>
-    ${seg(st, 'highlight_key_moves_for', [
-      { value: 'me', label: tr('settings.myMovesOnly') },
-      { value: 'opponent', label: tr('settings.opponent') },
-      { value: 'both', label: tr('settings.both') },
-    ], tr('settings.pauseFor'))}`,
+    <div class="pause-types" role="group" aria-label="${escapeHtml(tr('settings.pauseTypes'))}">${boxes}</div>`,
     tr('settings.pauseTypesHelp'));
 }
 
@@ -104,7 +99,7 @@ export function boardCoachSection(st: ReviewSettings, group = 'screen'): string 
       { value: 'right', label: tr('settings.right') },
     ], tr('settings.evalBarLocation')), tr('settings.autoRightOfTheBoard'))}
     ${toggle(norm, 'coach_avatar', tr('settings.coachAvatar'))}
-    ${row(tr('coachVoice.personality'), coachPersonaPicker(norm.coach_persona!), tr('coachVoice.personalityHelp'))}
+    ${row(tr('coachVoice.personality'), coachPersonaPicker(norm.coach_persona!, group), tr('coachVoice.personalityHelp'))}
     ${row(tr('coachVoice.detail'), seg(norm, 'coach_detail', [
       { value: 'brief', label: tr('coachVoice.brief'), title: tr('coachVoice.briefHelp') },
       { value: 'normal', label: tr('coachVoice.normal'), title: tr('coachVoice.normalHelp') },

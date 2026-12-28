@@ -104,10 +104,13 @@ const menuBtn = (attrs: string, icon: string, label: string, opts: MenuBtnOpts =
   return `<button class="tm-item${opts.active ? ' is-active' : ''}" type="button" ${roleAttrs} tabindex="-1" ${attrs}${extra ? ` ${extra}` : ''}>${ico}<span class="tm-text"><span class="tm-label">${escapeHtml(label)}</span>${hint}</span>${kbd}</button>`;
 };
 
-/** Settings: one radio per personality, with what it notices and a line in its own words. */
-export function coachPersonaPicker(current: CoachPersona): string {
+/**
+ * Settings: one radio per personality, with what it notices and a line in its own words. `group`
+ * names the radio group: the Settings screen and the review drawer are in the page together.
+ */
+export function coachPersonaPicker(current: CoachPersona, group: string): string {
   return `<div class="persona-list" role="radiogroup" aria-label="${escapeHtml(tr('coachVoice.personality'))}">${COACH_PERSONAS.map((id) => `<label>
-      <input type="radio" name="coach_persona" data-action="set" data-key="coach_persona" data-value="${id}" ${id === current ? 'checked' : ''}>
+      <input type="radio" name="coach_persona_${group}" data-action="set" data-key="coach_persona" data-value="${id}" ${id === current ? 'checked' : ''}>
       <span class="set-text"><span class="set-label">${escapeHtml(tr(`coachVoice.${id}.name`))}</span><span class="set-hint">${escapeHtml(tr(`coachVoice.${id}.description`))}</span><q class="set-hint">${escapeHtml(tr(`coachVoice.${id}.preview`))}</q></span>
     </label>`).join('')}</div>`;
 }

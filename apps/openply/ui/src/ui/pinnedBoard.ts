@@ -30,12 +30,11 @@ export class PinnedBoardView {
     }
 
     this.root.hidden = false;
-    const size = s.layout.pinnedBoard || 200;
     const orient = orientation(s) === 'w' ? 'white' : 'black';
     const hidden = isSpoilerHidden(s);
     const scoreText = !hidden && pinned.score ? formatScore(pinned.score) : '';
     const lang = documentLanguage();
-    const key = `${lang}|${pinned.fen}|${pinned.label}|${scoreText}|${orient}|${hidden}|${size}`;
+    const key = `${lang}|${pinned.fen}|${pinned.label}|${scoreText}|${orient}|${hidden}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
@@ -47,27 +46,22 @@ export class PinnedBoardView {
             <span class="pinned-badge">${icons.pin(13)} ${escapeHtml(tr('pinnedBoard.pinned'))}</span>
             <strong class="pinned-label"></strong>
           </div>
-          <div class="pinned-actions">
-            <span class="pinned-eval" hidden></span>
+          <div class="pinned-acts">
+            <span class="pinned-score" hidden></span>
             <button class="chip-btn" data-action="jumpPinned" title="${escapeHtml(tr('pinnedBoard.goToTitle'))}">${escapeHtml(tr('pinnedBoard.goTo'))}</button>
             <button class="icon-btn" data-action="unpinBoard" aria-label="${escapeHtml(tr('pinnedBoard.unpinLabel'))}" title="${escapeHtml(tr('pinnedBoard.unpin'))}">${icons.close(16)}</button>
           </div>
         </header>
-        <div class="pinned-sq"><div class="cg-host"></div></div>`;
+        <div class="pinned-board"><div class="cg-host"></div></div>`;
       this.hostEl = this.root.querySelector<HTMLElement>('.cg-host');
     }
 
     const labelEl = this.root.querySelector<HTMLElement>('.pinned-label');
     if (labelEl) labelEl.textContent = pinned.label;
-    const evalEl = this.root.querySelector<HTMLElement>('.pinned-eval');
+    const evalEl = this.root.querySelector<HTMLElement>('.pinned-score');
     if (evalEl) {
       evalEl.textContent = scoreText;
       evalEl.hidden = !scoreText;
-    }
-    const sqEl = this.root.querySelector<HTMLElement>('.pinned-sq');
-    if (sqEl) {
-      sqEl.style.width = `${size}px`;
-      sqEl.style.height = `${size}px`;
     }
 
     if (this.hostEl) {

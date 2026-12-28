@@ -406,8 +406,8 @@ export class Controller {
     if (typeof this.source.analysisQueue !== 'function') return;
     try {
       this.onQueue(await this.source.analysisQueue());
-    } catch {
-      // Older shells have progress events but no queue snapshot; the bar still shows live progress.
+    } catch (e) {
+      if (this.stopCloudPreview) this.toast(tr('reviewAction.couldNotReadQueue', { error: errorText(e) }));
     }
   }
 
@@ -1147,8 +1147,9 @@ export class Controller {
     if (typeof this.source.prioritiseAnalysis === 'function') {
       try {
         await this.source.prioritiseAnalysis(id);
-      } catch {
-        // The request itself succeeded; an older shell can still run it in arrival order.
+      } catch (e) {
+        // The request itself succeeded: the game still runs, only not next.
+        if (this.s.gameId === id) this.toast(tr('reviewAction.couldNotPrioritise', { error: errorText(e) }));
       }
     }
     await this.refreshAnalysisQueue();

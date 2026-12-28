@@ -22,6 +22,17 @@ describe('an open Ask Coach in the review rail', () => {
   });
 });
 
+describe('the pinned board', () => {
+  it('has a style for every class it uses', () => {
+    const tools = readFileSync(new URL('./review-tools.css', import.meta.url), 'utf8');
+    const view = readFileSync(new URL('../ui/pinnedBoard.ts', import.meta.url), 'utf8');
+    const classes = [...new Set([...view.matchAll(/class="(pinned-[\w-]+)"/g)].map(([, name]) => name!))];
+    expect(classes).toContain('pinned-board');
+    // The badge is a plain line of text.
+    expect(classes.filter((name) => name !== 'pinned-badge' && !tools.includes(`.${name} {`))).toEqual([]);
+  });
+});
+
 describe('the order of the narrow layout', () => {
   const files = import.meta.glob<string>('./*.css', { query: '?raw', import: 'default', eager: true });
   const numbered = (source: string) =>

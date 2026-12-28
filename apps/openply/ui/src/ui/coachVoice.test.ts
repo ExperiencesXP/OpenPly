@@ -203,7 +203,7 @@ describe('coach settings', () => {
       for (const part of ['name', 'description', 'preview'] as const) expect(html).toContain(t(`coachVoice.${id}.${part}`));
     }
     expect(html).toMatch(/data-value="strategist" checked/);
-    expect(html.match(/name="coach_persona"[^>]* checked/g)).toHaveLength(1);
+    expect(html.match(/name="coach_persona_screen"[^>]* checked/g)).toHaveLength(1);
   });
 
   it('starts as Classic at normal length, also with settings saved before this existed', () => {
@@ -218,6 +218,17 @@ describe('coach settings', () => {
     expect(html.match(/name="arrow_style_screen"/g)).toHaveLength(2);
     expect(html.match(/class="arrow-preview"/g)).toHaveLength(2);
     expect(boardCoachSection({ ...DEFAULT_SETTINGS, arrow_style: 'lichess' })).toMatch(/data-value="lichess" checked/);
+  });
+
+  it('keeps the radio groups of the review drawer apart from the Settings screen', () => {
+    // Both are in the page at once: one shared name would clear the choice in the other.
+    const names = (group: string) => new Set([...boardCoachSection(DEFAULT_SETTINGS, group).matchAll(/type="radio" name="([^"]+)"/g)].map(([, name]) => name));
+    expect(names('screen').size).toBe(2);
+    expect([...names('screen')].filter((name) => names('drawer').has(name))).toEqual([]);
+  });
+
+  it('asks only once whose key moves to highlight', () => {
+    expect(boardCoachSection(DEFAULT_SETTINGS).match(/data-key="highlight_key_moves_for" data-value="me"/g)).toHaveLength(1);
   });
 
   it('saves the picked personality', () => {

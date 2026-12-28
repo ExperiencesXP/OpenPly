@@ -18,6 +18,7 @@
 
 .pinned-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -41,17 +42,19 @@
 .pinned-score {
   color: var(--text-muted);
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .pinned-acts {
   display: flex;
+  align-items: center;
   gap: 4px;
   flex: none;
 }
 
 .pinned-board {
-  width: var(--pinned-board, 220px);
-  height: var(--pinned-board, 220px);
+  width: 100%;
+  aspect-ratio: 1;
   border-radius: 6px;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);

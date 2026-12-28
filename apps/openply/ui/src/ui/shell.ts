@@ -241,7 +241,10 @@ export class Shell {
     });
     void this.accounts.refresh();
     void this.refreshEngine();
-    this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch(() => null);
+    this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch((error: unknown) => {
+      this.review.ctl.toast(t('engine.linksUnavailable', { error: localizeError(error) }));
+      return null;
+    });
     if (this.source.onUpdaterStatus) {
       this.unlistenUpdater = await this.source.onUpdaterStatus((status) => this.onUpdaterStatus(status)).catch(() => null);
     }
@@ -531,7 +534,9 @@ export class Shell {
     const paused = this.queue.paused;
     const view = this.queue.view();
     const activeJob = e?.active ?? null;
-    const queueLine = count === 0
+    const queueLine = this.queue.error != null
+      ? `<p class="eng-pop-muted">${escapeHtml(t('reviewAction.couldNotReadQueue', { error: localizeError(this.queue.error) }))}</p>`
+      : count === 0
       ? `<p class="eng-pop-muted">${t('engine.queue.empty')}</p>`
       : `<p>${tn(paused ? 'engine.queue.paused' : 'engine.queue.running', count)}${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
     const meter = view && count > 0 ? `<div class="eng-pop-meter" role="progressbar" aria-label="${t('engine.queue.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(view.fraction * 100)}"><i style="width:${Math.round(view.fraction * 100)}%"></i></div>` : '';

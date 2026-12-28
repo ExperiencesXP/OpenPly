@@ -108,6 +108,20 @@ describe('calculationDrills', () => {
     expect(engineStep?.engineDeviated).toBe(true);
   });
 
+  it('counts a move as accurate only when Review would grade it Good or better', async () => {
+    const drill = CURATED_CALCULATION_DRILLS.find((d) => d.id === 'curated:calc-pawn-breakthrough')!;
+    const score = (after: number) => scoreCalculationVariation(drill, '1. h6', async (fen) => ({
+      fen, depth: 14, lines: [fen === drill.fen
+        ? { uci: 'g5g6', depth: 14, nodes: null, score: { kind: 'cp', value: 50 }, pv: ['g5g6'] }
+        : { uci: 'g7h6', depth: 14, nodes: null, score: { kind: 'cp', value: -after }, pv: ['g7h6'] }],
+    }));
+    const good = await score(30);
+    expect([good.accuratePlies, good.plies[0]!.accurate]).toEqual([1, true]);
+    // Seven tenths of a pawn from +0.5 is a Mistake in Review; it passed the old limit.
+    const bad = await score(-20);
+    expect([bad.accuratePlies, bad.plies[0]!.accurate]).toEqual([0, false]);
+  });
+
   it('mines critical tactical and strategic drills from analysed user games', () => {
     const startFen = '3r1rk1/5ppp/8/8/8/8/4QPPP/3RR1K1 w - - 0 1';
     const chess = new Chess(startFen);

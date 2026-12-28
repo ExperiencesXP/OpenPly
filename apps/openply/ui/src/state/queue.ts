@@ -12,6 +12,8 @@ type QueueSource = Pick<AppSource, 'analysisQueue' | 'onAnalysisQueue' | 'pauseA
  */
 export class QueueModel {
   snapshot: QueueSnapshot | null = null;
+  /** Why the queue could not be read; null once it could. An unread queue is not an empty one. */
+  error: unknown = null;
   /** Games that ended (analysed or failed) since the queue was last idle: the "N of M" numerator. */
   finished = 0;
   private readonly listeners = new Set<Listener>();
@@ -44,14 +46,17 @@ export class QueueModel {
     try {
       const snapshot = await this.source.analysisQueue();
       if (version === this.version) this.apply(snapshot);
-    } catch {
-      // An older shell without the command: the queue panel simply stays hidden.
+    } catch (error) {
+      if (version !== this.version) return;
+      this.error = error;
+      this.emit();
     }
   }
 
   private apply(snapshot: QueueSnapshot): void {
     this.version++;
     this.snapshot = snapshot;
+    this.error = null;
     if (activeEntries(snapshot).length === 0 && snapshot.queuedCount === 0) this.finished = 0;
     this.emit();
   }
