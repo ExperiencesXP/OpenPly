@@ -21,6 +21,7 @@ import type { TrainSectionDeps } from '../registry';
 import { keepTabInView } from '../../tabs';
 import { lessonCategory, lessonText } from './lessonText';
 import { PracticeBoard } from './board';
+import { PracticeGamePicker } from './gamePicker';
 
 export type PracticeLaunchDetail = {
   repertoireId?: string;
@@ -97,6 +98,7 @@ export class PracticeView {
   private statsRepertoire: OpeningRepertoire | null = null;
   private statsHtml = `<p class="practice-muted">${tr('training.practice.enterAPositionToSeeYour')}</p>`;
   private readonly maia: MaiaClient;
+  private gamePicker: PracticeGamePicker | null = null;
   private unsubscribeMaia: (() => void) | null = null;
   private clockTimer: ReturnType<typeof setInterval> | null = null;
   private lastSpokenNudgePly: number | null = null;
@@ -156,6 +158,8 @@ export class PracticeView {
 
   dispose(): void {
     this.disposed = true;
+    this.gamePicker?.dispose();
+    this.gamePicker = null;
     this.stopClockLoop();
     this.deps.stopSpeech?.();
     this.unsubscribeMaia?.();
@@ -394,7 +398,7 @@ export class PracticeView {
         </label>
       </div>
       <button class="btn btn-primary" data-action="start-position">${tr('training.practice.startPractice')}</button></section>
-      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.usePractiseFromMoveNWithout')}</p><label>${tr('training.practice.gameId')}<input id="practiceGameId" placeholder="lichess:abcdefgh"></label><label>${tr('training.practice.startAfterPly')}<input id="practiceGamePly" type="number" min="0" value="15"></label><button class="btn chip-btn" data-action="from-game">${tr('training.practice.practiseThisPosition')}</button></section></div>`;
+      <section class="practice-panel"><h3>${tr('training.practice.fromALibraryGame')}</h3><p class="practice-muted">${tr('training.practice.pickRecentGameHint')}</p><button class="btn chip-btn" data-action="pick-game">${tr('training.practice.chooseGame')}</button></section></div>`;
   }
 
   private progressHtml(): string {
@@ -407,6 +411,7 @@ export class PracticeView {
   private async launch(detail: PracticeLaunchDetail): Promise<void> {
     await this.ready;
     if (this.disposed) return;
+    this.gamePicker?.close();
     if (detail.conversionChallenge) return this.startConversionChallenge(detail.conversionChallenge);
     if (detail.repertoireId) return this.startDrill(detail.repertoireId, detail.fen);
     if (detail.lessonId) return this.startLesson(detail.lessonId);
@@ -512,6 +517,15 @@ export class PracticeView {
   private async startFromGame(gameId: string, ply: number): Promise<void> {
     const input: PracticeGameInput = await this.deps.source.practiceFromGame(gameId, ply);
     await this.startPosition(input.initial_fen, input.user_color, input.opponent_rating ?? 1500, input.origin ?? null);
+  }
+
+  private openGamePicker(): void {
+    if (!this.gamePicker) {
+      this.gamePicker = new PracticeGamePicker(this.deps.source, (choice) => {
+        void this.startPosition(choice.fen, choice.userColor, choice.rating, choice.origin).catch((error) => this.fail(error));
+      });
+    }
+    this.gamePicker.open();
   }
 
   private buildSessionBoard(title: string, goalText: string, success: string, lesson: string): void {
@@ -810,7 +824,7 @@ export class PracticeView {
           null,
           this.playCoachEnabled,
         );
-      } else if (action === 'from-game') await this.startFromGame(this.value('#practiceGameId'), Number(this.value('#practiceGamePly')) || 0);
+      } else if (action === 'pick-game') this.openGamePicker();
       else if (action === 'drill') await this.startDrill(button.dataset['repertoire'] as string);
       else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id, this.drill.startFen);
       else if (action === 'play-opening') {
