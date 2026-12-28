@@ -5,6 +5,7 @@ import {
   flushDecisionJournal,
   forgetDecisionEntriesOfGames,
   readDecisionEntries,
+  removeDecisionEntry,
   resetDecisionJournalStore,
   writeDecisionEntry,
 } from './decisionJournal';
@@ -75,4 +76,35 @@ it('forgets the entries of deleted games in localStorage without an archive', as
   const values = stubStorage({ [KEY]: JSON.stringify([entry('kept', 'keep'), entry('a', 'gone')]) });
   await forgetDecisionEntriesOfGames(['gone']);
   expect(JSON.parse(values.get(KEY) ?? '[]').map((e: DecisionEntry) => e.id)).toEqual(['kept']);
+});
+
+it('keeps local entries the archive could not save and moves them at the next start', async () => {
+  const values = stubStorage({ [KEY]: JSON.stringify([entry('a', 'one', 2), entry('b', 'two', 1), entry('c', 'three', 0)]) });
+  const stored = new Map<string, DecisionEntry>();
+  const saved: string[] = [];
+  let broken = true;
+  const store = {
+    list: async () => [...stored.values()],
+    save: async (e: DecisionEntry) => {
+      if (broken && e.id !== 'b') throw new Error('disk full');
+      saved.push(e.id);
+      stored.set(e.id, e);
+    },
+    remove: async (id: string) => void stored.delete(id),
+  };
+  const errors = vi.fn();
+  await connectDecisionJournal(store, errors);
+  expect(errors).toHaveBeenCalledTimes(2);
+  expect(ids()).toEqual(['a', 'b', 'c']);
+  expect(values.has(KEY)).toBe(true);
+  // Deleted by the reader meanwhile: the next start must not bring it back.
+  removeDecisionEntry('c');
+  await flushDecisionJournal();
+
+  resetDecisionJournalStore();
+  broken = false;
+  await connectDecisionJournal(store);
+  expect(ids()).toEqual(['a', 'b']);
+  expect(saved).toEqual(['b', 'a']);
+  expect(values.has(KEY)).toBe(false);
 });
