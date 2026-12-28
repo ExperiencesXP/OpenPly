@@ -72,7 +72,7 @@ plus a scratch archive copy named by `OPENPLY_TEST_ARCHIVE`. A case whose `label
 
 ## Versioning
 
-`rules_version` is `openply-grading-19` and must equal `openply_analysis::RULES_VERSION`. Any change to
+`rules_version` is `openply-grading-20` and must equal `openply_analysis::RULES_VERSION`. Any change to
 a threshold, the precedence or a formula bumps both, and the fixtures change with it — a corpus that
 still passes after a rule change without an edit is evidence that the rule did not change.
 
@@ -89,6 +89,13 @@ A `RULES_VERSION` bump is treated like a schema migration: rare, batched and doc
   shows an Insights banner.
 - Users with no analysed games under an older version never see the dialog.
 - There are no legacy grading versions and no switch back to old ones.
+
+### Checkmates and trapped pieces in `openply-grading-20`
+
+Set `is_engine_best` for a move that gives checkmate, whichever mate the first line shows. A slower
+mate than the first line's still follows the mate table. For `sacrificed_material`, a piece is
+trapped only when the opponent could win material by taking it where it stands. In check, being
+attacked is enough. An even trade no longer names a Blunder's cause.
 
 ### Chess.com-style accuracy in `openply-grading-19`
 

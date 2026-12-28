@@ -108,7 +108,9 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, FromSetup, Position, Role};
 /// logistic win curve and a penalty per move instead of fixed scores per loss band
 /// (docs/accuracy-chesscom.md). The version is new because stored accuracies are only recomputed
 /// when it changes, and builds of `main` already stored games under `-18`.
-pub const RULES_VERSION: &str = "openply-grading-19";
+/// `-20`: checkmate is Best whichever mate the engine listed first. A piece counts as trapped only
+/// when taking it wins material, and an even trade no longer hides the cause of a Blunder behind it.
+pub const RULES_VERSION: &str = "openply-grading-20";
 
 /// Plain-English summary of a grading rules version, shown to users when an app update introduces
 /// new move classifications so existing archives can be regraded transparently.
@@ -120,6 +122,16 @@ pub struct GradingReleaseNote {
 }
 
 const GRADING_HISTORY: &[(u32, &str, &str, &[&str])] = &[
+    (
+        20,
+        "openply-grading-20",
+        "Every checkmate is a best move",
+        &[
+            "Giving checkmate is always at least Best, even when the engine had picked another mate in one.",
+            "A sacrifice can earn Brilliant when the offered piece was attacked before but well protected. Such a piece was wrongly treated as trapped.",
+            "When a Blunder begins with an even trade, the review names what really lost the material afterwards instead of a hung piece.",
+        ],
+    ),
     (
         19,
         "openply-grading-19",
@@ -448,7 +460,13 @@ pub fn grade_available_plies(
             let tie_refused = grade::tie_refused_with(score_before, score_after, tuning);
             let is_engine_best = engine_choice
                 || (mate_change == grade::MateChange::None
-                    && ties_for_best(before_eval, &record.uci, score_after, tuning));
+                    && ties_for_best(
+                        before_eval,
+                        &record.uci,
+                        score_after,
+                        after.is_checkmate(),
+                        tuning,
+                    ));
             let ep_second_best = before_eval.lines.get(1).map(|line| curve(line.score));
 
             let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
@@ -789,7 +807,13 @@ pub fn grade_game_observed(
         let tie_refused = grade::tie_refused_with(score_before, score_after, tuning);
         let is_engine_best = engine_choice
             || (mate_change == grade::MateChange::None
-                && ties_for_best(before_eval, &record.uci, score_after, tuning));
+                && ties_for_best(
+                    before_eval,
+                    &record.uci,
+                    score_after,
+                    after.is_checkmate(),
+                    tuning,
+                ));
         let ep_second_best = before_eval.lines.get(1).map(|line| curve(line.score));
 
         let forced_win_available = matches!(best_line.map(|line| line.score), Some(Score::Mate(m)) if m > 0)
@@ -1407,13 +1431,17 @@ fn counterfactual_class(
 /// swaps them. So a move ties when the same search scores it identically, when the search of the
 /// position after it scores it at least as high as the first line, or when both searches put it
 /// within a tenth of a pawn. The last two hold for centipawn scores only; a mate is never a near tie.
+///
+/// A move that gives checkmate is as good as any first line (rules `openply-grading-20`). A forced
+/// mate that only the search after the move found is not a tie: Chess.com calls some of them Excellent.
 pub fn ties_for_best(
     before: &PositionEval,
     played: &str,
     score_after: Score,
+    gives_checkmate: bool,
     tuning: &GradeTuning,
 ) -> bool {
-    if scored_identically(before, played) {
+    if gives_checkmate || scored_identically(before, played) {
         return true;
     }
     let (Some(Score::Cp(best)), Score::Cp(after)) =
@@ -1719,6 +1747,7 @@ mod tests {
         assert_eq!(
             versions,
             [
+                "openply-grading-20",
                 "openply-grading-19",
                 "openply-grading-18",
                 "openply-grading-17",
@@ -1749,6 +1778,63 @@ mod tests {
 
     fn options() -> GradeOptions {
         GradeOptions::default()
+    }
+
+    /// The class of White's `played` in a two-position game, from both grading paths.
+    fn class_of(
+        fen: &str,
+        played: (&str, &str),
+        best: (&str, Score),
+        after: Option<Score>,
+    ) -> MoveClass {
+        let scored = |uci: &str, score: Score| Line {
+            score,
+            ..line(uci, 0, &[uci], 18)
+        };
+        let mut game = game(&[played]);
+        game.initial_fen = fen.to_string();
+        let saved = evals(
+            &game,
+            vec![
+                (18, vec![scored(best.0, best.1)]),
+                (
+                    18,
+                    after
+                        .map(|score| scored("g8f8", score))
+                        .into_iter()
+                        .collect(),
+                ),
+            ],
+        );
+        let full = grade_game(&game, &saved, &context(), &options(), 0).unwrap();
+        let positions: Vec<_> = saved.positions.into_iter().map(Some).collect();
+        let partial = grade_available_plies(&game, &positions, &context(), &options(), 0).unwrap();
+        assert_eq!(partial.plies[&1], full.plies[0]);
+        full.plies[0].class
+    }
+
+    #[test]
+    fn checkmate_is_best_whichever_mate_the_engine_listed() {
+        let fen = "6k1/5ppp/8/8/8/8/8/RR4K1 w - - 0 1";
+        let mate = ("Rb8#", "b1b8");
+        assert_eq!(
+            class_of(fen, mate, ("a1a8", Score::Mate(1)), None),
+            MoveClass::Best
+        );
+        assert_eq!(
+            class_of(fen, mate, ("a1a7", Score::Cp(900)), None),
+            MoveClass::Best
+        );
+        // The same score after a move that does not end the game is a slower mate.
+        assert_eq!(
+            class_of(
+                fen,
+                ("Ra7", "a1a7"),
+                ("a1a8", Score::Mate(1)),
+                Some(Score::Mate(-1))
+            ),
+            MoveClass::Excellent
+        );
     }
 
     /// The same evaluations, once with a knight lost along the reply and once without.
