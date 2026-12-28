@@ -29,9 +29,10 @@
 .practice-panel input:focus, .practice-panel textarea:focus, .practice-panel select:focus { outline: 2px solid var(--focus); border-color: transparent; }
 .practice-import { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
 .practice-repertoire-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) 0; border-bottom: 1px solid var(--border); }
-.practice-repertoire-row > div:first-child { display: flex; flex-direction: column; gap: var(--sp-1); }
+.practice-repertoire-row > div:first-child { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
 .practice-repertoire-row span, .practice-muted { color: var(--text-muted); font-size: var(--fs-sm); }
-.practice-row-actions { display: flex; gap: var(--sp-2); flex: none; }
+.practice-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); flex: none; }
+.practice-row-actions .train-item-more { margin-left: 0; }
 .practice-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .practice-stats { margin-top: var(--sp-4); }
 .practice-stats table { width: 100%; border-collapse: collapse; }
@@ -56,6 +57,9 @@
 .practice-goal-banner h2 { display: inline; margin: 0 var(--sp-3) 0 0; font-size: var(--fs-xl); }
 .practice-goal-banner strong { color: var(--primary-text); }
 .practice-goal-banner > p { flex: 1; margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.practice-goal-banner > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.practice-goal-banner-actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; flex: none; }
+.practice-goal-banner-actions .train-item-more { margin-left: 0; }
 .practice-goal-banner > .btn { margin-left: auto; flex: none; }
 .practice-board-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); align-items: start; gap: var(--sp-4); }
 .practice-board-column { min-width: 0; max-width: 680px; }
@@ -138,7 +142,8 @@
     .practice-play { padding: var(--sp-3); }
   .practice-goal-banner { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
   .practice-goal-banner > p { flex-basis: 100%; order: 3; }
-  .practice-goal-banner > .btn { order: 4; }
+  .practice-goal-banner > .btn,
+  .practice-goal-banner-actions { order: 4; }
   .practice-board-layout { grid-template-columns: 1fr; }
   .practice-board-column { max-width: 100%; }
   .practice-coach { max-height: none; }
@@ -153,12 +158,15 @@
   .practice-lesson-grid { grid-template-columns: 1fr; }
   .practice-lesson-card { min-height: 140px; }
   .practice-repertoire-row, .practice-history-row { flex-direction: column; align-items: flex-start; }
+  .practice-row-actions { width: 100%; }
+  .practice-row-actions .train-item-more { margin-left: auto; }
   .practice-history-row span:last-child { text-align: left; }
   .practice-mastery-row { grid-template-columns: 1fr 44px; gap: var(--sp-2); }
   .practice-mastery-row > div:first-child { grid-column: 1 / -1; }
   .practice-goal-banner { padding: var(--sp-3); }
   .practice-goal-banner h2 { display: block; margin: 0 0 var(--sp-1); font-size: var(--fs-lg); }
-  .practice-goal-banner > .btn { margin-left: 0; }
+  .practice-goal-banner > .btn,
+  .practice-goal-banner-actions { margin-left: 0; }
   .practice-controls { display: grid; grid-template-columns: 1fr 1fr; }
   .practice-controls .btn { min-width: 0; }
 }

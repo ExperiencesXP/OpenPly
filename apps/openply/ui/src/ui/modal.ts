@@ -99,3 +99,106 @@ export interface ConfirmModalOptions {
 export function openConfirmModal(opts: ConfirmModalOptions): Promise<boolean> {
   return openWarningModal({ ...opts, onConfirm: async () => undefined });
 }
+
+export interface RenameModalOptions {
+  title: string;
+  label: string;
+  value: string;
+  maxLength: number;
+  confirmLabel: string;
+  emptyError: string;
+  tooLongError: string;
+  /** Resolve to throw an error message that the dialog shows without closing. */
+  onSave: (name: string) => Promise<void>;
+}
+
+/** Rename dialog sharing the app's modal shell, focus trap and Escape handling. */
+export function openRenameModal(opts: RenameModalOptions): Promise<boolean> {
+  return new Promise((resolve) => {
+    let saving = false;
+    const scrim = document.createElement('div');
+    scrim.className = 'modal-scrim';
+    scrim.innerHTML = `
+      <form class="modal modal-rename" role="dialog" aria-modal="true" aria-labelledby="mdTitle" tabindex="-1" novalidate>
+        <header class="modal-head"><span class="modal-ico modal-ico-edit">${icons.edit(20)}</span><h2 id="mdTitle">${escapeHtml(opts.title)}</h2></header>
+        <label class="modal-field" for="mdRenameInput">
+          <span>${escapeHtml(opts.label)}</span>
+          <input id="mdRenameInput" class="modal-input" type="text" autocomplete="off" />
+        </label>
+        <p class="modal-err" id="mdErr" role="alert" hidden></p>
+        <footer class="modal-foot">
+          <button class="chip-btn" id="mdCancel" type="button">${tr('modal.cancel')}</button>
+          <button class="btn-primary" id="mdOk" type="submit">${escapeHtml(opts.confirmLabel)}</button>
+        </footer>
+      </form>`;
+    const form = scrim.querySelector<HTMLFormElement>('form') as HTMLFormElement;
+    const input = scrim.querySelector<HTMLInputElement>('#mdRenameInput') as HTMLInputElement;
+    const ok = scrim.querySelector<HTMLButtonElement>('#mdOk') as HTMLButtonElement;
+    const cancel = scrim.querySelector<HTMLButtonElement>('#mdCancel') as HTMLButtonElement;
+    const err = scrim.querySelector<HTMLElement>('#mdErr') as HTMLElement;
+    input.value = opts.value;
+
+    const showErr = (message: string) => {
+      err.hidden = false;
+      err.textContent = message;
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', 'mdErr');
+    };
+    const clearErr = () => {
+      err.hidden = true;
+      err.textContent = '';
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    };
+    const close = (result: boolean) => {
+      if (saving) return;
+      scrim.remove();
+      release();
+      resolve(result);
+    };
+
+    scrim.addEventListener('mousedown', (e) => {
+      if (e.target === scrim) close(false);
+    });
+    cancel.addEventListener('click', () => close(false));
+    input.addEventListener('input', clearErr);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (saving) return;
+      const trimmed = input.value.trim();
+      if (!trimmed) {
+        showErr(opts.emptyError);
+        input.focus();
+        return;
+      }
+      if ([...trimmed].length > opts.maxLength) {
+        showErr(opts.tooLongError);
+        input.focus();
+        return;
+      }
+      saving = true;
+      input.disabled = true;
+      ok.disabled = true;
+      cancel.disabled = true;
+      clearErr();
+      opts
+        .onSave(trimmed)
+        .then(() => {
+          saving = false;
+          close(true);
+        })
+        .catch((error: unknown) => {
+          saving = false;
+          input.disabled = false;
+          ok.disabled = false;
+          cancel.disabled = false;
+          showErr(localizeError(error));
+          input.focus();
+        });
+    });
+    document.body.appendChild(scrim);
+    const release = holdDialogKeys(form, () => close(false));
+    input.focus();
+    input.select();
+  });
+}

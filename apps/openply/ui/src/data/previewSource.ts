@@ -75,6 +75,7 @@ import { PreviewPuzzleStore, puzzleFromPly } from './previewPuzzles';
 import type {
   AttemptOutcome, AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleGeneration, TrainingAdd,
   PuzzleQuery, PuzzleStats, PuzzleDownloadStatus, PuzzleImportReport, ThemeSolveRate, CauseTraining,
+  WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet,
 } from './puzzleTypes';
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
@@ -1514,6 +1515,38 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.puzzleBackend.counts();
   }
 
+  woodpeckerSets(): Promise<WoodpeckerSet[]> {
+    return this.puzzleBackend.woodpeckerSets();
+  }
+
+  async createWoodpecker(options: WoodpeckerOptions): Promise<WoodpeckerSet> {
+    let games: Puzzle[] = [];
+    if (options.source === 'game') {
+      await this.ready;
+      const bundles = (await Promise.all(this.games.slice(0, 24).map((g) => this.getBundle(g.id).catch(() => null))))
+        .filter((bundle): bundle is ReviewBundle => !!bundle);
+      games = bundles.flatMap((bundle) =>
+        bundle.analysis.plies
+          .filter((ply) => !bundle.game.user_color || ply.color === bundle.game.user_color)
+          .map((ply) => puzzleFromPly(bundle, ply))
+          .filter((p): p is Puzzle => !!p),
+      );
+    }
+    return this.puzzleBackend.createWoodpecker(options, games);
+  }
+
+  saveWoodpecker(progress: WoodpeckerProgress): Promise<WoodpeckerSet> {
+    return this.puzzleBackend.saveWoodpecker(progress);
+  }
+
+  renameWoodpecker(id: number, name: string): Promise<WoodpeckerSet> {
+    return this.puzzleBackend.renameWoodpecker(id, name);
+  }
+
+  deleteWoodpecker(id: number): Promise<boolean> {
+    return this.puzzleBackend.deleteWoodpecker(id);
+  }
+
   listPuzzles(query: PuzzleQuery): Promise<Puzzle[]> {
     return this.puzzleBackend.list(query);
   }
@@ -2016,6 +2049,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.practiceBackend.practiceImportRepertoire(name, color, pgn, maxPlies);
   }
   practiceRepertoires() { return this.practiceBackend.practiceRepertoires(); }
+  practiceRenameRepertoire(repertoireId: string, name: string) {
+    return this.practiceBackend.practiceRenameRepertoire(repertoireId, name);
+  }
+  practiceDeleteRepertoire(repertoireId: string) {
+    return this.practiceBackend.practiceDeleteRepertoire(repertoireId);
+  }
   practiceAddRepertoireReply(input: RepertoireReply) {
     return this.practiceBackend.practiceAddRepertoireReply(input);
   }

@@ -111,9 +111,21 @@ function scheduleReview(previous: ReviewSchedule | undefined, correct: boolean, 
   return { due_at: now + days * 86_400_000, interval_days: days, ease: current.ease + 0.02, repetitions: current.repetitions + 1, lapses: current.lapses };
 }
 
+export const MAX_REPERTOIRE_NAME_LEN = 80;
+
+export function validateRepertoireName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('repertoire name cannot be empty');
+  if ([...trimmed].length > MAX_REPERTOIRE_NAME_LEN) {
+    throw new Error(`repertoire name must be ${MAX_REPERTOIRE_NAME_LEN} characters or fewer`);
+  }
+  return trimmed;
+}
+
 /** Browser-only stand-in. Desktop verification always uses TauriSource, never this class. */
 export class PracticePreviewStore {
   private enabled = false;
+  private seededRepertoires = false;
   private readonly progress = new Map<string, LessonProgress>();
   private readonly repertoires = new Map<string, OpeningRepertoire>();
   private readonly reviews = new Map<string, ReviewSchedule>();
@@ -255,12 +267,14 @@ export class PracticePreviewStore {
   }
 
   async practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire> {
+    this.seededRepertoires = true;
     const repertoire = this.buildRepertoire(name, color, 'games', await this.games(), maxPlies);
     this.repertoires.set(repertoire.id, repertoire);
     return repertoire;
   }
 
   async practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire> {
+    this.seededRepertoires = true;
     const games = pgn.trim().split(/\r?\n(?=\[Event\s+")/i).map((text) => {
       const chess = new Chess();
       chess.loadPgn(text);
@@ -286,10 +300,36 @@ export class PracticePreviewStore {
   }
 
   async practiceRepertoires(): Promise<OpeningRepertoire[]> {
-    if (this.repertoires.size === 0) {
-      await this.practiceImportRepertoire('Preview main line', 'w', '[Event "Preview"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0', 12);
+    if (!this.seededRepertoires) {
+      this.seededRepertoires = true;
+      if (this.repertoires.size === 0) {
+        await this.practiceImportRepertoire('Preview main line', 'w', '[Event "Preview"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0', 12);
+      }
     }
     return [...this.repertoires.values()];
+  }
+
+  async practiceRenameRepertoire(repertoireId: string, name: string): Promise<OpeningRepertoire> {
+    const trimmed = validateRepertoireName(name);
+    const repertoire = this.repertoires.get(repertoireId);
+    if (!repertoire) throw new Error(`unknown repertoire ${repertoireId}`);
+    const key = trimmed.toLowerCase();
+    for (const other of this.repertoires.values()) {
+      if (other.id !== repertoireId && other.color === repertoire.color && other.name.trim().toLowerCase() === key) {
+        throw new Error('a repertoire with that name already exists for this colour');
+      }
+    }
+    const updated: OpeningRepertoire = { ...repertoire, name: trimmed };
+    this.repertoires.set(repertoireId, updated);
+    return updated;
+  }
+
+  async practiceDeleteRepertoire(repertoireId: string): Promise<boolean> {
+    const prefix = `${repertoireId}|`;
+    for (const key of [...this.reviews.keys()]) {
+      if (key.startsWith(prefix)) this.reviews.delete(key);
+    }
+    return this.repertoires.delete(repertoireId);
   }
 
   async practiceAddRepertoireReply(input: RepertoireReply): Promise<void> {
@@ -325,6 +365,7 @@ export class PracticePreviewStore {
   }
 
   async practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule> {
+    if (!this.repertoires.has(repertoireId)) throw new Error(`unknown repertoire ${repertoireId}`);
     const key = `${repertoireId}|${repertoireKey(fen)}|${uci}`;
     const next = scheduleReview(this.reviews.get(key), correct, Date.now());
     this.reviews.set(key, next);

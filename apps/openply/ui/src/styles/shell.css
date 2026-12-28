@@ -593,6 +593,34 @@ button.fchip:hover {
   color: var(--arrow-orange);
   flex: none;
 }
+.modal-ico-edit {
+  background: var(--accent-soft);
+  color: var(--primary-text);
+}
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0 var(--sp-5);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.modal-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.modal-input:focus {
+  outline: 2px solid var(--focus);
+  border-color: transparent;
+}
+.modal-input[aria-invalid='true'] {
+  border-color: var(--arrow-red);
+}
 .modal-text {
   flex: 1;
   min-height: 0;
@@ -665,7 +693,7 @@ button.fchip:hover {
 }
 .modal-err {
   margin: var(--sp-3) var(--sp-5) 0;
-  color: var(--arrow-red);
+  color: var(--loss);
   font-size: var(--fs-sm);
 }
 .modal-foot {
