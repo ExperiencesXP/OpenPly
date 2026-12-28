@@ -3019,7 +3019,6 @@ dependencies = [
  "serde",
  "serde_json",
  "shakmaty",
- "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -3107,7 +3106,6 @@ dependencies = [
  "shakmaty",
  "tempfile",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -3271,7 +3269,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
- "zstd",
 ]
 
 [[package]]
