@@ -556,7 +556,7 @@ pub struct ReviewSeed {
 /// reach the raw `EventSink` (the webview or test recorder) without touching `link_queue.rs`.
 struct BackendEvents {
     raw: Arc<dyn EventSink>,
-    publisher: crate::link_queue::QueuePublisher,
+    publisher: Arc<crate::link_queue::QueuePublisher>,
 }
 
 impl EventSink for BackendEvents {
@@ -581,6 +581,15 @@ impl EventSink for BackendEvents {
     }
 }
 
+/// Says that the worker has ended, however it did.
+struct WorkerRunning(tokio::sync::watch::Sender<bool>);
+
+impl Drop for WorkerRunning {
+    fn drop(&mut self) {
+        self.0.send_replace(false);
+    }
+}
+
 /// Everything the commands need.
 pub struct Backend {
     archive: Arc<Mutex<Archive>>,
@@ -594,7 +603,10 @@ pub struct Backend {
     engine: Arc<EngineState>,
     queue: Arc<AnalysisQueue>,
     events: Arc<dyn EventSink>,
+    publisher: Arc<crate::link_queue::QueuePublisher>,
     position: Option<Arc<dyn PositionAnalyser>>,
+    /// Whether the future [`Backend::worker`] handed out still exists.
+    worker_running: tokio::sync::watch::Sender<bool>,
     runner: Mutex<Option<Box<dyn Runner>>>,
     jobs: Mutex<Option<Jobs>>,
     threads: u16,
@@ -650,10 +662,13 @@ impl Backend {
         ));
         // The Link host (a separate process) reads the queue from the archive to tell the
         // browser extension which games are queued.
-        let publisher = crate::link_queue::QueuePublisher::start(events.clone(), archive.clone());
+        let publisher = Arc::new(crate::link_queue::QueuePublisher::start(
+            events.clone(),
+            archive.clone(),
+        ));
         let events: Arc<dyn EventSink> = Arc::new(BackendEvents {
             raw: events,
-            publisher,
+            publisher: publisher.clone(),
         });
         let (queue, jobs, _state) = AnalysisQueue::new(events.clone());
         let restored = queue.restore(&resume);
@@ -676,7 +691,9 @@ impl Backend {
             engine,
             queue: Arc::new(queue),
             events,
+            publisher,
             position: None,
+            worker_running: tokio::sync::watch::Sender::new(false),
             runner: Mutex::new(Some(runner)),
             jobs: Mutex::new(Some(jobs)),
             threads,
@@ -698,17 +715,39 @@ impl Backend {
     pub fn worker(&self) -> Option<WorkerFuture> {
         let jobs = take(&self.jobs)?;
         let runner = take(&self.runner)?;
-        Some(Box::pin(
-            Worker {
-                archive: self.archive.clone(),
-                runner,
-                events: self.events.clone(),
-                settings: self.settings.clone(),
-                state: self.queue.state(),
-                engine: self.engine.clone(),
-            }
-            .run(jobs),
-        ))
+        let worker = Worker {
+            archive: self.archive.clone(),
+            runner,
+            events: self.events.clone(),
+            settings: self.settings.clone(),
+            state: self.queue.state(),
+            engine: self.engine.clone(),
+        }
+        .run(jobs);
+        self.worker_running.send_replace(true);
+        let running = WorkerRunning(self.worker_running.clone());
+        Some(Box::pin(async move {
+            let _running = running;
+            worker.await;
+        }))
+    }
+
+    /// Stop everything that works on the archive, in order, when the app closes: the queue and
+    /// the live search, then the engines, then the queue's own notes for the next start. Finished
+    /// passes are stored on the way. The caller limits how long this may take; the archive is
+    /// sound at any moment, and an analysis cut short is taken up again at the next start.
+    pub async fn shutdown(&self) {
+        self.queue.close();
+        self.live_search.send_replace(None);
+        let _ = self
+            .worker_running
+            .subscribe()
+            .wait_for(|running| !running)
+            .await;
+        self.publisher.flush().await;
+        if let Some(position) = &self.position {
+            position.shutdown().await;
+        }
     }
 
     pub fn engine(&self) -> Arc<EngineState> {
