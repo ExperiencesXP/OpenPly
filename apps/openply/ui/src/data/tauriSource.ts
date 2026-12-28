@@ -53,6 +53,8 @@ import type {
   RepertoireMoveStat,
   ReviewSchedule,
   ReviewItem,
+  EngineOpponent,
+  EngineStrength,
   PracticeMoveChoice,
   PracticeGameInput,
   RepertoireReply,
@@ -773,8 +775,12 @@ export class TauriSource implements AppSource {
     return call<ReviewItem[]>('practice_due_reviews', { repertoire_id: repertoireId });
   }
 
-  async practiceChooseMove(fen: string, rating: number | null, seed: number): Promise<PracticeMoveChoice> {
-    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed });
+  async practiceChooseMove(fen: string, rating: number | null, seed: number, opponent: EngineOpponent | null = null): Promise<PracticeMoveChoice> {
+    return call<PracticeMoveChoice>('practice_choose_move', { fen, rating, seed, opponent });
+  }
+
+  async practiceEngineStrength(): Promise<EngineStrength> {
+    return call<EngineStrength>('practice_engine_strength');
   }
 
   async practiceFromGame(gameId: string, ply: number): Promise<PracticeGameInput> {
