@@ -40,6 +40,26 @@ describe('PreviewSource archive', () => {
     expect(recent.every((r) => (r.started_at ?? 0) >= newest - 86_400_000)).toBe(true);
   });
 
+  it('searches by opening text and opponent rating, with counts and pages to match', async () => {
+    const src = new PreviewSource(120, 0);
+    const sicilian = await src.listLibrary({ opening: 'defence SICILIAN' });
+    expect(sicilian.length).toBeGreaterThan(0);
+    expect(sicilian.length).toBeLessThan(120);
+    expect(sicilian.every((r) => r.opening?.name.startsWith('Sicilian Defense'))).toBe(true);
+
+    const all = await src.listLibrary({});
+    const ratings = (r: (typeof all)[number]) =>
+      (r.owner_side === 'white' ? [r.black] : r.owner_side === 'black' ? [r.white] : [r.white, r.black]).map((p) => p?.rating ?? null);
+    const known = all.flatMap(ratings).filter((n): n is number => n != null).sort((a, b) => a - b);
+    const [min, max] = [known[Math.floor(known.length / 4)]!, known[Math.floor(known.length / 2)]!];
+    const query = { opponent_rating_min: min, opponent_rating_max: max };
+    const expected = all.filter((r) => ratings(r).some((n) => n != null && n >= min && n <= max));
+    expect(expected.length).toBeLessThan(all.length);
+    expect((await src.listLibrary(query)).map((r) => r.id)).toEqual(expected.map((r) => r.id));
+    expect(await src.countLibrary({ ...query, limit: 1 })).toBe(expected.length);
+    expect((await src.listLibrary({ ...query, limit: 2, offset: 1 })).map((r) => r.id)).toEqual(expected.slice(1, 3).map((r) => r.id));
+  });
+
   it('counts filtered games independently of pagination', async () => {
     const src = new PreviewSource(220, 0);
     expect(await src.countLibrary({ limit: 100, offset: 100 })).toBe(220);

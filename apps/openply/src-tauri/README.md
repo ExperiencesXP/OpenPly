@@ -276,6 +276,8 @@ Arguments are snake_case (`invoke('get_bundle', { id })`,
 (including the analysis left join), so the library does not follow a page with per-row reads.
 `GameQuery.sort` is `newest_first | oldest_first | accuracy_first | rating_first`; the last two rank
 the side the archive owner played and put rows without an accuracy or rating last.
+`GameQuery.opening` searches the opening's name and ECO code by words; `opponent_rating_min` and
+`opponent_rating_max` are inclusive and leave out games without that rating.
 
 `get_bundle` returns `{game, repertoire_deviation (optional), analysis, coach, summaryLine, talk,
 positions, openings, principles}` (`src/bundle.rs`). `positions` holds per-ply FEN before/after,

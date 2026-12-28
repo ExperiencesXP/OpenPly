@@ -64,7 +64,7 @@ import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
 import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
 import { makeBranchFeedback, positionEvaluationAt } from '../logic/branch';
-import { libraryTagKey, type LibraryFilters } from '../logic/library';
+import { libraryTagKey, matchesOpening, type LibraryFilters } from '../logic/library';
 import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { accuracyReports } from './derive';
 import { findRepertoireDeviation } from '../logic/practiceRepertoire';
@@ -496,6 +496,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       .filter((g) => q.started_before == null || g.startedAt <= q.started_before)
       .filter((g) => !needle || g.white.name.toLowerCase().includes(needle) || g.black.name.toLowerCase().includes(needle))
       .filter((g) => !q.opening_eco || (this.openingOf(g)?.eco ?? '').toUpperCase() === q.opening_eco.toUpperCase())
+      .filter((g) => !q.opening || matchesOpening(q.opening, this.openingOf(g)))
+      .filter((g) => this.opponentRated(g, q.opponent_rating_min ?? null, q.opponent_rating_max ?? null))
       .filter((g) => !q.speed || this.speedOf(g) === q.speed)
       .filter((g) => !q.user_color || this.colourOf(g) === q.user_color)
       .filter((g) => !q.owner_result || matchesOwnerResult(this.rowOf(g), q.owner_result));
@@ -578,6 +580,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async resetReviewProgress(gameId: string): Promise<void> {
     await this.ready;
     this.reviewProgressMap.delete(gameId);
+  }
+
+  /** Either player's rating may match when no single side is the owner's, as in the archive. */
+  private opponentRated(g: PreviewGame, min: number | null, max: number | null): boolean {
+    if (min == null && max == null) return true;
+    const side = this.ownerSideOf(g);
+    const opponents = side === 'white' ? [g.black] : side === 'black' ? [g.white] : [g.white, g.black];
+    return opponents.some(({ rating }) => rating != null && rating >= (min ?? 0) && rating <= (max ?? Infinity));
   }
 
   private openingOf(g: PreviewGame): { eco: string | null; name: string } | null {

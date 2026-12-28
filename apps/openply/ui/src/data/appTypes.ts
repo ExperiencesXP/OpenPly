@@ -99,6 +99,10 @@ export interface GameQuery {
   owner_result?: OwnerResult | null;
   player?: string | null;
   opening_eco?: string | null;
+  /** Words of the opening's name, or the start of its ECO code. */
+  opening?: string | null;
+  opponent_rating_min?: number | null;
+  opponent_rating_max?: number | null;
   tag?: string | null;
   required_tags?: string[];
   exclude_tag?: string | null;

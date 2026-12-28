@@ -2,7 +2,7 @@ import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, 
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
-import { formatNumber, formatShortDate, t, tn } from '../i18n';
+import { formatMediumDate, formatNumber, formatShortDate, t, tn } from '../i18n';
 
 /** Pure library logic: filters to queries, row facts, formatting, the virtual window. */
 
@@ -14,6 +14,7 @@ export interface LibraryFilters {
   ownerResult: OwnerResult | '';
   reviewStatus: ReviewStatus | '';
   player: string;
+  /** Opening name or ECO code. The key dates from when it held only a code; saved filters use it. */
   eco: string;
   tag: string;
   favourite: boolean;
@@ -23,6 +24,12 @@ export interface LibraryFilters {
   practice: boolean;
   /** Played within this interval before now (`all` for any date). */
   period: PeriodKey;
+  /** First and last local day played (`YYYY-MM-DD`), or empty. Used instead of `period`. */
+  dateFrom: string;
+  dateTo: string;
+  /** Bounds on the opponent's rating, as typed. */
+  opponentFrom: string;
+  opponentTo: string;
   sort: GameSort;
 }
 
@@ -41,6 +48,10 @@ export const DEFAULT_FILTERS: LibraryFilters = {
   unanalysed: false,
   practice: false,
   period: 'all',
+  dateFrom: '',
+  dateTo: '',
+  opponentFrom: '',
+  opponentTo: '',
   sort: 'newest_first',
 };
 
@@ -56,9 +67,51 @@ export const LIBRARY_SELECTS: { key: keyof LibraryFilters; label: string; option
 
 export const PAGE_SIZE = 100;
 
+const isEcoCode = (text: string): boolean => /^[A-E]\d\d$/i.test(text);
+
+/** Spellings that do not matter in an opening search, as in the archive's `OPENING_FOLDS`. */
+function foldOpening(text: string): string {
+  return text.toLowerCase().normalize('NFD').replace(/[\p{M}'\u2019]/gu, '').replace(/ø/g, 'o').replace(/defence/g, 'defense');
+}
+
+const openingWords = (text: string): string[] => foldOpening(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The archive's `GameQuery.opening` rule, for the browser preview. */
+export function matchesOpening(search: string, opening: { eco: string | null; name: string } | null): boolean {
+  const name = foldOpening(opening?.name ?? '');
+  const eco = (opening?.eco ?? '').toLowerCase();
+  return openingWords(search).every((word) => name.includes(word) || (/^[a-e]\d{1,2}$/.test(word) && eco.startsWith(word)));
+}
+
+/** Local midnight at the start of a `YYYY-MM-DD` day (`plus` days later), or null for no valid day. */
+function dayStart(day: string | null, plus = 0): number | null {
+  const m = /^([1-9]\d{3})-(\d\d)-(\d\d)$/.exec(day ?? '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + plus).getTime() : null;
+}
+
+/** Two bounds in either order: a range typed backwards means the same range. */
+function ordered<T>(from: T | null, to: T | null): [T | null, T | null] {
+  return from != null && to != null && from > to ? [to, from] : [from, to];
+}
+
+/** The first and last day that bound the list. Half-typed years do not count yet. */
+function dayRange(f: LibraryFilters): [string | null, string | null] {
+  const day = (value: string) => (dayStart(value) == null ? null : value);
+  return ordered(day(f.dateFrom), day(f.dateTo));
+}
+
+function opponentRange(f: LibraryFilters): [number | null, number | null] {
+  const rating = (value: string) => (/^\d{1,4}$/.test(value) ? Number(value) : null);
+  return ordered(rating(f.opponentFrom), rating(f.opponentTo));
+}
+
 /** `now` is rounded down to the minute so the pages of one listing share the same date bound. */
 export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE_SIZE, now = Date.now()): GameQuery {
   const practiceView = f.practice || f.platform === 'practice';
+  const opening = f.eco.trim();
+  const [firstDay, lastDay] = dayRange(f);
+  const [opponentMin, opponentMax] = opponentRange(f);
+  const nextDay = dayStart(lastDay, 1);
   return {
     platform: f.platform || null,
     speed: f.speed || null,
@@ -67,14 +120,18 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     owner_result: f.ownerResult || null,
     review_status: f.reviewStatus || null,
     player: f.player.trim() || null,
-    opening_eco: f.eco.trim().toUpperCase() || null,
+    opening_eco: isEcoCode(opening) ? opening.toUpperCase() : null,
+    opening: isEcoCode(opening) ? null : opening || null,
+    opponent_rating_min: opponentMin,
+    opponent_rating_max: opponentMax,
     tag: f.tag || (practiceView ? 'practice' : null),
     required_tags: practiceView && f.tag ? ['practice'] : [],
     exclude_tag: practiceView ? null : 'practice',
     favourite_only: f.favourite,
     analysed_only: f.analysed,
     unanalysed_only: f.unanalysed,
-    started_after: periodSince(f.period, Math.floor(now / 60_000) * 60_000),
+    started_after: firstDay || lastDay ? dayStart(firstDay) : periodSince(f.period, Math.floor(now / 60_000) * 60_000),
+    started_before: nextDay == null ? null : nextDay - 1,
     sort: f.sort,
     limit,
     offset,
@@ -83,11 +140,12 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
 
 /** Filters other than the sort order that are switched on. */
 export function activeFilterCount(f: LibraryFilters): number {
-  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.reviewStatus, f.player.trim(), f.eco.trim(), f.tag].filter(Boolean).length +
+  return [f.platform, f.speed, f.colour, f.result, f.ownerResult, f.reviewStatus, f.player.trim(), openingWords(f.eco).length, f.tag].filter(Boolean).length +
+    Number(opponentRange(f).some((bound) => bound != null)) +
     (f.favourite ? 1 : 0) +
     Number(f.analysed || f.unanalysed) +
     (f.practice ? 1 : 0) +
-    (f.period !== 'all' ? 1 : 0);
+    Number(f.period !== 'all' || dayRange(f).some(Boolean));
 }
 
 /** The selects that stay on the toolbar; the rest wait behind "More filters". */
@@ -101,6 +159,13 @@ export function hiddenFilterCount(f: LibraryFilters, primaryVisible: boolean): n
   return activeFilterCount(f) - onToolbar;
 }
 
+/** A chip's text for a range with one or both ends set. */
+function rangeLabel(key: 'played' | 'opponent', from: string | null, to: string | null): string {
+  if (from && to) return t(`libraryView.library.${key}Range`, { from, to });
+  return from ? t(`libraryView.library.${key}Min`, { from }) : t(`libraryView.library.${key}Max`, { to: to ?? '' });
+}
+
+/** Active filters by name; `clear` lists the filter keys the chip resets. */
 export function filterChips(f: LibraryFilters): { label: string; clear: string }[] {
   const chips: { label: string; clear: string }[] = [];
   const sel = (k: (typeof LIBRARY_SELECTS)[number]['key']) => LIBRARY_SELECTS.find((s) => s.key === k)?.options.find(([v]) => v === String(f[k]))?.[1] ?? '';
@@ -111,8 +176,13 @@ export function filterChips(f: LibraryFilters): { label: string; clear: string }
   if (f.result) chips.push({ label: sel('result'), clear: 'result' });
   if (f.ownerResult) chips.push({ label: sel('ownerResult'), clear: 'ownerResult' });
   if (f.reviewStatus) chips.push({ label: sel('reviewStatus'), clear: 'reviewStatus' });
-  if (f.eco.trim()) chips.push({ label: t('libraryView.library.eco', { value: f.eco.trim().toUpperCase() }), clear: 'eco' });
-  if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
+  const opening = f.eco.trim();
+  if (openingWords(opening).length) chips.push({ label: isEcoCode(opening) ? t('libraryView.library.eco', { value: opening.toUpperCase() }) : t('libraryView.library.openingChip', { value: opening }), clear: 'eco' });
+  const [firstDay, lastDay] = dayRange(f).map((day) => { const at = dayStart(day); return at == null ? null : formatMediumDate(at); });
+  if (firstDay || lastDay) chips.push({ label: rangeLabel('played', firstDay ?? null, lastDay ?? null), clear: 'dateFrom dateTo' });
+  else if (f.period !== 'all') chips.push({ label: sel('period'), clear: 'period' });
+  const [opponentMin, opponentMax] = opponentRange(f).map((rating) => (rating == null ? null : String(rating)));
+  if (opponentMin || opponentMax) chips.push({ label: rangeLabel('opponent', opponentMin ?? null, opponentMax ?? null), clear: 'opponentFrom opponentTo' });
   if (f.favourite) chips.push({ label: t('libraryView.library.favourites'), clear: 'favourite' });
   if (f.analysed) chips.push({ label: t('insights.analysed'), clear: 'analysed' });
   if (f.unanalysed) chips.push({ label: t('libraryView.library.unanalysed'), clear: 'unanalysed' });
