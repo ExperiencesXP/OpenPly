@@ -3,7 +3,17 @@ import * as calculation from '../../logic/calculationDrills';
 import * as clock from '../../logic/clockTrainer';
 import { CalculationView } from './calculation/view';
 import { ClockTrainerView } from './clock/view';
-import { PracticeView } from './practice/view';
+import { betterSan, PracticeView } from './practice/view';
+
+it('names the better move of a practice mistake in SAN, from the position it was played in', () => {
+  const session = {
+    initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    moves: ['e2e4', 'e7e5', 'a2a3'].map((uci) => ({ uci })),
+  } as Parameters<typeof betterSan>[0];
+  const mistake = { ply: 3, san: 'a3', class: 'mistake' as const, best_uci: 'g1f3' };
+  expect(betterSan(session, mistake)).toBe('Nf3');
+  expect(betterSan(session, { ...mistake, best_uci: null })).toBeNull();
+});
 
 // Exercise the async view handlers without mounting a chessboard or starting IPC.
 it.each(['replacement', 'disposal'])('ignores a pending practice move after %s', async (reason) => {

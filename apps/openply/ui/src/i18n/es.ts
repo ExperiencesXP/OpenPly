@@ -2695,7 +2695,7 @@ export const es = {
   'training.practice.mineMyMostPlayedLines': "Extraer mis líneas más jugadas",
   'training.practice.miniREVIEW': "MINIRREVISIÓN",
   'training.practice.mistakesAreReQueuedAutomatically': "Los errores se vuelven a poner en cola automáticamente.",
-  'training.practice.mistakesToRevisitSavedAs': "{value} errores para repasar · guardada como {value2}",
+  'training.practice.mistakesToRevisitSavedAs': { "one": "{count} error para repasar · guardada en tu biblioteca, en «Práctica»", "other": "{count} errores para repasar · guardada en tu biblioteca, en «Práctica»" },
   'training.practice.myMostPlayedLines': "Mis líneas más jugadas",
   'training.practice.name': "Nombre",
   'training.practice.noGamesFromThisPositionIn': "No hay partidas desde esta posición en el repertorio seleccionado.",

@@ -5,9 +5,11 @@ import type {
   OpeningRepertoire,
   PracticeGameInput,
   PracticeLesson,
+  PracticeMistake,
   PracticeOverview,
 } from '../../../data/appTypes';
 import type { Color, GameOrigin } from '../../../data/types';
+import { playUci } from '../../../data/chessutil';
 import { formatClock } from '../../../logic/clock';
 import { PracticeSession } from '../../../logic/practice';
 import { RepertoireDrill, repertoireScore } from '../../../logic/practiceRepertoire';
@@ -50,6 +52,17 @@ function ratingLabel(rating: number | null, maiaReady: boolean): string {
   if (rating == null) return tr('training.practice.fullStrengthStockfish');
   if (maiaReady && rating >= 800 && rating <= 2200) return `Maia-2 ${rating} Elo`;
   return tr('training.practice.ratedStockfishFallback', { value: rating });
+}
+
+/** The engine's better move for a mistake, in SAN: read in the position the mistake was played from. */
+export function betterSan(session: Pick<PracticeSession, 'initialFen' | 'moves'>, mistake: PracticeMistake): string | null {
+  let fen = session.initialFen;
+  for (const move of session.moves.slice(0, mistake.ply - 1)) {
+    const next = playUci(fen, move.uci);
+    if (!next) return null;
+    fen = next.chess.fen();
+  }
+  return mistake.best_uci ? playUci(fen, mistake.best_uci)?.move.san ?? null : null;
 }
 
 function fmtMb(bytes: number): string {
@@ -608,7 +621,7 @@ export class PracticeView {
       : '';
 
     const review = session.review
-      ? `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tr('training.practice.mistakesToRevisitSavedAs', { value: session.review.mistakes.length, value2: text(session.review.game_id) })}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(mistake.best_uci ?? '—') })}</small></div>`).join('')}</section>`
+      ? `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', session.review.mistakes.length)}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(betterSan(session, mistake) ?? '—') })}</small></div>`).join('')}</section>`
       : '';
 
     coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;

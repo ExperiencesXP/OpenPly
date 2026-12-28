@@ -2695,7 +2695,7 @@ export const en = {
   'training.practice.mineMyMostPlayedLines': "Mine my most-played lines",
   'training.practice.miniREVIEW': "MINI REVIEW",
   'training.practice.mistakesAreReQueuedAutomatically': "Mistakes are re-queued automatically.",
-  'training.practice.mistakesToRevisitSavedAs': "{value} mistakes to revisit · saved as {value2}",
+  'training.practice.mistakesToRevisitSavedAs': { "one": "{count} mistake to revisit · saved in your Library under Practice", "other": "{count} mistakes to revisit · saved in your Library under Practice" },
   'training.practice.myMostPlayedLines': "My most-played lines",
   'training.practice.name': "Name",
   'training.practice.noGamesFromThisPositionIn': "No games from this position in the selected repertoire.",

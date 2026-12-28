@@ -2695,7 +2695,7 @@ export const de = {
   'training.practice.mineMyMostPlayedLines': "Meine häufigsten Varianten ermitteln",
   'training.practice.miniREVIEW': "KURZANALYSE",
   'training.practice.mistakesAreReQueuedAutomatically': "Fehler werden automatisch wieder vorgelegt.",
-  'training.practice.mistakesToRevisitSavedAs': "{value} Fehler zum Nacharbeiten · gespeichert als {value2}",
+  'training.practice.mistakesToRevisitSavedAs': { "one": "{count} Fehler zum Nacharbeiten · in deiner Bibliothek unter „Übung“ gespeichert", "other": "{count} Fehler zum Nacharbeiten · in deiner Bibliothek unter „Übung“ gespeichert" },
   'training.practice.myMostPlayedLines': "Meine häufigsten Varianten",
   'training.practice.name': "Name",
   'training.practice.noGamesFromThisPositionIn': "Keine Partien aus dieser Stellung im gewählten Repertoire.",
