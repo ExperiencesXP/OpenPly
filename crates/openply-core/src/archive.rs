@@ -2967,13 +2967,14 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         }
     }
 
-    // A copy that only knew the date was stored at midnight UTC: take the time of day.
+    // A copy that only knew the date was stored at midnight UTC: take the time of day. That date
+    // may have been a local one, which is a day off in UTC for a game played around midnight.
     const DAY_MS: i64 = 86_400_000;
     if same_game
         && let (Some(old), Some(new)) = (stored.started_at, incoming.started_at)
         && old.rem_euclid(DAY_MS) == 0
-        && new != old
-        && new.div_euclid(DAY_MS) == old.div_euclid(DAY_MS)
+        && new.rem_euclid(DAY_MS) != 0
+        && (old - DAY_MS..old + 2 * DAY_MS).contains(&new)
     {
         stored.started_at = Some(new);
         changed = true;

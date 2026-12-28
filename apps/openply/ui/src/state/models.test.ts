@@ -51,6 +51,22 @@ describe('AccountsModel', () => {
     expect([...model.names()]).toEqual(['thibault']);
   });
 
+  it('shows the games stored before a sync failed', async () => {
+    const { source, emitProgress } = fakeAccounts();
+    const model = new AccountsModel(source);
+    const changed = vi.fn();
+    model.onGamesChanged = changed;
+    source.syncAccount.mockRejectedValueOnce(new Error('offline'));
+    await model.sync('lichess', 'thibault');
+    expect(changed).not.toHaveBeenCalled();
+    source.syncAccount.mockImplementationOnce(async () => {
+      emitProgress({ platform: 'lichess', username: 'thibault', fetched: 2, inserted: 1 });
+      throw new Error('offline');
+    });
+    await model.sync('lichess', 'thibault');
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   it('changes owner identity and asks the library to reload derived rows', async () => {
     const { source } = fakeAccounts();
     const model = new AccountsModel(source);

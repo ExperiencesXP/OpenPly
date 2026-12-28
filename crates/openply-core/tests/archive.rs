@@ -970,8 +970,8 @@ fn a_game_known_only_by_its_date_takes_the_time_of_day() {
 
     let evening = MIDNIGHT + 83_402_000;
     let duplicate = UpsertOutcome::Duplicate;
-    // Another day is not the same date with a time.
-    let other_day = MIDNIGHT + 86_400_000 + 5_000;
+    // Another date is not the same date with a time.
+    let other_day = MIDNIGHT + 3 * 86_400_000 + 5_000;
     assert_eq!(import("chesscom:450", other_day).1, Some(MIDNIGHT));
     assert_eq!(
         import("chesscom:450", evening),
@@ -983,6 +983,15 @@ fn a_game_known_only_by_its_date_takes_the_time_of_day() {
         (duplicate, Some(evening))
     );
     assert_eq!(import("chesscom:450", MIDNIGHT), (duplicate, Some(evening)));
+
+    // East of UTC the local date can already be the next one.
+    let mut local = game("chesscom:451");
+    local.started_at = Some(MIDNIGHT + 86_400_000);
+    archive.upsert_game(&local).unwrap();
+    local.started_at = Some(evening);
+    archive.upsert_game(&local).unwrap();
+    let stored = archive.get_game(&local.id).unwrap().unwrap();
+    assert_eq!(stored.started_at, Some(evening));
 }
 
 #[test]
