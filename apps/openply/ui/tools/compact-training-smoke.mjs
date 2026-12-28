@@ -12,7 +12,7 @@ try {
   await page.click('#impGo');
   await page.waitForSelector('.ir-actions');
   const buttons = page.locator('.ir-actions button');
-  assert.equal(await buttons.count(), 2);
+  assert.equal(await buttons.count(), 3);
   assert.ok(await buttons.evaluateAll(items => items.every(b => b.getBoundingClientRect().right <= innerWidth)));
 
   for (const locale of ['de', 'es']) {
