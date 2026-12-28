@@ -517,6 +517,8 @@ impl PuzzleStore {
     /// statistics join on) survive, so removing the download never rewrites stats or streaks.
     /// The schema's `ON DELETE CASCADE` would otherwise erase them, so foreign keys are switched
     /// off for this one delete; a later re-import of the same ids re-attaches the history.
+    /// Review dates are kept for the same reason: without its puzzle a review is never served, and
+    /// after a new download it is due when it would have been.
     pub fn remove_downloaded(&self) -> Result<usize> {
         let mut conn = self.conn()?;
         conn.pragma_update(None, "foreign_keys", "OFF")?;
