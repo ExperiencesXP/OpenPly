@@ -158,6 +158,7 @@ export interface SplitRow {
   score_low: number;
   score_high: number;
   accuracy: number | null;
+  example_ids?: string[];
 }
 
 export interface ConversionSummary {
@@ -181,6 +182,7 @@ export interface TimeProfile {
   losses: number;
   losses_on_time: number;
   flagged_from_equal: number;
+  flagged_analysed?: number;
   book_time_share: number | null;
   scramble_games: number;
 }

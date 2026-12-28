@@ -524,7 +524,7 @@ function openingRow(result: OpeningResult, key: string, open: boolean, r: Insigh
 }
 
 export function renderOpeningResults(r: InsightsReport, s: RenderState): string {
-  const { results, total } = openingResults(r.trends.openings, s.openingSort, s.filters.colour, s.openingFilter);
+  const { results, total } = openingResults(r.trends.openings, s.openingSort, s.filters.colour, s.openingFilter, r.trends.splits);
   const th = (key: string, label: string, align = ''): string => {
     const on = s.openingSort.key === key;
     return `<th scope="col" class="${align}" aria-sort="${on ? (s.openingSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button class="ins-sort" data-action="sort-openings" data-key="${key}">${label}<span class="ins-sort-ind" aria-hidden="true">${on ? (s.openingSort.dir === 'asc' ? icons.chevronUp(12) : icons.chevronDown(12)) : ''}</span></button></th>`;
@@ -628,7 +628,12 @@ export function renderTime(r: InsightsReport, s: RenderState): string {
     tiles.push(tile(tr('insights.scrambles'), String(t.scramble_games), tr('insights.gamesWith3MovesIn')));
   }
   if (t.losses > 0) {
-    tiles.push(tile(tr('insights.lostOnTime'), tr('insights.lossesOnTime', { losses_on_time: t.losses_on_time, losses: t.losses }), t.flagged_from_equal > 0 ? tr('insights.flaggedWhileEqual', { flagged_from_equal: t.flagged_from_equal }) : tr('insights.lossesEndedOnTheClock'), t.losses_on_time > 0 && t.losses_on_time / t.losses >= 0.2 ? 'warn' : ''));
+    const equalNote = t.flagged_from_equal > 0
+      ? t.flagged_analysed != null && t.flagged_analysed < t.losses_on_time
+        ? tr('insights.flaggedWhileEqualAnalysed', { flagged_from_equal: t.flagged_from_equal, flagged_analysed: t.flagged_analysed })
+        : tr('insights.flaggedWhileEqual', { flagged_from_equal: t.flagged_from_equal })
+      : tr('insights.lossesEndedOnTheClock');
+    tiles.push(tile(tr('insights.lostOnTime'), tr('insights.lossesOnTime', { losses_on_time: t.losses_on_time, losses: t.losses }), equalNote, t.losses_on_time > 0 && t.losses_on_time / t.losses >= 0.2 ? 'warn' : ''));
   }
   const behind = claimGames(r, (id) => id.startsWith('time:'));
   const games = behind.length ? chartGames('time', behind, r, s) : '';

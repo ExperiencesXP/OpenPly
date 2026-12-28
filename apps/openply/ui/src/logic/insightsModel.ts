@@ -12,6 +12,7 @@ import type {
   OpeningRow,
   PrincipleInsight,
   PrincipleTrend,
+  SplitRow,
 } from '../data/insightsTypes';
 import type { Color, Speed } from '../data/types';
 import type { InsightsViewName } from './router';
@@ -281,7 +282,14 @@ export function accuracyChange(s: Pick<InsightsReport['summary'], 'recent_accura
 const OUTCOME_ORDER = { loss: 0, draw: 1, win: 2 } as const;
 
 /** Games of one slice (a colour, speed, time of day or platform), losses first, then newest. */
-export function splitGames(r: Pick<InsightsReport, 'games' | 'filter'>, dimension: string, key: string, limit = 5): string[] {
+export function splitGames(
+  r: Pick<InsightsReport, 'games' | 'filter'> & { trends?: Pick<InsightsReport['trends'], 'splits'> },
+  dimension: string,
+  key: string,
+  limit = 5,
+): string[] {
+  const row = r.trends?.splits.find((s) => s.dimension === dimension && s.key === key);
+  if (row?.example_ids?.length) return row.example_ids.slice(0, limit);
   const matches = (g: GameBrief): boolean => {
     switch (dimension) {
       case 'color':
@@ -328,7 +336,13 @@ function searchable(value: string): string {
 }
 
 /** Keep the comparison pool independent of table filters. Children overlap their parent. */
-export function openingResults(rows: OpeningRow[], sort: OpeningSort, colour: Color | '', filter = ALL_OPENINGS) {
+export function openingResults(
+  rows: OpeningRow[],
+  sort: OpeningSort,
+  colour: Color | '',
+  filter = ALL_OPENINGS,
+  splits: readonly SplitRow[] = [],
+) {
   const families: OpeningRow[] = [];
   const children = new Map<string, OpeningRow[]>();
   const totals = { w: { games: 0, points: 0 }, b: { games: 0, points: 0 } };
@@ -344,6 +358,12 @@ export function openingResults(rows: OpeningRow[], sort: OpeningSort, colour: Co
     families.push(row);
     totals[row.color].games += row.games;
     totals[row.color].points += row.wins + row.draws / 2;
+  }
+  for (const split of splits) {
+    if (split.dimension !== 'color' || (split.key !== 'w' && split.key !== 'b')) continue;
+    if (split.games >= totals[split.key].games) {
+      totals[split.key] = { games: split.games, points: split.wins + split.draws / 2 };
+    }
   }
 
   const query = searchable(filter.query);
