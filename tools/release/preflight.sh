@@ -42,6 +42,7 @@ python3 - <<'PY'
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import tomllib
 
@@ -75,10 +76,14 @@ if not (cargo_ver == tauri_ver == ui_ver):
 changelog_path = root / "CHANGELOG.md"
 if not changelog_path.is_file():
     sys.exit("FAIL: CHANGELOG.md is missing")
-changelog_text = changelog_path.read_text(encoding="utf-8")
-heading_pattern = re.compile(rf"^##\s+\[?v?{re.escape(cargo_ver)}\]?(?:\s|$)", re.MULTILINE)
-if not heading_pattern.search(changelog_text):
-    sys.exit(f"FAIL: CHANGELOG.md has no release heading for version {cargo_ver}")
+notes = subprocess.run(
+    ["bash", "tools/release/release-notes.sh", f"v{cargo_ver}", str(changelog_path)],
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    check=False,
+)
+if notes.returncode != 0:
+    sys.exit(f"FAIL: CHANGELOG.md has no release section for version {cargo_ver}")
 print(f"OK: version parity verified ({cargo_ver}) across Cargo.toml, tauri.conf.json, ui/package.json, CHANGELOG.md")
 
 # Check every workspace member inherits license.workspace and repository.workspace.
