@@ -5,7 +5,28 @@ import starterCsv from '../../../../../crates/openply-puzzles/data/lichess-start
 import type {
   AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
   PuzzleGeneration, PuzzleQuery, PuzzleStats, ThemeSolveRate,
+  WoodpeckerCycle, WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet,
 } from './puzzleTypes';
+
+export const MAX_WOODPECKER_NAME_LEN = 80;
+
+export function validateWoodpeckerName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('woodpecker set name cannot be empty');
+  if ([...trimmed].length > MAX_WOODPECKER_NAME_LEN) {
+    throw new Error(`woodpecker set name must be ${MAX_WOODPECKER_NAME_LEN} characters or fewer`);
+  }
+  return trimmed;
+}
+
+interface StoredWoodpeckerSet {
+  id: number;
+  options: WoodpeckerOptions;
+  items: Puzzle[];
+  cycles: WoodpeckerCycle[];
+  step: number;
+  pending_ms: number;
+}
 import { retryEligible, type PlyAnalysis, type ReviewBundle, type Score } from './types';
 
 /** Puzzle theme of each motif id, as `themes` in `openply-puzzles` maps it. A motif without one adds none. */
@@ -55,6 +76,111 @@ export class PreviewPuzzleStore {
   private attempts: AttemptRecord[] = [];
   private rating: GlickoRating = { rating: 1500, deviation: 200, volatility: 0.06 };
   private reviews = new Map<string, { dueAt: number; lapses: number }>();
+  private woodpecker = new Map<number, StoredWoodpeckerSet>();
+  private nextWoodpeckerId = 1;
+  private woodpeckerSeeded = false;
+
+  private toWoodpeckerSet(entry: StoredWoodpeckerSet): WoodpeckerSet {
+    const active = entry.cycles.at(-1)!;
+    return {
+      id: entry.id,
+      options: { ...entry.options, themes: [...entry.options.themes] },
+      cycles: entry.cycles.map((cycle) => ({ ...cycle })),
+      puzzle: entry.items[active.completed]!,
+      step: entry.step,
+      pending_ms: entry.pending_ms,
+    };
+  }
+
+  async woodpeckerSets(): Promise<WoodpeckerSet[]> {
+    if (!this.woodpeckerSeeded) {
+      this.woodpeckerSeeded = true;
+      if (this.woodpecker.size === 0) {
+        const items = [...this.puzzles.values()].slice(0, 25);
+        if (items.length === 25) {
+          const id = this.nextWoodpeckerId++;
+          this.woodpecker.set(id, {
+            id,
+            options: { source: 'lichess', size: 25, min_rating: null, max_rating: null, themes: [] },
+            items,
+            cycles: [{ cycle: 1, completed: 0, solved: 0, elapsed_ms: 0, last_played: null }],
+            step: 0,
+            pending_ms: 0,
+          });
+        }
+      }
+    }
+    return [...this.woodpecker.values()].sort((a, b) => b.id - a.id).map((entry) => this.toWoodpeckerSet(entry));
+  }
+
+  async createWoodpecker(options: WoodpeckerOptions, games: Puzzle[] = []): Promise<WoodpeckerSet> {
+    this.woodpeckerSeeded = true;
+    const name = options.name != null ? validateWoodpeckerName(options.name) : undefined;
+    if (![25, 50, 100, 200].includes(options.size)
+      || (options.min_rating != null && options.max_rating != null && options.min_rating > options.max_rating)) {
+      throw new Error('Check the set size, source and rating range.');
+    }
+    const pool = options.source === 'game'
+      ? games.filter((p) => p.source === 'game')
+      : [...this.puzzles.values()].filter((p) =>
+          p.rating >= (options.min_rating ?? 0)
+          && p.rating <= (options.max_rating ?? Number.MAX_SAFE_INTEGER)
+          && (options.themes.length === 0 || p.themes.some((t) => options.themes.includes(t))));
+    if (pool.length < options.size) {
+      throw new Error(`Found only ${pool.length} of ${options.size} puzzles. Widen your filters, analyse more games or choose a smaller set.`);
+    }
+    const id = this.nextWoodpeckerId++;
+    const stored: StoredWoodpeckerSet = {
+      id,
+      options: { ...options, ...(name !== undefined ? { name } : {}), themes: [...options.themes] },
+      items: pool.slice(0, options.size),
+      cycles: [{ cycle: 1, completed: 0, solved: 0, elapsed_ms: 0, last_played: null }],
+      step: 0,
+      pending_ms: 0,
+    };
+    this.woodpecker.set(id, stored);
+    return this.toWoodpeckerSet(stored);
+  }
+
+  async saveWoodpecker(progress: WoodpeckerProgress): Promise<WoodpeckerSet> {
+    const entry = this.woodpecker.get(progress.set_id);
+    if (!entry) throw new Error(`unknown woodpecker set ${progress.set_id}`);
+    const active = entry.cycles.at(-1)!;
+    if (active.cycle !== progress.cycle || active.completed !== progress.slot || progress.elapsed_ms < entry.pending_ms) {
+      throw new Error('Progress changed. Reopen this set to resume.');
+    }
+    const finished = progress.solved !== null;
+    active.elapsed_ms = active.elapsed_ms - entry.pending_ms + progress.elapsed_ms;
+    entry.pending_ms = finished ? 0 : progress.elapsed_ms;
+    entry.step = finished ? 0 : progress.step;
+    if (finished) {
+      active.completed += 1;
+      active.solved += Number(progress.solved);
+      active.last_played = Date.now();
+      if (active.completed === entry.options.size) {
+        entry.cycles.push({ cycle: active.cycle + 1, completed: 0, solved: 0, elapsed_ms: 0, last_played: null });
+      }
+    }
+    return this.toWoodpeckerSet(entry);
+  }
+
+  async renameWoodpecker(id: number, name: string): Promise<WoodpeckerSet> {
+    const trimmed = validateWoodpeckerName(name);
+    const entry = this.woodpecker.get(id);
+    if (!entry) throw new Error(`unknown woodpecker set ${id}`);
+    const key = trimmed.toLowerCase();
+    for (const other of this.woodpecker.values()) {
+      if (other.id !== id && other.options.name?.trim().toLowerCase() === key) {
+        throw new Error('a woodpecker set with that name already exists');
+      }
+    }
+    entry.options = { ...entry.options, name: trimmed };
+    return this.toWoodpeckerSet(entry);
+  }
+
+  async deleteWoodpecker(id: number): Promise<boolean> {
+    return this.woodpecker.delete(id);
+  }
 
   async counts(): Promise<PuzzleCounts> {
     const values = [...this.puzzles.values()];

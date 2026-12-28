@@ -140,3 +140,112 @@ fn each_colour_has_its_own_repertoire_and_a_saved_one_keeps_its_id_and_reviews()
     assert_eq!(saved.len(), 2);
     assert!(saved.iter().all(|repertoire| repertoire.updated_at == 2));
 }
+
+#[test]
+fn rename_and_delete_repertoire_preserve_reviews_other_colours_and_games() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("openply.sqlite");
+    let pgn = "[Event \"x\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0";
+    let fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    let schedule = ReviewSchedule::new(500).review(true, 500);
+
+    // Seed an archived game in the same SQLite file to verify deletion never touches games.
+    let game = openply_import::pgn::parse_pgn(pgn, None, 10)
+        .remove(0)
+        .unwrap();
+    {
+        let archive = openply_core::archive::Archive::open(&path).unwrap();
+        archive.upsert_game(&game).unwrap();
+    }
+
+    let store = PracticeStore::open(&path).unwrap();
+    let mut white_a = repertoire_from_pgn("Italian", Color::White, pgn, 12).unwrap();
+    white_a.updated_at = 10;
+    let mut white_b = repertoire_from_pgn("London", Color::White, pgn, 12).unwrap();
+    white_b.updated_at = 20;
+    let mut black = repertoire_from_pgn("Sicilian", Color::Black, pgn, 12).unwrap();
+    black.updated_at = 30;
+    store.put_repertoire(&white_a).unwrap();
+    store.put_repertoire(&white_b).unwrap();
+    store.put_repertoire(&black).unwrap();
+    store
+        .save_review(&white_a.id, fen, "e2e4", &schedule)
+        .unwrap();
+    store
+        .save_review(&black.id, fen, "e7e5", &schedule)
+        .unwrap();
+
+    // Validation: empty, too long (Unicode code points), duplicate same colour, unknown id.
+    assert!(store.rename_repertoire(&white_a.id, "   ").is_err());
+    assert!(
+        store
+            .rename_repertoire(&white_a.id, &"é".repeat(81))
+            .is_err()
+    );
+    assert!(store.rename_repertoire(&white_a.id, "london").is_err());
+    assert!(store.rename_repertoire("missing", "Ruy Lopez").is_err());
+
+    // Allowed: 80 Unicode chars, own casing change, and sharing a name with the opposite colour.
+    let eighty = "é".repeat(80);
+    let renamed_long = store.rename_repertoire(&white_a.id, &eighty).unwrap();
+    assert_eq!(renamed_long.name, eighty);
+    let renamed_self = store.rename_repertoire(&white_a.id, "  italian  ").unwrap();
+    assert_eq!(renamed_self.name, "italian");
+    let renamed_shared = store.rename_repertoire(&white_a.id, "  Sicilian ").unwrap();
+    assert_eq!(renamed_shared.id, white_a.id);
+    assert_eq!(renamed_shared.name, "Sicilian");
+    assert_eq!(renamed_shared.updated_at, 10);
+    assert_eq!(store.due_reviews(&white_a.id, i64::MAX).unwrap().len(), 1);
+
+    // Delete removes the repertoire and all its reviews atomically, leaving others and games.
+    assert!(store.delete_repertoire(&white_a.id).unwrap());
+    assert!(!store.delete_repertoire(&white_a.id).unwrap());
+    assert!(store.get_repertoire(&white_a.id).unwrap().is_none());
+    assert!(store.due_reviews(&white_a.id, i64::MAX).unwrap().is_empty());
+    assert_eq!(store.due_reviews(&black.id, i64::MAX).unwrap().len(), 1);
+    assert_eq!(store.repertoires().unwrap().len(), 2);
+    // A review arriving after the deletion is refused and leaves no orphan row.
+    assert!(
+        store
+            .save_review(&white_a.id, fen, "e2e4", &schedule)
+            .is_err()
+    );
+
+    drop(store);
+    let reopened = PracticeStore::open(&path).unwrap();
+    assert_eq!(reopened.repertoires().unwrap().len(), 2);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let orphans: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM practice_reviews WHERE repertoire_id = ?1",
+            [&white_a.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(orphans, 0);
+    let archive = openply_core::archive::Archive::open(&path).unwrap();
+    assert!(archive.get_game(&game.id).unwrap().is_some());
+}
+
+#[test]
+fn importing_under_a_name_that_was_changed_keeps_the_renamed_repertoire() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = PracticeStore::open(&dir.path().join("practice.sqlite")).unwrap();
+    let import = |pgn: &str| {
+        let mut repertoire = repertoire_from_pgn("My main lines", Color::White, pgn, 12).unwrap();
+        store.refresh_repertoire(&mut repertoire).unwrap();
+        repertoire
+    };
+    let first = import("[Event \"A\"]\n\n1. e4 e5 *\n");
+    store.rename_repertoire(&first.id, "Open games").unwrap();
+    let second = import("[Event \"B\"]\n\n1. d4 d5 *\n");
+    assert_ne!(first.id, second.id);
+    let kept = store.get_repertoire(&first.id).unwrap().unwrap();
+    assert_eq!(kept.name, "Open games");
+    assert_eq!(kept.positions, first.positions);
+
+    // The same name again still refreshes the one that has it now.
+    let third = import("[Event \"C\"]\n\n1. c4 c5 *\n");
+    assert_eq!(third.id, second.id);
+    assert_eq!(store.repertoires().unwrap().len(), 2);
+}

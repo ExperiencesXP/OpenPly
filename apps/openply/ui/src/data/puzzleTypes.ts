@@ -150,6 +150,7 @@ export interface PuzzleImportReport {
 }
 
 export interface WoodpeckerOptions {
+  name?: string | null;
   source: 'lichess' | 'game';
   size: number;
   min_rating: number | null;

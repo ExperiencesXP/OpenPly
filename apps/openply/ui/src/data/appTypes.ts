@@ -613,6 +613,8 @@ export interface AppSource extends ReviewSource {
   woodpeckerSets?(): Promise<WoodpeckerSet[]>;
   createWoodpecker?(options: WoodpeckerOptions): Promise<WoodpeckerSet>;
   saveWoodpecker?(progress: WoodpeckerProgress): Promise<WoodpeckerSet>;
+  renameWoodpecker?(id: number, name: string): Promise<WoodpeckerSet>;
+  deleteWoodpecker?(id: number): Promise<boolean>;
   blunderShield?(limit: number): Promise<ShieldDrill[]>;
   /** Store one finished drill; false when its game was deleted. Desktop: `record_training_result`. */
   recordTrainingResult?(result: TrainingResult): Promise<boolean>;
@@ -718,6 +720,8 @@ export interface AppSource extends ReviewSource {
   practiceMineRepertoire(name: string, color: Color, maxPlies: number): Promise<OpeningRepertoire>;
   practiceImportRepertoire(name: string, color: Color, pgn: string, maxPlies: number): Promise<OpeningRepertoire>;
   practiceRepertoires(): Promise<OpeningRepertoire[]>;
+  practiceRenameRepertoire?(repertoireId: string, name: string): Promise<OpeningRepertoire>;
+  practiceDeleteRepertoire?(repertoireId: string): Promise<boolean>;
   practiceAddRepertoireReply(input: RepertoireReply): Promise<void>;
   practiceOpeningStats(repertoireId: string, fen: string): Promise<RepertoireMoveStat[]>;
   practiceReviewMove(repertoireId: string, fen: string, uci: string, correct: boolean): Promise<ReviewSchedule>;

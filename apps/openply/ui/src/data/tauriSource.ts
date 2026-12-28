@@ -523,6 +523,14 @@ export class TauriSource implements AppSource {
     return call('save_woodpecker', { progress });
   }
 
+  renameWoodpecker(id: number, name: string): Promise<WoodpeckerSet> {
+    return call('rename_woodpecker', { id, name });
+  }
+
+  deleteWoodpecker(id: number): Promise<boolean> {
+    return call('delete_woodpecker', { id });
+  }
+
   blunderShield(limit: number): Promise<ShieldDrill[]> {
     return call('blunder_shield', { limit, language: documentLanguage() });
   }
@@ -776,6 +784,14 @@ export class TauriSource implements AppSource {
 
   async practiceRepertoires(): Promise<OpeningRepertoire[]> {
     return call<OpeningRepertoire[]>('practice_repertoires');
+  }
+
+  async practiceRenameRepertoire(repertoireId: string, name: string): Promise<OpeningRepertoire> {
+    return call<OpeningRepertoire>('practice_rename_repertoire', { repertoire_id: repertoireId, name });
+  }
+
+  async practiceDeleteRepertoire(repertoireId: string): Promise<boolean> {
+    return call<boolean>('practice_delete_repertoire', { repertoire_id: repertoireId });
   }
 
   async practiceAddRepertoireReply(input: RepertoireReply): Promise<void> {

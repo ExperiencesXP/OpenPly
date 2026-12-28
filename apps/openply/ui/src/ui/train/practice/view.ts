@@ -24,12 +24,15 @@ import {
 import { playUci } from '../../../data/chessutil';
 import { formatClock } from '../../../logic/clock';
 import { PracticeSession } from '../../../logic/practice';
+import { MAX_REPERTOIRE_NAME_LEN } from '../../../logic/practicePreview';
 import { RepertoireDrill, repertoireScore } from '../../../logic/practiceRepertoire';
 import { parseRoute } from '../../../logic/router';
 import { DEFAULT_MAIA_MODEL_ID, findMaiaModel, maiaModelBytes } from '../../../maia/catalog';
 import { getSharedMaiaClient, type MaiaClient } from '../../../maia/client';
 import { exposeDebugGlobals } from '../../debugGlobals';
 import { classLabel } from '../../format';
+import { icons } from '../../icons';
+import { openRenameModal, openWarningModal } from '../../modal';
 import type { TrainSectionDeps } from '../registry';
 import { keepTabInView } from '../../tabs';
 import { lessonCategory, lessonText } from './lessonText';
@@ -173,6 +176,21 @@ export class PracticeView {
     host.addEventListener('change', (event) => { if (!this.disposed) void this.change(event); }, { signal });
     host.addEventListener('input', (event) => { if (!this.disposed) this.input(event); }, { signal });
     window.addEventListener('openply:practice', this.onCustomLaunch, { signal });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', (event) => {
+        const target = event.target as HTMLElement | null;
+        this.host.querySelectorAll<HTMLDetailsElement>('details.train-item-more[open]').forEach((menu) => {
+          if (!target || !menu.contains(target)) menu.open = false;
+        });
+      }, { signal });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        const openMenu = this.host.querySelector<HTMLDetailsElement>('details.train-item-more[open]');
+        if (!openMenu) return;
+        openMenu.open = false;
+        openMenu.querySelector<HTMLElement>('summary')?.focus();
+      }, { signal });
+    }
     this.unsubscribeMaia = this.maia.onChange(() => {
       if (this.disposed) return;
       if (!this.session && !this.drill) this.renderHome();
@@ -468,16 +486,126 @@ export class PracticeView {
     }).join('');
   }
 
+  private repertoireMenuHtml(repertoire: OpeningRepertoire): string {
+    const canRename = !!this.deps.source.practiceRenameRepertoire;
+    const canDelete = !!this.deps.source.practiceDeleteRepertoire;
+    if (!canRename && !canDelete) return '';
+    const id = text(repertoire.id);
+    const moreLabel = text(tr('training.manage.moreActions', { value: repertoire.name }));
+    return `<details class="tools-more train-item-more">
+      <summary class="icon-btn" aria-label="${moreLabel}" title="${text(tr('coach.more'))}">${icons.more(16)}</summary>
+      <div class="tm-menu" role="menu">
+        ${canRename ? `<button type="button" class="tm-item" role="menuitem" data-action="rename-repertoire" data-repertoire="${id}">${icons.edit(15)}<span>${tr('training.manage.rename')}</span></button>` : ''}
+        ${canDelete ? `<button type="button" class="tm-item is-danger" role="menuitem" data-action="delete-repertoire" data-repertoire="${id}">${icons.trash(15)}<span>${tr('training.manage.delete')}</span></button>` : ''}
+      </div>
+    </details>`;
+  }
+
+  private renderHomePreservingDraft(): void {
+    const name = this.host.querySelector<HTMLInputElement>('#practiceRepName')?.value;
+    const color = this.host.querySelector<HTMLSelectElement>('#practiceRepColor')?.value;
+    const pgn = this.host.querySelector<HTMLTextAreaElement>('#practiceRepPgn')?.value;
+    const fen = this.host.querySelector<HTMLInputElement>('#practiceStatsFen')?.value;
+    this.renderHome();
+    if (name !== undefined) {
+      const el = this.host.querySelector<HTMLInputElement>('#practiceRepName');
+      if (el) el.value = name;
+    }
+    if (color !== undefined) {
+      const el = this.host.querySelector<HTMLSelectElement>('#practiceRepColor');
+      if (el) el.value = color;
+    }
+    if (pgn !== undefined) {
+      const el = this.host.querySelector<HTMLTextAreaElement>('#practiceRepPgn');
+      if (el) el.value = pgn;
+    }
+    if (fen !== undefined) {
+      const el = this.host.querySelector<HTMLInputElement>('#practiceStatsFen');
+      if (el) el.value = fen;
+    }
+  }
+
+  private async renameRepertoire(id: string): Promise<void> {
+    if (!this.deps.source.practiceRenameRepertoire) return;
+    const repertoire = this.repertoires.find((item) => item.id === id)
+      ?? (this.drill?.repertoire.id === id ? this.drill.repertoire : undefined);
+    if (!repertoire) return;
+    await openRenameModal({
+      title: tr('training.practice.renameRepertoire'),
+      label: tr('training.practice.name'),
+      value: repertoire.name,
+      maxLength: MAX_REPERTOIRE_NAME_LEN,
+      confirmLabel: tr('training.manage.save'),
+      emptyError: tr('training.practice.nameEmpty'),
+      tooLongError: tr('training.practice.nameTooLong', { value: MAX_REPERTOIRE_NAME_LEN }),
+      onSave: async (nextName) => {
+        const key = nextName.toLowerCase();
+        if (this.repertoires.some((item) => item.id !== id && item.color === repertoire.color && item.name.trim().toLowerCase() === key)) {
+          throw new Error(tr('training.practice.nameInUse'));
+        }
+        const updated = await this.deps.source.practiceRenameRepertoire!(id, nextName);
+        if (this.disposed) return;
+        this.repertoires = this.repertoires.map((item) => item.id === updated.id ? updated : item);
+        if (this.statsRepertoire?.id === updated.id) this.statsRepertoire = updated;
+        if (this.drill?.repertoire.id === updated.id) {
+          this.drill.repertoire.name = updated.name;
+          const heading = this.host.querySelector<HTMLElement>('.practice-goal-banner h2');
+          if (heading) heading.textContent = updated.name;
+          const summary = this.host.querySelector<HTMLElement>('.practice-goal-banner .train-item-more > summary');
+          if (summary) summary.setAttribute('aria-label', tr('training.manage.moreActions', { value: updated.name }));
+        } else if (!this.session && !this.drill) {
+          this.renderHomePreservingDraft();
+        }
+      },
+    });
+  }
+
+  private async deleteRepertoire(id: string): Promise<void> {
+    if (!this.deps.source.practiceDeleteRepertoire) return;
+    const repertoire = this.repertoires.find((item) => item.id === id)
+      ?? (this.drill?.repertoire.id === id ? this.drill.repertoire : undefined);
+    if (!repertoire) return;
+    await openWarningModal({
+      title: tr('training.practice.deleteRepertoire'),
+      text: tr('training.practice.deleteRepertoireWarning', { value: repertoire.name }),
+      confirmLabel: tr('training.manage.delete'),
+      danger: true,
+      onConfirm: async () => {
+        await this.deps.source.practiceDeleteRepertoire!(id);
+        if (this.disposed) return;
+        this.repertoires = this.repertoires.filter((item) => item.id !== id);
+        if (this.statsRepertoire?.id === id) {
+          this.statsRepertoire = null;
+          this.statsHtml = `<p class="practice-muted">${tr('training.practice.enterAPositionToSeeYour')}</p>`;
+        }
+        if (this.drill?.repertoire.id === id) {
+          this.stopClockLoop();
+          this.deps.stopSpeech?.();
+          this.board?.dispose();
+          this.board = null;
+          this.drill = null;
+          this.busy = false;
+          this.tab = 'openings';
+          this.renderHome();
+          const route = parseRoute(location.hash);
+          if (route.name === 'train' && route.repertoireId) this.deps.go({ name: 'train', section: 'practice' });
+        } else if (!this.session && !this.drill) {
+          this.renderHomePreservingDraft();
+        }
+      },
+    });
+  }
+
   private openingsHtml(): string {
     const rows = this.repertoires.map((repertoire) => `<article class="practice-repertoire-row"><div><strong>${text(repertoire.name)}</strong><span>${tr('training.practice.positions', { value: repertoire.color === 'w' ? tr('summary.white') : tr('summary.black'), value2: repertoire.positions.length, value3: text(repertoire.source) })}</span></div>
-      <div class="practice-row-actions"><button class="btn chip-btn" data-action="drill" data-repertoire="${text(repertoire.id)}">${tr('training.practice.drill')}</button><button class="btn chip-btn" data-action="play-opening" data-repertoire="${text(repertoire.id)}">${tr('training.practice.playTheOpening')}</button></div></article>`).join('');
+      <div class="practice-row-actions"><button class="btn chip-btn" data-action="drill" data-repertoire="${text(repertoire.id)}">${tr('training.practice.drill')}</button><button class="btn chip-btn" data-action="play-opening" data-repertoire="${text(repertoire.id)}">${tr('training.practice.playTheOpening')}</button>${this.repertoireMenuHtml(repertoire)}</div></article>`).join('');
     return `<div class="practice-opening-grid"><section class="practice-panel"><div class="practice-panel-head"><h3>${tr('training.practice.yourRepertoires')}</h3><button class="btn chip-btn" data-action="mine">${tr('training.practice.mineMyMostPlayedLines')}</button></div>${rows || `<p class="practice-muted">${tr('training.practice.importAPGNOrMineYour')}</p>`}
       <div class="practice-import"><label>${tr('training.practice.name')}<input id="practiceRepName" value="My main lines"></label><label>${tr('insights.colour')}<select id="practiceRepColor"><option value="w">${tr('summary.white')}</option><option value="b">${tr('summary.black')}</option></select></label>
       <label>PGN<textarea id="practiceRepPgn" rows="5" placeholder="[Event &quot;Repertoire&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *"></textarea></label>
       <button class="btn btn-primary" data-action="import-repertoire">${tr('training.practice.importRepertoire')}</button></div></section>
       <section class="practice-panel"><h3>${tr('training.practice.openingExplorerLite')}</h3><p class="practice-muted">${tr('training.practice.frequencyAndYourScoreFromYour')}</p>
-      <label>${tr('training.practice.repertoire')}<select id="practiceStatsRep">${this.repertoires.map((rep) => `<option value="${text(rep.id)}" ${this.statsRepertoire?.id === rep.id ? 'selected' : ''}>${text(rep.name)}</option>`).join('')}</select></label>
-      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn chip-btn" data-action="stats">${tr('training.practice.showMoveStatistics')}</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
+      <label>${tr('training.practice.repertoire')}<select id="practiceStatsRep" ${this.repertoires.length ? '' : 'disabled'}>${this.repertoires.map((rep) => `<option value="${text(rep.id)}" ${this.statsRepertoire?.id === rep.id ? 'selected' : ''}>${text(rep.name)}</option>`).join('')}</select></label>
+      <label>FEN<input id="practiceStatsFen" value="${START_FEN}"></label><button class="btn chip-btn" data-action="stats" ${this.repertoires.length ? '' : 'disabled'}>${tr('training.practice.showMoveStatistics')}</button><div class="practice-stats">${this.statsHtml}</div></section></div>`;
   }
 
   private conversionsHtml(): string {
@@ -869,7 +997,7 @@ export class PracticeView {
     this.busy = false;
     this.session = null;
     this.board?.dispose();
-    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button></div>
+    this.host.innerHTML = `<section class="practice-play"><div class="practice-goal-banner"><div><p class="practice-kicker">${tr('training.practice.repertoireDRILL')}</p><h2>${text(repertoire.name)}</h2><strong>${tr('training.practice.goalPlayYourPreparedMoves')}</strong></div><p>${tr('training.practice.mistakesAreReQueuedAutomatically')}</p><div class="practice-goal-banner-actions"><button class="btn chip-btn" data-action="home">${tr('training.practice.backToPractice')}</button>${this.repertoireMenuHtml(repertoire)}</div></div>
       <div class="practice-board-layout"><div class="practice-board-column"><div class="practice-board" aria-label="${tr('training.practice.repertoireChessboard')}"></div><div class="practice-controls"><button class="btn chip-btn" data-action="restart-drill">${tr('training.practice.restartDrill')}</button><button class="btn btn-primary" data-action="home">${tr('insights.openings')}</button></div></div><aside class="practice-coach"><p class="practice-coach-lesson">${tr('training.practice.theOpponentUsesMoveFrequenciesFrom')}</p><div class="practice-coach-content"></div></aside></div></section>`;
     this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board') as HTMLElement, (uci) => void this.playDrill(uci));
     this.paintDrill();
@@ -981,6 +1109,13 @@ export class PracticeView {
         );
       } else if (action === 'pick-game') this.openGamePicker();
       else if (action === 'drill') await this.startDrill(button.dataset['repertoire'] as string);
+      else if (action === 'rename-repertoire') {
+        button.closest('details')?.removeAttribute('open');
+        await this.renameRepertoire(button.dataset['repertoire'] as string);
+      } else if (action === 'delete-repertoire') {
+        button.closest('details')?.removeAttribute('open');
+        await this.deleteRepertoire(button.dataset['repertoire'] as string);
+      }
       else if (action === 'restart-drill' && this.drill) await this.startDrill(this.drill.repertoire.id, this.drill.startFen);
       else if (action === 'play-opening') {
         const repertoire = this.repertoires.find((rep) => rep.id === button.dataset['repertoire']);

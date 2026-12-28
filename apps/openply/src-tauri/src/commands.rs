@@ -4599,6 +4599,8 @@ pub(crate) mod tests {
                 ipc::woodpecker_sets,
                 ipc::create_woodpecker,
                 ipc::save_woodpecker,
+                ipc::rename_woodpecker,
+                ipc::delete_woodpecker,
                 ipc::blunder_shield,
             ])
             .build(mock_context(noop_assets()))
@@ -4639,8 +4641,6 @@ pub(crate) mod tests {
         let saved = invoke("save_woodpecker", progress.clone()).unwrap();
         assert!(invoke("save_woodpecker", progress).is_err());
         assert_eq!(invoke("woodpecker_sets", json!({})).unwrap()[0], saved);
-        drop(window);
-        drop(app);
         let reopened = backend_at(&archive_in(dir.path()));
         let resumed = reopened.woodpecker_sets().unwrap().remove(0);
         assert_eq!(resumed.id, set["id"]);
@@ -4648,6 +4648,21 @@ pub(crate) mod tests {
         assert_eq!(resumed.cycles[0].elapsed_ms, 4500);
         assert_eq!(resumed.cycles[0].completed, 1);
         assert_eq!(resumed.cycles[0].solved, 0);
+        let renamed = invoke(
+            "rename_woodpecker",
+            json!({"id": set["id"], "name": "Daily tactics"}),
+        )
+        .unwrap();
+        assert_eq!(renamed["options"]["name"], "Daily tactics");
+        assert!(invoke("rename_woodpecker", json!({"id": set["id"], "name": "  "})).is_err());
+        assert_eq!(
+            invoke("delete_woodpecker", json!({"id": set["id"]})).unwrap(),
+            json!(true)
+        );
+        assert!(reopened.woodpecker_sets().unwrap().is_empty());
+        assert!(reopened.puzzle_counts().unwrap().total > 0);
+        drop(window);
+        drop(app);
     }
 
     #[test]
