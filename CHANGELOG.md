@@ -7,6 +7,31 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Search the Library** by opening name or ECO code, by date and by opponent rating, under More filters.
+- **Save a game from the analysis board:** The Moves card has a "Save to library" button that asks for the players,
+  result, date and your side. Side lines, notes and a set-up starting position are kept.
+- **Practice from a recent game:** Pick one of your games, step to a position and play on from there. After a
+  practice game you can open it in Review, also straight at one of your mistakes.
+- **Export many games at once:** Export PGN for selected Library games now offers grades, evaluations, clocks and
+  coach notes, and shows its progress.
+- **Preferences in backups:** A backup can include your preferences, and restoring asks whether to use them. Keys,
+  tokens, engine programs, folders and server addresses are never included.
+- **Rename and delete** opening repertoires and Woodpecker sets. Renaming keeps your progress.
+- **Board look and sounds:** Five board colours, four piece sets and move sounds with a volume. Sounds are off by
+  default.
+- **Keyboard shortcuts:** Press ? to see the ones for the current screen. Ctrl+K or / jumps to the search in the
+  Library and in the Insights openings list.
+- **Browse buttons** in Settings for the engine, the watched folder and the update build folder.
+
+### Changed
+- **Coach AI:** In answers about a whole game, a numbered move is checked against the move played at that point.
+  When it is unclear which moment is meant, the move is shown as not checked.
+
+### Fixed
+- **File dialogs** belong to the OpenPly window, so they no longer open behind it.
+- **Old backups:** An engine program named in a backup is left out unless this computer already uses it.
+
 ## [0.3.0-3] - 2026-12-28
 
 ### Added
