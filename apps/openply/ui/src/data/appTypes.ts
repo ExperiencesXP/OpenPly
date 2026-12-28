@@ -536,7 +536,6 @@ export interface AppSource extends ReviewSource {
 
   listLibrary(query: GameQuery): Promise<LibraryRow[]>;
   countLibrary(query: GameQuery): Promise<number>;
-  /** Needs the `set_favourite` command; rejects when the backend does not have it yet. */
   setFavourite(id: string, favourite: boolean): Promise<void>;
   setLibraryFavourites?(ids: readonly string[], favourite: boolean): Promise<void>;
   /** Removes the games from the archive for good. Resolves to how many were deleted. */

@@ -343,7 +343,6 @@ export class TauriSource implements AppSource {
     return saved;
   }
 
-  /** Needs `set_favourite(id: String, favourite: bool) -> ()` in the shell (not there yet). */
   async setFavourite(id: string, favourite: boolean): Promise<void> {
     await call<void>('set_favourite', { id, favourite });
   }
