@@ -71,7 +71,7 @@ impl Step<'_> {
         let Ok(mv) = uci.to_move(&self.after) else {
             return false;
         };
-        mv.is_capture() && crate::board::capture_gain(&self.after, mv) > 0
+        mv.is_capture() && openply_analysis::see::capture_gain(&self.after, mv) > 0
     }
 
     /// `12. Qh5` / `12... Qh5`. The number is the position's own fullmove counter, so a game set
@@ -106,10 +106,15 @@ pub(crate) fn san_of(pos: &Chess, uci: &str) -> Option<String> {
 }
 
 pub(crate) fn replay<'a>(game: &Game, analysis: &'a GameAnalysis, window: u16) -> Vec<Step<'a>> {
-    let Some(mut pos) = Fen::from_ascii(game.initial_fen.trim().as_bytes())
-        .ok()
-        .and_then(|fen| fen.into_position::<Chess>(CastlingMode::Standard).ok())
-    else {
+    let fen = game.initial_fen.trim();
+    let start = if fen.is_empty() {
+        Some(Chess::default())
+    } else {
+        Fen::from_ascii(fen.as_bytes())
+            .ok()
+            .and_then(|fen| fen.into_position::<Chess>(CastlingMode::Standard).ok())
+    };
+    let Some(mut pos) = start else {
         return Vec::new();
     };
     let by_ply: HashMap<u16, &PlyAnalysis> = analysis.plies.iter().map(|p| (p.ply, p)).collect();

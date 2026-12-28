@@ -87,6 +87,38 @@ fn develop_flags_a_rim_pawn_that_attacks_nothing_but_not_one_that_does() {
 }
 
 #[test]
+fn develop_judges_the_rim_pawn_that_moved_not_another_pawn() {
+    // The e5 pawn attacks the knight on f6; the pawn that moved attacks nothing.
+    let p = Scenario::opening(&["e4", "Nf6", "e5", "Nc6", "h3"])
+        .mark(5, MoveClass::Inaccuracy)
+        .run();
+    assert_eq!(plies(&p, W, PrincipleId::Develop), vec![5]);
+}
+
+#[test]
+fn a_king_beside_a_defended_knight_is_no_threat() {
+    use crate::board::threatened;
+    use shakmaty::fen::Fen;
+    let board = |fen: &str| fen.parse::<Fen>().unwrap().into_setup().board;
+    let e5 = shakmaty::Square::E5;
+    let guarded = board("8/8/3k4/4N3/5P2/8/8/4K3 w - - 0 1");
+    assert!(!threatened(&guarded, e5, shakmaty::Color::White));
+    let loose = board("8/8/3k4/4N3/8/8/8/4K3 w - - 0 1");
+    assert!(threatened(&loose, e5, shakmaty::Color::White));
+}
+
+#[test]
+fn an_empty_starting_position_means_the_normal_one() {
+    let scenario = Scenario::opening(&["e4", "e5", "Qh5"]).mark(3, MoveClass::Inaccuracy);
+    let mut game = scenario.game();
+    let analysis = scenario.analysis(&game);
+    let normal = evaluate(&game, &analysis);
+    game.initial_fen = String::new();
+    assert_eq!(evaluate(&game, &analysis), normal);
+    assert!(!normal.all_violations().is_empty());
+}
+
+#[test]
 fn develop_flags_a_second_move_with_a_free_knight() {
     let p = Scenario::opening(&["Nf3", "d5", "Ne5", "e6", "Nc6"])
         .mark(5, MoveClass::Mistake)
@@ -375,6 +407,17 @@ fn trades_flags_an_even_trade_of_pieces_when_behind_but_not_when_ahead() {
     assert!(plies(&ahead, W, PrincipleId::Trades).is_empty());
 }
 
+#[test]
+fn trades_counts_a_recapture_that_promotes() {
+    // Nxa1 bxa1=Q trades knights and gives Black a queen.
+    let p = Scenario::middlegame("6k1/8/8/8/8/1N6/1p4K1/n7 w - - 0 1", &["Nxa1"])
+        .mark(1, MoveClass::Inaccuracy)
+        .run();
+    let v = &rule(&p, W, PrincipleId::Trades).violations;
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].title, "Capture that loses material");
+}
+
 // ---- rooks -----------------------------------------------------------------------------------
 
 const ROOK_FILES: &str = "6k1/pp3ppp/8/3p4/3P4/8/PP3PPP/R5K1 w - - 0 1";
@@ -410,6 +453,37 @@ fn rooks_leaves_a_tactical_loss_to_the_tactic() {
         .cause(1, BlunderCause::OneMoveTactic)
         .run();
     assert!(plies(&p, W, PrincipleId::Rooks).is_empty());
+}
+
+#[test]
+fn every_named_tactic_leaves_the_move_to_the_tactic_but_mate_does_not() {
+    let flagged = |cause| {
+        let p = Scenario::middlegame(ROOK_FILES, &["Rd1"])
+            .mark(1, MoveClass::Blunder)
+            .cause(1, cause)
+            .run();
+        !plies(&p, W, PrincipleId::Rooks).is_empty()
+    };
+    for cause in [
+        BlunderCause::MiscountedExchange,
+        BlunderCause::AllowedFork,
+        BlunderCause::PinOrSkewer,
+        BlunderCause::DiscoveredAttack,
+        BlunderCause::TrappedPiece,
+        BlunderCause::RemovedDefender,
+        BlunderCause::Combination,
+        BlunderCause::AllowedPromotion,
+    ] {
+        assert!(!flagged(cause), "{cause:?}");
+    }
+    for cause in [
+        BlunderCause::Mate,
+        BlunderCause::LostPawn,
+        BlunderCause::EndgameTechnique,
+        BlunderCause::Other,
+    ] {
+        assert!(flagged(cause), "{cause:?}");
+    }
 }
 
 // ---- pawns -----------------------------------------------------------------------------------

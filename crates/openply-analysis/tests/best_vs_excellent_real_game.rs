@@ -2,7 +2,7 @@
 //! too many moves `Best`. chess.com's definition is "Best: the engine's top choice; Excellent:
 //! almost as good" (review-spec §3.1). A move the engine did not pick is `Best` only when it ties on
 //! raw scores: identical in the same search, at least as good in the search after it, or within
-//! 10 cp in both (rules grading-16).
+//! 10 cp in both (rules grading-16), or when it gives checkmate (grading-20).
 
 use openply_analysis::{GradeOptions, GradeTuning, RULES_VERSION, grade_game, ties_for_best};
 use openply_core::{Game, GameAnalysis, GameEvals, GradingContext, MoveClass, PlyAnalysis, Score};
@@ -60,14 +60,20 @@ fn a_near_tie_needs_both_searches() {
         let mut root = root.clone();
         let line = root.lines.iter_mut().find(|line| line.uci == p.uci);
         line.expect("a stored line").score = Score::Cp(best - stored);
-        ties_for_best(&root, &p.uci, Score::Cp(best - after), &tuning)
+        ties_for_best(&root, &p.uci, Score::Cp(best - after), false, &tuning)
     };
     assert!(ties(10, 10));
     assert!(!ties(11, 10) && !ties(10, 11), "either search can refuse");
     assert!(ties(40, 0), "as good as the first line once searched");
     assert!(!ties(40, 1));
     // A mate is never a near tie.
-    assert!(!ties_for_best(root, &p.uci, Score::Mate(-9), &tuning));
+    assert!(!ties_for_best(
+        root,
+        &p.uci,
+        Score::Mate(-9),
+        false,
+        &tuning
+    ));
 }
 
 #[test]
@@ -88,7 +94,13 @@ fn every_best_move_is_the_engines_choice_or_ties_with_it() {
         let root = &evals.positions[usize::from(p.ply) - 1];
         assert!(
             p.best_uci.as_deref() == Some(p.uci.as_str())
-                || ties_for_best(root, &p.uci, p.score_after, &GradeTuning::default()),
+                || ties_for_best(
+                    root,
+                    &p.uci,
+                    p.score_after,
+                    p.san.ends_with('#'),
+                    &GradeTuning::default()
+                ),
             "ply {} {} graded Best without matching the engine's score",
             p.ply,
             p.san

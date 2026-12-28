@@ -221,9 +221,11 @@ pub fn with_turn(position: &Chess, turn: Color) -> Option<Chess> {
     Chess::from_setup(setup, CastlingMode::Standard).ok()
 }
 
-/// Whether the piece on `square` is trapped: it is attacked, and every legal move it has lands on a
-/// square where the opponent still wins material from it. A move that frees such a piece is a
-/// desperado or an escape, never a sacrifice.
+/// Whether the piece on `square` is trapped: taking it wins material, and every legal move it has
+/// lands on a square where the opponent still wins material from it. A move that frees such a piece
+/// is a desperado or an escape, never a sacrifice.
+///
+/// In check the turn cannot be passed to price the capture, so there an attack on the piece is enough.
 ///
 /// The piece's own side must be to move. A trade that gets the piece off for equal value counts as
 /// an escape: it is not trapped, it is exchanging.
@@ -237,6 +239,11 @@ pub fn is_trapped(position: &Chess, square: Square) -> bool {
     }
     let opponent = piece.color.other();
     if !board.attacks_to(square, opponent, board.occupied()).any() {
+        return false;
+    }
+    if with_turn(position, opponent)
+        .is_some_and(|passed| best_gain_on(&passed, piece.color, square) <= 0)
+    {
         return false;
     }
     safe_destinations(position, square).next().is_none()
@@ -417,6 +424,19 @@ mod tests {
         // The same position without the bishop: c2 is safe, so the knight is not trapped.
         let position = pos("7k/8/8/8/8/r7/8/N3K3 w - - 0 1");
         assert!(!is_trapped(&position, Square::A1));
+    }
+
+    #[test]
+    fn a_piece_that_cannot_be_won_is_not_trapped() {
+        // The knight on d2 is pinned to the king and has no move, but the bishop on c1 guards it.
+        let pinned = pos("4k3/8/8/8/1b6/8/3N4/2B1K3 w - - 0 1");
+        assert!(!is_trapped(&pinned, Square::D2));
+        // The rook attacks the knight on a1, which the bishop on f6 guards; both exits are covered.
+        let guarded = pos("6k1/8/5B2/8/8/r2b4/8/N3K3 w - - 0 1");
+        assert!(!is_trapped(&guarded, Square::A1));
+        // A pawn that attacks the same knight and cuts off its guard does win something.
+        let loose = pos("6k1/8/5B2/8/8/r2b4/1p6/N3K3 w - - 0 1");
+        assert!(is_trapped(&loose, Square::A1));
     }
 
     #[test]
