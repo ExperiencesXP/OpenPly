@@ -441,6 +441,8 @@ pub fn run() {
             ipc::stage_archive_restore,
             ipc::cancel_archive_restore,
             ipc::archive_backup_status,
+            ipc::set_archive_restore_preferences,
+            ipc::take_restored_web_preferences,
             ipc::dismiss_restore_result,
             ipc::dismiss_upgrade_notice,
             ipc::delete_upgrade_copy,

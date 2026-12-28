@@ -891,6 +891,8 @@ pub async fn pick_engine_file() -> Option<String> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn backup_archive(
     state: Shared<'_>,
+    include_preferences: Option<bool>,
+    web_preferences: Option<serde_json::Value>,
 ) -> Result<Option<crate::archive_backup::BackupSaved>, AppError> {
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title("Save an OpenPly backup")
@@ -902,8 +904,14 @@ pub async fn backup_archive(
         return Ok(None);
     };
     let dest = file.path().to_path_buf();
+    let include_preferences = include_preferences.unwrap_or(true);
     blocking(state.inner(), move |backend| {
-        crate::archive_backup::write_backup(&backend.database_path, &dest)
+        crate::archive_backup::write_backup_with(
+            &backend.database_path,
+            &dest,
+            include_preferences,
+            web_preferences.as_ref(),
+        )
     })
     .await
     .map(Some)
@@ -934,6 +942,31 @@ pub async fn stage_archive_restore(
 pub async fn cancel_archive_restore(state: Shared<'_>) -> Result<(), AppError> {
     blocking(state.inner(), |backend| {
         crate::archive_backup::cancel_restore(&backend.database_path)
+    })
+    .await
+}
+
+/// Choose separately whether the staged restore uses the preferences in the backup.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_archive_restore_preferences(
+    state: Shared<'_>,
+    use_preferences: bool,
+) -> Result<(), AppError> {
+    blocking(state.inner(), move |backend| {
+        crate::archive_backup::set_restore_preferences(&backend.database_path, use_preferences)
+    })
+    .await
+}
+
+/// Preferences stored in the webview that a restore brought back, consumed once at startup.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn take_restored_web_preferences(
+    state: Shared<'_>,
+) -> Result<Option<serde_json::Value>, AppError> {
+    blocking(state.inner(), |backend| {
+        Ok(crate::archive_backup::take_restored_web_preferences(
+            &backend.database_path,
+        ))
     })
     .await
 }

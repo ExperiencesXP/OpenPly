@@ -240,6 +240,49 @@ describe('PreviewSource archive', () => {
     const ok = rows.find((r) => r.analysed)!;
     expect((await src.getBundle(ok.id)).analysis.plies.length).toBeGreaterThan(10);
   });
+
+  it('backs up and restores preferences only when the user chooses them', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    try {
+      const src = new PreviewSource(3, 0);
+      await src.setSettings({ ...DEFAULT_SETTINGS, theme: 'light', show_class_on_board: false });
+      const saved = await src.backupArchive({
+        includePreferences: true,
+        webPreferences: { language: 'de', library_spoiler_free: true },
+      });
+      expect(saved?.path).toContain('OpenPly backup.sqlite');
+      await src.setSettings({ ...DEFAULT_SETTINGS, theme: 'dark', show_class_on_board: true });
+      const info = await src.stageArchiveRestore();
+      expect(info?.has_preferences).toBe(true);
+      expect((await src.archiveBackupStatus()).restore_pending?.has_preferences).toBe(true);
+      expect((await src.archiveBackupStatus()).restore_preferences).toBeNull();
+      await src.setArchiveRestorePreferences(true);
+      expect((await src.archiveBackupStatus()).restore_preferences).toBe(true);
+      await src.restartApp();
+      expect((await src.getSettings()).theme).toBe('light');
+      expect((await src.getSettings()).show_class_on_board).toBe(false);
+      expect(await src.takeRestoredWebPreferences()).toMatchObject({ language: 'de', library_spoiler_free: true });
+      expect(await src.takeRestoredWebPreferences()).toBeNull();
+      const after = await src.archiveBackupStatus();
+      expect(after.restore_pending).toBeNull();
+      expect(after.last_restore).toMatchObject({ ok: true, preferences: true });
+
+      // A backup without preferences keeps what this computer has now.
+      await src.backupArchive({ includePreferences: false });
+      await src.setSettings({ ...DEFAULT_SETTINGS, theme: 'dark' });
+      expect((await src.stageArchiveRestore())?.has_preferences).toBe(false);
+      await src.restartApp();
+      expect((await src.getSettings()).theme).toBe('dark');
+      expect((await src.archiveBackupStatus()).last_restore).toMatchObject({ ok: true, preferences: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('PreviewSource analysis queue', () => {
