@@ -2696,6 +2696,7 @@ export const es = {
   'training.practice.notConvertedYet': "Aún sin convertir",
   'training.practice.onlyTheCurrentFENIsSent': "Solo se envía la FEN actual a tablebase.lichess.ovh. Si se desactiva, se usa el motor local compartido y la evaluación se indica como aproximada. Se aplica a las lecciones nuevas.",
   'training.practice.openingExplorerLite': "Explorador básico de aperturas",
+  'training.practice.openInReview': "Abrir en Revisión",
   'training.practice.opponent': "Rival · {value}.",
   'training.practice.opponentIncrement': "Rival · {value} · Incremento {value2}.",
   'training.practice.optionalOneClickDownloadForReal': "Descarga opcional en un clic para jugar con un rival de estilo humano entre 800 y 2200 Elo. Sin ella se usa Multi-PV con softmax de Stockfish.",

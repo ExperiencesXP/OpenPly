@@ -2696,6 +2696,7 @@ export const en = {
   'training.practice.notConvertedYet': "Not converted yet",
   'training.practice.onlyTheCurrentFENIsSent': "Only the current FEN is sent to tablebase.lichess.ovh. When off, the shared local engine is used and judging is labelled approximate. Applies to new lessons.",
   'training.practice.openingExplorerLite': "Opening explorer-lite",
+  'training.practice.openInReview': "Open in Review",
   'training.practice.opponent': "Opponent: {value}.",
   'training.practice.opponentIncrement': "Opponent: {value} · Increment {value2}.",
   'training.practice.optionalOneClickDownloadForReal': "Optional one-click download for real human-like 800–2200 Elo play. Without it, Practice uses Stockfish Multi-PV softmax.",

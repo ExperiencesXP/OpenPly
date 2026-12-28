@@ -122,6 +122,7 @@ export class PracticePreviewStore {
   constructor(
     private readonly games: () => Promise<Game[]>,
     private readonly analysedGames?: () => Promise<Array<{ game: Game; analysis: GameAnalysis | null }>>,
+    private readonly saveGame?: (game: Game) => void | Promise<void>,
   ) {}
 
   async practiceLessons(): Promise<PracticeLesson[]> {
@@ -379,7 +380,65 @@ export class PracticePreviewStore {
   }
 
   async practiceFinish(input: PracticeGameInput, _evaluations: unknown): Promise<PracticeMiniReview> {
-    return { game_id: `practice:preview:${input.started_at}`, accuracy: 90, mistakes: [], analysis: null as never };
+    const gameId = `practice:preview:${input.started_at}`;
+    const initialFen = input.initial_fen.trim() || new Chess().fen();
+    let fen = initialFen;
+    const moves: MoveRecord[] = input.moves.map((record, index) => {
+      const played = playUci(fen, record.uci);
+      if (!played) throw new Error(`Illegal practice move: ${record.uci}`);
+      fen = played.chess.fen();
+      return {
+        ply: index + 1,
+        san: played.move.san,
+        uci: record.uci,
+        fen_after: fen,
+        clock_ms: record.clock_ms ?? null,
+        think_ms: record.think_ms ?? null,
+      };
+    });
+    const final = new Chess(fen);
+    const result: GameResult = input.result !== '*'
+      ? input.result
+      : final.isCheckmate()
+        ? (final.turn() === 'w' ? '0-1' : '1-0')
+        : final.isDraw() ? '1/2-1/2' : '*';
+    const you = { name: 'You', rating: null, title: null };
+    const opponent = {
+      name: input.opponent_name ?? 'OpenPly Engine',
+      rating: input.opponent_rating ?? null,
+      title: null,
+    };
+    await this.saveGame?.({
+      id: gameId,
+      platform: 'practice',
+      external_id: null,
+      url: null,
+      white: input.user_color === 'w' ? you : opponent,
+      black: input.user_color === 'b' ? you : opponent,
+      user_color: input.user_color,
+      result,
+      termination: 'Practice session',
+      time_control: input.time_control ?? {
+        raw: '-',
+        initial_ms: 0,
+        increment_ms: 0,
+        delay_ms: 0,
+        delay_kind: 'none',
+        periods: [],
+        daily_seconds_per_move: null,
+        speed: null,
+        speed_origin: 'derived',
+      },
+      rated: false,
+      started_at: input.started_at,
+      initial_fen: initialFen,
+      moves,
+      opening: null,
+      origin: input.origin ?? null,
+      favourite: false,
+      tags: ['practice'],
+    });
+    return { game_id: gameId, accuracy: 90, mistakes: [], analysis: null as never };
   }
 
   async practicePredictHumanMoves(fen: string, targetElo: number): Promise<HumanMovePrediction> {

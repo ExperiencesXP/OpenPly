@@ -362,6 +362,23 @@ export class PreviewSource extends FixtureSource implements AppSource {
           }),
         );
       },
+      async (game) => {
+        await this.ready;
+        if (this.games.some((existing) => existing.id === game.id)) return;
+        this.games.unshift({
+          id: game.id,
+          template: null,
+          platform: 'practice',
+          white: game.white,
+          black: game.black,
+          result: game.result,
+          startedAt: game.started_at ?? Date.now(),
+          opening: null,
+          analysed: false,
+          favourite: false,
+          imported: game,
+        });
+      },
     );
     this.ready = this.seed(total);
   }
@@ -590,6 +607,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   private ownerSideOf(g: PreviewGame): OwnerSide {
     if (g.ownerOverride) return g.ownerOverride;
+    if (g.platform === 'practice' && g.imported?.user_color) return g.imported.user_color === 'w' ? 'white' : 'black';
     if (g.platform !== 'chesscom' && g.platform !== 'lichess') return 'neither';
     const matches = (name: string) => (this.accounts ?? []).some((a) => a.is_owner && a.platform === g.platform && a.username.toLowerCase() === name.toLowerCase());
     const white = matches(g.white.name);

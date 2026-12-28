@@ -65,6 +65,28 @@ export function betterSan(session: Pick<PracticeSession, 'initialFen' | 'moves'>
   return mistake.best_uci ? playUci(fen, mistake.best_uci)?.move.san ?? null : null;
 }
 
+/** The saved game's id from the finished session, when the game was saved. */
+function reviewGameId(review: PracticeSession['review']): string {
+  return typeof review?.game_id === 'string' ? review.game_id.trim() : '';
+}
+
+/** The mini review after a practice game, with links back into Review when the game was saved. */
+export function miniReviewHtml(session: Pick<PracticeSession, 'initialFen' | 'moves' | 'review'>): string {
+  const review = session.review;
+  if (!review) return '';
+  const gameId = reviewGameId(review);
+  const mistakes = review.mistakes.map((mistake) => {
+    const body = `<span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(betterSan(session, mistake) ?? '—') })}</small>`;
+    return gameId
+      ? `<button type="button" class="practice-mistake practice-mistake-link" data-action="open-mistake" data-ply="${mistake.ply}" title="${tr('training.practice.openInReview')}">${body}<span class="sr-only">${tr('training.practice.openInReview')}</span></button>`
+      : `<div class="practice-mistake">${body}</div>`;
+  }).join('');
+  const open = gameId
+    ? `<button type="button" class="btn btn-primary wide practice-open-review" data-action="open-review">${tr('training.practice.openInReview')}</button>`
+    : '';
+  return `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${review.accuracy == null ? '—' : `${review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', review.mistakes.length)}</p>${mistakes}${open}</section>`;
+}
+
 function fmtMb(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
@@ -157,7 +179,9 @@ export class PracticeView {
   dispose(): void {
     this.disposed = true;
     this.stopClockLoop();
+    this.session?.clock?.pause();
     this.deps.stopSpeech?.();
+    this.deps.coach?.hide();
     this.unsubscribeMaia?.();
     this.unsubscribeMaia = null;
     this.listeners.abort();
@@ -620,9 +644,7 @@ export class PracticeView {
         </section>`
       : '';
 
-    const review = session.review
-      ? `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${session.review.accuracy == null ? '—' : `${session.review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', session.review.mistakes.length)}</p>${session.review.mistakes.map((mistake) => `<div class="practice-mistake"><span>${mistake.ply}. ${text(mistake.san)}</span><b>${text(mistake.class)}</b><small>${tr('training.practice.best', { value: text(betterSan(session, mistake) ?? '—') })}</small></div>`).join('')}</section>`
-      : '';
+    const review = miniReviewHtml(session);
 
     coach.innerHTML = `${judgingBadge}${nudgeHtml}<p class="practice-feedback">${text(session.feedback)}</p>${session.lastJudgement?.best_san && !session.lastJudgement.keeps_result ? `<p class="practice-better">${tr('training.practice.better')} <strong>${text(session.lastJudgement.best_san)}</strong></p>` : ''}<div class="practice-move-strip">${moves}</div>${gradeHtml}${review}`;
     this.host.dataset['busy'] = String(this.busy);
@@ -817,6 +839,13 @@ export class PracticeView {
         const repertoire = this.repertoires.find((rep) => rep.id === button.dataset['repertoire']);
         await this.startPosition(repertoire?.initial_fen ?? START_FEN, repertoire?.color ?? 'w', 1500);
       }
+      else if (action === 'open-review' || action === 'open-mistake') {
+        const gameId = reviewGameId(this.session?.review ?? null);
+        const ply = action === 'open-mistake' ? Number(button.dataset['ply']) : null;
+        if (!gameId) return;
+        if (ply != null && (!Number.isInteger(ply) || ply < 1)) return;
+        this.leaveForReview(gameId, ply ?? undefined);
+      }
       else if (action === 'mine') {
         const color = this.value('#practiceRepColor') as Color;
         await this.deps.source.practiceMineRepertoire(tr('training.practice.myMostPlayedLines'), color, 24);
@@ -866,6 +895,16 @@ export class PracticeView {
       this.playCoachVoice = input.checked;
       if (!input.checked) this.deps.stopSpeech?.();
     }
+  }
+
+  /** Stop the game's timers and speech before handing the saved game to Review. */
+  private leaveForReview(gameId: string, ply?: number): void {
+    this.stopClockLoop();
+    this.session?.clock?.pause();
+    this.deps.stopSpeech?.();
+    this.deps.coach?.hide();
+    this.dispose();
+    this.deps.go(ply != null ? { name: 'review', gameId, ply } : { name: 'review', gameId });
   }
 
   private value(selector: string): string {

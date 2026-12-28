@@ -71,6 +71,40 @@ describe('PreviewSource archive', () => {
     expect([...rated].sort((a, b) => b - a)).toEqual(rated);
   });
 
+  it('keeps a finished practice game so Review can open it', async () => {
+    const src = new PreviewSource(4, 0);
+    const review = await src.practiceFinish({
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'w',
+      result: '*',
+      started_at: 1_700_000_000_000,
+      moves: [
+        { ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null },
+        { ply: 2, san: 'e5', uci: 'e7e5', fen_after: '', clock_ms: null, think_ms: null },
+      ],
+      origin: null,
+      opponent_name: 'Maia-2 1500',
+      opponent_rating: 1500,
+    }, []);
+    const rows = await src.listLibrary({ platform: 'practice', limit: 10 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: review.game_id, platform: 'practice', user_color: 'w', owner_side: 'white' });
+    const game = await src.getGame(review.game_id);
+    expect(game.moves.map((move) => move.san)).toEqual(['e4', 'e5']);
+    expect(game.tags).toContain('practice');
+    await expect(src.getBundle(review.game_id)).rejects.toThrow(/has not been analysed yet/i);
+    // Finishing the same game again must not add a duplicate row.
+    await src.practiceFinish({
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'w',
+      result: '*',
+      started_at: 1_700_000_000_000,
+      moves: [{ ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null }],
+      origin: null,
+    }, []);
+    expect(await src.listLibrary({ platform: 'practice', limit: 10 })).toHaveLength(1);
+  });
+
   it('deletes games from the library', async () => {
     const src = new PreviewSource(40, 0);
     const before = await src.countLibrary({});

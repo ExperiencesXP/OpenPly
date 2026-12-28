@@ -2696,6 +2696,7 @@ export const de = {
   'training.practice.notConvertedYet': "Noch nicht verwertet",
   'training.practice.onlyTheCurrentFENIsSent': "Nur die aktuelle FEN wird an tablebase.lichess.ovh gesendet. Ist die Option aus, wird die gemeinsame lokale Engine verwendet und die Bewertung als ungefähr gekennzeichnet. Gilt für neue Lektionen.",
   'training.practice.openingExplorerLite': "Einfacher Eröffnungsexplorer",
+  'training.practice.openInReview': "Im Rückblick öffnen",
   'training.practice.opponent': "Gegner · {value}.",
   'training.practice.opponentIncrement': "Gegner · {value} · Inkrement {value2}.",
   'training.practice.optionalOneClickDownloadForReal': "Optionaler Download mit einem Klick für menschliches Spiel von 800 bis 2200 Elo. Ohne Download spielt Stockfish mit Multi-PV und Softmax.",
