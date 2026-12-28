@@ -233,3 +233,58 @@ fn blessed_losses_and_cursed_wins_are_fifty_move_draws() {
     assert!(judge_move(&drawn, "h1h2", Goal::Draw).unwrap().keeps_result);
     assert!(!judge_move(&drawn, "h1g1", Goal::Draw).unwrap().keeps_result);
 }
+
+#[test]
+fn an_unknown_mate_distance_is_not_a_mate_in_zero() {
+    let mut before = response();
+    before.moves = vec![
+        tb_move(
+            serde_json::json!({"uci":"a1a2","san":"Ra2","category":"loss","dtm":null,"dtz":-40}),
+        ),
+        tb_move(serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-6})),
+    ];
+    assert_eq!(best_defence(&before).unwrap().uci, "a1e1");
+    let slow = judge_move(&before, "a1a2", Goal::Win).unwrap();
+    assert_eq!(slow.best_uci.as_deref(), Some("a1e1"));
+    assert_eq!(slow.dtm_cost, None);
+    assert_eq!(slow.dtz_cost, Some(34));
+    assert!(!slow.feedback.contains("fastest"), "{}", slow.feedback);
+
+    before.category = "loss".into();
+    before.moves = vec![
+        tb_move(serde_json::json!({"uci":"f3e3","san":"Ke3","category":"win","dtm":20,"dtz":4})),
+        tb_move(serde_json::json!({"uci":"f3g3","san":"Kg3","category":"win","dtm":null,"dtz":30})),
+    ];
+    assert_eq!(best_defence(&before).unwrap().uci, "f3g3");
+
+    // Nothing at all is known about the second move, so it is not the best one either way.
+    before.moves[1].dtz = None;
+    assert_eq!(best_defence(&before).unwrap().uci, "f3e3");
+}
+
+#[test]
+fn the_result_comes_before_the_distance() {
+    let mut before = response();
+    before.moves = vec![
+        tb_move(
+            serde_json::json!({"uci":"a1b1","san":"Rb1","category":"blessed-loss","dtm":-10,"dtz":-2}),
+        ),
+        tb_move(
+            serde_json::json!({"uci":"a1e1","san":"Re1","category":"loss","dtm":-24,"dtz":-24}),
+        ),
+    ];
+    assert_eq!(best_defence(&before).unwrap().uci, "a1e1");
+
+    // A defender saved by the 50-move rule must not walk into a longer but real loss.
+    before.category = "blessed-loss".into();
+    before.moves = vec![
+        tb_move(serde_json::json!({"uci":"f3e3","san":"Ke3","category":"win","dtm":90,"dtz":90})),
+        tb_move(
+            serde_json::json!({"uci":"f3g3","san":"Kg3","category":"cursed-win","dtm":60,"dtz":60}),
+        ),
+    ];
+    assert_eq!(best_defence(&before).unwrap().uci, "f3g3");
+    let held = judge_move(&before, "f3g3", Goal::Draw).unwrap();
+    assert!(held.keeps_result);
+    assert!(!held.feedback.contains("conversion"), "{}", held.feedback);
+}
