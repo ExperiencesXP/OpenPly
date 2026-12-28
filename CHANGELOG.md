@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Games that seemed to be missing from the Library:** A PGN copied from Chess.com has no start time and was
+  sorted below every other game of its day. It now takes its place by the time it ended. Import the PGN again,
+  or sync it, to correct a game you already have.
+- **Library:** Games saved by the browser extension now appear when you return to the Library or the window.
+
 ## [0.3.0-2] - 2026-12-27
 
 ### Changed

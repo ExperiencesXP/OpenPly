@@ -2917,6 +2917,18 @@ fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         }
     }
 
+    // A copy that only knew the date was stored at midnight UTC: take the time of day.
+    const DAY_MS: i64 = 86_400_000;
+    if same_game
+        && let (Some(old), Some(new)) = (stored.started_at, incoming.started_at)
+        && old.rem_euclid(DAY_MS) == 0
+        && new != old
+        && new.div_euclid(DAY_MS) == old.div_euclid(DAY_MS)
+    {
+        stored.started_at = Some(new);
+        changed = true;
+    }
+
     if stored.white.rating.is_none() && incoming.white.rating.is_some() {
         stored.white.rating = incoming.white.rating;
         changed = true;

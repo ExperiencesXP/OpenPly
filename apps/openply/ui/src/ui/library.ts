@@ -192,6 +192,7 @@ export class LibraryView {
       this.refreshVisible();
     });
     deps.accounts.onGamesChanged = () => this.reload();
+    window.addEventListener('focus', () => void this.checkForNewGames());
     deps.accounts.onOwnershipChanged = () => this.reload();
     subscribeReviewProgress((gameId, progress) => {
       const idx = this.items.findIndex((r) => r.id === gameId);
@@ -402,7 +403,20 @@ export class LibraryView {
       void this.load(true);
     } else {
       this.paint();
+      void this.checkForNewGames();
     }
+  }
+
+  /**
+   * The browser extension stores games through its own process, which cannot tell this window.
+   * Compare the count when the library comes back into view, and reload only when it differs.
+   */
+  private async checkForNewGames(): Promise<void> {
+    if (!this.active || !this.loaded || this.loading || this.total === null || this.selected.size > 0) return;
+    const version = this.version;
+    const total = await this.deps.source.countLibrary(this.query).catch(() => null);
+    if (total === null || version !== this.version || this.selected.size > 0) return;
+    if (total !== this.total) this.reload();
   }
 
   /** Games were added or changed elsewhere (import, sync): start over, keep the filters. */

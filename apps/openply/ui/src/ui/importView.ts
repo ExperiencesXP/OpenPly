@@ -349,7 +349,8 @@ export class ImportView {
         this.result = { error: message };
       }
     } finally {
-      if (outcome.inserted + outcome.updated > 0) this.deps.gamesChanged();
+      // A duplicate may have been stored by another process, so the open library may not show it yet.
+      if (outcome.inserted + outcome.updated + outcome.duplicates > 0) this.deps.gamesChanged();
       this.busy = false;
       this.render();
       this.renderMeta();
