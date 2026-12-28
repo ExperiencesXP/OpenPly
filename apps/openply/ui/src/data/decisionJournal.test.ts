@@ -108,3 +108,16 @@ it('keeps local entries the archive could not save and moves them at the next st
   expect(saved).toEqual(['b', 'a']);
   expect(values.has(KEY)).toBe(false);
 });
+
+it('moves a newer local version of an entry and keeps a newer stored one', async () => {
+  const values = stubStorage({ [KEY]: JSON.stringify([
+    { ...entry('a', 'one', 2), updatedAt: 9, reasoning: 'Newer here.' },
+    { ...entry('b', 'two', 1), updatedAt: 3, reasoning: 'Older here.' },
+  ]) });
+  const stored = [entry('a', 'one', 2), { ...entry('b', 'two', 1), updatedAt: 5 }];
+  const save = vi.fn(async () => {});
+  await connectDecisionJournal({ list: async () => stored, save, remove: async () => {} });
+  expect(readDecisionEntries().map((e) => [e.id, e.reasoning])).toEqual([['a', 'Newer here.'], ['b', 'Develop first.']]);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(values.has(KEY)).toBe(false);
+});

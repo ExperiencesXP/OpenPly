@@ -139,10 +139,15 @@ export function connectDecisionJournal(
       return;
     }
     const local = readLocal();
-    const seen = new Set(stored.map((e) => e.id));
-    const missing = local.filter((e) => !seen.has(e.id));
+    const seen = new Map(stored.map((e) => [e.id, e]));
+    // Also a newer version of an entry the archive has: it was written while the archive was out of reach.
+    const missing = local.filter((e) => {
+      const kept = seen.get(e.id);
+      return !kept || e.updatedAt > kept.updatedAt;
+    });
+    const moved = new Set(missing.map((e) => e.id));
     archive = store;
-    cache = sortNewest([...missing, ...stored]);
+    cache = sortNewest([...missing, ...stored.filter((e) => !moved.has(e.id))]);
     let keep = false;
     for (const item of missing) {
       // Edited or removed since: that change has its own write.
@@ -158,7 +163,7 @@ export function connectDecisionJournal(
       }
     }
     // The local copy is the only one of an entry that was not saved. The next start tries again
-    // and skips the ids the archive has by then.
+    // and skips what the archive has by then.
     if (local.length > 0 && !keep && typeof localStorage !== 'undefined') {
       try {
         localStorage.removeItem(KEY);
