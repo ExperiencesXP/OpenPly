@@ -608,9 +608,10 @@ export interface AppSource extends ReviewSource {
   causeTraining?(cause: BlunderCause, gameIds: readonly string[]): Promise<CauseTraining>;
   /** "Add to training": one reviewed error becomes a puzzle. Desktop: `add_training_puzzle`. */
   addTrainingPuzzle?(gameId: string, ply: number): Promise<TrainingAdd>;
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome>;
+  /** An unrated attempt counts for everything but the rating. The mode `rated` always counts. */
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome>;
   puzzleStats(): Promise<PuzzleStats>;
-  puzzleHistory(limit: number): Promise<AttemptRecord[]>;
+  puzzleHistory(limit: number, ratedOnly?: boolean): Promise<AttemptRecord[]>;
   puzzleThemeRates(): Promise<ThemeSolveRate[]>;
   removePuzzleDatabase(): Promise<number>;
   lichessPuzzleInfo(): Promise<LichessPuzzleInfo>;

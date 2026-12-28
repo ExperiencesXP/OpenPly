@@ -67,7 +67,7 @@ fn fixed_set_survives_removal_reopen_and_cycle_rollover() {
         set = store.save_woodpecker(&progress, 100).unwrap();
     }
     assert_eq!(set.cycles[2].cycle, 3);
-    assert!(store.history(50).unwrap().is_empty());
+    assert!(store.history(50, false).unwrap().is_empty());
 }
 
 #[test]

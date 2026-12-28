@@ -552,16 +552,16 @@ export class TauriSource implements AppSource {
     return call<TrainingAdd>('add_training_puzzle', { id: gameId, ply });
   }
 
-  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string): Promise<AttemptOutcome> {
-    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode });
+  recordPuzzleAttempt(puzzleId: string, solved: boolean, mode: string, rated: boolean): Promise<AttemptOutcome> {
+    return call<AttemptOutcome>('record_puzzle_attempt', { puzzle_id: puzzleId, solved, mode, rated });
   }
 
   puzzleStats(): Promise<PuzzleStats> {
     return call<PuzzleStats>('puzzle_stats');
   }
 
-  puzzleHistory(limit: number): Promise<AttemptRecord[]> {
-    return call<AttemptRecord[]>('puzzle_history', { limit });
+  puzzleHistory(limit: number, ratedOnly = false): Promise<AttemptRecord[]> {
+    return call<AttemptRecord[]>('puzzle_history', { limit, rated_only: ratedOnly });
   }
 
   puzzleThemeRates(): Promise<ThemeSolveRate[]> {
