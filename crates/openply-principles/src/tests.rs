@@ -472,6 +472,7 @@ fn every_named_tactic_leaves_the_move_to_the_tactic_but_mate_does_not() {
         BlunderCause::TrappedPiece,
         BlunderCause::RemovedDefender,
         BlunderCause::Combination,
+        BlunderCause::AllowedPromotion,
     ] {
         assert!(!flagged(cause), "{cause:?}");
     }

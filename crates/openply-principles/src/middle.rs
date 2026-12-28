@@ -37,6 +37,7 @@ fn tactical_loss(s: &Step<'_>) -> bool {
                     | BlunderCause::TrappedPiece
                     | BlunderCause::RemovedDefender
                     | BlunderCause::Combination
+                    | BlunderCause::AllowedPromotion
             )
         ) || s.best_reply_wins_material()
     })
