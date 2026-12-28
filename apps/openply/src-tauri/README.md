@@ -155,9 +155,11 @@ live in the OS credential store under the service `org.openply.app`, with the se
 account (`src/secrets.rs`). `SettingsCache` reads them at startup, moving any value still in the
 archive into the store and clearing it there, and on save writes only the secrets that changed. When
 no store answers within 3 seconds, or `OPENPLY_NO_KEYCHAIN=1` is set, they stay in the archive as
-before and `get_settings` reports `secrets_in_keychain: false`. Unit tests never touch the real
-store (`SecretVault::for_app` keeps them in the archive under `cfg(test)`). Several archives on one
-OS account share the same secrets.
+before and `get_settings` reports `secrets_in_keychain: false`. With no saved Coach AI key, the
+app falls back to `OPENPLY_COACH_AI_API_KEY` for any OpenAI-compatible server, and to
+`OPENAI_API_KEY` only for OpenAI's own servers. Unit tests never touch the real store
+(`SecretVault::for_app` keeps them in the archive under `cfg(test)`). Several archives on one OS
+account share the same secrets.
 
 Settings → Backup and restore copies the archive with `VACUUM INTO` from a read-only connection
 (`openply_core::backup`), so a backup is consistent while the app and the link host keep writing.
