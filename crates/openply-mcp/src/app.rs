@@ -18,6 +18,9 @@ use openply_core::{CoreError, Game, GameAnalysis, GameId, GameResult};
 use openply_engine::ladder::EngineDepths;
 use serde::de::DeserializeOwned;
 
+/// The tag of games against the computer, which the app's library hides too.
+const PRACTICE: &str = "practice";
+
 /// Rows read at a time while looking for games that may be shown.
 const PAGE: u32 = 50;
 
@@ -113,7 +116,7 @@ impl Library {
         limit: usize,
     ) -> Result<(Vec<GameSummary>, Option<u32>), String> {
         // Practice games are hidden in the app's library too.
-        query.exclude_tag = Some("practice".to_string());
+        query.exclude_tag = Some(PRACTICE.to_string());
         query.sort = Some(GameSort::NewestFirst);
         query.limit = Some(PAGE);
         let mut found = Vec::new();
@@ -162,10 +165,15 @@ impl Library {
             .map_err(|error| unreadable(&error))?
             .ok_or_else(missing)?;
         // The same answer as for an unknown id: whether such a game exists stays private too.
-        if self
-            .0
-            .is_local_only(&game)
-            .map_err(|error| unreadable(&error))?
+        let practice = game
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case(PRACTICE));
+        if practice
+            || self
+                .0
+                .is_local_only(&game)
+                .map_err(|error| unreadable(&error))?
         {
             return Err(missing());
         }
@@ -211,13 +219,21 @@ fn unreadable(error: &CoreError) -> String {
 
 /// Some chess programs write the file a game came from into a header. Those lines stay here.
 fn without_local_paths(pgn: &str) -> String {
+    const CHESS_FILES: [&str; 8] = [
+        ".pgn", ".cbh", ".cbv", ".cbf", ".si4", ".si5", ".scid", ".txt",
+    ];
     let is_path = |line: &str| {
         let value = line.split_once('"').map_or("", |(_, value)| value);
         let drive = value.as_bytes();
+        let name = value.trim_end_matches([']', '"', ' ']).to_ascii_lowercase();
+        let is_url = name.starts_with("https://") || name.starts_with("http://");
         value.contains(":\\")
             || value.contains("\\\\")
             || value.contains("file:")
             || value.starts_with(['/', '~'])
+            || value.starts_with("./")
+            || value.starts_with("../")
+            || (!is_url && CHESS_FILES.iter().any(|end| name.ends_with(end)))
             || (drive.len() > 2 && drive[0].is_ascii_alphabetic() && drive[1..3] == *b":/")
     };
     let mut in_headers = true;
@@ -238,6 +254,7 @@ mod tests {
     fn headers_that_name_a_local_file_are_dropped() {
         let pgn = "[Event \"Club night\"]\n[Source \"C:\\\\Users\\\\someone\\\\games.pgn\"]\n\
                    [File \"/home/someone/games.pgn\"]\n[Origin \"D:/chess/a.pgn\"]\n\
+                   [Source \"../games/someone\"]\n[Source \"someone\\games.PGN\"]\n\
                    [Site \"https://lichess.org/abcd1234\"]\n[Result \"1/2-1/2\"]\n\n1. e4 1/2-1/2";
         assert_eq!(
             without_local_paths(pgn),

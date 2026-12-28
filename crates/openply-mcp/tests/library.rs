@@ -29,7 +29,14 @@ fn store(archive: &Archive, pgn: &str, day: u32) -> Game {
 }
 
 fn store_analysis(archive: &Archive, game: &Game) {
-    let evals = evals(game);
+    let mut evals = evals(game);
+    // The long test game ends where it began, not in mate.
+    let first = evals.positions[0].clone();
+    if let Some(last) = evals.positions.last_mut().filter(|last| {
+        last.lines.is_empty() && !game.moves.iter().any(|played| played.san.ends_with('#'))
+    }) {
+        (last.lines, last.depth) = (first.lines, first.depth);
+    }
     let analysis = grade_game(
         game,
         &evals,
@@ -143,6 +150,32 @@ async fn games_marked_local_only_are_never_shown() {
         "the answer does not tell that the game exists"
     );
     assert!(!refusal.contains("From A Picture"));
+}
+
+#[tokio::test]
+async fn practice_games_and_very_long_games_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = archive(dir.path());
+    let mut practice = game(&PGN.replace("Rook Lifter", "Sparring Partner"));
+    practice.tags = vec!["Practice".into()];
+    archive.upsert_game(&practice).unwrap();
+    store_analysis(&archive, &practice);
+    let long = game(&format!(
+        "[White \"A\"]\n[Black \"B\"]\n[Result \"1/2-1/2\"]\n\n{}1/2-1/2",
+        "Nf3 Nf6 Ng1 Ng8 ".repeat(151)
+    ));
+    archive.upsert_game(&long).unwrap();
+    store_analysis(&archive, &long);
+
+    let mut client = Client::start(dir.path(), true, Arc::default()).await;
+    let refusal = client
+        .refusal("get_annotated_game", json!({ "id": practice.id.as_str() }))
+        .await;
+    assert!(refusal.contains("no game with this id"), "{refusal}");
+    let refusal = client
+        .refusal("get_annotated_game", json!({ "id": long.id.as_str() }))
+        .await;
+    assert!(refusal.contains("604 half-moves"), "{refusal}");
 }
 
 #[tokio::test]

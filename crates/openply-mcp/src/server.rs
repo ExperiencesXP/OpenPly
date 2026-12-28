@@ -237,6 +237,7 @@ impl Server {
         let id = input.id;
         let (game, stored) =
             blocking(move || Library::open(&data_dir)?.game(&id, &grading)).await??;
+        check_length(&game)?;
         let analysis = match stored {
             Some(analysis) => analysis,
             None => {
@@ -291,15 +292,7 @@ impl Server {
         preferences: &Preferences,
         call: Call,
     ) -> Result<GameAnalysis, String> {
-        match game.moves.len() {
-            0 => return Err("the game has no moves".to_string()),
-            plies if plies > MAX_PLIES => {
-                return Err(format!(
-                    "the game has {plies} half-moves; at most {MAX_PLIES} are analysed"
-                ));
-            }
-            _ => {}
-        }
+        check_length(game)?;
         let pass = pass(search, preferences)?;
         let mut cancel = call.cancel;
         let _turn = tokio::select! {
@@ -453,6 +446,16 @@ fn progress(context: &RequestContext<RoleServer>) -> Report {
     Arc::new(move |done, total| {
         let _ = sender.send((done, total));
     })
+}
+
+fn check_length(game: &Game) -> Result<(), String> {
+    match game.moves.len() {
+        0 => Err("the game has no moves".to_string()),
+        plies if plies > MAX_PLIES => Err(format!(
+            "the game has {plies} half-moves; at most {MAX_PLIES} are annotated"
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn pass(search: &Search, preferences: &Preferences) -> Result<Pass, String> {
