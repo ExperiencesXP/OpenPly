@@ -18,6 +18,8 @@ describe('share card model', () => {
     expect(card.fen).toBe(bundle.game.moves[p.ply - 1]!.fen_after);
     expect(card.lastMove).toEqual({ from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) });
     expect(card.bestArrow).toEqual({ from: p.best_uci!.slice(0, 2), to: p.best_uci!.slice(2, 4) });
+    expect(card.arrowStyle).toBe('openply');
+    expect(shareCardModel(bundle, p.ply, { class_labels: {}, arrow_style: 'lichess' })!.arrowStyle).toBe('lichess');
     expect(card.moveLine.startsWith(`${Math.ceil(p.ply / 2)}${p.color === 'w' ? '.' : '…'} ${p.san}`)).toBe(true);
     expect(card.footer.startsWith('OpenPly')).toBe(true);
     expect(card.fileName).toMatch(/^[a-z0-9-]+\.png$/);

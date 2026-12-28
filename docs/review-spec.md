@@ -71,7 +71,7 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 ### 2.3 Settings for the review (one panel, gear in the header)
 
 Analysis depth (fast / deep / maximum, plus "Recompute analysis"); arrows (coach / best move / both
-/ off); show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
+/ off); arrow style on every board (OpenPly / Lichess); show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
 move; eval bar location; coach avatar on/off; voice on/off; light/dark theme; class layers (§3.2).
 Next key move (↓), previous key move (↑), Tour and autoplay share the selected stops. Defaults are
 Brilliant, Great, Mistake, Miss and Blunder for both sides. Tricky, Inaccuracy and Book end (the

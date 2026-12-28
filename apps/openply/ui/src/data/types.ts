@@ -346,6 +346,9 @@ export interface PositionReply {
 /* ---------------------------------------------------------------- settings */
 
 export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
+/** How arrows and marked squares are drawn on every board. The first one is the default. */
+export const ARROW_STYLES = ['openply', 'lichess'] as const;
+export type ArrowStyle = (typeof ARROW_STYLES)[number];
 export type CoachAddressing = 'you' | 'colors' | 'names';
 export const COACH_PERSONAS = ['classic', 'mentor', 'tactician', 'strategist', 'competitor'] as const;
 export type CoachPersona = (typeof COACH_PERSONAS)[number];
@@ -376,6 +379,8 @@ export type CoachReasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'ma
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
   arrows: ArrowMode;
+  /** Read through `toArrowStyle`: an absent or unknown value means OpenPly's own style. */
+  arrow_style?: ArrowStyle;
   show_class_on_board: boolean;
   highlight_key_moves_for: KeyMoveFor;
   /** An empty selection means play through without pausing. */
@@ -535,6 +540,7 @@ export interface EngineDepths {
 export const DEFAULT_SETTINGS: ReviewSettings = {
   analysis_depth: 'deep',
   arrows: 'both',
+  arrow_style: 'openply',
   show_class_on_board: true,
   highlight_key_moves_for: 'both',
   pause_on_move_types: DEFAULT_PAUSE_TYPES,

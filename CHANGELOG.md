@@ -12,6 +12,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on the analysis board, or use the new Paste PGN button. The game opens at its first position, turned to your
   side if you linked your account, and is not saved. A line above the board shows whose game it is and has a
   Save to library button. The board asks before a paste replaces moves you have not saved.
+- **Arrow style:** Settings → Review now offers Lichess-style arrows: slim and straight, also for knight moves,
+  with circles around marked squares. The choice applies to every board and to shared move images. OpenPly's own
+  arrows stay the default.
 
 ### Changed
 - **Import:** After importing a single game, "Open game" opens it, also when it was already in the archive.
