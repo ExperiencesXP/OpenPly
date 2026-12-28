@@ -60,11 +60,15 @@ impl CachedEntry {
     }
 
     /// True when the entry can be used without asking lichess.org: a hit, or a miss that has not
-    /// expired yet.
+    /// expired yet. A miss timestamped in the future (system clock moved back) is treated as
+    /// expired so it is not kept indefinitely.
     pub fn answers(&self, now_ms: i64) -> bool {
         match self.lookup {
             CachedLookup::Hit(_) => true,
-            CachedLookup::Miss => now_ms.saturating_sub(self.fetched_at_ms) < MISS_TTL_MS,
+            CachedLookup::Miss => {
+                now_ms >= self.fetched_at_ms
+                    && now_ms.saturating_sub(self.fetched_at_ms) < MISS_TTL_MS
+            }
         }
     }
 }
@@ -169,6 +173,10 @@ mod tests {
             "a month later it still counts"
         );
         assert!(!entry.answers(5_000 + MISS_TTL_MS), "then it expires");
+        assert!(
+            !entry.answers(4_999),
+            "a clock moved backwards must not keep a miss past its TTL"
+        );
     }
 
     #[test]

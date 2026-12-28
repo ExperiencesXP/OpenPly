@@ -19,6 +19,15 @@ pub const DEFAULT_MIN_INTERVAL_MS: i64 = 1_000;
 /// and a retry that is too early makes the block longer.
 pub const DEFAULT_BACKOFF_MS: i64 = 60_000;
 
+/// Short pause after a transient failure (network error, timeout, or 5xx) so queued games skip an
+/// offline or failing provider instead of each waiting for a full request timeout, while letting
+/// the provider recover quickly once connectivity returns.
+pub const DEFAULT_FAILURE_BACKOFF_MS: i64 = 15_000;
+
+/// Upper bound on a server-supplied `Retry-After` pause (15 minutes) so a huge or broken header
+/// cannot disable cloud lookups indefinitely.
+pub const MAX_RETRY_AFTER_MS: i64 = 15 * 60 * 1_000;
+
 /// Where the limiter reads "now" from.
 pub trait Clock: Send + Sync {
     /// Unix milliseconds.
@@ -98,14 +107,26 @@ impl RatePolicy {
         }
     }
 
+    fn is_immediate(&self) -> bool {
+        self.min_interval_ms == 0 && self.backoff_ms == 0
+    }
+
     /// The backoff actually used: a minute at least, whatever the caller asked for. The one
     /// exception is [`RatePolicy::immediate`] (no spacing *and* no pause at all), which exists for
     /// fixture tests where waiting a minute would be absurd and is never used against lichess.org.
     fn effective_backoff_ms(&self) -> i64 {
-        if self.min_interval_ms == 0 && self.backoff_ms == 0 {
+        if self.is_immediate() {
             return 0;
         }
         self.backoff_ms.max(DEFAULT_BACKOFF_MS)
+    }
+
+    /// Short pause after a transient network error, timeout, or 5xx response.
+    fn effective_failure_backoff_ms(&self) -> i64 {
+        if self.is_immediate() {
+            return 0;
+        }
+        DEFAULT_FAILURE_BACKOFF_MS
     }
 }
 
@@ -153,16 +174,52 @@ impl RateLimiter {
         state.earliest_next_ms = now_ms.saturating_add(self.policy.min_interval_ms);
     }
 
-    /// Account for a response: a 429 pauses every further request for the backoff, and a 200
-    /// clears an older pause (a successful request means the block is over).
+    /// Account for a response: a 429 pauses every further request for at least the backoff, a 5xx
+    /// sets a short failure pause, and a 2xx or 404 clears an older pause.
     pub fn record_response(&self, now_ms: i64, status: u16) {
+        self.record_response_with_retry_after(now_ms, status, None);
+    }
+
+    /// Like [`RateLimiter::record_response`], honouring a parsed `Retry-After` duration when it is
+    /// longer than the default pause (capped at [`MAX_RETRY_AFTER_MS`]).
+    pub fn record_response_with_retry_after(
+        &self,
+        now_ms: i64,
+        status: u16,
+        retry_after_ms: Option<i64>,
+    ) {
         let mut state = self.state.lock().expect("rate limiter");
         if status == 429 {
             state.rate_limited += 1;
-            state.paused_until_ms = now_ms.saturating_add(self.policy.effective_backoff_ms());
-        } else if (200..300).contains(&status) {
+            if !self.policy.is_immediate() {
+                let base = self.policy.effective_backoff_ms();
+                let pause = retry_after_ms
+                    .map(|ms| ms.clamp(0, MAX_RETRY_AFTER_MS))
+                    .map_or(base, |ms| ms.max(base));
+                state.paused_until_ms = state.paused_until_ms.max(now_ms.saturating_add(pause));
+            }
+        } else if (500..600).contains(&status) {
+            if !self.policy.is_immediate() {
+                let base = self.policy.effective_failure_backoff_ms();
+                let pause = retry_after_ms
+                    .map(|ms| ms.clamp(0, MAX_RETRY_AFTER_MS))
+                    .map_or(base, |ms| ms.max(base));
+                state.paused_until_ms = state.paused_until_ms.max(now_ms.saturating_add(pause));
+            }
+        } else if (200..300).contains(&status) || status == 404 {
             state.paused_until_ms = 0;
         }
+    }
+
+    /// Account for a transport failure (offline, DNS failure, timeout) so subsequent games skip
+    /// this provider briefly instead of each waiting for a full request timeout.
+    pub fn record_failure(&self, now_ms: i64) {
+        let pause = self.policy.effective_failure_backoff_ms();
+        if pause == 0 {
+            return;
+        }
+        let mut state = self.state.lock().expect("rate limiter");
+        state.paused_until_ms = state.paused_until_ms.max(now_ms.saturating_add(pause));
     }
 
     /// Requests started through this limiter, and how many of the responses were 429.
@@ -295,5 +352,40 @@ mod tests {
     fn the_system_clock_reads_a_plausible_now() {
         let now = SystemClock.now_ms();
         assert!(now > 1_704_067_200_000, "{now}");
+    }
+
+    #[test]
+    fn retry_after_extends_a_429_pause_and_is_capped() {
+        let clock = ManualClock::new(10_000);
+        let limiter = RateLimiter::default();
+
+        // Shorter than the 60s default -> keeps the 60s default.
+        limiter.record_response_with_retry_after(clock.now_ms(), 429, Some(15_000));
+        assert_eq!(limiter.wait_for(clock.now_ms()), DEFAULT_BACKOFF_MS);
+
+        // Longer than the 60s default -> honours Retry-After.
+        limiter.record_response_with_retry_after(clock.now_ms(), 429, Some(120_000));
+        assert_eq!(limiter.wait_for(clock.now_ms()), 120_000);
+
+        // Enormous header -> capped at MAX_RETRY_AFTER_MS.
+        limiter.record_response_with_retry_after(clock.now_ms(), 429, Some(i64::MAX));
+        assert_eq!(limiter.wait_for(clock.now_ms()), MAX_RETRY_AFTER_MS);
+    }
+
+    #[test]
+    fn transient_failures_and_5xx_pause_briefly_and_recover_quickly() {
+        let clock = ManualClock::new(1_000);
+        let limiter = RateLimiter::default();
+
+        limiter.record_failure(clock.now_ms());
+        assert_eq!(limiter.wait_for(clock.now_ms()), DEFAULT_FAILURE_BACKOFF_MS);
+        clock.advance(DEFAULT_FAILURE_BACKOFF_MS);
+        assert_eq!(limiter.wait_for(clock.now_ms()), 0);
+
+        limiter.record_response(clock.now_ms(), 503);
+        assert_eq!(limiter.wait_for(clock.now_ms()), DEFAULT_FAILURE_BACKOFF_MS);
+        // A 404 or 200 clears the pause on recovery.
+        limiter.record_response(clock.now_ms(), 404);
+        assert_eq!(limiter.wait_for(clock.now_ms()), 0);
     }
 }

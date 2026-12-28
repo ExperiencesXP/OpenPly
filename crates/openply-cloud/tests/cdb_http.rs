@@ -2,7 +2,7 @@
 
 mod support;
 
-use openply_cloud::{CdbClient, CloudSeeder, Lookup, MemoryCache, RatePolicy};
+use openply_cloud::{CdbClient, Clock, CloudSeeder, Lookup, MemoryCache, RatePolicy};
 use openply_core::{Backend, Score};
 use support::{Recorded, Response, Server};
 
@@ -109,4 +109,49 @@ async fn querypv_with_an_illegal_pv_is_refused() {
         client.lookup(START, 1).await,
         Err(openply_cloud::CloudError::Format(_))
     ));
+}
+
+#[tokio::test]
+async fn nobestmove_is_a_miss_but_other_non_ok_statuses_are_uncached_errors() {
+    let server = Server::start(|_: &Recorded| Response::json(r#"{"status":"nobestmove"}"#)).await;
+    let seeder = CloudSeeder::new(immediate(&server.base));
+    let cache = MemoryCache::new();
+    let (_, stats) = seeder.seed(&[START.to_string()], &cache, 1_000).await;
+    assert_eq!(stats.misses, 1);
+    assert_eq!(cache.len(), 1);
+
+    let err_server =
+        Server::start(|_: &Recorded| Response::json(r#"{"status":"invalid board"}"#)).await;
+    let client = immediate(&err_server.base);
+    assert!(matches!(
+        client.lookup(START, 1).await,
+        Err(openply_cloud::CloudError::Format(_))
+    ));
+    let seeder = CloudSeeder::new(client);
+    let cache = MemoryCache::new();
+    let (_, stats) = seeder.seed(&[START.to_string()], &cache, 1_000).await;
+    assert_eq!(stats.misses, 0);
+    assert!(stats.stopped_early);
+    assert!(
+        cache.is_empty(),
+        "an unexpected CDB status must not be cached as a miss"
+    );
+}
+
+#[tokio::test]
+async fn cdb_respects_numeric_retry_after_and_caps_it() {
+    let clock = std::sync::Arc::new(openply_cloud::ManualClock::new(20_000));
+    let server =
+        Server::start(|_: &Recorded| Response::status(429).header("Retry-After", "240")).await;
+    let client = CdbClient::with_base_url(&server.base)
+        .with_policy(RatePolicy {
+            min_interval_ms: 0,
+            backoff_ms: 60_000,
+        })
+        .with_clock(clock.clone());
+    assert!(matches!(
+        client.lookup(START, 1).await,
+        Err(openply_cloud::CloudError::CdbRateLimited)
+    ));
+    assert_eq!(client.limiter().wait_for(clock.now_ms()), 240_000);
 }
