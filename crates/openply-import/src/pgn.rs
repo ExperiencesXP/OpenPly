@@ -16,9 +16,10 @@ use time::{Date, Month};
 
 use openply_analysis::book::OpeningBook;
 use openply_core::ids::{CanonicalKey, GameIdentity, derive_identity, link_reference};
+use openply_core::pgn_tags::parse_tag_pair;
 use openply_core::timecontrol::{parse_pgn_time_control, speed_for_platform, think_times};
 use openply_core::{
-    Color, Game, GameId, GameResult, MoveRecord, Platform, Player, Source, SpeedOrigin,
+    Color, Game, GameId, GameResult, MoveRecord, Platform, Player, START_FEN, Source, SpeedOrigin,
 };
 
 use crate::{ImportError, Result};
@@ -242,6 +243,9 @@ fn windows_1252(byte: u8) -> char {
 /// A new game starts at:
 /// - the first tag pair that follows movetext (how every server export lays games out; a blank
 ///   line is optional, and the movetext may continue on the tag line itself);
+/// - a tag pair after a blank line that names a tag the current game already has: the current game
+///   has headers but no moves. Other tags after a blank line still belong to it, because some
+///   tools separate groups of headers;
 /// - a move-number line (`1. d4 …`) after movetext that ended with a result token, for pasted
 ///   games that carry no headers at all.
 ///
@@ -255,6 +259,8 @@ struct GameSplitter {
     /// The movetext read so far ends with a game-termination marker.
     ended: bool,
     after_blank: bool,
+    /// Lower-case names of the current game's tags.
+    tags: Vec<String>,
 }
 
 impl GameSplitter {
@@ -278,7 +284,13 @@ impl GameSplitter {
         }
 
         if let Some(rest) = tag_line_movetext(line) {
-            let new_game = self.in_movetext;
+            let names = tag_names(line);
+            let new_game = self.in_movetext
+                || (after_blank && names.iter().any(|name| self.tags.contains(name)));
+            if new_game {
+                self.tags.clear();
+            }
+            self.tags.extend(names);
             self.in_movetext = false;
             self.ended = false;
             if !rest.trim().is_empty() {
@@ -344,6 +356,17 @@ fn tag_line_movetext(line: &str) -> Option<&str> {
     }
     // A tag line that does not even parse (an unterminated value) still counts as a header line.
     Some(if parsed { rest } else { "" })
+}
+
+/// Lower-case names of the tag pairs a line starts with.
+fn tag_names(line: &str) -> Vec<String> {
+    let mut rest = line.trim_start();
+    let mut names = Vec::new();
+    while let Some(((name, _), used)) = parse_tag_pair(rest) {
+        names.push(name.to_ascii_lowercase());
+        rest = rest[used..].trim_start();
+    }
+    names
 }
 
 /// Text to edit for an archive record, including older records with no saved PGN.
@@ -454,11 +477,27 @@ fn retain_unchanged<T: PartialEq + Clone>(stored: &T, previous: &T, edited: &mut
 /// `brilliant`/`great` become `!!`/`!`, `inaccuracy`/`mistake`/`blunder` become `?!`/`?`/`??` and
 /// the other classes render without a glyph.
 pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> String {
-    let headers = Headers::scan(&game.pgn);
     let mut out = String::new();
+    write_headers(&mut out, game);
+    out.push('\n');
+    out.push_str(&render_movetext(game, annotations));
+    out.push('\n');
+    out
+}
 
+/// The game's headers: the original ones in their order, Seven Tag Roster first, or what the record
+/// knows. A game that began from a set-up position always gets `SetUp` and `FEN`, without which its
+/// moves cannot be read back.
+pub(crate) fn write_headers(out: &mut String, game: &Game) {
+    let headers = Headers::scan(&first_block(&game.pgn));
+    // Another copy of the game can have supplied the control that this text does not state.
+    let control = (game.time_control.is_known() && !game.time_control.raw.is_empty())
+        .then_some(game.time_control.raw.as_str());
+    let states_control = headers
+        .get("TimeControl")
+        .is_some_and(|raw| parse_pgn_time_control(raw).is_known());
     if headers.pairs().is_empty() {
-        write_synthesized_headers(&mut out, game);
+        write_synthesized_headers(out, game);
     } else {
         for name in SEVEN_TAG_ROSTER {
             let value = match name {
@@ -476,7 +515,7 @@ pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> Stri
                 _ => headers.get(name).map(str::to_string),
             };
             if let Some(value) = value {
-                write_header(&mut out, name, &value);
+                write_header(out, name, &value);
             }
         }
         for (name, value) in headers.pairs() {
@@ -486,14 +525,37 @@ pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> Stri
             {
                 continue;
             }
-            write_header(&mut out, name, value);
+            match control {
+                // Written below, with the value the record knows.
+                Some(_) if !states_control && name.eq_ignore_ascii_case("TimeControl") => {}
+                _ => write_header(out, name, value),
+            }
+        }
+        if let Some(raw) = control.filter(|_| !states_control) {
+            write_header(out, "TimeControl", raw);
         }
     }
 
-    out.push('\n');
-    out.push_str(&render_movetext(game, annotations));
-    out.push('\n');
-    out
+    let fen = game.initial_fen.trim();
+    if !fen.is_empty() && fen != START_FEN {
+        if headers.get("SetUp").is_none() {
+            write_header(out, "SetUp", "1");
+        }
+        if headers.get("FEN").is_none() {
+            write_header(out, "FEN", fen);
+        }
+    }
+}
+
+/// The first game of `pgn` as the parser reads it. Text a user edited is stored as typed, so it can
+/// still hold a BOM, CR line endings or `%` lines.
+pub(crate) fn first_block(pgn: &str) -> String {
+    split_games(pgn).into_iter().next().unwrap_or_default()
+}
+
+/// Where the movetext of a [`first_block`] starts.
+pub(crate) fn movetext_start(block: &str) -> usize {
+    Headers::scan(block).movetext_offset
 }
 
 const SEVEN_TAG_ROSTER: [&str; 7] = ["Event", "Site", "Date", "Round", "White", "Black", "Result"];
@@ -706,41 +768,6 @@ impl Headers {
 #[cfg(test)]
 fn parse_header_line(line: &str) -> Option<(String, String)> {
     parse_tag_pair(line.trim_start()).map(|(pair, _)| pair)
-}
-
-/// The tag pair at the start of `text` (`[Name "value"]`, the closing `]` optional as before) and
-/// the number of bytes it spans, closing `]` included.
-fn parse_tag_pair(text: &str) -> Option<((String, String), usize)> {
-    let rest = text.strip_prefix('[')?.trim_start();
-    let name_end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .unwrap_or(rest.len());
-    if name_end == 0 {
-        return None;
-    }
-    let name = rest[..name_end].to_string();
-    let quoted = rest[name_end..].trim_start().strip_prefix('"')?;
-    let mut chars = quoted.char_indices();
-    let mut value = String::new();
-    while let Some((at, c)) = chars.next() {
-        match c {
-            '"' => {
-                let after = quoted[at + 1..].trim_start();
-                let tail = after.strip_prefix(']').unwrap_or(after);
-                return Some(((name, value), text.len() - tail.len()));
-            }
-            '\\' => match chars.next() {
-                Some((_, escaped @ ('"' | '\\'))) => value.push(escaped),
-                Some((_, other)) => {
-                    value.push('\\');
-                    value.push(other);
-                }
-                None => value.push('\\'),
-            },
-            other => value.push(other),
-        }
-    }
-    None
 }
 
 /// Split a PGN collection into game blocks (see [`GameSplitter`] for where one game ends).
@@ -1034,7 +1061,7 @@ fn side_to_move(fen: &str) -> Color {
     }
 }
 
-fn fullmove_number(fen: &str) -> u32 {
+pub(crate) fn fullmove_number(fen: &str) -> u32 {
     fen.split_whitespace()
         .nth(5)
         .and_then(|value| value.parse().ok())
@@ -1082,7 +1109,7 @@ pub(crate) fn apply_identity(game: &mut Game, identity: GameIdentity) {
 
 /// `YYYY.MM.DD` from a block's date headers, as the content key uses it (empty when unknown).
 pub(crate) fn header_date(block: &str) -> String {
-    parse_date(&Headers::scan(block)).0
+    parse_date(&Headers::scan(&first_block(block))).0
 }
 
 /// Re-derive a game's identity from `link` (or from its own headers when `link` is `None`), used
@@ -1090,7 +1117,7 @@ pub(crate) fn header_date(block: &str) -> String {
 pub(crate) fn reidentify(game: &mut Game, link: Option<&str>) {
     let link = link
         .map(str::to_string)
-        .or_else(|| identity_link(&Headers::scan(&game.pgn), game.platform));
+        .or_else(|| identity_link(&Headers::scan(&first_block(&game.pgn)), game.platform));
     let key = canonical_key(game, &header_date(&game.pgn));
     apply_identity(game, derive_identity(link.as_deref(), &key));
 }
@@ -1243,7 +1270,7 @@ impl Visitor for GameVisitor {
 }
 
 /// Value of `[%name …]` inside a comment, e.g. `clk` for `{ [%clk 0:03:00] }`.
-fn directive_value<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn directive_value<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
     let lower = comment.to_ascii_lowercase();
     let needle = format!("[%{name}");
     let start = lower.find(&needle)? + needle.len();
@@ -1351,7 +1378,7 @@ fn nag_glyph(class: &str) -> Option<&'static str> {
     openply_core::MoveClass::from_id(class).and_then(openply_core::MoveClass::annotation)
 }
 
-fn format_clock(ms: u64) -> String {
+pub(crate) fn format_clock(ms: u64) -> String {
     let seconds = ms / 1000;
     let fraction = ms % 1000;
     let hours = seconds / 3600;

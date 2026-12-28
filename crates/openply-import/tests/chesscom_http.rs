@@ -404,3 +404,21 @@ async fn account_sync_replays_a_late_daily_finish_across_the_month_boundary() {
         2
     );
 }
+
+#[tokio::test]
+async fn an_account_without_games_is_not_an_unknown_user() {
+    let server = Server::start(|_: &Recorded| Response::json("{\"archives\":[]}")).await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let (outcome, batches) = fetch(&client, "newcomer", &SyncOptions::default()).await;
+    assert_eq!(outcome.expect("sync succeeds"), 0);
+    assert!(batches.is_empty());
+
+    let server =
+        Server::start(|_: &Recorded| Response::json("{\"archives\":[\"elsewhere\"]}")).await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let (outcome, _) = fetch(&client, "newcomer", &SyncOptions::default()).await;
+    assert!(
+        matches!(outcome, Err(ImportError::Format(_))),
+        "{outcome:?}"
+    );
+}

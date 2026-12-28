@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ids::content_ids_for_game;
+use crate::timecontrol::think_times;
 use crate::{
     Color, CoreError, Game, GameId, GameResult, MoveRecord, Opening, Platform, Player, Result,
     Source, Speed, SpeedOrigin, TimeControl,
@@ -274,6 +275,19 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
             },
             think_ms: None,
         });
+    }
+
+    let first = if raw.initial_fen.split_whitespace().nth(1) == Some("b") {
+        Color::Black
+    } else {
+        Color::White
+    };
+    let clocks: Vec<Option<u64>> = moves.iter().map(|record| record.clock_ms).collect();
+    for (record, think) in moves
+        .iter_mut()
+        .zip(think_times(&clocks, first, &time_control))
+    {
+        record.think_ms = think;
     }
 
     let external_id = raw
@@ -557,6 +571,9 @@ mod tests {
         assert_eq!(game.moves[0].ply, 1);
         assert_eq!(game.moves[0].clock_ms, Some(179_600));
         assert_eq!(game.moves[2].clock_ms, None);
+        // 180 s + 2 s increment, 179.6 s left.
+        assert_eq!(game.moves[0].think_ms, Some(2_400));
+        assert_eq!(game.moves[2].think_ms, None);
         let opening = game.opening.as_ref().expect("opening");
         assert_eq!(opening.eco.as_deref(), Some("C20"));
         assert_eq!(opening.book_plies, Some(4));

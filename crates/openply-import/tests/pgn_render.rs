@@ -140,6 +140,30 @@ fn the_seven_tag_roster_comes_first_in_its_own_order() {
 }
 
 #[test]
+fn a_time_control_from_another_copy_is_exported_and_survives_an_edit() {
+    for header in ["", "[TimeControl \"?\"]\n"] {
+        let text = format!(
+            "[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n{header}\n1. e4 e5 *"
+        );
+        let mut game = only(&text);
+        game.time_control = openply_core::timecontrol::parse_pgn_time_control("180+2");
+        let rendered = to_pgn(&game, None);
+        let controls: Vec<String> = headers_of(&rendered)
+            .into_iter()
+            .filter(|(name, _)| name == "TimeControl")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(controls, ["180+2"], "{rendered}");
+
+        let edited =
+            openply_import::pgn::edit_game_pgn(&game, &text.replace("\"A\"", "\"Ann\""), NOW_MS)
+                .unwrap();
+        assert_eq!(edited.white.name, "Ann");
+        assert_eq!(edited.time_control, game.time_control);
+    }
+}
+
+#[test]
 fn renders_move_numbers_clocks_and_the_result() {
     let game = only(CHESSCOM_RAPID);
     let rendered = to_pgn(&game, None);
@@ -252,4 +276,46 @@ fn wraps_long_movetext_without_breaking_tokens() {
         );
     }
     assert_eq!(parse_one(&rendered).moves.len(), game.moves.len());
+}
+
+#[test]
+fn a_set_up_position_survives_without_the_original_pgn() {
+    let fen = "4k3/8/8/8/8/8/4p3/K7 b - - 0 40";
+    let mut game = only(&format!(
+        "[White \"A\"]\n[Black \"B\"]\n[SetUp \"1\"]\n[FEN \"{fen}\"]\n\n40... e1=Q+ 0-1\n"
+    ));
+    game.pgn = String::new();
+    let rendered = to_pgn(&game, None);
+    assert!(rendered.contains("[SetUp \"1\"]"), "{rendered}");
+    let reparsed = parse_one(&rendered);
+    assert_eq!(reparsed.initial_fen, game.initial_fen);
+    assert_eq!(reparsed.moves, game.moves);
+}
+
+#[test]
+fn an_annotated_export_reads_headers_like_the_importer() {
+    use openply_import::annotate::{ExportPgnOptions, render_annotated_pgn};
+    let mut game = only("[White \"A\"]\n[Black \"B\"]\n\n1. e4 *\n");
+    // Text typed into the editor is stored as typed.
+    game.pgn =
+        "\u{feff}[Event \"Club\"] [Date \"2026.03.04\"] [Annotator \"C\"]\r\r1. e4 *".to_string();
+    let options: ExportPgnOptions = serde_json::from_str("{\"game_id\":\"x\"}").unwrap();
+    let export = render_annotated_pgn(&game, None, None, &options);
+    assert!(export.verified, "{:?}", export.warning);
+    for header in [
+        "[Event \"Club\"]",
+        "[Date \"2026.03.04\"]",
+        "[Annotator \"C\"]",
+    ] {
+        assert!(export.pgn.contains(header), "{}", export.pgn);
+    }
+    // Without any original text the date still comes from the record.
+    game.pgn = String::new();
+    game.started_at = Some(1_772_582_400_000);
+    let export = render_annotated_pgn(&game, None, None, &options);
+    assert!(
+        export.pgn.contains("[Date \"2026.03.04\"]"),
+        "{}",
+        export.pgn
+    );
 }

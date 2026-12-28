@@ -16,6 +16,7 @@ pub mod error;
 pub mod ids;
 pub mod model;
 pub mod paths;
+pub mod pgn_tags;
 pub mod setting_keys;
 pub mod timecontrol;
 

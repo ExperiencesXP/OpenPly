@@ -187,8 +187,10 @@ impl ChessComClient {
             .map(str::to_string)
             .collect();
         archives.sort_by_key(|archive| archive_path(archive));
-        if archives.is_empty() {
-            return Err(ImportError::UserNotFound(user.to_string()));
+        // An unknown player is a 404 above. An account without games has an empty list, but a list
+        // of which nothing can be read is not an empty account.
+        if archives.is_empty() && !entries.is_empty() {
+            return Err(ImportError::Format(format!("no usable archives at {url}")));
         }
         Ok(archives)
     }
