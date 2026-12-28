@@ -311,10 +311,6 @@ impl WikibooksClient {
             tracing::debug!(status, ?retry_after, "wikibooks rate limited");
             return FetchOutcome::Transient;
         }
-        if status == 404 {
-            self.record_success();
-            return FetchOutcome::Miss;
-        }
         if status != 200 {
             tracing::debug!(status, "wikibooks returned unexpected status");
             return FetchOutcome::Transient;
@@ -345,7 +341,8 @@ impl WikibooksClient {
             return FetchOutcome::Miss;
         }
         let Some(text) = page.extract.as_deref().and_then(sanitize_extract) else {
-            return FetchOutcome::Miss;
+            tracing::debug!("wikibooks page has no usable extract");
+            return FetchOutcome::Transient;
         };
         let page_url = verified_page_url(
             page.canonicalurl.as_deref().or(page.fullurl.as_deref()),
@@ -973,6 +970,36 @@ mod tests {
             refreshed.text,
             "Invented refreshed note after cache expiry for testing."
         );
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn only_a_missing_page_is_remembered_as_no_page() {
+        let (_dir, archive) = temp_archive();
+        let page = |extract: &str| {
+            serde_json::json!({ "query": { "pages": [{ "pageid": 1, "extract": extract }] } })
+                .to_string()
+        };
+        let text = "Invented opening commentary for automated testing only.";
+        let (base, hits, handle) = serve_responses(vec![
+            (200, vec![], page("== Heading ==\nStub."), Duration::ZERO),
+            (404, vec![], "not the API".into(), Duration::ZERO),
+            (200, vec![], page(text), Duration::ZERO),
+        ])
+        .await;
+        let client = WikibooksClient::build(
+            &base,
+            Duration::from_secs(2),
+            MAX_BODY_BYTES,
+            0,
+            1_000,
+            Arc::new(ManualClock::new(10_000)),
+        );
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        assert!(client.lookup(&archive, &sample_moves()).await.is_none());
+        let found = client.lookup(&archive, &sample_moves()).await.unwrap();
+        assert_eq!(found.text, text);
         assert_eq!(hits.load(Ordering::SeqCst), 3);
         handle.abort();
     }
