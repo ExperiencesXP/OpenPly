@@ -1,5 +1,5 @@
 import type { DrawShape } from '@lichess-org/chessground/draw';
-import type { Color } from '../data/types';
+import { ARROW_STYLES, type ArrowStyle, type Color } from '../data/types';
 
 export type AnnotationColor = 'green' | 'red' | 'orange' | 'blue' | 'yellow';
 
@@ -7,6 +7,8 @@ export interface BoardArrow {
   from: string;
   to: string;
   color: AnnotationColor;
+  /** A line behind the first one. The Lichess style draws it thinner and paler. */
+  secondary?: boolean;
 }
 
 export interface BoardMark {
@@ -37,6 +39,34 @@ export const MARK_COLORS: Record<AnnotationColor, string> = {
   yellow: '#f0cc42',
 };
 
+/**
+ * The Lichess style: chessground's own brushes. It has no light yellow (its "yellow" is this orange),
+ * so yellow keeps OpenPly's colour.
+ */
+export const LICHESS_COLORS: Record<AnnotationColor, string> = {
+  green: '#15781b',
+  red: '#882020',
+  orange: '#e68f00',
+  blue: '#003088',
+  yellow: ARROW_COLORS.yellow,
+};
+
+/** Opacity of the whole arrow layer; Lichess fades it once, so crossing arrows do not add up. */
+export const ARROW_LAYER_OPACITY: Record<ArrowStyle, number> = { openply: 1, lichess: 0.6 };
+
+/** Where a shape comes from: OpenPly, the user, the user's current drag, or a drag that would erase it. */
+export type ShapeState = 'auto' | 'user' | 'drawing' | 'erasing';
+
+const ARROW_OPACITY: Record<ArrowStyle, Record<ShapeState, number>> = {
+  openply: { auto: 0.82, user: 0.84, drawing: 0.64, erasing: 0.42 },
+  lichess: { auto: 1, user: 1, drawing: 0.9, erasing: 0.6 },
+};
+
+/** A stored value, or OpenPly's own style when it is missing or unknown. */
+export function toArrowStyle(value: unknown): ArrowStyle {
+  return ARROW_STYLES.find((style) => style === value) ?? 'openply';
+}
+
 const VALID_COLORS = new Set<string>(Object.keys(ARROW_COLORS));
 
 /** Arrow geometry constants in board-square units (board is 8x8). */
@@ -46,6 +76,13 @@ const HEAD_HALF = 0.275;
 const HEAD_LENGTH = 0.42;
 const TIP_INSET = 0.04;
 const SHORT_TIP_INSET = 0.14;
+
+/** Chessground's measures (its src/svg.ts), also in squares. */
+const LICHESS_LINE = 10 / 64;
+const LICHESS_SECONDARY_LINE = 6 / 64;
+const LICHESS_MARGIN = 10 / 64;
+const LICHESS_CROWDED_MARGIN = 20 / 64;
+const LICHESS_CIRCLE = 4 / 64;
 
 const fmt = (n: number): string => Number(n.toFixed(4)).toString();
 
@@ -188,6 +225,66 @@ export function arrowPath(from: string, to: string, orientation: Color, shorten 
   return polygonPath(pts);
 }
 
+/**
+ * The arrow chessground draws, as one closed path: a straight line with a round start on the centre
+ * of the square, and its arrowhead marker (3 line widths long, 4 wide, 0.95 past the line's end).
+ */
+export function lichessArrowPath(
+  from: string,
+  to: string,
+  orientation: Color,
+  crowded = false,
+  line = LICHESS_LINE,
+): string | null {
+  if (from === to) return null;
+  const a = squareCenter(from, orientation);
+  const b = squareCenter(to, orientation);
+  if (!a || !b) return null;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const ux = (b[0] - a[0]) / len;
+  const uy = (b[1] - a[1]) / len;
+  const half = line / 2;
+  const tip = len - (crowded ? LICHESS_CROWDED_MARGIN : LICHESS_MARGIN) + 0.95 * line;
+  const neck = tip - 3 * line;
+  const at = (along: number, side: number): [number, number] => [a[0] + ux * along - uy * side, a[1] + uy * along + ux * side];
+  const start = at(0, half);
+  const outline = polygonPath([start, at(neck, half), at(neck, 2 * line), at(tip, 0), at(neck, -2 * line), at(neck, -half), at(0, -half)]);
+  return outline.replace('Z', `A${fmt(half)} ${fmt(half)} 0 0 0 ${start.map(fmt).join(' ')} Z`);
+}
+
+/** One arrow in the chosen style, for the boards, the settings preview and the share image. */
+export function arrowShape(
+  arrow: BoardArrow,
+  orientation: Color,
+  style: ArrowStyle,
+  crowded = false,
+  state: ShapeState = 'auto',
+): { d: string; fill: string; opacity: number } | null {
+  const opacity = ARROW_OPACITY[style][state];
+  if (style === 'lichess') {
+    const line = (arrow.secondary ? LICHESS_SECONDARY_LINE : LICHESS_LINE) * (state === 'drawing' ? 0.85 : 1);
+    const d = lichessArrowPath(arrow.from, arrow.to, orientation, crowded, line);
+    if (!d) return null;
+    return { d, fill: LICHESS_COLORS[arrow.color], opacity: arrow.secondary ? opacity * 0.75 : opacity };
+  }
+  const d = arrowPath(arrow.from, arrow.to, orientation, crowded);
+  return d ? { d, fill: ARROW_COLORS[arrow.color], opacity } : null;
+}
+
+/** Lichess's circle around a marked square; it touches the square's edges. */
+export function lichessCircle(mark: BoardMark, orientation: Color, state: ShapeState = 'auto'): Record<string, string | number> | null {
+  const center = squareCenter(mark.square, orientation);
+  return center && {
+    cx: center[0],
+    cy: center[1],
+    r: 0.5 - LICHESS_CIRCLE / 2,
+    fill: 'none',
+    stroke: LICHESS_COLORS[mark.color],
+    'stroke-width': state === 'drawing' ? LICHESS_CIRCLE * 0.75 : LICHESS_CIRCLE,
+    'stroke-opacity': ARROW_OPACITY.lichess[state],
+  };
+}
+
 function polygonPath(pts: readonly [number, number][]): string {
   return (
     pts
@@ -245,7 +342,7 @@ export function splitAutoShapes(shapes: readonly DrawShape[]): { arrows: BoardAr
       const key = `${sh.orig}-${sh.dest}-${color}`;
       if (seenArrows.has(key)) continue;
       seenArrows.add(key);
-      arrows.push({ from: sh.orig, to: sh.dest, color });
+      arrows.push({ from: sh.orig, to: sh.dest, color, ...(sh.modifiers?.lineWidth ? { secondary: true } : {}) });
     } else if (isSquare(sh.orig)) {
       const key = `${sh.orig}-${color}`;
       if (seenMarks.has(key)) continue;

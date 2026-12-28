@@ -51,10 +51,10 @@ header uses `--gzip-mtime 0` by default so identical rows are byte-reproducible.
 pinned artifact additionally depends on standard-zlib stream chunking, its original gzip filename
 and its original timestamp (`1795619543`, `2026-11-25T16:12:23+01:00`). Current Python 3.14 builds
 using zlib-ng produce a different valid stream, so `rebuild.py` writes a deterministic intermediate
-and then runs `tools/data/recompress_gzip.py` with `py -3.12` (standard zlib on this worker). Use
-`--gzip-python /path/to/python` to select another standard-zlib interpreter. This compatibility
-step changes only the gzip container, never a CSV row; the recovered hash is the original pinned
-SHA-256 above.
+and then runs `tools/data/recompress_gzip.py` with the join interpreter when it uses standard zlib.
+If it uses zlib-ng, pass a standard-zlib interpreter with `--gzip-python /path/to/python` (for
+example Python 3.12). This compatibility step changes only the gzip container, never a CSV row; the
+recovered hash is the original pinned SHA-256 above.
 
 `obf_join.py verify` independently replays every stored FEN chain, UCI/SAN pair, capture/check flag,
 time class, rating parity and previous-class link. The pipeline fails closed on a source, join or

@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import urllib.request
@@ -33,6 +32,9 @@ JOINED_SHA256 = "6edaf4f9034fd21824059c9873203e3ea8754b4866a784597689edfef8423c2
 JOINED_GZIP_MTIME = 1795619543  # 2026-11-25T16:12:23+01:00, recovered from the original audit.
 JOINED_GZIP_FILENAME = "moves-with-context.csv.gz.tmp"
 JOIN_REQUIREMENTS = ("python-chess==1.999", "chess==1.11.2")
+STANDARD_ZLIB_PROBE = (
+    "import sys, zlib; sys.exit(1 if 'zlib-ng' in zlib.ZLIB_RUNTIME_VERSION else 0)"
+)
 
 
 def data_root() -> Path:
@@ -91,6 +93,27 @@ def default_join_python(root: Path) -> Path:
     return root.parent / "venv" / directory / name
 
 
+def uses_standard_zlib(python: str) -> bool:
+    probe = subprocess.run(
+        [python, "-c", STANDARD_ZLIB_PROBE],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+def gzip_compressor(gzip_python: str | None, join_python: Path) -> list[str]:
+    if gzip_python:
+        return [gzip_python]
+    if uses_standard_zlib(str(join_python)):
+        return [str(join_python)]
+    raise ValueError(
+        "the join interpreter uses zlib-ng, which cannot reproduce the pinned historical gzip "
+        "stream; pass --gzip-python with a standard-zlib Python, such as Python 3.12"
+    )
+
+
 def ensure_join_python(root: Path, join_python: Path, env: dict[str, str], repo: Path) -> None:
     if not join_python.is_file():
         print(f"creating join venv at {join_python.parent.parent}", flush=True)
@@ -146,14 +169,7 @@ def build_obf(
             "--stats", str(work / "join-stats.json"),
             "--gzip-mtime", "0",
         ], repo, env)
-        if gzip_python:
-            compressor = [gzip_python]
-        elif os.name == "nt" and shutil.which("py"):
-            # The pinned artifact predates the join venv's zlib-ng build. Python 3.12 on this
-            # worker uses standard zlib and reproduces its stream; --gzip-python overrides this.
-            compressor = ["py", "-3.12"]
-        else:
-            compressor = [str(join_python)]
+        compressor = gzip_compressor(gzip_python, join_python)
         compression_stats = work / "compression-stats.json"
         run([
             *compressor,
@@ -256,7 +272,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--gzip-python",
-        help="standard-zlib Python used to reproduce the historical joined gzip (default: py -3.12)",
+        help="standard-zlib Python used to reproduce the historical joined gzip "
+        "(default: the join interpreter when it uses standard zlib)",
     )
     args = parser.parse_args()
     repo = args.repo_root.resolve()
@@ -265,7 +282,7 @@ def main() -> None:
     join_python = (args.join_python or default_join_python(root)).resolve()
     env = os.environ.copy()
     env["OPENPLY_DATA"] = str(root)
-    # Every Cargo child inherits the one D: build target; no repository target is produced.
+    # Every Cargo child uses this build target directory; no repository target is produced.
     env["CARGO_TARGET_DIR"] = str(args.cargo_target_dir.resolve())
 
     ensure_join_python(root, join_python, env, repo)

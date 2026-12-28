@@ -87,9 +87,50 @@ if command -v minisign > /dev/null; then
     exit 1
   fi
   [[ ! -e SHA256SUMS.txt.minisig ]]
+elif [[ -n "${CI:-}" ]]; then
+  echo "minisign is required in CI; install it before running this script." >&2
+  exit 1
 else
   echo "minisign is not installed; skipped the signing round trip." >&2
 fi
+
+# Release notes must find a pre-release section such as v0.3.0-2 and reject unbracketed headings.
+notes="$(dirname "$script")/release-notes.sh"
+printf '# Changelog\n\n## [0.3.0-2] - 2026-12-27\n\n### Fixed\n- A test note.\n\n## [0.2.0] - 2026-12-22\n\n- An older note.\n' > "$tmp/changelog.md"
+out="$(bash "$notes" v0.3.0-2 "$tmp/changelog.md")"
+[[ "$out" == *"A test note."* ]]
+[[ "$out" != *"An older note."* ]]
+if bash "$notes" v0.3.0 "$tmp/changelog.md" > /dev/null 2>&1; then
+  echo "Expected release notes for a missing version to fail" >&2
+  exit 1
+fi
+printf '# Changelog\n\n## 0.3.0-2 - 2026-12-27\n\n- Unbracketed heading.\n' > "$tmp/unbracketed.md"
+if bash "$notes" v0.3.0-2 "$tmp/unbracketed.md" > /dev/null 2>&1; then
+  echo "Expected an unbracketed changelog heading to be refused" >&2
+  exit 1
+fi
+
+# Preflight accepts a pre-release section and refuses an unbracketed heading.
+pre="$tmp/preflight"
+mkdir -p "$pre/tools/release" "$pre/apps/openply/src-tauri/icons" "$pre/apps/openply/ui" "$pre/docs"
+cp "$(dirname "$script")/preflight.sh" "$(dirname "$script")/release-notes.sh" "$pre/tools/release/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$pre/tools/release/test-release-assets.sh"
+printf '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.3.0-2"\nlicense = "AGPL-3.0-or-later"\nrepository = "https://example.invalid/openply-test"\n' > "$pre/Cargo.toml"
+printf '{"version":"0.3.0-2","bundle":{"icon":["icons/32x32.png","icons/128x128.png","icons/128x128@2x.png","icons/icon.icns","icons/icon.ico","icons/icon.png"],"resources":{"../../../LICENSE":"LICENSE","../../../THIRD_PARTY_NOTICES.md":"THIRD_PARTY_NOTICES.md"}}}\n' > "$pre/apps/openply/src-tauri/tauri.conf.json"
+printf '{"version":"0.3.0-2"}\n' > "$pre/apps/openply/ui/package.json"
+for icon in 32x32.png 128x128.png 128x128@2x.png icon.icns icon.ico icon.png; do echo x > "$pre/apps/openply/src-tauri/icons/$icon"; done
+echo license > "$pre/LICENSE"
+echo notices > "$pre/THIRD_PARTY_NOTICES.md"
+printf '{"heldout_games":1,"positions":[{"case":"obf-heldout-test","expected":"brilliant","predicted":"brilliant"}]}\n' > "$pre/docs/grading-parity.json"
+printf 'On 1 Chess.com Game Review labels from 1 held-out games, OpenPly matches 100.0%% of labels (1 of 1) and finds 1 of 1 Brilliants\n' > "$pre/README.md"
+printf '# Changelog\n\n## [0.3.0-2] - 2026-12-27\n\n- A note.\n' > "$pre/CHANGELOG.md"
+bash "$pre/tools/release/preflight.sh" --allow-dirty > /dev/null
+printf '# Changelog\n\n## 0.3.0-2 - 2026-12-27\n\n- A note.\n' > "$pre/CHANGELOG.md"
+if out="$(bash "$pre/tools/release/preflight.sh" --allow-dirty 2>&1)"; then
+  echo "Expected preflight to refuse an unbracketed changelog heading" >&2
+  exit 1
+fi
+[[ "$out" == *"no release section"* ]]
 
 # A candidate's Debian package must sort below the final release and above the one before it.
 if command -v dpkg-deb > /dev/null; then
