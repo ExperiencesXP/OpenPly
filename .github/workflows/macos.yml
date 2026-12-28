@@ -1,0 +1,116 @@
+name: macOS test build
+
+# A Mac app to try out before the project has an Apple signing certificate. It is only signed "ad
+# hoc", so macOS warns before the first start, and it is not part of a release. Signed and notarized
+# disk images come from release.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to build (default: the branch the run was started from)"
+        required: false
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm --prefix apps/openply/ui ci
+      - run: npm --prefix apps/openply/ui run build
+      - run: brew install stockfish
+      - name: Test the workspace with Stockfish
+        run: |
+          OPENPLY_TEST_STOCKFISH="$(command -v stockfish)"
+          export OPENPLY_TEST_STOCKFISH
+          cargo test --workspace --locked --no-fail-fast
+
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: aarch64
+            lipo_arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+            lipo_arch: x86_64
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+      LIPO_ARCH: ${{ matrix.lipo_arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - run: rustup target add "$TARGET"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm --prefix apps/openply/ui ci
+      - run: npm --prefix apps/openply/ui run build
+      - name: Build the app and its disk image
+        working-directory: apps/openply/src-tauri
+        env:
+          # "-" is an ad hoc signature. Without any, Apple silicon refuses to start the app.
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          ../ui/node_modules/.bin/tauri build --ci --target "$TARGET" --bundles app dmg --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+      - name: Check the disk image and start the app from it
+        run: |
+          set -euo pipefail
+          DMG="$(find "target/$TARGET/release/bundle/dmg" -name "*_$ARCH.dmg" -print -quit)"
+          test -n "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+          MOUNT="$RUNNER_TEMP/openply-dmg"
+          # The image shows the licence and waits for an answer before it opens.
+          PAGER=cat hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG" < <(yes) > /dev/null
+          mkdir -p "$RUNNER_TEMP/installed"
+          cp -R "$MOUNT/"*.app "$RUNNER_TEMP/installed/"
+          hdiutil detach "$MOUNT" -quiet
+          APP="$(find "$RUNNER_TEMP/installed" -maxdepth 1 -name '*.app' -print -quit)"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          BINARY="$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$APP/Contents/Info.plist")"
+          lipo -archs "$BINARY" | grep -q "$LIPO_ARCH"
+          if [[ "$ARCH" == x64 ]]; then softwareupdate --install-rosetta --agree-to-license || true; fi
+          "$BINARY" > "$RUNNER_TEMP/app.log" 2>&1 &
+          PID=$!
+          sleep 30
+          screencapture -x "$RUNNER_TEMP/openply-$ARCH.png" || true
+          cat "$RUNNER_TEMP/app.log"
+          if ! kill -0 "$PID" 2>/dev/null; then
+            echo "::error::OpenPly closed within 30 seconds of its first start"
+            exit 1
+          fi
+          kill "$PID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-test-${{ matrix.arch }}
+          path: |
+            ${{ env.DMG }}
+            ${{ runner.temp }}/openply-${{ matrix.arch }}.png
+            ${{ runner.temp }}/app.log
+          if-no-files-found: warn
+          retention-days: 30
