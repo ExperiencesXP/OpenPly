@@ -531,6 +531,30 @@ describe('PreviewSource import and accounts', () => {
     const second = await src.importPgn(gameB);
     expect(second.inserted).toBe(1);
     expect(second.game_id).not.toBe(first.game_id);
+
+    expect((await src.getEditablePgn(first.game_id!)).pgn).toContain('(1... c5 {sicilian})');
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(true);
+    expect(await src.gameIsLocalOnly(second.game_id!)).toBe(true);
+    expect(await src.positionIsLocalOnly('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b')).toBe(true);
+  });
+
+  it('dedupes a game with an unknown date and keeps it local-only when saved from a screenshot', async () => {
+    const src = new PreviewSource(0, 0);
+    const pgn = '[Event "Club night"]\n[Date "????.??.??"]\n[White "No Date"]\n[Black "Other"]\n[Result "*"]\n\n1. d4 d5 *';
+    const first = await src.importPgn(pgn);
+    expect(first.inserted).toBe(1);
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(false);
+    expect(await src.positionIsLocalOnly('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b')).toBe(false);
+
+    const again = await src.importPgn(pgn);
+    expect(again.duplicates).toBe(1);
+    expect(again.game_id).toBe(first.game_id);
+
+    const marked = `[Event "Club night"]\n[OpenPlyLocalOnly "1"]\n[White "No Date"]\n[Black "Other"]\n[Result "*"]\n\n1. d4 d5 *`;
+    const local = await src.importPgn(marked);
+    expect(local.duplicates).toBe(1);
+    expect(await src.gameIsLocalOnly(first.game_id!)).toBe(true);
+    expect((await src.getEditablePgn(first.game_id!)).pgn).toContain('OpenPlyLocalOnly');
   });
 
   it('links, lists and removes accounts', async () => {
