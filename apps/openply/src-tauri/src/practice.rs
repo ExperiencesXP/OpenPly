@@ -263,7 +263,7 @@ impl PracticeBackend {
         }
         let mut repertoire = repertoire::mine_repertoire(name, color, &games, max_plies.min(40));
         repertoire.updated_at = crate::now_ms();
-        self.store().put_repertoire(&repertoire)?;
+        self.store().refresh_repertoire(&mut repertoire)?;
         Ok(repertoire)
     }
 
@@ -276,7 +276,7 @@ impl PracticeBackend {
     ) -> Result<Repertoire, AppError> {
         let mut repertoire = repertoire_from_pgn(name, color, pgn, max_plies.min(40))?;
         repertoire.updated_at = crate::now_ms();
-        self.store().put_repertoire(&repertoire)?;
+        self.store().refresh_repertoire(&mut repertoire)?;
         Ok(repertoire)
     }
 
