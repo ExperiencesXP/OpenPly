@@ -155,8 +155,8 @@ pub struct CoachNote {
     pub why: Vec<Span>,
     /// Better: what the better move was and what it achieved (empty for best/positive moves).
     pub better: Vec<Span>,
-    /// Missed opportunity: the engine's move would have been Brilliant or Great (rules
-    /// `openply-grading-4`). Names the mechanism, and replaces `better` when present.
+    /// Missed opportunity: the engine's move would have been Great (rules `openply-grading-4`).
+    /// Names the move and the score it kept, and replaces `better` when present.
     #[serde(default)]
     pub missed: Vec<Span>,
     /// Time clause when relevant.
@@ -573,6 +573,166 @@ mod tests {
             testkit::says(&text, &["king on e7", "guard|keep", "d8", "Qxd8"]),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_ordinary_trade_is_not_called_a_sacrifice() {
+        // The rooks face each other on the a-file, which has nothing to do with the knights.
+        let game = testkit::game_from_fen_san(
+            "test:plain-trade",
+            "r4rk1/1pp2ppp/4p3/3n4/8/2N5/1PP2PPP/R4RK1 w - - 0 1",
+            &["Nxd5"],
+        );
+        let analysis = testkit::analysis_for(
+            &game,
+            &[testkit::Script::new(1, MoveClass::Inaccuracy, 0.55, 0.45)],
+        );
+        let text = testkit::note_text(&coach_notes(&game, &analysis)[0]);
+        assert!(
+            !testkit::says(&text, &["sacrifice|The idea would|aims at"]),
+            "{text}"
+        );
+        assert!(!text.contains("Rxa8"), "{text}");
+    }
+
+    /// The note for the last move of `sans`, an inaccuracy answered by the engine's `reply`.
+    fn answered(sans: &[&str], reply: (&str, &'static str)) -> CoachNote {
+        let mut all = sans.to_vec();
+        all.push(reply.0);
+        let game = testkit::game_from_san("test:exchange", &all);
+        let ply = sans.len() as u16;
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(ply, MoveClass::Inaccuracy, 0.55, 0.45),
+                testkit::Script::new(ply + 1, MoveClass::Best, 0.55, 0.55).best(reply.1, &[]),
+            ],
+        );
+        coach_notes(&game, &analysis).swap_remove(sans.len() - 1)
+    }
+
+    #[test]
+    fn taking_back_after_an_equal_trade_wins_nothing() {
+        for (sans, reply) in [
+            (
+                &["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6"][..],
+                ("dxc6", "d7c6"),
+            ),
+            // En passant is a capture as well.
+            (&["e4", "a6", "e5", "d5", "exd6"][..], ("cxd6", "c7d6")),
+            // Queens and then rooks: the last capture only evens the exchange.
+            (
+                &[
+                    "d4", "d5", "c4", "dxc4", "e4", "e5", "dxe5", "Qxd1+", "Kxd1",
+                ][..],
+                ("Nc6", "b8c6"),
+            ),
+        ] {
+            let note = answered(sans, reply);
+            assert!(
+                !note
+                    .buttons
+                    .iter()
+                    .any(|b| b.action == VisualAction::ShowThreat),
+                "{sans:?}: {}",
+                testkit::note_text(&note)
+            );
+        }
+    }
+
+    #[test]
+    fn a_queen_lost_earlier_does_not_make_an_equal_trade_a_loss() {
+        let fen = "6k1/8/2n5/4p3/3Q4/4B3/8/6K1 b - - 0 1";
+        let game = testkit::game_from_fen_san("test:old-loss", fen, &["Nxd4", "Bxd4", "exd4"]);
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(2, MoveClass::Inaccuracy, 0.10, 0.05),
+                testkit::Script::new(3, MoveClass::Best, 0.95, 0.95).best("e5d4", &[]),
+            ],
+        );
+        let note = &coach_notes(&game, &analysis)[1];
+        assert!(
+            !note
+                .buttons
+                .iter()
+                .any(|b| b.action == VisualAction::ShowThreat),
+            "{}",
+            testkit::note_text(note)
+        );
+    }
+
+    #[test]
+    fn a_recapture_that_wins_the_exchange_is_still_a_threat() {
+        // A knight for a pawn, and a third capture on the square that leaves Black a pawn up.
+        for (sans, reply) in [
+            (&["e4", "e5", "Nf3", "Nc6", "Nxe5"][..], ("Nxe5", "c6e5")),
+            (
+                &["e4", "d5", "Nc3", "Nf6", "a3", "dxe4", "Nxe4"][..],
+                ("Nxe4", "f6e4"),
+            ),
+        ] {
+            let note = answered(sans, reply);
+            assert!(
+                note.buttons
+                    .iter()
+                    .any(|b| b.action == VisualAction::ShowThreat),
+                "{sans:?}: {}",
+                testkit::note_text(&note)
+            );
+        }
+    }
+
+    #[test]
+    fn a_skewer_that_wins_nothing_is_not_mentioned() {
+        // Behind the bishop is only a pawn that the king guards.
+        let game = testkit::game_from_fen_san(
+            "test:no-skewer",
+            "6k1/4bpp1/8/8/8/8/8/2R3K1 w - - 0 1",
+            &["Rc7"],
+        );
+        let note = &coach_notes(&game, &testkit::analysis_for(&game, &[]))[0];
+        let deeper: Vec<String> = note.deeper.iter().map(testkit::plain).collect();
+        assert!(
+            !deeper.iter().any(|row| row.contains("pawn on f7")),
+            "{deeper:?}"
+        );
+        let real = testkit::game_from_fen_san(
+            "test:skewer",
+            "8/3q4/8/3k4/8/8/4K3/7R w - - 0 1",
+            &["Rd1+"],
+        );
+        let note = &coach_notes(&real, &testkit::analysis_for(&real, &[]))[0];
+        assert!(testkit::note_text(note).contains("queen on d7"));
+    }
+
+    #[test]
+    fn buttons_keep_a_better_move_the_note_does_not_name() {
+        for (class, shown) in [
+            (MoveClass::Excellent, false),
+            (MoveClass::Best, false),
+            (MoveClass::Good, true),
+            (MoveClass::Mistake, true),
+        ] {
+            let game = testkit::game_from_fen_san(
+                "test:hidden",
+                "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+                &["Kf1"],
+            );
+            let analysis = testkit::analysis_for(
+                &game,
+                &[testkit::Script::new(1, class, 0.8, 0.8).best("d5c7", &["d5c7", "e8f8"])],
+            );
+            let note = &coach_notes(&game, &analysis)[0];
+            assert_eq!(
+                note.buttons
+                    .iter()
+                    .any(|b| b.line.first().is_some_and(|uci| uci == "d5c7")),
+                shown,
+                "{class:?}: {:?}",
+                note.buttons
+            );
+        }
     }
 
     #[test]

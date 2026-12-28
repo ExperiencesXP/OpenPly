@@ -117,6 +117,11 @@ pub(crate) fn played(ctx: &PlyCtx, recent: Option<&str>) -> Vec<Candidate> {
     list
 }
 
+/// Whether a skewer or trapped piece of the move played holds up on the board.
+pub(crate) fn is_proven(ctx: &PlyCtx, motif: &Motif) -> bool {
+    PositionChange::played(ctx).is_some_and(|c| tactics::is_proven(&c, motif))
+}
+
 pub(crate) fn alternative(ctx: &PlyCtx, uci: &str) -> Option<Candidate> {
     alternatives(ctx, uci).into_iter().next()
 }

@@ -7,7 +7,7 @@ use shakmaty::{Position, Role};
 
 use crate::brilliant::move_in;
 use crate::copy::{self, Slots};
-use crate::helpers::{san_of, uci_of};
+use crate::helpers::{san_of, takes_checker, uci_of};
 use crate::ply::PlyCtx;
 use crate::prose::{self, Part, Prose, piece, text, word};
 
@@ -38,7 +38,7 @@ pub(crate) fn alternative(ctx: &PlyCtx, best: &str) -> Option<Prose> {
             .legal_moves()
             .into_iter()
             .min_by_key(|m| (m.to() != reply.to(), m.role() != Role::King))?;
-        let how = if answer.is_capture() {
+        let how = if takes_checker(&checked, answer) {
             "takes the checking piece"
         } else if answer.role() == Role::King {
             "moves the king out of check"
@@ -241,6 +241,27 @@ mod tests {
             crate::testkit::says(&better, &["Re1+", "Kh2 moves the king out of check"]),
             "{better}"
         );
+    }
+
+    #[test]
+    fn a_king_that_takes_something_else_does_not_take_the_checking_piece() {
+        // d6 cuts the bishop off, and the king can take the knight on h2. The rook gives check.
+        let fen = "1b2r1k1/8/8/3P4/8/8/P4PPn/6K1 w - - 0 1";
+        let game = game_from_fen_san("test:other-capture", fen, &["a3"]);
+        let analysis = analysis_for(
+            &game,
+            &[Script::new(1, Blunder, 0.5, 0.0).best("d5d6", &["d5d6"])],
+        );
+        let better = plain(&coach_notes(&game, &analysis)[0].better);
+        assert!(
+            crate::testkit::says(&better, &["Re1+", "Kxh2 moves the king out of check"]),
+            "{better}"
+        );
+        let game = game_from_fen_san("test:other-capture", fen, &["d6"]);
+        let analysis = analysis_for(&game, &[Script::new(1, Best, 0.5, 0.5)]);
+        let note = crate::testkit::note_text(&coach_notes(&game, &analysis)[0]);
+        assert!(note.contains("Kxh2"), "{note}");
+        assert!(!note.contains("captures the attacker"), "{note}");
     }
 
     #[test]

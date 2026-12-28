@@ -660,7 +660,7 @@ en "{o} can play {san2}, and that is mate, so the king had to come first."
 es "{o} {o:puedes|puede} jugar {san2}, y eso es mate, así que el rey tenía que ir primero."
 de "{o} {o:kannst|kann} {san2} spielen, und das ist matt, also musste der König zuerst kommen."
 
-en "the question to ask was what {o} threatens: {san2}, mate."
+en "the question to ask was what {o} {o:threaten|threatens}: {san2}, mate."
 es "la pregunta era qué {o:amenazas|amenaza} {o}: {san2}, mate."
 de "die Frage war, was {o} {o:drohst|droht}: {san2}, matt."
 

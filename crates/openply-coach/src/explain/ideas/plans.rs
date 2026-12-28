@@ -386,10 +386,10 @@ pub(super) fn prevent(c: &PositionChange<'_>) -> Option<Candidate> {
                         .into_iter()
                         .min_by_key(|r| (r.to() != c.from, r.role() != Role::King))?;
                     let answer = uci_of(reply);
-                    let how = if reply.role() == Role::King && !reply.is_capture() {
-                        "gives the king an escape"
-                    } else if reply.is_capture() {
+                    let how = if helpers::takes_checker(&next, reply) {
                         "captures the attacker"
+                    } else if reply.role() == Role::King {
+                        "gives the king an escape"
                     } else {
                         "blocks the check"
                     };

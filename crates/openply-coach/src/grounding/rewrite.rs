@@ -106,9 +106,10 @@ fn was_played(facts: &PositionFacts, fen: &str, uci: &str) -> bool {
 /// `validate_reply` leaves a bare `e5` that is not legal as text, because it is most likely a
 /// square. Here it must read as one, or already stand in the note.
 fn names_an_unchecked_pawn_move(text: &str, note: &str) -> bool {
+    let in_note = tokens(note);
     tokens(text).iter().any(|token| {
         shape(&token.text) == Shape::BarePawn
-            && !note.contains(&token.text)
+            && !in_note.iter().any(|known| known.text == token.text)
             && !previous_word(&text[..token.start])
                 .is_some_and(|word| SQUARE_WORDS.contains(&word.as_str()))
     })

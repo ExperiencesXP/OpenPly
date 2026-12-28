@@ -801,7 +801,7 @@ es "después de esto, {san2} se lleva {piece:el} de {sq}."
 de "danach sammelt {san2} {piece:den} auf {sq} ein."
 
 en "the {piece} on {sq} is vulnerable to a profitable capture."
-es "{piece} de {sq} está expuesto a una captura rentable."
+es "{piece} de {sq} está {piece:expuesto|expuesta} a una captura rentable."
 de "{piece} auf {sq} ist anfällig für ein lohnendes Schlagen."
 
 en "taking the {piece} on {sq} gains material."
@@ -814,7 +814,7 @@ de "das lässt {piece:den} auf {sq} hängen."
 
 en "the {piece} on {sq} is exposed to a material gain."
 es "{piece} de {sq} queda a merced de una captura que gana material."
-de "{piece} auf {sq} steht so, dass er Material kostet."
+de "{piece} auf {sq} steht so, dass {piece:er|sie} Material kostet."
 
 en "the {piece} on {sq} can be taken at a profit."
 es "{piece} de {sq} se puede capturar con ganancia."

@@ -35,8 +35,9 @@ fn full_games() -> Vec<PlyCtx> {
 /// before this module existed.
 const MOST_GENERIC_GOOD: usize = 2;
 /// The same for errors that nothing tactical punishes, 21 of 26 before. What is left gave up
-/// nothing the board can prove, and the note says no more than that.
-const MOST_GENERIC_ERRORS: usize = 15;
+/// nothing the board can prove, and the note says no more than that. One of them, 26...Nxe3 of the
+/// third game, takes a bishop for a knight: taking back there does not win material.
+const MOST_GENERIC_ERRORS: usize = 16;
 
 #[test]
 fn few_moves_of_full_games_are_left_with_a_generic_line() {

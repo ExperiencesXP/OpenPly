@@ -33,8 +33,8 @@ fn candidate(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
         "removed_defender" => (88, &[(0, 1), (0, 2)]),
         "interference" => (88, &[(1, 2)]),
         "intermezzo" => (87, &[(0, 1)]),
-        "skewer" if is_real_skewer(c, &at) => (86, &[(0, 2)]),
-        "trapped_piece" if is_really_trapped(c, has(1)?) => (85, &[(0, 1)]),
+        "skewer" if is_proven(c, m) => (86, &[(0, 2)]),
+        "trapped_piece" if is_proven(c, m) => (85, &[(0, 1)]),
         "desperado" => (83, &[]),
         "battery" => (77, &[(1, 0), (0, 2)]),
         "x_ray" => (74, &[(0, 2)]),
@@ -59,6 +59,17 @@ fn candidate(c: &PositionChange<'_>, m: &Motif) -> Option<Candidate> {
         idea = idea.mark(has(from)?, has(to)?);
     }
     Some(idea)
+}
+
+/// Whether a skewer or trapped piece, which the detector finds from the shape alone, really wins
+/// something and is new.
+pub(super) fn is_proven(c: &PositionChange<'_>, m: &Motif) -> bool {
+    let at: Vec<Square> = (0..m.squares.len()).filter_map(|i| sq(m, i)).collect();
+    match m.id {
+        "skewer" => is_real_skewer(c, &at),
+        "trapped_piece" => at.get(1).is_some_and(|&piece| is_really_trapped(c, piece)),
+        _ => false,
+    }
 }
 
 /// The detector already dropped standing skewers. This also drops one whose front piece was on the

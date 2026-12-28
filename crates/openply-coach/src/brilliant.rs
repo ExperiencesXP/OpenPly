@@ -53,7 +53,8 @@ fn uci_move(position: &Chess, uci: &str) -> Option<Move> {
 /// 15.Bxf6+ in the chessigma reference game is the example: it exchanges a bishop, `Nxf6` takes
 /// back, and the rook on h8 still guards d8, so the `Qxd8` the sacrifice was aiming at wins
 /// nothing. Only moves that took a piece are considered, so an ordinary quiet error never gets this
-/// sentence.
+/// sentence, and only an offer that some answer would have made work: there the king on e7 is in
+/// check, and stepping away from d8 loses the queen. Without such an answer it was just a trade.
 pub(crate) struct FailedLure {
     /// The opponent's recapture, in SAN.
     pub recapture: String,
@@ -77,16 +78,21 @@ pub(crate) fn failed_lure(before: &Chess, mv: Move) -> Option<FailedLure> {
         return None;
     }
     let landing = mv.to();
-    let recapture = after
+    let takers: Vec<Move> = after
         .legal_moves()
         .into_iter()
         .filter(|candidate| candidate.to() == landing && candidate.capture().is_some())
-        .min_by_key(|candidate| {
-            candidate
-                .from()
-                .and_then(|from| after.board().piece_at(from))
-                .map_or(100, |piece| helpers::value(piece.role))
-        })?;
+        .collect();
+    let recapture = takers.iter().copied().min_by_key(|candidate| {
+        candidate
+            .from()
+            .and_then(|from| after.board().piece_at(from))
+            .map_or(100, |piece| helpers::value(piece.role))
+    })?;
+    // A smaller piece that took a bigger one offered nothing.
+    if mv.capture().map(helpers::value) > Some(helpers::value(mv.role())) {
+        return None;
+    }
     let recapture_san = helpers::san_of(&after, &uci_of(recapture))?.0;
     let accepted = after.clone().play(recapture).ok()?;
     let mut best: Option<(i32, Move, Role)> = None;
@@ -98,6 +104,9 @@ pub(crate) fn failed_lure(before: &Chess, mv: Move) -> Option<FailedLure> {
             continue;
         }
         if openply_analysis::see::capture_gain(&accepted, candidate) > 0 {
+            continue;
+        }
+        if !tempted(before, &after, &takers, candidate) {
             continue;
         }
         if best.is_none_or(|(value, ..)| helpers::value(role) > value) {
@@ -126,6 +135,20 @@ pub(crate) fn failed_lure(before: &Chess, mv: Move) -> Option<FailedLure> {
         target_piece,
         defenders,
     })
+}
+
+/// Whether the offer was aimed at `prize`: taking it was no good before, and one of the recaptures
+/// (`takers`), or of the answers to a check, would have let it win material.
+fn tempted(before: &Chess, after: &Chess, takers: &[Move], prize: Move) -> bool {
+    let wins = |position: &Chess| {
+        move_in(position, &uci_of(prize)).is_some_and(|mv| {
+            mv.capture() == prize.capture() && openply_analysis::see::capture_gain(position, mv) > 0
+        })
+    };
+    let lets = |answer: Move| after.clone().play(answer).is_ok_and(|next| wins(&next));
+    !wins(before)
+        && (takers.iter().copied().any(lets)
+            || after.is_check() && after.legal_moves().into_iter().any(lets))
 }
 
 fn uci_of(mv: Move) -> String {

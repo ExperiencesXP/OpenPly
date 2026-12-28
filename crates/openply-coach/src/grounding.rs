@@ -20,6 +20,7 @@
 //! Like the rest of the crate this module is pure: no network, no clock, no randomness.
 
 mod board;
+mod notation;
 mod rewrite;
 mod skills;
 pub use board::BoardFacts;
@@ -29,6 +30,7 @@ pub use skills::{CoachSkill, coach_skills};
 use std::collections::BTreeMap;
 
 use crate::persona::CoachPersona;
+use openply_analysis::see::with_turn;
 use openply_analysis::winprob::expected_points;
 use openply_core::{Line, PlyAnalysis, Score};
 use serde::{Deserialize, Serialize};
@@ -695,7 +697,7 @@ pub enum MoveCheck {
     Engine,
     /// Legal in a position under discussion, but not an engine-backed continuation.
     Legal,
-    /// Not legal in any position under discussion.
+    /// Not legal in any position under discussion, or it claims a check or mate that it is not.
     Illegal,
     /// There is no board to check it against (archive-level chat).
     Unverifiable,
@@ -728,7 +730,7 @@ pub struct ValidatedReply {
     pub segments: Vec<ReplySegment>,
     pub engine_moves: u32,
     pub legal_moves: u32,
-    /// The moves as written that are not legal anywhere under discussion.
+    /// The moves as written that failed the check ([`MoveCheck::Illegal`]).
     pub illegal_moves: Vec<String>,
     pub unverifiable_moves: u32,
 }
@@ -755,11 +757,38 @@ struct Known {
     played: Option<String>,
 }
 
+impl Known {
+    /// Whether the move was played here or is the engine's choice here.
+    fn backs(&self, forms: &[String]) -> bool {
+        read_move(&self.position, forms).is_some_and(|mv| {
+            let uci = uci_of(mv);
+            self.played.as_ref() == Some(&uci)
+                || self.continuations.iter().any(|c| c.first() == Some(&uci))
+        })
+    }
+}
+
+/// The last move of the reply that checked out.
+struct Moment {
+    before: Chess,
+    after: Chess,
+    /// The end of its text.
+    end: usize,
+}
+
 struct Board {
     known: Vec<Known>,
     by_epd: BTreeMap<String, usize>,
     /// Game positions by move number as written ("14." / "14..."), for numbered moves.
     by_number: BTreeMap<String, Chess>,
+    /// How many of `known`, from the start, belong to the position on screen and its lines. The
+    /// rest are other moments of the game.
+    on_screen: usize,
+    /// The position on screen and the one after its move with the other side to move, for moves the
+    /// text calls a threat.
+    threats: Vec<Chess>,
+    /// Where the game's move that led to the position on screen was played from.
+    arrival: Option<Chess>,
 }
 
 impl Board {
@@ -768,6 +797,9 @@ impl Board {
             known: Vec::new(),
             by_epd: BTreeMap::new(),
             by_number: BTreeMap::new(),
+            on_screen: 0,
+            threats: Vec::new(),
+            arrival: None,
         }
     }
 
@@ -830,27 +862,163 @@ impl Board {
     }
 
     /// The one position where `token` was played or was the engine's choice, if only one is.
-    fn only_moment(&self, token: &str) -> Option<Chess> {
-        let mut moments = self.known.iter().filter(|known| {
-            parse_token(&known.position, token).is_some_and(|mv| {
-                let uci = uci_of(mv);
-                known.played.as_ref() == Some(&uci)
-                    || known.continuations.iter().any(|c| c.first() == Some(&uci))
-            })
-        });
+    fn only_moment(&self, forms: &[String]) -> Option<Chess> {
+        self.only(|known| known.backs(forms))
+    }
+
+    /// The one position of the game where the move was played, if only one is.
+    fn only_played(&self, forms: &[String]) -> Option<Chess> {
+        self.only(|known| {
+            read_move(&known.position, forms)
+                .is_some_and(|mv| known.played.as_ref() == Some(&uci_of(mv)))
+        })
+    }
+
+    fn played_from(&self, position: &Chess, forms: &[String]) -> bool {
+        self.by_epd.get(&epd(position)).is_some_and(|&index| {
+            let played = self.known[index].played.as_ref();
+            read_move(position, forms).is_some_and(|mv| played == Some(&uci_of(mv)))
+        })
+    }
+
+    fn only(&self, fits: impl Fn(&Known) -> bool) -> Option<Chess> {
+        let mut moments = self.known.iter().filter(|known| fits(known));
         let only = moments.next()?;
         moments.next().is_none().then(|| only.position.clone())
     }
+
+    /// Register the game's moves and engine lines from the position on screen and from the one
+    /// after its move, then close the list of positions on screen.
+    fn close_screen(&mut self, root: &Chess, played: Option<&str>, game: Option<&GameFacts>) {
+        let checks = || {
+            game.into_iter()
+                .flat_map(|game| &game.checks)
+                .filter_map(|check| Some((parse(&check.fen_before).ok()?, check)))
+        };
+        let played = played
+            .into_iter()
+            .chain(checks().filter_map(|(position, check)| {
+                (epd(&position) == epd(root)).then_some(check.uci.as_str())
+            }))
+            .filter_map(|uci| Some(after(root, uci_move(root, uci)?)));
+        let places: Vec<Chess> = std::iter::once(root.clone()).chain(played).collect();
+        self.threats = places
+            .iter()
+            .filter_map(|place| with_turn(place, !place.turn()))
+            .collect();
+        self.arrival = checks().find_map(|(position, check)| {
+            let mv = uci_move(&position, &check.uci)?;
+            (epd(&after(&position, mv)) == epd(root)).then_some(position)
+        });
+        let here: Vec<String> = places.iter().map(epd).collect();
+        for (position, check) in checks().filter(|(position, _)| here.contains(&epd(position))) {
+            self.add_line(&position, std::slice::from_ref(&check.uci), false);
+            self.add_line(&position, &check.best_pv, true);
+        }
+        self.on_screen = self.known.len();
+    }
+
+    /// The positions a move with this number may start from: that move of the game, then every
+    /// line and recent move that reaches the number.
+    fn numbered(&self, number: &str, recent: Option<&Moment>) -> Vec<Chess> {
+        let same = |position: &Chess| number_of(position) == number;
+        let mut found: Vec<Chess> = self.by_number.get(number).cloned().into_iter().collect();
+        if let Some(moment) = recent {
+            found.extend([&moment.before, &moment.after].into_iter().cloned());
+        }
+        found.extend(self.known.iter().map(|known| known.position.clone()));
+        found.retain(same);
+        found
+    }
+
+    /// Where a move without its own number may start when the answer is about the position `root`:
+    /// there, in its lines, or at a moment of the game that the text around it names.
+    fn unnumbered(
+        &self,
+        root: &Chess,
+        forms: &[String],
+        reply: &str,
+        token: &Token,
+        recent: Option<&Moment>,
+    ) -> Vec<Chess> {
+        let on_screen = &self.known[..self.on_screen];
+        let sentence = sentence(reply, token.start, token.end);
+        let threat_in = |text: &str| {
+            let text = text.to_lowercase();
+            THREAT_WORDS.iter().any(|threat| text.contains(threat))
+        };
+        let mut found = Vec::new();
+        // "The threat is Qd4": the other side's move, even when the side to move has a Qd4 too.
+        // A move that was played or is best on screen is still that move.
+        if threat_in(&reply[sentence.start..token.start])
+            && !on_screen.iter().any(|known| known.backs(forms))
+        {
+            let other = self.threats.iter().filter(|p| p.turn() != root.turn());
+            found.extend(other.cloned());
+        }
+        found.push(root.clone());
+        found.extend(on_screen.iter().map(|known| known.position.clone()));
+        if let Some(moment) = recent {
+            let near = [&moment.before, &moment.after];
+            if moment.end > sentence.start {
+                found.extend(near.into_iter().cloned());
+            } else if !reply[moment.end..token.start].contains('\n') {
+                // One sentence on, only what was played or best at that moment.
+                let backed = |position: &&Chess| {
+                    self.by_epd
+                        .get(&epd(position))
+                        .is_some_and(|&index| self.known[index].backs(forms))
+                };
+                found.extend(near.into_iter().filter(backed).cloned());
+            }
+        }
+        // "It is the right answer to d7+": that one move, and nothing else from there.
+        found.extend(
+            self.arrival
+                .iter()
+                .filter(|place| self.played_from(place, forms))
+                .cloned(),
+        );
+        let words = reply[sentence].to_lowercase();
+        for number in named_numbers(&words) {
+            for dots in [".", "..."] {
+                found.extend(self.by_number.get(&format!("{number}{dots}")).cloned());
+            }
+        }
+        if threat_in(&words) {
+            found.extend(self.threats.iter().cloned());
+        }
+        if PAST_WORDS.iter().any(|past| words.contains(past)) {
+            found.extend(self.only_played(forms));
+        }
+        found
+    }
 }
 
+/// The first of the readings of a move ([`notation::Notation::readings`]) that `position` allows.
+fn read_move(position: &Chess, forms: &[String]) -> Option<Move> {
+    forms.iter().find_map(|form| parse_token(position, form))
+}
+
+/// The move `token` means in `position`. A written `+` or `#` has to be true there.
 fn parse_token(position: &Chess, token: &str) -> Option<Move> {
     let normalized = normalize_san(token);
-    if let Ok(san) = San::from_ascii(normalized.as_bytes())
-        && let Ok(mv) = san.to_move(position)
-    {
-        return Some(mv);
-    }
-    uci_move(position, token)
+    let mv = San::from_ascii(normalized.as_bytes())
+        .ok()
+        .and_then(|san| san.to_move(position).ok())
+        .or_else(|| uci_move(position, token.trim_end_matches(['+', '#'])))?;
+    let true_claim = match token {
+        _ if token.ends_with('#') => after(position, mv).is_checkmate(),
+        _ if token.ends_with('+') => after(position, mv).is_check(),
+        _ => true,
+    };
+    true_claim.then_some(mv)
+}
+
+/// The number the next move in `position` is written with ("14." / "14...").
+fn number_of(position: &Chess) -> String {
+    let dots = position.turn().fold_wb(".", "...");
+    format!("{}{dots}", position.fullmoves())
 }
 
 fn normalize_san(token: &str) -> String {
@@ -1007,6 +1175,88 @@ fn previous_word(text: &str) -> Option<String> {
     (!word.is_empty()).then(|| word.to_ascii_lowercase())
 }
 
+/// Words that place a move earlier in the game, so it need not fit the position on screen.
+const PAST_WORDS: &[&str] = &[
+    "earlier",
+    "previously",
+    "in the game",
+    "you played",
+    "was played",
+    // Spanish
+    "anteriormente",
+    "en la partida",
+    "jugaste",
+    "se jugó",
+    // German
+    "früher",
+    "zuvor",
+    "in der partie",
+    "gespielt",
+];
+
+/// Words that name what a side would play if it were its turn: English, Spanish and German.
+const THREAT_WORDS: &[&str] = &["threat", "free move", "amenaz", "droh"];
+
+/// Whether the dot before a move may as well end a sentence ("mate in 3. Ra7 is").
+fn may_end_sentence(gap: &str) -> bool {
+    let number = gap.trim_end();
+    let before = number.trim_end_matches(['.', '…']);
+    let words = before.trim_end_matches(|c: char| c.is_ascii_digit());
+    number.len() < gap.len()
+        && number.len() == before.len() + 1
+        && words.trim_end().ends_with(char::is_alphabetic)
+}
+
+/// The sentence around `start..end`. The dot of a move number does not end one.
+fn sentence(text: &str, start: usize, end: usize) -> std::ops::Range<usize> {
+    let ends_at = |index: usize| {
+        let mut rest = text[index..].chars();
+        match rest.next() {
+            Some('\n') => true,
+            Some('!' | '?') => rest.next().is_none_or(char::is_whitespace),
+            Some('.') => {
+                rest.next().is_none_or(char::is_whitespace)
+                    && written_move_number(&text[..=index]).is_none()
+                    && prev_char(text, index) != '.'
+            }
+            _ => false,
+        }
+    };
+    let ends = |range: std::ops::Range<usize>| {
+        text[range.clone()]
+            .char_indices()
+            .map(move |(index, _)| range.start + index)
+            .filter(|&index| ends_at(index))
+    };
+    let from = ends(0..start).next_back().map_or(0, |index| index + 1);
+    let to = ends(end..text.len()).next().unwrap_or(text.len());
+    from..to
+}
+
+/// The move numbers written in words in a lower-case text: "move 14", "jugada 14", "Zug 14",
+/// "im 14. Zug".
+fn named_numbers(words: &str) -> Vec<&str> {
+    let words: Vec<&str> = words.split_whitespace().collect();
+    let digits = |word: &str| word.len() <= 3 && word.parse::<u32>().is_ok();
+    let bare = |word: &str| {
+        matches!(
+            word.trim_matches(|c: char| !c.is_alphabetic()),
+            "move" | "jugada" | "movimiento" | "zug"
+        )
+    };
+    words
+        .windows(2)
+        .filter_map(|pair| {
+            if bare(pair[0]) {
+                let number = pair[1].trim_end_matches(|c: char| !c.is_ascii_digit());
+                return digits(number).then_some(number);
+            }
+            let ordinal = pair[0].strip_suffix('.')?;
+            (digits(ordinal) && pair[1].starts_with("zug")).then_some(ordinal)
+        })
+        .collect()
+}
+
 /// Text between two moves that keeps them in one sequence ("1.e4 e5 2.Nf3").
 fn continues_chain(gap: &str) -> bool {
     gap.chars()
@@ -1086,7 +1336,9 @@ fn written_move_number(gap: &str) -> Option<String> {
     let before = &trimmed[..dots_start];
     let digits_start = before.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     let digits = &before[digits_start..];
-    if digits.is_empty() || digits.len() > 3 {
+    // "e3." ends a sentence with a square, and "+1.4." one with a score.
+    let glued = prev_char(before, digits_start);
+    if digits.is_empty() || digits.len() > 3 || glued.is_alphanumeric() || glued == '.' {
         return None;
     }
     let black = dots.chars().count() >= 2 || dots.contains('…');
@@ -1133,6 +1385,8 @@ pub fn validate_reply(reply: &str, facts: Option<&PositionFacts>) -> ValidatedRe
                 board.index_of(&pos);
             }
         }
+        let played = facts.ply.as_ref().map(|ply| ply.uci.as_str());
+        board.close_screen(root, played, facts.game.as_ref());
         if let Some(game) = facts.game.as_ref() {
             board.add_game(game);
         }
@@ -1160,8 +1414,10 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
         unverifiable_moves: 0,
     };
     let mut cursor = 0;
-    // (position after the last legal move, end of that token)
-    let mut chain: Option<(Chess, usize)> = None;
+    let notation = notation::Notation::of(reply);
+    let mut recent: Option<Moment> = None;
+    // Whether the last move in the text is `recent`, so the next one may continue it.
+    let mut unbroken = false;
     let push_text = |segments: &mut Vec<ReplySegment>, text: &str| {
         if text.is_empty() {
             return;
@@ -1176,10 +1432,11 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
     };
 
     for token in tokens(reply) {
+        let forms = notation.readings(&token.text);
         let shape = if token.explicit {
             Shape::Move
         } else {
-            shape(&token.text)
+            shape(&forms[0])
         };
         if shape == Shape::NotAMove {
             continue;
@@ -1211,30 +1468,42 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
             continue;
         }
 
-        // Candidate positions, most specific first: the running sequence, the root, then every
-        // position along the engine lines and the game move.
+        // Candidate positions, most specific first.
         let mut candidates: Vec<Chess> = Vec::new();
-        if let Some((pos, end)) = chain.as_ref()
-            && continues_chain(&reply[*end..token.start])
+        if unbroken
+            && let Some(moment) = recent.as_ref()
+            && continues_chain(&reply[moment.end..token.start])
         {
-            candidates.push(pos.clone());
+            candidates.push(moment.after.clone());
         }
-        if let Some(number) = written_move_number(&reply[cursor..token.start])
-            && let Some(pos) = board.by_number.get(&number)
-        {
-            candidates.push(pos.clone());
-        }
-        match root.as_ref() {
-            Some(root) => candidates.push(root.clone()),
-            None => candidates.extend(board.only_moment(&token.text)),
-        }
-        // Past these, a whole-game answer does not say which moment it means.
-        let placed = root.is_none().then_some(candidates.len());
-        candidates.extend(board.known.iter().map(|k| k.position.clone()));
+        let number = written_move_number(gap);
+        let placed = if let Some(root) = root.as_ref() {
+            let numbered = number
+                .as_deref()
+                .map(|number| board.numbered(number, recent.as_ref()))
+                .unwrap_or_default();
+            // A number the game or a line reaches settles where the move belongs. Only "1." is
+            // also how a line from the position on screen may be counted.
+            let settled = !numbered.is_empty()
+                && !matches!(number.as_deref(), Some("1." | "1..."))
+                && !may_end_sentence(gap);
+            candidates.extend(numbered);
+            if !settled {
+                candidates.extend(board.unnumbered(root, &forms, reply, &token, recent.as_ref()));
+            }
+            None
+        } else {
+            candidates.extend(number.and_then(|n| board.by_number.get(&n).cloned()));
+            candidates.extend(board.only_moment(&forms));
+            // Past these, a whole-game answer does not say which moment it means.
+            let placed = candidates.len();
+            candidates.extend(board.known.iter().map(|k| k.position.clone()));
+            Some(placed)
+        };
 
         let mut found: Option<(Chess, Move, bool)> = None;
         for (index, pos) in candidates.into_iter().enumerate() {
-            if let Some(mv) = parse_token(&pos, &token.text) {
+            if let Some(mv) = read_move(&pos, &forms) {
                 found = Some((pos, mv, placed.is_none_or(|placed| index < placed)));
                 break;
             }
@@ -1268,12 +1537,17 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
                     line,
                     line_san,
                 });
-                chain = Some((after(&pos, mv), token.end));
+                recent = Some(Moment {
+                    after: after(&pos, mv),
+                    before: pos,
+                    end: token.end,
+                });
+                unbroken = true;
                 cursor = token.end;
             }
             None if shape == Shape::BarePawn => {
                 // Most likely a square name; it is left as plain text and makes no claim.
-                chain = None;
+                unbroken = false;
             }
             None => {
                 push_text(&mut segments, gap);
@@ -1287,7 +1561,7 @@ fn check_moves(reply: &str, mut board: Board, root: Option<Chess>) -> ValidatedR
                     line_san: Vec::new(),
                 });
                 report.illegal_moves.push(token.text.clone());
-                chain = None;
+                unbroken = false;
                 cursor = token.end;
             }
         }
@@ -1527,6 +1801,159 @@ mod tests {
                 "{persona:?}"
             );
         }
+    }
+
+    /// The Opera game before 16.Qb8+.
+    fn late_opera_facts() -> PositionFacts {
+        let (fen, game) = opera_game_facts();
+        let mut facts = PositionFacts::from_engine(&fen, &[]).unwrap();
+        facts.game = Some(game);
+        facts
+    }
+
+    #[test]
+    fn a_move_without_a_number_has_to_fit_the_position_on_screen() {
+        let facts = late_opera_facts();
+        // Legal, played or both much earlier, and none of it possible now.
+        for old in [
+            "[[Nxb5]] wins at once.",
+            "[[Bxf3]] is the idea.",
+            "Black answers [[Bg4]].",
+            "[[a6]] holds. [[Nc3]] is next.",
+            "[[Nxb5]] wins the game.",
+            "10.[[Qb8+]] was strong.",
+        ] {
+            assert!(
+                !validate_reply(old, Some(&facts)).illegal_moves.is_empty(),
+                "{old}"
+            );
+        }
+        for good in [
+            "[[Qb8+]] forces [[Nxb8]], and then [[Rd8#]] ends it.",
+            "After 16.Qb8+ Nxb8 17.Rd8# it is over.",
+            "1.Qb8+ Nxb8 2.Rd8# is a pretty finish.",
+            "10.[[Nxb5]] opened the queenside.",
+            "White gave a knight with [[Nxb5]] on move 10.",
+            "Im 10. Zug öffnete [[Nxb5]] die Stellung.",
+            "En la jugada 10, [[Nxb5]] abrió la posición.",
+            "Earlier, [[Nxb5]] opened the position.",
+            "9...[[b5]] was the mistake. [[h6]] was better.",
+            // The move before this one, a threat, and dots that end a sentence.
+            "Black has just played [[Nxd7]].",
+            "Black was threatening [[Qxb3]].",
+            "The rook stands on d1. [[Qb8+]] uses it.",
+            "It is mate in 2. [[Qb8+]] starts it.",
+            "9...[[b5]] allowed [[Nxb5]], and after [[cxb5]] came [[Bxb5+]].",
+        ] {
+            let reply = validate_reply(good, Some(&facts));
+            assert!(reply.illegal_moves.is_empty(), "{good}: {reply:?}");
+        }
+    }
+
+    #[test]
+    fn a_threat_is_the_other_sides_move() {
+        // Both queens can go to d4.
+        let fen = "3qk3/8/8/8/8/8/8/3QK3 w - - 0 1";
+        let from = |facts: &PositionFacts, text: &str| {
+            let reply = validate_reply(text, Some(facts));
+            reply
+                .segments
+                .into_iter()
+                .find_map(|segment| match segment {
+                    ReplySegment::Move { fen, .. } => fen,
+                    ReplySegment::Text { .. } => None,
+                })
+        };
+        let facts = PositionFacts::from_engine(fen, &[]).unwrap();
+        let turn = |text: &str| from(&facts, text).unwrap().contains(" b ");
+        assert!(turn("The threat is [[Qd4]]."));
+        assert!(!turn("[[Qd4]] stops the threat."));
+        assert!(!turn("[[Qd4]] is quiet."));
+    }
+
+    #[test]
+    fn a_claimed_check_or_mate_has_to_be_one() {
+        let facts = start_facts();
+        for wrong in ["[[e4#]]", "[[e4+]]", "Nf3+ wins", "[[e2e4#]]"] {
+            assert_eq!(
+                validate_reply(wrong, Some(&facts)).illegal_moves.len(),
+                1,
+                "{wrong}"
+            );
+        }
+        let facts = late_opera_facts();
+        let reply = validate_reply("[[Qb8#]] is mate.", Some(&facts));
+        assert_eq!(reply.illegal_moves, ["Qb8#"]);
+        for right in ["[[Qb8+]]", "[[Qb8]]", "16.Qb8+ Nxb8 17.Rd8+", "17.[[Rd8#]]"] {
+            let reply = validate_reply(right, Some(&facts));
+            assert!(reply.illegal_moves.is_empty(), "{right}: {reply:?}");
+        }
+    }
+
+    #[test]
+    fn german_and_spanish_piece_letters_are_read() {
+        let facts = late_opera_facts();
+        let sans = |text: &str, facts: &PositionFacts| -> Vec<Option<String>> {
+            validate_reply(text, Some(facts))
+                .segments
+                .into_iter()
+                .filter_map(|segment| match segment {
+                    ReplySegment::Move { san, .. } => Some(san),
+                    ReplySegment::Text { .. } => None,
+                })
+                .collect()
+        };
+        let mate = ["Qb8+", "Nxb8", "Rd8#"].map(|san| Some(san.to_string()));
+        for text in [
+            "Nach [[Db8+]] Sxb8 17.Td8# ist es matt.",
+            "Después de [[Db8+]] Cxb8 17.Td8# es mate.",
+            "Nach [[Qb8+]] Nxb8 17.Rd8# ist es matt.",
+            "[[Db8+]] Sxb8 Td8#",
+        ] {
+            assert_eq!(sans(text, &facts), mate, "{text}");
+        }
+        // Invented moves are caught without brackets too, and so are the other language's letters.
+        for text in [
+            "Weiß spielt Sf3 und gewinnt.",
+            "Las blancas ganan con Cf3.",
+            "Weiß gewinnt mit Dh7 und das ist es.",
+            "Der Zug [[Cxb8]] ist gut.",
+        ] {
+            assert_eq!(sans(text, &facts), [None], "{text}");
+        }
+        assert!(sans("The Sf3 file is not a move.", &facts).is_empty());
+
+        // R is the rook for the prompt and the king in Spanish.
+        let rook = PositionFacts::from_engine("7k/8/8/8/8/8/8/R3K3 w - - 0 1", &[]).unwrap();
+        let one = |san: &str| vec![Some(san.to_string())];
+        assert_eq!(sans("Es mejor [[Rd1]].", &rook), one("Rd1"));
+        assert_eq!(sans("Es mejor [[Re2]].", &rook), one("Ke2"));
+        assert_eq!(
+            sans("Es mejor [[Rd1]] que [[Ta8+]].", &rook),
+            ["Kd1", "Ra8+"].map(|san| Some(san.to_string()))
+        );
+        let pawn = PositionFacts::from_engine("8/4P3/8/8/8/8/k7/4K3 w - - 0 1", &[]).unwrap();
+        assert_eq!(sans("Der Zug e8=D gewinnt.", &pawn), one("e8=Q"));
+        assert_eq!(sans("Es la jugada e8C.", &pawn), one("e8=N"));
+    }
+
+    #[test]
+    fn a_pawn_move_is_not_backed_by_the_letters_of_another_move() {
+        let mut facts = noted_facts();
+        facts.coach_note = Some("b5 is a blunder. Kg8 was never possible.".into());
+        assert!(check_rewrite("[[b5]] is bad because g8 comes.", &facts).is_none());
+        facts.coach_note = Some("b5 is a blunder, and g8 stays empty.".into());
+        assert!(check_rewrite("[[b5]] is bad because g8 stays empty.", &facts).is_some());
+    }
+
+    #[test]
+    fn a_rewrite_may_keep_the_notes_look_back_and_invent_no_other() {
+        let mut facts = late_opera_facts();
+        let game = crate::testkit::opera_game();
+        facts = facts.with_ply(&crate::testkit::opera_analysis(&game).plies[30]);
+        facts.coach_note = Some("Qb8+ is best. It resembles Nxb5 on move 10.".into());
+        assert!(check_rewrite("[[Qb8+]] echoes [[Nxb5]] on move 10.", &facts).is_some());
+        assert!(check_rewrite("[[Qb8+]] is best. [[Nxb5]] wins too.", &facts).is_none());
     }
 
     /// 9... b5 of the Opera game, with a built-in note about it.

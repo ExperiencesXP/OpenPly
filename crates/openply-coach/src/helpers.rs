@@ -45,6 +45,15 @@ pub(crate) fn uci_of(mv: Move) -> String {
     UciMove::from_standard(mv).to_string()
 }
 
+/// Whether `mv` captures a piece that gives check in `pos`.
+pub(crate) fn takes_checker(pos: &Chess, mv: Move) -> bool {
+    let taken = match mv {
+        Move::EnPassant { from, to } => Square::from_coords(to.file(), from.rank()),
+        _ => mv.to(),
+    };
+    mv.is_capture() && pos.checkers().contains(taken)
+}
+
 /// The SAN of `uci` in `pos`, paired with the UCI itself.
 pub(crate) fn san_of(pos: &Chess, uci: &str) -> Option<(String, String)> {
     let parsed = UciMove::from_ascii(uci.as_bytes()).ok()?;
