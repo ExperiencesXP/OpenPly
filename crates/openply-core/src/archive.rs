@@ -3243,20 +3243,15 @@ fn merge_time_control(stored: &mut Game, incoming: &Game) -> bool {
     false
 }
 
-/// Think times for a control that just became known. Recorded ones stay, except when all of them
-/// are what earlier versions worked out from the clocks as if the game had started at 0:00.
+/// Think times for a control that just became known. Recorded ones stay, except those that are what
+/// earlier versions worked out from the clocks as if the game had started at 0:00.
 fn refresh_think_times(game: &mut Game) {
     let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
     let first = game.side_to_move_at_start();
     let invented = clock_differences(&clocks, first, 0, 0);
-    let replace = game
-        .moves
-        .iter()
-        .zip(&invented)
-        .all(|(record, invented)| record.think_ms == *invented);
     let derived = think_times(&clocks, first, &game.time_control);
-    for (record, think) in game.moves.iter_mut().zip(derived) {
-        if replace || record.think_ms.is_none() {
+    for ((record, think), invented) in game.moves.iter_mut().zip(derived).zip(invented) {
+        if record.think_ms.is_none() || record.think_ms == invented {
             record.think_ms = think;
         }
     }

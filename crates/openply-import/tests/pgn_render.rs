@@ -140,6 +140,30 @@ fn the_seven_tag_roster_comes_first_in_its_own_order() {
 }
 
 #[test]
+fn a_time_control_from_another_copy_is_exported_and_survives_an_edit() {
+    for header in ["", "[TimeControl \"?\"]\n"] {
+        let text = format!(
+            "[Event \"x\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n{header}\n1. e4 e5 *"
+        );
+        let mut game = only(&text);
+        game.time_control = openply_core::timecontrol::parse_pgn_time_control("180+2");
+        let rendered = to_pgn(&game, None);
+        let controls: Vec<String> = headers_of(&rendered)
+            .into_iter()
+            .filter(|(name, _)| name == "TimeControl")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(controls, ["180+2"], "{rendered}");
+
+        let edited =
+            openply_import::pgn::edit_game_pgn(&game, &text.replace("\"A\"", "\"Ann\""), NOW_MS)
+                .unwrap();
+        assert_eq!(edited.white.name, "Ann");
+        assert_eq!(edited.time_control, game.time_control);
+    }
+}
+
+#[test]
 fn renders_move_numbers_clocks_and_the_result() {
     let game = only(CHESSCOM_RAPID);
     let rendered = to_pgn(&game, None);

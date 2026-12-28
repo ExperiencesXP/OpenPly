@@ -490,6 +490,12 @@ pub fn to_pgn(game: &Game, annotations: Option<&[Option<&'static str>]>) -> Stri
 /// moves cannot be read back.
 pub(crate) fn write_headers(out: &mut String, game: &Game) {
     let headers = Headers::scan(&first_block(&game.pgn));
+    // Another copy of the game can have supplied the control that this text does not state.
+    let control = (game.time_control.is_known() && !game.time_control.raw.is_empty())
+        .then_some(game.time_control.raw.as_str());
+    let states_control = headers
+        .get("TimeControl")
+        .is_some_and(|raw| parse_pgn_time_control(raw).is_known());
     if headers.pairs().is_empty() {
         write_synthesized_headers(out, game);
     } else {
@@ -519,7 +525,14 @@ pub(crate) fn write_headers(out: &mut String, game: &Game) {
             {
                 continue;
             }
-            write_header(out, name, value);
+            match control {
+                // Written below, with the value the record knows.
+                Some(_) if !states_control && name.eq_ignore_ascii_case("TimeControl") => {}
+                _ => write_header(out, name, value),
+            }
+        }
+        if let Some(raw) = control.filter(|_| !states_control) {
+            write_header(out, "TimeControl", raw);
         }
     }
 

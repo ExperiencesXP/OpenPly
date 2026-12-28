@@ -2995,6 +2995,23 @@ fn a_known_time_control_fills_an_unknown_one_and_its_think_times() {
 }
 
 #[test]
+fn a_recorded_think_time_does_not_protect_the_invented_ones_beside_it() {
+    use openply_core::timecontrol::parse_pgn_time_control;
+    let (_dir, archive) = open_temp();
+    let known = game("chesscom:711");
+    let mut unknown = known.clone();
+    unknown.time_control = parse_pgn_time_control("?");
+    unknown.moves[0].think_ms = Some(0);
+    unknown.moves[1].think_ms = Some(3_100);
+    archive.upsert_game(&unknown).unwrap();
+
+    archive.upsert_game(&known).unwrap();
+    let stored = archive.get_game(&known.id).unwrap().unwrap();
+    assert_eq!(stored.moves[0].think_ms, Some(2_400), "worked out again");
+    assert_eq!(stored.moves[1].think_ms, Some(3_100), "recorded, so kept");
+}
+
+#[test]
 fn the_platforms_speed_replaces_a_derived_one_and_keeps_the_analysis() {
     use openply_core::{Speed, SpeedOrigin};
     let (_dir, archive) = open_temp();
