@@ -451,8 +451,14 @@ fn progress(context: &RequestContext<RoleServer>) -> Report {
 }
 
 fn starts_normally(game: &Game) -> bool {
-    let board = |fen: &str| fen.split_whitespace().next().map(str::to_string);
-    game.initial_fen.is_empty() || board(&game.initial_fen) == board(START_FEN)
+    // Placement, side to move, castling rights and en passant; the move counters do not matter.
+    let position = |fen: &str| {
+        fen.split_whitespace()
+            .take(4)
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    game.initial_fen.is_empty() || position(&game.initial_fen) == position(START_FEN)
 }
 
 fn check_length(game: &Game) -> Result<(), String> {
@@ -523,4 +529,32 @@ fn date(ms: i64) -> Option<String> {
     let at = time::OffsetDateTime::from_unix_timestamp(ms / 1000).ok()?;
     let (year, month, day) = (at.year(), u8::from(at.month()), at.day());
     Some(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_whole_start_position_starts_normally() {
+        let mut game = openply_import::pgn::parse_pgn("[Result \"*\"]\n\n1. e4 e5 *", None, 0)
+            .remove(0)
+            .unwrap();
+        for normal in [
+            "",
+            START_FEN,
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 7",
+        ] {
+            game.initial_fen = normal.to_string();
+            assert!(check_length(&game).is_ok(), "{normal}");
+        }
+        // The pieces stand at home, but it is another position.
+        for set_up in [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1",
+        ] {
+            game.initial_fen = set_up.to_string();
+            assert!(check_length(&game).is_err(), "{set_up}");
+        }
+    }
 }
