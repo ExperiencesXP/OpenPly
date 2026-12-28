@@ -7,11 +7,14 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::glicko::GlickoRating;
-use crate::model::{Puzzle, PuzzleQuery, PuzzleSource, PuzzleSpeedFilter};
+use crate::model::{MissDelay, Puzzle, PuzzleQuery, PuzzleSource, PuzzleSpeedFilter};
 use crate::starter::starter_puzzles;
 
 const DAY_MS: i64 = 86_400_000;
-const REVIEW_INTERVALS: [i64; 4] = [1, 3, 7, 21];
+/// A solved own-game puzzle returns after this many days (see `record_attempt` for the speed factor).
+const SOLVED_INTERVAL: i64 = 21;
+/// The mode that always changes the rating, whatever the caller asked for.
+const RATED_MODE: &str = "rated";
 /// A theme with fewer puzzles than this is looked up by theme and sorted. A more common one is met
 /// often enough that walking the puzzles in order and stopping at the limit is faster.
 const RARE_THEME: i64 = 20_000;
@@ -49,7 +52,8 @@ CREATE TABLE IF NOT EXISTS puzzle_attempts (
     rating_before REAL NOT NULL,
     rating_after REAL NOT NULL,
     deviation_after REAL NOT NULL,
-    volatility_after REAL NOT NULL
+    volatility_after REAL NOT NULL,
+    rated INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_puzzle_attempts_played ON puzzle_attempts(played_at);
 CREATE TABLE IF NOT EXISTS puzzle_review (
@@ -111,6 +115,8 @@ pub struct AttemptRecord {
     pub rating_after: f64,
     pub deviation_after: f64,
     pub volatility_after: f64,
+    /// Whether this attempt changed the rating.
+    pub rated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -126,6 +132,8 @@ pub struct PuzzleStats {
     pub rating: GlickoRating,
     pub attempts: usize,
     pub solved: usize,
+    /// The attempts that changed the rating.
+    pub rated_attempts: usize,
     pub current_streak: usize,
 }
 
@@ -144,6 +152,7 @@ impl PuzzleStore {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA)?;
         ensure_speed_rank(&conn)?;
+        ensure_rated(&conn)?;
         // The order `list` serves puzzles in. Created here because older stores gain the
         // `speed_rank` column just above.
         conn.execute_batch(
@@ -347,13 +356,19 @@ impl PuzzleStore {
         rating_at(&conn)
     }
 
+    /// Store one attempt, and schedule the puzzle's return. An unrated attempt counts for the
+    /// history, solve rates, streak and schedule, but leaves the rating as it is. A miss comes
+    /// back after `miss_delay`, however often the puzzle was missed before.
     pub fn record_attempt(
         &self,
         puzzle_id: &str,
         solved: bool,
         played_at: i64,
         mode: &str,
+        rated: bool,
+        miss_delay: MissDelay,
     ) -> Result<AttemptOutcome> {
+        let rated = rated || mode == RATED_MODE;
         let mut conn = self.conn()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Reserve the writer before reading the rating. A WAL snapshot cannot be upgraded
@@ -361,29 +376,34 @@ impl PuzzleStore {
         let puzzle =
             puzzle_at(&tx, puzzle_id)?.ok_or_else(|| PuzzleError::NotFound(puzzle_id.into()))?;
         let previous = rating_at(&tx)?;
-        let opponent = GlickoRating::new(
-            f64::from(puzzle.rating),
-            f64::from(puzzle.rating_deviation.max(1)),
-            0.06,
-        );
-        let rating = previous.update(&[(opponent, if solved { 1.0 } else { 0.0 })]);
-        tx.execute(
-            "INSERT INTO puzzle_rating (id, rating, deviation, volatility, updated_at)
-             VALUES (1, ?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET rating = excluded.rating,
-               deviation = excluded.deviation, volatility = excluded.volatility,
-               updated_at = excluded.updated_at",
-            (
-                rating.rating,
-                rating.deviation,
-                rating.volatility,
-                played_at,
-            ),
-        )?;
+        let rating = if rated {
+            let opponent = GlickoRating::new(
+                f64::from(puzzle.rating),
+                f64::from(puzzle.rating_deviation.max(1)),
+                0.06,
+            );
+            let rating = previous.update(&[(opponent, if solved { 1.0 } else { 0.0 })]);
+            tx.execute(
+                "INSERT INTO puzzle_rating (id, rating, deviation, volatility, updated_at)
+                 VALUES (1, ?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET rating = excluded.rating,
+                   deviation = excluded.deviation, volatility = excluded.volatility,
+                   updated_at = excluded.updated_at",
+                (
+                    rating.rating,
+                    rating.deviation,
+                    rating.volatility,
+                    played_at,
+                ),
+            )?;
+            rating
+        } else {
+            previous
+        };
         tx.execute(
             "INSERT INTO puzzle_attempts
-             (puzzle_id, mode, solved, played_at, rating_before, rating_after, deviation_after, volatility_after)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (puzzle_id, mode, solved, played_at, rating_before, rating_after, deviation_after, volatility_after, rated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             (
                 puzzle_id,
                 mode,
@@ -393,6 +413,7 @@ impl PuzzleStore {
                 rating.rating,
                 rating.deviation,
                 rating.volatility,
+                rated,
             ),
         )?;
         let due_at = if puzzle.source == PuzzleSource::Game || !solved {
@@ -405,15 +426,15 @@ impl PuzzleStore {
                 .optional()?
                 .unwrap_or(0);
             let lapses = if solved { 0 } else { previous_lapses + 1 };
-            let base_interval = if solved {
-                21
+            let interval = if solved {
+                match puzzle.speed_rank() {
+                    0 => SOLVED_INTERVAL / 2,
+                    2 => SOLVED_INTERVAL * 2,
+                    _ => SOLVED_INTERVAL,
+                }
             } else {
-                REVIEW_INTERVALS[usize::try_from((lapses - 1).clamp(0, 3)).unwrap_or(0)]
-            };
-            let interval = match puzzle.speed_rank() {
-                0 => (base_interval / 2).max(1),
-                2 => base_interval * 2,
-                _ => base_interval,
+                // The user's own days: the speed of the game does not stretch or shorten them.
+                miss_delay.pick(stable_hash(&format!("{puzzle_id}:{played_at}")))
             };
             let due = played_at.saturating_add(interval.saturating_mul(DAY_MS));
             tx.execute(
@@ -436,26 +457,28 @@ impl PuzzleStore {
         Ok(AttemptOutcome { rating, due_at })
     }
 
-    pub fn history(&self, limit: usize) -> Result<Vec<AttemptRecord>> {
+    /// The newest attempts first; with `rated_only`, only those that changed the rating.
+    pub fn history(&self, limit: usize, rated_only: bool) -> Result<Vec<AttemptRecord>> {
         let conn = self.conn()?;
         let mut statement = conn.prepare(
             "SELECT puzzle_id, mode, solved, played_at, rating_before, rating_after,
-                    deviation_after, volatility_after
-             FROM puzzle_attempts ORDER BY played_at DESC, id DESC LIMIT ?1",
+                    deviation_after, volatility_after, rated
+             FROM puzzle_attempts WHERE rated OR NOT ?2 ORDER BY played_at DESC, id DESC LIMIT ?1",
         )?;
-        let rows =
-            statement.query_map([i64::try_from(limit.min(1000)).unwrap_or(1000)], |row| {
-                Ok(AttemptRecord {
-                    puzzle_id: row.get(0)?,
-                    mode: row.get(1)?,
-                    solved: row.get(2)?,
-                    played_at: row.get(3)?,
-                    rating_before: row.get(4)?,
-                    rating_after: row.get(5)?,
-                    deviation_after: row.get(6)?,
-                    volatility_after: row.get(7)?,
-                })
-            })?;
+        let limit = i64::try_from(limit.min(1000)).unwrap_or(1000);
+        let rows = statement.query_map((limit, rated_only), |row| {
+            Ok(AttemptRecord {
+                puzzle_id: row.get(0)?,
+                mode: row.get(1)?,
+                solved: row.get(2)?,
+                played_at: row.get(3)?,
+                rating_before: row.get(4)?,
+                rating_after: row.get(5)?,
+                deviation_after: row.get(6)?,
+                volatility_after: row.get(7)?,
+                rated: row.get(8)?,
+            })
+        })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
@@ -487,10 +510,11 @@ impl PuzzleStore {
     pub fn stats(&self) -> Result<PuzzleStats> {
         let rating = self.rating()?;
         let conn = self.conn()?;
-        let (attempts, solved): (i64, i64) = conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(solved), 0) FROM puzzle_attempts",
+        let (attempts, solved, rated): (i64, i64, i64) = conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(solved), 0), COALESCE(SUM(rated), 0)
+             FROM puzzle_attempts",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
         // The streak walks back from the newest attempt and stops at the first miss.
         let mut statement =
@@ -507,6 +531,7 @@ impl PuzzleStore {
             rating,
             attempts: usize::try_from(attempts).unwrap_or(0),
             solved: usize::try_from(solved).unwrap_or(0),
+            rated_attempts: usize::try_from(rated).unwrap_or(0),
             current_streak,
         })
     }
@@ -596,6 +621,20 @@ fn ensure_speed_rank(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Archives from before unrated attempts: every attempt they hold changed the rating.
+fn ensure_rated(conn: &Connection) -> Result<()> {
+    let present = conn
+        .prepare("SELECT 1 FROM pragma_table_info('puzzle_attempts') WHERE name = 'rated'")?
+        .exists([])?;
+    if !present {
+        conn.execute(
+            "ALTER TABLE puzzle_attempts ADD COLUMN rated INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 fn puzzle_at(conn: &Connection, id: &str) -> Result<Option<Puzzle>> {
     let json = conn
         .query_row("SELECT json FROM puzzles WHERE id = ?1", [id], |row| {
@@ -649,13 +688,13 @@ mod tests {
             .unwrap();
         writer.execute_batch("BEGIN IMMEDIATE").unwrap();
         let error = store
-            .record_attempt("missing", true, 1, "rated")
+            .record_attempt("missing", true, 1, "rated", true, MissDelay::default())
             .unwrap_err();
         assert!(matches!(error, PuzzleError::Sqlite(e)
             if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)));
         writer.execute_batch("COMMIT").unwrap();
         assert!(matches!(
-            store.record_attempt("missing", true, 1, "rated"),
+            store.record_attempt("missing", true, 1, "rated", true, MissDelay::default()),
             Err(PuzzleError::NotFound(_))
         ));
     }
