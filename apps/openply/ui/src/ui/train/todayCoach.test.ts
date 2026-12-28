@@ -97,6 +97,25 @@ describe('the coach through a session in Today', () => {
     for (const label of ['Short', 'Master', 'One Move']) expect(host.innerHTML).not.toContain(label);
   });
 
+  it('counts its puzzles for the rating only when that was on at the start', async () => {
+    const play = async (switchOn: boolean) => {
+      const { host, source } = mount();
+      await ready(host);
+      expect(host.innerHTML).toContain('aria-checked="false" data-today-action="rated"');
+      if (switchOn) host.click('rated');
+      host.click('start');
+      await playing(host);
+      expect(host.innerHTML.includes(en['training.puzzles.notRated'])).toBe(!switchOn);
+      // The switch belongs to the next session now.
+      host.click('rated');
+      board.move('e2e4');
+      await vi.waitFor(() => expect(source.recordPuzzleAttempt).toHaveBeenCalledWith('one', true, 'today', switchOn));
+      if (!switchOn) host.click('rated');
+    };
+    await play(false);
+    await play(true);
+  });
+
   it('stays quiet, Ask Coach included, when its comments are off', async () => {
     localStorage.setItem('openply.today.coach', 'off');
     const { host, shown } = mount();
