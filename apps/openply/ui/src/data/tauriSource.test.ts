@@ -88,6 +88,20 @@ it('tests a Coach AI server under the desktop argument names', async () => {
   });
 });
 
+it('calls each purpose-specific desktop file or folder dialog with no arguments', async () => {
+  const source = new TauriSource();
+  for (const [call, command] of [
+    [() => source.pickEngineFile(), 'pick_engine_file'],
+    [() => source.pickCompareEngineFile(), 'pick_compare_engine_file'],
+    [() => source.pickWatchedPgnFolder(), 'pick_watched_pgn_folder'],
+    [() => source.pickUpdateBuildFolder(), 'pick_update_build_folder'],
+  ] as const) {
+    vi.mocked(invoke).mockResolvedValueOnce('/chosen/path');
+    await expect(call()).resolves.toBe('/chosen/path');
+    expect(invoke).toHaveBeenLastCalledWith(command, undefined);
+  }
+});
+
 it('sends the opponent move and chosen reply to Practice using the desktop argument names', async () => {
   const input = {
     repertoire_id: 'repertoire:pgn:main', deviation_ply: 2,

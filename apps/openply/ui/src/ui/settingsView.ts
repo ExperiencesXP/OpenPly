@@ -77,6 +77,38 @@ const sections = (): [string, string][] => [
   ['diagnostics', tr('diagnostics.title')],
 ];
 
+/** The manual engine and comparison-engine path fields. Browsing only fills the field. */
+export function enginePathFieldsHtml(
+  settings: Pick<ReviewSettings, 'engine_path' | 'engine_compare_path'>,
+  canPickEngine: boolean,
+  canPickCompare: boolean,
+): string {
+  return `<div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
+    <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(settings.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label>${canPickEngine ? `<button class="chip-btn" type="button" data-action="pickEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${settings.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
+    <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.comparisonEngine')}</span><span class="set-hint">${tr('settings.comparisonEngineHelp')}</span></div>
+    <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(settings.engine_compare_path ?? '')}" placeholder="C:\Chess\lc0\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label>${canPickCompare ? `<button class="chip-btn" type="button" data-action="pickCompareEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${settings.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>`;
+}
+
+/** Fill one path field from a desktop picker. A cancelled or failed picker leaves the field as typed. */
+export async function fillPickedPath(
+  host: Pick<HTMLElement, 'querySelector'>,
+  selector: string,
+  pick: (() => Promise<string | null>) | undefined,
+  onError: () => void,
+): Promise<void> {
+  if (!pick) return;
+  try {
+    const path = await pick();
+    const input = host.querySelector<HTMLInputElement>(selector);
+    if (path && input) {
+      input.value = path;
+      input.focus();
+    }
+  } catch {
+    onError();
+  }
+}
+
 /** Everything configurable: review, engine, accounts, the Ply Link host, during-game opt-in and updates. */
 export class SettingsView {
   private engine: EngineStatus | null = null;
@@ -176,7 +208,7 @@ export class SettingsView {
           st().update_build_dir,
           Boolean(st().update_github_token?.trim()),
         ]),
-        html: () => updaterSection(st(), this.update),
+        html: () => updaterSection(st(), this.update, Boolean(this.deps.source.pickUpdateBuildFolder)),
         after: () => this.scrollUpdateLog(),
       },
       { id: 'diagnostics', title: tr('diagnostics.title'), el: inner('diagnostics'), key: () => JSON.stringify(this.diagnostics.state), html: () => this.diagnostics.html() },
@@ -396,10 +428,7 @@ export class SettingsView {
         <div data-engine-install="full">${versions}</div>
       </div></div>` : ''}
       ${candidates}
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
-        <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(s.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label>${this.deps.source.pickEngineFile ? `<button class="chip-btn" type="button" data-action="pickEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${s.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
-      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.comparisonEngine')}</span><span class="set-hint">${tr('settings.comparisonEngineHelp')}</span></div>
-        <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(s.engine_compare_path ?? '')}" placeholder="C:\Chess\lc0\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label><button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${s.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>
+      ${enginePathFieldsHtml(s, Boolean(this.deps.source.pickEngineFile), Boolean(this.deps.source.pickCompareEngineFile))}
       <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('engine.threads')}</span><span class="set-hint">${tr('settings.moreThreadsAnalyseFasterBut', { defaultThreads, maxThreads })}</span></div>
         <form class="thr" data-form="threads">
           <input class="thr-range" type="range" name="threads" min="1" max="${maxThreads}" step="1" value="${threads}" aria-label="${tr('settings.engineThreads')}" aria-valuetext="${threads} ${threads === 1 ? tr('settings.thread') : tr('settings.threads')}" ${maxThreads === 1 ? 'disabled' : ''} />
@@ -483,18 +512,52 @@ export class SettingsView {
     this.render();
   }
 
-  private async pickEngine(): Promise<void> {
-    try {
-      const path = await this.deps.source.pickEngineFile?.();
-      const input = this.host.querySelector<HTMLInputElement>('[data-form="enginePath"] input');
-      if (path && input) {
-        input.value = path;
-        input.focus();
-      }
-    } catch {
-      this.engineMsg = { ok: false, text: tr('settings.filePickerFailed') };
+  private async pickPath(
+    selector: string,
+    preserve: readonly string[],
+    pick: (() => Promise<string | null>) | undefined,
+    onError: () => void,
+  ): Promise<void> {
+    const typed = preserve.map((field) => [field, this.host.querySelector<HTMLInputElement>(field)?.value] as const);
+    await fillPickedPath(this.host, selector, pick, () => {
+      // A focused input would suppress the result render.
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && this.host.contains(active)) active.blur();
+      onError();
       this.render();
-    }
+      // Keep unsaved path text when the failed picker result is painted.
+      for (const [field, value] of typed) {
+        const input = this.host.querySelector<HTMLInputElement>(field);
+        if (input && value !== undefined) input.value = value;
+      }
+    });
+  }
+
+  private pickEngine(): Promise<void> {
+    return this.pickPath(
+      '[data-form="enginePath"] input',
+      ['[data-form="enginePath"] input', '[data-form="compareEnginePath"] input'],
+      this.deps.source.pickEngineFile?.bind(this.deps.source),
+      () => { this.engineMsg = { ok: false, text: tr('settings.filePickerFailed') }; },
+    );
+  }
+
+  private pickCompareEngine(): Promise<void> {
+    return this.pickPath(
+      '[data-form="compareEnginePath"] input',
+      ['[data-form="enginePath"] input', '[data-form="compareEnginePath"] input'],
+      this.deps.source.pickCompareEngineFile?.bind(this.deps.source),
+      () => { this.engineMsg = { ok: false, text: tr('settings.filePickerFailed') }; },
+    );
+  }
+
+  private pickUpdateBuildDir(): Promise<void> {
+    return this.pickPath(
+      '[data-form="updateBuildDir"] input',
+      ['[data-form="updateBuildDir"] input'],
+      this.deps.source.pickUpdateBuildFolder?.bind(this.deps.source),
+      () => { this.update = { ...this.update, msg: { ok: false, text: tr('settings.folderPickerFailed') } }; },
+    );
   }
 
   private scheduleEngineRefresh(): void {
@@ -552,6 +615,12 @@ export class SettingsView {
           break;
         case 'pickEngine':
           void this.pickEngine();
+          break;
+        case 'pickCompareEngine':
+          void this.pickCompareEngine();
+          break;
+        case 'pickUpdateBuildDir':
+          void this.pickUpdateBuildDir();
           break;
         case 'useEngine':
           void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, tr('settings.using', { value: baseName(el.dataset['path'] ?? '') }));

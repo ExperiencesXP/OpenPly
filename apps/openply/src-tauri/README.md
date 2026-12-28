@@ -223,7 +223,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
 
 - **Library, import & sync:** `list_games`, `count_games`, `get_game`, `get_analysis`,
   `set_favourite`, `set_game_owner_override`, `get_editable_pgn`, `save_game_pgn`, `import_pgn`,
-  `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `list_accounts`,
+  `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `pick_watched_pgn_folder`, `list_accounts`,
   `add_account`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
   `export_annotated_pgn`, `pick_pgn_export_path`, `export_library_pgn`,
   `cancel_library_pgn_export`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
@@ -241,7 +241,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `request_analysis_batch`, `cancel_analysis`, `cancel_all_analysis`, `pause_analysis`,
   `resume_analysis`, `analysis_queue`, `analyse_position`, `position_talk`, `analyse_infinite`,
   `stop_infinite`, `analyse_position_exact`, `validate_position`, `explain_candidate_move`, `compare_engines`, `engine_status`,
-  `stockfish_releases`, `install_stockfish`, `pick_engine_file`
+  `stockfish_releases`, `install_stockfish`, `pick_engine_file`, `pick_compare_engine_file`
 - **Insights & opening explorer:** `get_insights`, `archive_opening_explorer`, `opening_explorer`
 - **Puzzles, Practice & training results:** `puzzle_counts`, `list_puzzles`, `woodpecker_sets`,
   `create_woodpecker`, `save_woodpecker`, `rename_woodpecker`, `delete_woodpecker`, `blunder_shield`, `daily_puzzle`, `generate_puzzles`,
@@ -265,7 +265,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `cancel_voice_download`, `delete_voice_model`, `maia_models_status`, `download_maia_model`,
   `cancel_maia_download`, `delete_maia_model`, `updater_status`, `updater_check_prerequisites`,
   `updater_list_branches`, `updater_check`, `updater_start`, `updater_cancel`,
-  `updater_install_and_restart`, `take_pending_deep_links`
+  `updater_install_and_restart`, `pick_update_build_folder`, `take_pending_deep_links`
 
 Arguments are snake_case (`invoke('get_bundle', { id })`,
 `invoke('set_settings', { settings, acknowledged_warning })`,
@@ -344,6 +344,8 @@ silently do nothing. The file picker works either way.
 - Omits `core:default` (which would also expose window/webview/menu/tray/path/image commands the UI
   never calls) and `deep-link:default` (deep links are parsed and validated in Rust via
   `deeplink::parse` before delivery through `deep-link` events and `take_pending_deep_links`).
+- File and folder dialogs open only from purpose-specific Rust commands with fixed titles and
+  filters, so the webview needs no dialog or file system capability.
 - `withGlobalTauri: false` keeps `window.__TAURI__` unset; the UI imports `@tauri-apps/api` as ES
   modules only.
 - The Tauri `asset:` protocol is not enabled.

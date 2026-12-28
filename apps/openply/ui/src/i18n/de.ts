@@ -3650,6 +3650,7 @@ export const de = {
   'settings.saveFailed': "Änderung konnte nicht gespeichert werden.",
   'settings.engineReady': "{name} ist bereit für die Analyse.",
   'settings.filePickerFailed': "Die Dateiauswahl konnte nicht geöffnet werden. Füge stattdessen den vollständigen Pfad ein.",
+  'settings.folderPickerFailed': "Die Ordnerauswahl konnte nicht geöffnet werden. Füge stattdessen den vollständigen Pfad ein.",
   'settings.saveMargin': "Bereich speichern",
   'settings.saveToLibrary': "In Bibliothek speichern",
   'settings.searchAutomatically': "Automatisch suchen",
