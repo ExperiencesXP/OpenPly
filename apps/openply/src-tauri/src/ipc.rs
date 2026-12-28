@@ -4,6 +4,7 @@
 //! No logic lives here. Every wrapper is `async` so it runs on Tauri's runtime instead of the main
 //! thread, and the returned JSON is the `Backend` value's own serde shape.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use openply_coach::{CoachLanguage, PositionReply};
@@ -830,31 +831,148 @@ pub async fn install_stockfish(
         .await
 }
 
+struct DialogSpec {
+    title: &'static str,
+    filter: Option<(&'static str, &'static [&'static str])>,
+}
+
+const ENGINE_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a trusted UCI engine",
+    #[cfg(windows)]
+    filter: Some(("Programs", &["exe"])),
+    #[cfg(not(windows))]
+    filter: None,
+};
+
+const COMPARE_ENGINE_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a comparison UCI engine",
+    #[cfg(windows)]
+    filter: Some(("Programs", &["exe"])),
+    #[cfg(not(windows))]
+    filter: None,
+};
+
+const WATCHED_FOLDER_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a PGN folder to watch",
+    filter: None,
+};
+
+const UPDATE_BUILD_FOLDER_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a build folder for updates",
+    filter: None,
+};
+
+const BACKUP_FILE_DIALOG: DialogSpec = DialogSpec {
+    title: "Save an OpenPly backup",
+    filter: Some(("OpenPly backup", &["sqlite"])),
+};
+
+const RESTORE_FILE_DIALOG: DialogSpec = DialogSpec {
+    title: "Restore an OpenPly backup",
+    filter: Some(("OpenPly backup", &["sqlite"])),
+};
+
+fn build_file_dialog(
+    window: &tauri::WebviewWindow,
+    spec: DialogSpec,
+) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = window
+        .dialog()
+        .file()
+        .set_title(spec.title)
+        .set_parent(window);
+    if let Some((name, extensions)) = spec.filter {
+        dialog = dialog.add_filter(name, extensions);
+    }
+    dialog
+}
+
+fn file_path_to_pathbuf(picked: Option<tauri_plugin_dialog::FilePath>) -> Option<PathBuf> {
+    picked.and_then(|path| path.into_path().ok())
+}
+
+async fn pick_file_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    build_file_dialog(window, spec).pick_file(move |picked| {
+        let _ = tx.send(file_path_to_pathbuf(picked));
+    });
+    rx.await.ok().flatten()
+}
+
+async fn pick_folder_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    build_file_dialog(window, spec).pick_folder(move |picked| {
+        let _ = tx.send(file_path_to_pathbuf(picked));
+    });
+    rx.await.ok().flatten()
+}
+
+async fn save_file_path(
+    window: &tauri::WebviewWindow,
+    spec: DialogSpec,
+    file_name: String,
+) -> Option<PathBuf> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    build_file_dialog(window, spec)
+        .set_file_name(file_name)
+        .save_file(move |picked| {
+            let _ = tx.send(file_path_to_pathbuf(picked));
+        });
+    rx.await.ok().flatten()
+}
+
+fn path_string(path: PathBuf) -> String {
+    path.to_string_lossy().into_owned()
+}
+
 /// Picking only fills the form. The normal settings checks still gate execution.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn pick_engine_file() -> Option<String> {
-    rfd::AsyncFileDialog::new()
-        .set_title("Choose a trusted UCI engine")
-        .pick_file()
+pub async fn pick_engine_file(window: tauri::WebviewWindow) -> Option<String> {
+    pick_file_path(&window, ENGINE_DIALOG)
         .await
-        .map(|file| file.path().to_string_lossy().into_owned())
+        .map(path_string)
+}
+
+/// Picking only fills the comparison engine form. Saving still runs the engine safety checks.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_compare_engine_file(window: tauri::WebviewWindow) -> Option<String> {
+    pick_file_path(&window, COMPARE_ENGINE_DIALOG)
+        .await
+        .map(path_string)
+}
+
+/// Picking only fills the watched-folder field. Watching starts only after saving.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_watched_pgn_folder(window: tauri::WebviewWindow) -> Option<String> {
+    pick_folder_path(&window, WATCHED_FOLDER_DIALOG)
+        .await
+        .map(path_string)
+}
+
+/// Picking only fills the update build-folder field. Saving applies it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_update_build_folder(window: tauri::WebviewWindow) -> Option<String> {
+    pick_folder_path(&window, UPDATE_BUILD_FOLDER_DIALOG)
+        .await
+        .map(path_string)
 }
 
 /// Save a copy of the archive where the user chooses. `None` when the dialog was cancelled.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn backup_archive(
+    window: tauri::WebviewWindow,
     state: Shared<'_>,
 ) -> Result<Option<crate::archive_backup::BackupSaved>, AppError> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Save an OpenPly backup")
-        .set_file_name(openply_core::backup::backup_file_name(crate::now_ms()))
-        .add_filter("OpenPly backup", &["sqlite"])
-        .save_file()
-        .await
+    let Some(dest) = save_file_path(
+        &window,
+        BACKUP_FILE_DIALOG,
+        openply_core::backup::backup_file_name(crate::now_ms()),
+    )
+    .await
     else {
         return Ok(None);
     };
-    let dest = file.path().to_path_buf();
     blocking(state.inner(), move |backend| {
         crate::archive_backup::write_backup(&backend.database_path, &dest)
     })
@@ -865,17 +983,12 @@ pub async fn backup_archive(
 /// Check a backup the user picks and stage it for the next start. `None` when cancelled.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn stage_archive_restore(
+    window: tauri::WebviewWindow,
     state: Shared<'_>,
 ) -> Result<Option<openply_core::backup::BackupInfo>, AppError> {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title("Restore an OpenPly backup")
-        .add_filter("OpenPly backup", &["sqlite"])
-        .pick_file()
-        .await
-    else {
+    let Some(source) = pick_file_path(&window, RESTORE_FILE_DIALOG).await else {
         return Ok(None);
     };
-    let source = file.path().to_path_buf();
     blocking(state.inner(), move |backend| {
         crate::archive_backup::stage_restore(&backend.database_path, &source)
     })
@@ -1679,5 +1792,43 @@ mod tests {
         let none = serde_json::to_value(WebSettings::from(Settings::default())).unwrap();
         assert_eq!(none["has_update_github_token"], false);
         assert_eq!(none["has_lichess_explorer_token"], false);
+    }
+
+    #[test]
+    fn dialog_specs_have_fixed_titles_and_expected_filters() {
+        assert_eq!(ENGINE_DIALOG.title, "Choose a trusted UCI engine");
+        assert_eq!(
+            COMPARE_ENGINE_DIALOG.title,
+            "Choose a comparison UCI engine"
+        );
+        assert_eq!(WATCHED_FOLDER_DIALOG.title, "Choose a PGN folder to watch");
+        assert_eq!(
+            UPDATE_BUILD_FOLDER_DIALOG.title,
+            "Choose a build folder for updates"
+        );
+        assert_eq!(BACKUP_FILE_DIALOG.title, "Save an OpenPly backup");
+        assert_eq!(RESTORE_FILE_DIALOG.title, "Restore an OpenPly backup");
+        for spec in [ENGINE_DIALOG, COMPARE_ENGINE_DIALOG] {
+            #[cfg(windows)]
+            assert_eq!(spec.filter, Some(("Programs", &["exe"][..])));
+            #[cfg(not(windows))]
+            assert_eq!(spec.filter, None);
+        }
+        assert_eq!(WATCHED_FOLDER_DIALOG.filter, None);
+        assert_eq!(UPDATE_BUILD_FOLDER_DIALOG.filter, None);
+        assert_eq!(
+            BACKUP_FILE_DIALOG.filter,
+            Some(("OpenPly backup", &["sqlite"][..]))
+        );
+        assert_eq!(
+            RESTORE_FILE_DIALOG.filter,
+            Some(("OpenPly backup", &["sqlite"][..]))
+        );
+        assert_eq!(file_path_to_pathbuf(None), None);
+        let picked = tauri_plugin_dialog::FilePath::from(PathBuf::from("example.sqlite"));
+        assert_eq!(
+            file_path_to_pathbuf(Some(picked)),
+            Some(PathBuf::from("example.sqlite"))
+        );
     }
 }

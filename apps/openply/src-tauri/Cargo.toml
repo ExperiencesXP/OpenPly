@@ -52,6 +52,7 @@ rusqlite = { workspace = true }
 # adds on top of the declarations in the root Cargo.toml.
 tauri = { workspace = true, features = ["wry"] }
 tauri-plugin-deep-link = { workspace = true }
+tauri-plugin-dialog = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 keyring-core = { workspace = true }
 minisign-verify = { workspace = true }
