@@ -181,7 +181,7 @@ export class AnalysisTree {
   toPgn(title?: string): string {
     const out: string[] = [];
     const comment = (node: AnalysisNode) => {
-      const text = node.comment.trim().replaceAll('}', '〕');
+      const text = node.comment.trim().replaceAll('{', '〔').replaceAll('}', '〕');
       if (text) out.push(`{${text}}`);
     };
     const emit = (parent: AnalysisNode, forceNumber: boolean) => {

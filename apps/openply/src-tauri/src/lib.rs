@@ -287,8 +287,6 @@ pub fn run() {
             focus_main(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
-        // Called only from purpose-specific Rust commands so the webview needs no dialog or fs capability.
-        .plugin(tauri_plugin_dialog::init())
         // Neural voice files for read-aloud, read by the webview's speech worker.
         .register_asynchronous_uri_scheme_protocol(
             voice_models::VOICE_SCHEME,
@@ -478,6 +476,7 @@ pub fn run() {
             ipc::practice_review_move,
             ipc::practice_due_reviews,
             ipc::practice_choose_move,
+            ipc::practice_engine_strength,
             ipc::practice_from_game,
             ipc::practice_finish,
             ipc::practice_predict_human_moves,

@@ -252,7 +252,8 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
   `practice_tablebase_enabled`, `practice_set_tablebase`, `practice_record_lesson`,
   `practice_mine_repertoire`, `practice_import_repertoire`, `practice_repertoires`,
   `practice_add_repertoire_reply`, `practice_opening_stats`, `practice_review_move`,
-  `practice_due_reviews`, `practice_choose_move`, `practice_from_game`, `practice_finish`,
+  `practice_due_reviews`, `practice_choose_move`, `practice_engine_strength`, `practice_from_game`,
+  `practice_finish`,
   `practice_predict_human_moves`, `practice_coach_move`, `practice_conversion_challenges`
 - **Settings, backups, Ply Link, models, updater & deep links:** `get_settings`, `set_settings`,
   `get_sealed_live_warning`, `backup_archive`, `stage_archive_restore`, `cancel_archive_restore`,
@@ -275,6 +276,8 @@ Arguments are snake_case (`invoke('get_bundle', { id })`,
 (including the analysis left join), so the library does not follow a page with per-row reads.
 `GameQuery.sort` is `newest_first | oldest_first | accuracy_first | rating_first`; the last two rank
 the side the archive owner played and put rows without an accuracy or rating last.
+`GameQuery.opening` searches the opening's name and ECO code by words; `opponent_rating_min` and
+`opponent_rating_max` are inclusive and leave out games without that rating.
 
 `get_bundle` returns `{game, repertoire_deviation (optional), analysis, coach, summaryLine, talk,
 positions, openings, principles}` (`src/bundle.rs`). `positions` holds per-ply FEN before/after,
@@ -337,11 +340,10 @@ silently do nothing. The file picker works either way.
   uses to subscribe to shell events (`analysis-progress`, `analysis-queue`, `sync-progress`,
   `deep-link`, `updater-status`, `watched-pgn-update`).
 - Omits `core:default` (which would also expose window/webview/menu/tray/path/image commands the UI
-  never calls), `deep-link:default` (deep links are parsed and validated in Rust via
-  `deeplink::parse` before delivery through `deep-link` events and `take_pending_deep_links`), and
-  `dialog:default` / `fs:*` (`tauri-plugin-dialog` is called only from purpose-specific Rust
-  commands with fixed titles, parent window and filters, using its default GTK3 backend on Linux
-  so no extra system packages beyond `libgtk-3-dev` are needed).
+  never calls) and `deep-link:default` (deep links are parsed and validated in Rust via
+  `deeplink::parse` before delivery through `deep-link` events and `take_pending_deep_links`).
+- File and folder dialogs open only from purpose-specific Rust commands with fixed titles and
+  filters, so the webview needs no dialog or file system capability.
 - `withGlobalTauri: false` keeps `window.__TAURI__` unset; the UI imports `@tauri-apps/api` as ES
   modules only.
 - The Tauri `asset:` protocol is not enabled.

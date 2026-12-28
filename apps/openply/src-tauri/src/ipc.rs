@@ -872,40 +872,26 @@ const RESTORE_FILE_DIALOG: DialogSpec = DialogSpec {
     filter: Some(("OpenPly backup", &["sqlite"])),
 };
 
-fn build_file_dialog(
-    window: &tauri::WebviewWindow,
-    spec: DialogSpec,
-) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
-    use tauri_plugin_dialog::DialogExt;
-    let mut dialog = window
-        .dialog()
-        .file()
+fn file_dialog(window: &tauri::WebviewWindow, spec: DialogSpec) -> rfd::AsyncFileDialog {
+    let dialog = rfd::AsyncFileDialog::new()
         .set_title(spec.title)
         .set_parent(window);
-    if let Some((name, extensions)) = spec.filter {
-        dialog = dialog.add_filter(name, extensions);
+    match spec.filter {
+        Some((name, extensions)) => dialog.add_filter(name, extensions),
+        None => dialog,
     }
-    dialog
 }
 
-fn file_path_to_pathbuf(picked: Option<tauri_plugin_dialog::FilePath>) -> Option<PathBuf> {
-    picked.and_then(|path| path.into_path().ok())
+fn picked_path(picked: Option<rfd::FileHandle>) -> Option<PathBuf> {
+    picked.map(|file| file.path().to_path_buf())
 }
 
 async fn pick_file_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    build_file_dialog(window, spec).pick_file(move |picked| {
-        let _ = tx.send(file_path_to_pathbuf(picked));
-    });
-    rx.await.ok().flatten()
+    picked_path(file_dialog(window, spec).pick_file().await)
 }
 
 async fn pick_folder_path(window: &tauri::WebviewWindow, spec: DialogSpec) -> Option<PathBuf> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    build_file_dialog(window, spec).pick_folder(move |picked| {
-        let _ = tx.send(file_path_to_pathbuf(picked));
-    });
-    rx.await.ok().flatten()
+    picked_path(file_dialog(window, spec).pick_folder().await)
 }
 
 async fn save_file_path(
@@ -913,13 +899,12 @@ async fn save_file_path(
     spec: DialogSpec,
     file_name: String,
 ) -> Option<PathBuf> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    build_file_dialog(window, spec)
-        .set_file_name(file_name)
-        .save_file(move |picked| {
-            let _ = tx.send(file_path_to_pathbuf(picked));
-        });
-    rx.await.ok().flatten()
+    picked_path(
+        file_dialog(window, spec)
+            .set_file_name(file_name)
+            .save_file()
+            .await,
+    )
 }
 
 fn path_string(path: PathBuf) -> String {
@@ -1211,7 +1196,7 @@ use openply_practice::store::{LessonProgress, PracticeOverview, ReviewItem};
 use openply_practice::strength::MoveChoice;
 use openply_practice::tablebase::{MoveJudgement, TablebaseMove, TablebaseResponse};
 
-use crate::practice::{PracticeBackend, PracticeCoachFeedback};
+use crate::practice::{EngineOpponent, EngineStrength, PracticeBackend, PracticeCoachFeedback};
 
 type PracticeShared<'a> = State<'a, Arc<PracticeBackend>>;
 
@@ -1370,7 +1355,8 @@ pub async fn practice_due_reviews(
     .await
 }
 
-/// Rated practice opponent: the search itself always goes through the shared engine command.
+/// Practice opponent on the shared engine: `opponent` when the player set its strength, else by
+/// `rating`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn practice_choose_move(
     state: Shared<'_>,
@@ -1378,10 +1364,26 @@ pub async fn practice_choose_move(
     fen: String,
     rating: Option<u16>,
     seed: u64,
+    opponent: Option<EngineOpponent>,
 ) -> Result<MoveChoice, AppError> {
-    practice
-        .choose_engine_move(&state, &fen, rating, seed)
-        .await
+    match opponent {
+        Some(opponent) => practice.choose_opponent_move(&state, &fen, opponent).await,
+        None => {
+            practice
+                .choose_engine_move(&state, &fen, rating, seed)
+                .await
+        }
+    }
+}
+
+/// The strength limits the engine offers for a practice opponent.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_engine_strength(state: Shared<'_>) -> Result<EngineStrength, AppError> {
+    let ranges = state.strength_ranges().await?;
+    Ok(EngineStrength {
+        elo: ranges.elo,
+        skill: ranges.skill,
+    })
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1551,9 +1553,10 @@ pub async fn record_puzzle_attempt(
     puzzle_id: String,
     solved: bool,
     mode: String,
+    rated: bool,
 ) -> Result<AttemptOutcome, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.record_puzzle_attempt(puzzle_id, solved, mode)
+        backend.record_puzzle_attempt(puzzle_id, solved, mode, rated)
     })
     .await
 }
@@ -1567,8 +1570,12 @@ pub async fn puzzle_stats(state: Shared<'_>) -> Result<PuzzleStats, AppError> {
 pub async fn puzzle_history(
     state: Shared<'_>,
     limit: Option<usize>,
+    rated_only: Option<bool>,
 ) -> Result<Vec<AttemptRecord>, AppError> {
-    blocking(state.inner(), move |backend| backend.puzzle_history(limit)).await
+    blocking(state.inner(), move |backend| {
+        backend.puzzle_history(limit, rated_only)
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1792,43 +1799,5 @@ mod tests {
         let none = serde_json::to_value(WebSettings::from(Settings::default())).unwrap();
         assert_eq!(none["has_update_github_token"], false);
         assert_eq!(none["has_lichess_explorer_token"], false);
-    }
-
-    #[test]
-    fn dialog_specs_have_fixed_titles_and_expected_filters() {
-        assert_eq!(ENGINE_DIALOG.title, "Choose a trusted UCI engine");
-        assert_eq!(
-            COMPARE_ENGINE_DIALOG.title,
-            "Choose a comparison UCI engine"
-        );
-        assert_eq!(WATCHED_FOLDER_DIALOG.title, "Choose a PGN folder to watch");
-        assert_eq!(
-            UPDATE_BUILD_FOLDER_DIALOG.title,
-            "Choose a build folder for updates"
-        );
-        assert_eq!(BACKUP_FILE_DIALOG.title, "Save an OpenPly backup");
-        assert_eq!(RESTORE_FILE_DIALOG.title, "Restore an OpenPly backup");
-        for spec in [ENGINE_DIALOG, COMPARE_ENGINE_DIALOG] {
-            #[cfg(windows)]
-            assert_eq!(spec.filter, Some(("Programs", &["exe"][..])));
-            #[cfg(not(windows))]
-            assert_eq!(spec.filter, None);
-        }
-        assert_eq!(WATCHED_FOLDER_DIALOG.filter, None);
-        assert_eq!(UPDATE_BUILD_FOLDER_DIALOG.filter, None);
-        assert_eq!(
-            BACKUP_FILE_DIALOG.filter,
-            Some(("OpenPly backup", &["sqlite"][..]))
-        );
-        assert_eq!(
-            RESTORE_FILE_DIALOG.filter,
-            Some(("OpenPly backup", &["sqlite"][..]))
-        );
-        assert_eq!(file_path_to_pathbuf(None), None);
-        let picked = tauri_plugin_dialog::FilePath::from(PathBuf::from("example.sqlite"));
-        assert_eq!(
-            file_path_to_pathbuf(Some(picked)),
-            Some(PathBuf::from("example.sqlite"))
-        );
     }
 }

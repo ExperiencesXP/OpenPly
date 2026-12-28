@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TablebaseMove, TablebaseResponse } from '../data/appTypes';
+import type { PracticeGameInput, TablebaseMove, TablebaseResponse } from '../data/appTypes';
+import type { Game } from '../data/types';
 import { PracticePreviewStore } from './practicePreview';
 
 const move = (uci: string, category: string, dtm: number | null, dtz: number | null): TablebaseMove =>
@@ -32,5 +33,33 @@ describe('browser preview, like the desktop app', () => {
     await store.practiceImportRepertoire('My lines', 'w', pgn, 12);
     expect(black.id).not.toBe(white.id);
     expect(await store.practiceRepertoires()).toHaveLength(2);
+  });
+
+  it('saves a finished practice game under the id its mini review carries', async () => {
+    const saved: Game[] = [];
+    const store = new PracticePreviewStore(async () => [], undefined, (game) => { saved.push(game); });
+    const input: PracticeGameInput = {
+      initial_fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      user_color: 'b',
+      result: '*',
+      started_at: 12345,
+      moves: [
+        { ply: 1, san: 'e4', uci: 'e2e4', fen_after: '', clock_ms: null, think_ms: null },
+        { ply: 2, san: 'e5', uci: 'e7e5', fen_after: '', clock_ms: null, think_ms: null },
+      ],
+      opponent_name: 'Stockfish 1200',
+      opponent_rating: 1200,
+    };
+    const review = await store.practiceFinish(input, []);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      id: review.game_id,
+      platform: 'practice',
+      user_color: 'b',
+      tags: ['practice'],
+    });
+    expect(saved[0]?.white).toMatchObject({ name: 'Stockfish 1200', rating: 1200 });
+    expect(saved[0]?.black).toMatchObject({ name: 'You' });
+    expect(saved[0]?.moves.map((move) => move.san)).toEqual(['e4', 'e5']);
   });
 });

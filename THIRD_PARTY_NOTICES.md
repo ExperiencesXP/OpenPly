@@ -53,7 +53,7 @@ Vite build and are not present in the bundled frontend.
 
 ## Rust crates (compiled into the desktop app)
 
-The locked workspace metadata lists 603 crates.io packages across all targets, including build
+The locked workspace metadata lists 600 crates.io packages across all targets, including build
 dependencies. Each desktop build uses a platform-specific subset. Most of them are `MIT`, `Apache-2.0`, `Unlicense`, or
 a disjunctive choice offering `MIT` or `Apache-2.0` (including `dpi`, `hyper-rustls`, `rustls`,
 `rustls-native-certs`, `r-efi`, `num_enum`, `num_enum_derive`, `miniz_oxide`, `adler2`, `dunce`,

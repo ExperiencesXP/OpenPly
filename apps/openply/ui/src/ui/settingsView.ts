@@ -4,6 +4,7 @@ import { keepTabInView } from './tabs';
 import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
+import { DEFAULT_MISS_DELAY, validateMissDelay } from '../logic/missDelay';
 import { chromiumInstallId, isLinkBrowserId, knownChromiumExtensionId } from '../logic/linkBrowsers';
 import { currentSection, isAtBottom, isScrollKey, sectionScrollTop } from '../logic/scroll';
 import type { Route } from '../logic/router';
@@ -62,6 +63,7 @@ const sections = (): [string, string][] => [
   ['coachai', 'Coach AI'],
   ['analysis', tr('nav.analysis')],
   ['review', tr('nav.review')],
+  ['puzzles', tr('training.puzzles.puzzles')],
   ['voice', tr('settings.voice')],
   ['appearance', tr('settings.appearance')],
   ['names', tr('settings.classNames')],
@@ -110,6 +112,7 @@ export class SettingsView {
   private engine: EngineStatus | null = null;
   private engineError: string | null = null;
   private engineMsg: { ok: boolean; text: string } | null = null;
+  private puzzleMsg: { ok: boolean; text: string } | null = null;
   private link: LinkSectionState = emptyLinkState();
   private liveBusy = false;
   private coachAiMsg: { ok: boolean; text: string } | null = null;
@@ -173,6 +176,7 @@ export class SettingsView {
       { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_reasoning, st().coach_ai_translate_openings, st().coach_ai_translate_model, st().coach_ai_translate_language, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) + queueSection(st()) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
+      { id: 'puzzles', title: tr('training.puzzles.puzzles'), el: inner('puzzles'), key: () => JSON.stringify([st().missed_puzzle_delay, this.puzzleMsg]), html: () => this.puzzlesHtml() },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices(voiceSettingsLanguage()).map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu(voiceSettingsLanguage())) },
       { id: 'appearance', title: tr('settings.appearance'), el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st(), this.languageSelector()) },
       { id: 'names', title: tr('settings.classNames'), el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
@@ -435,6 +439,38 @@ export class SettingsView {
         </form></div>
       ${msg}
     </section>`;
+  }
+
+  private puzzlesHtml(): string {
+    const { days, up_to } = this.deps.ctl.store.state.settings.missed_puzzle_delay ?? DEFAULT_MISS_DELAY;
+    const msg = this.puzzleMsg;
+    return `<section>
+      <h3>${tr('training.puzzles.puzzles')}</h3>
+      <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.missDelay')}</span><span class="set-hint">${tr('settings.missDelayHelp')}</span></div>
+        <form class="inline-form depths" data-form="missDelay">
+          <label class="field num"><span>${tr('settings.missDays')}</span><input name="days" inputmode="numeric" autocomplete="off" value="${days}" aria-label="${tr('settings.missDaysLabel')}" /></label>
+          <label class="field num"><span>${tr('settings.missUpTo')}</span><input name="up_to" inputmode="numeric" autocomplete="off" value="${up_to ?? ''}" aria-label="${tr('settings.missUpToLabel')}" /></label>
+          <button class="chip-btn" type="submit" data-primary>${tr('settings.missSave')}</button>
+        </form></div>
+      ${msg ? `<p class="set-msg ${msg.ok ? 'is-ok' : 'is-warn'}" role="${msg.ok ? 'status' : 'alert'}">${msg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(msg.text)}</span></p>` : ''}
+    </section>`;
+  }
+
+  private async saveMissDelay(days: string, upTo: string): Promise<void> {
+    // A focused field would keep the section from showing the result.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const check = validateMissDelay(days, upTo);
+    const ok = check.ok && await this.deps.ctl.updateSettings({ missed_puzzle_delay: check.delay });
+    this.puzzleMsg = ok ? { ok, text: tr('settings.missDelaySaved') }
+      : { ok, text: check.ok ? this.deps.ctl.lastSettingsError ?? tr('settings.saveFailed') : check.message };
+    this.keys.delete('puzzles');
+    this.render();
+    const field = (name: string) => this.host.querySelector<HTMLInputElement>(`[data-form="missDelay"] [name="${name}"]`);
+    const [first, last] = [field('days'), field('up_to')];
+    if (!first || !last) return;
+    // What was refused stays to be corrected.
+    if (!ok) [first.value, last.value] = [days, upTo];
+    if (document.activeElement === document.body) first.focus({ preventScroll: true });
   }
 
   private liveHtml(): string {
@@ -787,6 +823,8 @@ export class SettingsView {
           return;
         }
         void this.saveEngine({ engine_depths: check.depths }, tr('settings.depthsSaved', { fast: check.depths.fast, deep: check.depths.deep, maximum: check.depths.maximum }));
+      } else if (form.dataset['form'] === 'missDelay') {
+        void this.saveMissDelay(String(data.get('days') ?? ''), String(data.get('up_to') ?? ''));
       } else if (form.dataset['form'] === 'boundaryMargin') {
         const check = validateBoundaryMargin(String(data.get('margin')));
         if (!check.ok) {

@@ -55,6 +55,123 @@ pub enum SearchLimit {
     Nodes(u64),
 }
 
+/// How strong an opponent chosen with [`Engine::choose_move`] plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strength {
+    Full,
+    /// `UCI_LimitStrength` with `UCI_Elo`.
+    Elo(u16),
+    /// Stockfish's `Skill Level`.
+    Skill(u16),
+}
+
+/// The strength limits an engine offers: the ranges it reported during the `uci` handshake.
+/// `None` means that the engine has no such option.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StrengthRanges {
+    pub elo: Option<(u16, u16)>,
+    pub skill: Option<(u16, u16)>,
+}
+
+/// A numeric option as the engine reported it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SpinOption {
+    name: String,
+    default: u16,
+    min: u16,
+    max: u16,
+}
+
+impl SpinOption {
+    fn new(
+        name: String,
+        default: Option<&str>,
+        min: Option<i64>,
+        max: Option<i64>,
+    ) -> Option<Self> {
+        let min = u16::try_from(min?).ok()?;
+        let max = u16::try_from(max?).ok()?;
+        if min > max {
+            return None;
+        }
+        // Without a readable default the top of the range is the unlimited value.
+        let default = default.and_then(|text| text.parse().ok()).unwrap_or(max);
+        Some(SpinOption {
+            name,
+            default,
+            min,
+            max,
+        })
+    }
+}
+
+/// The options behind [`Strength`], by the names the engine gave them.
+#[derive(Debug, Clone, Default)]
+struct StrengthOptions {
+    limit: Option<String>,
+    elo: Option<SpinOption>,
+    skill: Option<SpinOption>,
+}
+
+impl StrengthOptions {
+    fn read(
+        &mut self,
+        name: String,
+        kind: &str,
+        default: Option<&str>,
+        min: Option<i64>,
+        max: Option<i64>,
+    ) {
+        if kind == "check" && name.eq_ignore_ascii_case("UCI_LimitStrength") {
+            self.limit = Some(name);
+        } else if kind == "spin" && name.eq_ignore_ascii_case("UCI_Elo") {
+            self.elo = SpinOption::new(name, default, min, max);
+        } else if kind == "spin" && name.eq_ignore_ascii_case("Skill Level") {
+            self.skill = SpinOption::new(name, default, min, max);
+        }
+    }
+
+    fn ranges(&self) -> StrengthRanges {
+        let range = |option: &SpinOption| (option.min, option.max);
+        StrengthRanges {
+            // UCI_Elo does nothing without the switch that turns it on.
+            elo: self.limit.as_ref().and(self.elo.as_ref()).map(range),
+            skill: self.skill.as_ref().map(range),
+        }
+    }
+
+    /// The commands that limit a full-strength engine, or `None` when it cannot do that.
+    fn limit_commands(&self, strength: Strength) -> Option<Vec<String>> {
+        let spin = |option: &SpinOption, value: u16| {
+            let value = value.clamp(option.min, option.max);
+            format!("setoption name {} value {value}", option.name)
+        };
+        match strength {
+            Strength::Full => Some(Vec::new()),
+            Strength::Elo(elo) => Some(vec![
+                spin(self.elo.as_ref()?, elo),
+                format!("setoption name {} value true", self.limit.as_ref()?),
+            ]),
+            Strength::Skill(level) => Some(vec![spin(self.skill.as_ref()?, level)]),
+        }
+    }
+
+    /// The commands that bring back full strength, whichever limit was set.
+    fn reset_commands(&self) -> Vec<String> {
+        let mut commands = Vec::new();
+        if let Some(limit) = &self.limit {
+            commands.push(format!("setoption name {limit} value false"));
+        }
+        for option in [&self.elo, &self.skill].into_iter().flatten() {
+            commands.push(format!(
+                "setoption name {} value {}",
+                option.name, option.default
+            ));
+        }
+        commands
+    }
+}
+
 /// A cheap, cloneable control handle. It exists so analysis code can cancel a search that is
 /// already borrowed mutably: `Engine::stop` needs `&mut Engine`, [`EngineHandle::stop`] does not.
 #[derive(Clone)]
@@ -84,6 +201,14 @@ pub struct Engine {
     /// searching, so its output can no longer be matched to a request. The process is killed and
     /// every later call fails until the caller starts a new engine.
     poisoned: bool,
+    strength: StrengthOptions,
+    /// A strength limit was sent and not taken back yet. It is set before the first command goes
+    /// out and every other search clears it first, so a cancelled, failed or dropped limited
+    /// search cannot weaken the next one.
+    limited: bool,
+    /// [`Engine::choose_move`] is waiting for its `bestmove`. Still set when its future was
+    /// dropped: the engine then counts as poisoned, because that answer is still to come.
+    choosing: bool,
 }
 
 impl Engine {
@@ -132,6 +257,9 @@ impl Engine {
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
             poisoned: false,
+            strength: StrengthOptions::default(),
+            limited: false,
+            choosing: false,
         };
 
         engine.handshake().await?;
@@ -184,6 +312,7 @@ impl Engine {
         if board::is_terminal(&position) {
             return Ok(());
         }
+        self.restore_full_strength()?;
         self.send("setoption name MultiPV value 3")?;
         self.send(format!("position fen {}", fen.trim()))?;
         self.send("go infinite")?;
@@ -244,10 +373,8 @@ impl Engine {
         self.ensure_in_sync()?;
 
         self.stopping.store(false, Ordering::SeqCst);
-        if self.last_multipv != Some(multipv) {
-            self.send(format!("setoption name MultiPV value {multipv}"))?;
-            self.last_multipv = Some(multipv);
-        }
+        self.restore_full_strength()?;
+        self.set_multipv(multipv)?;
         self.send(format!("position fen {}", fen.trim()))?;
         self.send(go_command(limit))?;
 
@@ -300,6 +427,71 @@ impl Engine {
         })
     }
 
+    /// The strength limits this engine offers.
+    pub fn strength_ranges(&self) -> StrengthRanges {
+        self.strength.ranges()
+    }
+
+    /// The move an opponent of this strength plays, in UCI. A value outside the engine's range is
+    /// moved into it. Only the move is returned, never a score: a limited engine may answer with a
+    /// move that is not its best line, so nothing of this search may be used as an evaluation.
+    /// After `budget` the search is stopped and the best move so far is played.
+    pub async fn choose_move(
+        &mut self,
+        fen: &str,
+        limit: SearchLimit,
+        strength: Strength,
+        budget: Duration,
+    ) -> Result<String> {
+        let position = board::parse(fen).map_err(EngineError::InvalidPosition)?;
+        if board::is_terminal(&position) {
+            return Err(EngineError::InvalidPosition("no legal move".to_string()));
+        }
+        self.ensure_in_sync()?;
+        let commands = self.strength.limit_commands(strength).ok_or_else(|| {
+            EngineError::Protocol("this engine cannot limit its strength that way".to_string())
+        })?;
+
+        self.stopping.store(false, Ordering::SeqCst);
+        self.restore_full_strength()?;
+        self.set_multipv(1)?;
+        self.limited = !commands.is_empty();
+        for command in commands {
+            self.send(command)?;
+        }
+        self.send(format!("position fen {}", fen.trim()))?;
+        self.choosing = true;
+        self.send(go_command(limit))?;
+
+        let mut deadline = Instant::now() + budget;
+        let mut stopped = false;
+        let uci = loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match self.recv_timeout(remaining).await {
+                Ok(EngineMessage::BestMove { uci, .. }) => break uci,
+                Ok(_) => {}
+                Err(EngineError::Timeout(_)) if !stopped => {
+                    stopped = true;
+                    deadline = Instant::now() + QUIT_GRACE;
+                    self.send("stop")?;
+                }
+                Err(EngineError::Timeout(_)) => {
+                    self.poison(
+                        "engine did not answer `stop` after choosing a move; it was killed",
+                    );
+                    return Err(EngineError::Timeout(budget.as_millis() as u64));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        self.choosing = false;
+        if self.stopping.swap(false, Ordering::SeqCst) {
+            return Err(EngineError::Cancelled);
+        }
+        board::apply_uci(&position, &uci).map_err(EngineError::Protocol)?;
+        Ok(uci)
+    }
+
     /// Start of a new, unrelated game: `ucinewgame` + `isready`.
     pub async fn new_game(&mut self) -> Result<()> {
         self.ensure_in_sync()?;
@@ -341,6 +533,25 @@ impl Engine {
             .map_err(|_| EngineError::Crashed)
     }
 
+    fn set_multipv(&mut self, multipv: u16) -> Result<()> {
+        if self.last_multipv != Some(multipv) {
+            self.send(format!("setoption name MultiPV value {multipv}"))?;
+            self.last_multipv = Some(multipv);
+        }
+        Ok(())
+    }
+
+    /// Takes back the limit of an earlier [`Engine::choose_move`]. Every search calls this first.
+    fn restore_full_strength(&mut self) -> Result<()> {
+        if self.limited {
+            for command in self.strength.reset_commands() {
+                self.send(command)?;
+            }
+            self.limited = false;
+        }
+        Ok(())
+    }
+
     async fn recv_timeout(&mut self, wait: Duration) -> Result<EngineMessage> {
         match timeout(wait, self.rx.recv()).await {
             Err(_) => Err(EngineError::Timeout(wait.as_millis() as u64)),
@@ -372,6 +583,15 @@ impl Engine {
                     "author" => self.identity.author = value,
                     _ => {}
                 },
+                EngineMessage::Option {
+                    name,
+                    kind,
+                    default,
+                    min,
+                    max,
+                } => self
+                    .strength
+                    .read(name, &kind, default.as_deref(), min, max),
                 EngineMessage::UciOk => return Ok(()),
                 _ => {}
             }
@@ -451,7 +671,7 @@ impl Engine {
     }
 
     fn ensure_in_sync(&self) -> Result<()> {
-        if self.poisoned {
+        if self.is_poisoned() {
             return Err(EngineError::Protocol(
                 "the engine stopped answering after a timed-out or cancelled search and was shut \
                  down; start a new engine"
@@ -461,10 +681,10 @@ impl Engine {
         Ok(())
     }
 
-    /// True after a timed-out search left the process out of sync (see [`Engine::analyse`]).
+    /// True after a timed-out or abandoned search left the process out of sync.
     /// A poisoned engine refuses every further request; start a new one.
     pub fn is_poisoned(&self) -> bool {
-        self.poisoned
+        self.poisoned || self.choosing
     }
 }
 
@@ -943,6 +1163,9 @@ pub(crate) mod tests {
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
             poisoned: false,
+            strength: StrengthOptions::default(),
+            limited: false,
+            choosing: false,
         };
         (engine, writer_rx, read_tx)
     }
@@ -1171,5 +1394,271 @@ pub(crate) mod tests {
         assert_eq!(second.lines[0].uci, "e2e4");
         assert!(!engine.is_poisoned());
         script.abort();
+    }
+
+    /// A stub that reported Stockfish's strength options.
+    async fn limitable_engine() -> (
+        Engine,
+        mpsc::UnboundedReceiver<String>,
+        mpsc::UnboundedSender<EngineMessage>,
+    ) {
+        let (mut engine, mut commands, responses) = channel_engine();
+        for line in [
+            "option name Skill Level type spin default 20 min 0 max 20",
+            "option name UCI_LimitStrength type check default false",
+            "option name UCI_Elo type spin default 1320 min 1320 max 3190",
+            "uciok",
+        ] {
+            responses.send(uci::parse_line(line)).unwrap();
+        }
+        engine.handshake().await.unwrap();
+        assert_eq!(commands.recv().await.as_deref(), Some("uci"));
+        (engine, commands, responses)
+    }
+
+    fn drain(commands: &mut mpsc::UnboundedReceiver<String>) -> Vec<String> {
+        std::iter::from_fn(|| commands.try_recv().ok()).collect()
+    }
+
+    fn answer(responses: &mpsc::UnboundedSender<EngineMessage>, uci: &str) {
+        let line = format!("info depth 9 multipv 1 score cp 20 pv {uci}");
+        responses.send(uci::parse_line(&line)).unwrap();
+        responses
+            .send(uci::parse_line(&format!("bestmove {uci}")))
+            .unwrap();
+    }
+
+    const RESET: [&str; 3] = [
+        "setoption name UCI_LimitStrength value false",
+        "setoption name UCI_Elo value 1320",
+        "setoption name Skill Level value 20",
+    ];
+    const BUDGET: Duration = Duration::from_secs(15);
+
+    /// Everything sent up to the next `go`.
+    fn before_go(sent: &[String]) -> &[String] {
+        let go = sent.iter().position(|line| line.starts_with("go "));
+        &sent[..go.expect("a search")]
+    }
+
+    #[tokio::test]
+    async fn the_strength_ranges_are_the_ones_the_engine_reports() {
+        let (engine, _commands, _responses) = limitable_engine().await;
+        assert_eq!(
+            engine.strength_ranges(),
+            StrengthRanges {
+                elo: Some((1320, 3190)),
+                skill: Some((0, 20)),
+            }
+        );
+        // UCI_Elo without its switch, and an engine without any of the options, offer nothing.
+        let mut options = StrengthOptions::default();
+        options.read(
+            "UCI_Elo".into(),
+            "spin",
+            Some("1500"),
+            Some(1000),
+            Some(2000),
+        );
+        assert_eq!(options.ranges(), StrengthRanges::default());
+        let (mut plain, _commands, responses) = channel_engine();
+        assert_eq!(plain.strength_ranges(), StrengthRanges::default());
+        answer(&responses, "e2e4");
+        assert!(matches!(
+            plain
+                .choose_move(
+                    openply_core::START_FEN,
+                    SearchLimit::Depth(5),
+                    Strength::Elo(1500),
+                    BUDGET
+                )
+                .await,
+            Err(EngineError::Protocol(_))
+        ));
+        let full = plain
+            .choose_move(
+                openply_core::START_FEN,
+                SearchLimit::Depth(5),
+                Strength::Full,
+                BUDGET,
+            )
+            .await;
+        assert_eq!(full.unwrap(), "e2e4");
+    }
+
+    #[tokio::test]
+    async fn a_limited_opponent_never_weakens_the_next_search() {
+        for (strength, wanted) in [
+            (
+                Strength::Elo(1600),
+                vec![
+                    "setoption name UCI_Elo value 1600",
+                    "setoption name UCI_LimitStrength value true",
+                ],
+            ),
+            // Outside the range: the nearest value the engine accepts.
+            (
+                Strength::Elo(400),
+                vec![
+                    "setoption name UCI_Elo value 1320",
+                    "setoption name UCI_LimitStrength value true",
+                ],
+            ),
+            (
+                Strength::Skill(3),
+                vec!["setoption name Skill Level value 3"],
+            ),
+        ] {
+            let (mut engine, mut commands, responses) = limitable_engine().await;
+            // The engine's best line says e2e4, but the weaker move it settled on is what counts.
+            responses
+                .send(uci::parse_line(
+                    "info depth 9 multipv 1 score cp 20 pv e2e4",
+                ))
+                .unwrap();
+            responses.send(uci::parse_line("bestmove a2a3")).unwrap();
+            let chosen = engine
+                .choose_move(
+                    openply_core::START_FEN,
+                    SearchLimit::MoveTimeMs(500),
+                    strength,
+                    BUDGET,
+                )
+                .await
+                .unwrap();
+            assert_eq!(chosen, "a2a3");
+            let sent = drain(&mut commands);
+            let limits: Vec<_> = before_go(&sent)
+                .iter()
+                .filter(|line| line.starts_with("setoption") && !line.contains("MultiPV"))
+                .collect();
+            assert_eq!(limits, wanted);
+            assert_eq!(sent.last().unwrap(), "go movetime 500");
+
+            answer(&responses, "e2e4");
+            engine
+                .analyse(openply_core::START_FEN, SearchLimit::Depth(9), 3)
+                .await
+                .unwrap();
+            let sent = drain(&mut commands);
+            assert_eq!(before_go(&sent)[..3], RESET, "{sent:?}");
+
+            // Reset once, not before every search.
+            answer(&responses, "e2e4");
+            engine
+                .analyse(openply_core::START_FEN, SearchLimit::Depth(9), 3)
+                .await
+                .unwrap();
+            assert!(!drain(&mut commands).iter().any(|line| line == RESET[0]));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_of_limit_starts_from_full_strength() {
+        let (mut engine, mut commands, responses) = limitable_engine().await;
+        for strength in [Strength::Elo(1600), Strength::Skill(3), Strength::Full] {
+            answer(&responses, "e2e4");
+            engine
+                .choose_move(
+                    openply_core::START_FEN,
+                    SearchLimit::Depth(5),
+                    strength,
+                    BUDGET,
+                )
+                .await
+                .unwrap();
+            let sent = drain(&mut commands);
+            if strength != Strength::Elo(1600) {
+                assert_eq!(before_go(&sent)[..3], RESET, "{sent:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_limited_search_leaves_no_limit_behind() {
+        let (mut engine, mut commands, responses) = limitable_engine().await;
+        let handle = engine.handle();
+        let stopper = async {
+            tokio::task::yield_now().await;
+            handle.stop();
+            answer(&responses, "e2e4");
+        };
+        let (result, ()) = tokio::join!(
+            engine.choose_move(
+                openply_core::START_FEN,
+                SearchLimit::Depth(30),
+                Strength::Skill(0),
+                BUDGET
+            ),
+            stopper
+        );
+        assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+        drain(&mut commands);
+        answer(&responses, "e2e4");
+        engine
+            .analyse(openply_core::START_FEN, SearchLimit::Depth(9), 1)
+            .await
+            .unwrap();
+        assert_eq!(before_go(&drain(&mut commands))[..3], RESET);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_abandoned_limited_search_retires_the_process() {
+        // The caller gave up mid-search: the late answer must not reach the next search.
+        let (mut engine, _commands, _responses) = limitable_engine().await;
+        let search = engine.choose_move(
+            openply_core::START_FEN,
+            SearchLimit::Depth(30),
+            Strength::Elo(1500),
+            BUDGET,
+        );
+        assert!(
+            timeout(Duration::from_millis(10), search).await.is_err(),
+            "still searching"
+        );
+        assert!(engine.is_poisoned());
+        assert!(matches!(
+            engine
+                .analyse(openply_core::START_FEN, SearchLimit::Depth(9), 1)
+                .await,
+            Err(EngineError::Protocol(_))
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_opponent_that_thinks_too_long_plays_its_best_move_so_far() {
+        let (mut engine, mut commands, responses) = limitable_engine().await;
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "stop" {}
+            answer(&responses, "d2d4");
+            responses
+        });
+        let start = Instant::now();
+        let chosen = engine
+            .choose_move(
+                openply_core::START_FEN,
+                SearchLimit::Depth(30),
+                Strength::Full,
+                BUDGET,
+            )
+            .await
+            .unwrap();
+        assert_eq!(chosen, "d2d4");
+        assert_eq!(start.elapsed(), BUDGET);
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
+
+        // One that ignores `stop` too is killed.
+        let (mut engine, _commands, _responses) = limitable_engine().await;
+        let hung = engine
+            .choose_move(
+                openply_core::START_FEN,
+                SearchLimit::Depth(30),
+                Strength::Full,
+                BUDGET,
+            )
+            .await;
+        assert!(matches!(hung, Err(EngineError::Timeout(_))), "{hung:?}");
+        assert!(engine.is_poisoned());
     }
 }

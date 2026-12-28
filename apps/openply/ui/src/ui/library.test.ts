@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
+import { DEFAULT_FILTERS } from '../logic/library';
 import { gameLink, LibraryView, playerLink } from './library';
 
 afterEach(() => setLanguage('auto'));
@@ -49,6 +50,40 @@ describe('Library row links', () => {
     const css = (file: string) => readFileSync(new URL(`../styles/${file}`, import.meta.url), 'utf8');
     expect(css('library.css')).toMatch(/\.lr-main \{[^}]*inset: 0 0 0 var\(--lr-gutter\);/);
     expect(css('batch.css').match(/--lr-gutter: \d+px;\s+padding-left: var\(--lr-gutter\);/g)).toHaveLength(2);
+  });
+});
+
+describe('Typed Library filters', () => {
+  const setup = (typed: Record<string, string>, filters = {}) => {
+    const inputs = ['eco', 'dateFrom', 'dateTo', 'opponentFrom', 'opponentTo'].map((filter) => ({ dataset: { filter }, value: typed[filter] ?? '' }));
+    return Object.assign(Object.create(LibraryView.prototype), {
+      filters: { ...DEFAULT_FILTERS, ...filters }, searchTimer: 1, currentCollection: '',
+      els: { search: { value: typed['player'] ?? '' }, tools: { querySelectorAll: () => inputs } },
+      syncControls: vi.fn(), load: vi.fn(),
+    });
+  };
+
+  it('takes every field typed into before the pause ended, and other changes with them', () => {
+    vi.stubGlobal('window', { clearTimeout: vi.fn() });
+    const view = setup({ player: 'rival', opponentFrom: '1500', opponentTo: '1800' });
+    view.setFilters({ speed: 'blitz' });
+    expect(view.filters).toEqual({ ...DEFAULT_FILTERS, player: 'rival', opponentFrom: '1500', opponentTo: '1800', speed: 'blitz' });
+    expect(view.searchTimer).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('clears a range with its one chip and everything at once, keeping the order', () => {
+    vi.stubGlobal('window', { clearTimeout: vi.fn() });
+    const typed = { eco: 'sicilian', dateFrom: '2026-03-03', dateTo: '2026-04-05' };
+    const view = setup(typed, { period: '7d', sort: 'rating_first' });
+    view.clearOne('opponentFrom');
+    expect(view.filters).toEqual({ ...DEFAULT_FILTERS, ...typed, sort: 'rating_first' });
+    view.clearOne('dateFrom dateTo');
+    expect(view.filters).toEqual({ ...DEFAULT_FILTERS, eco: 'sicilian', sort: 'rating_first' });
+    view.searchTimer = 1;
+    view.clearAll();
+    expect(view.filters).toEqual({ ...DEFAULT_FILTERS, sort: 'rating_first' });
+    vi.unstubAllGlobals();
   });
 });
 
