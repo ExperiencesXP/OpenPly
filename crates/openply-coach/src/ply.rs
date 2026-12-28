@@ -262,7 +262,7 @@ pub(crate) fn context(
             } else {
                 0
             };
-            if mv.capture().is_none() || gain <= spent.max(0) {
+            if mv.capture().is_none() || gain <= spent {
                 return None;
             }
             helpers::san_of(&after, uci)
@@ -359,22 +359,28 @@ pub(crate) fn context(
 }
 
 /// What the side of ply `index` is ahead after the captures that followed each other on `square`,
-/// up to and including that ply. A promotion counts as the material it makes.
+/// up to and including that ply. A promotion counts as the material it makes. Never less than what
+/// the ply itself took: a queen lost there earlier does not make an equal trade a losing one.
 fn exchange_balance(game: &Game, index: usize, square: Square) -> i32 {
     let mut balance = 0;
+    let mut own = 0;
     let mut sign = 1;
     for ply in (0..=index).rev() {
         let Some((_, mv)) = move_at(game, ply).filter(|(_, mv)| mv.to() == square) else {
             break;
         };
         let promoted = mv.promotion().map_or(0, |role| helpers::value(role) - 1);
-        balance += sign * (mv.capture().map_or(0, helpers::value) + promoted);
+        let taken = mv.capture().map_or(0, helpers::value) + promoted;
+        if ply == index {
+            own = taken;
+        }
+        balance += sign * taken;
         if !mv.is_capture() {
             break;
         }
         sign = -sign;
     }
-    balance
+    balance.max(own)
 }
 
 fn square_of(uci: &str, offset: usize) -> Option<Square> {

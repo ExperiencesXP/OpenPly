@@ -941,10 +941,23 @@ impl Board {
         token: &Token,
         recent: Option<&Moment>,
     ) -> Vec<Chess> {
-        let mut found = vec![root.clone()];
         let on_screen = &self.known[..self.on_screen];
-        found.extend(on_screen.iter().map(|known| known.position.clone()));
         let sentence = sentence(reply, token.start, token.end);
+        let threat_in = |text: &str| {
+            let text = text.to_lowercase();
+            THREAT_WORDS.iter().any(|threat| text.contains(threat))
+        };
+        let mut found = Vec::new();
+        // "The threat is Qd4": the other side's move, even when the side to move has a Qd4 too.
+        // A move that was played or is best on screen is still that move.
+        if threat_in(&reply[sentence.start..token.start])
+            && !on_screen.iter().any(|known| known.backs(forms))
+        {
+            let other = self.threats.iter().filter(|p| p.turn() != root.turn());
+            found.extend(other.cloned());
+        }
+        found.push(root.clone());
+        found.extend(on_screen.iter().map(|known| known.position.clone()));
         if let Some(moment) = recent {
             let near = [&moment.before, &moment.after];
             if moment.end > sentence.start {
@@ -972,7 +985,7 @@ impl Board {
                 found.extend(self.by_number.get(&format!("{number}{dots}")).cloned());
             }
         }
-        if THREAT_WORDS.iter().any(|threat| words.contains(threat)) {
+        if threat_in(&words) {
             found.extend(self.threats.iter().cloned());
         }
         if PAST_WORDS.iter().any(|past| words.contains(past)) {
@@ -1835,6 +1848,27 @@ mod tests {
             let reply = validate_reply(good, Some(&facts));
             assert!(reply.illegal_moves.is_empty(), "{good}: {reply:?}");
         }
+    }
+
+    #[test]
+    fn a_threat_is_the_other_sides_move() {
+        // Both queens can go to d4.
+        let fen = "3qk3/8/8/8/8/8/8/3QK3 w - - 0 1";
+        let from = |facts: &PositionFacts, text: &str| {
+            let reply = validate_reply(text, Some(facts));
+            reply
+                .segments
+                .into_iter()
+                .find_map(|segment| match segment {
+                    ReplySegment::Move { fen, .. } => fen,
+                    ReplySegment::Text { .. } => None,
+                })
+        };
+        let facts = PositionFacts::from_engine(fen, &[]).unwrap();
+        let turn = |text: &str| from(&facts, text).unwrap().contains(" b ");
+        assert!(turn("The threat is [[Qd4]]."));
+        assert!(!turn("[[Qd4]] stops the threat."));
+        assert!(!turn("[[Qd4]] is quiet."));
     }
 
     #[test]

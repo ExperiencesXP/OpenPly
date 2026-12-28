@@ -641,6 +641,28 @@ mod tests {
     }
 
     #[test]
+    fn a_queen_lost_earlier_does_not_make_an_equal_trade_a_loss() {
+        let fen = "6k1/8/2n5/4p3/3Q4/4B3/8/6K1 b - - 0 1";
+        let game = testkit::game_from_fen_san("test:old-loss", fen, &["Nxd4", "Bxd4", "exd4"]);
+        let analysis = testkit::analysis_for(
+            &game,
+            &[
+                testkit::Script::new(2, MoveClass::Inaccuracy, 0.10, 0.05),
+                testkit::Script::new(3, MoveClass::Best, 0.95, 0.95).best("e5d4", &[]),
+            ],
+        );
+        let note = &coach_notes(&game, &analysis)[1];
+        assert!(
+            !note
+                .buttons
+                .iter()
+                .any(|b| b.action == VisualAction::ShowThreat),
+            "{}",
+            testkit::note_text(note)
+        );
+    }
+
+    #[test]
     fn a_recapture_that_wins_the_exchange_is_still_a_threat() {
         // A knight for a pawn, and a third capture on the square that leaves Black a pawn up.
         for (sans, reply) in [
