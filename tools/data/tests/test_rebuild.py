@@ -49,6 +49,25 @@ class RebuildTests(unittest.TestCase):
             self.assertEqual(actual, digest)
             self.assertEqual(destination.read_bytes(), payload)
 
+    def test_gzip_compressor_uses_join_python_only_when_it_has_standard_zlib(self):
+        join = Path("venv/bin/python")
+        with mock.patch.object(rebuild, "uses_standard_zlib", return_value=True):
+            self.assertEqual(rebuild.gzip_compressor(None, join), [str(join)])
+        with mock.patch.object(rebuild, "uses_standard_zlib", return_value=False):
+            with self.assertRaisesRegex(ValueError, "--gzip-python"):
+                rebuild.gzip_compressor(None, join)
+            self.assertEqual(
+                rebuild.gzip_compressor("/opt/python3.12/bin/python3", join),
+                ["/opt/python3.12/bin/python3"],
+            )
+
+    def test_uses_standard_zlib_checks_the_interpreter_probe(self):
+        completed = mock.Mock(returncode=0)
+        with mock.patch.object(rebuild.subprocess, "run", return_value=completed) as run:
+            self.assertTrue(rebuild.uses_standard_zlib("python"))
+        self.assertEqual(run.call_args.args[0][0], "python")
+        self.assertFalse(run.call_args.kwargs["check"])
+
     def test_download_is_atomic_and_hash_checked(self):
         payload = b"new source\n"
         digest = hashlib.sha256(payload).hexdigest()

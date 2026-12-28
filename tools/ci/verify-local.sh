@@ -25,7 +25,14 @@ if python3 -c 'import chess, numpy, sklearn' 2>/dev/null; then
 elif python -c 'import chess, numpy, sklearn' 2>/dev/null; then
   bash tools/ci/test-python.sh python
 else
-  echo "SKIP Python suites. Install dependencies with python3 -m pip install -r tools/ci/requirements.txt" >&2
+  echo >&2
+  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >&2
+  echo "WARNING: SKIPPED the Python test suites because chess, numpy and sklearn" >&2
+  echo "are not installed. Install them and run the checks again:" >&2
+  echo "  python3 -m pip install -r tools/ci/requirements.txt" >&2
+  echo "  bash tools/ci/verify-local.sh" >&2
+  echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >&2
+  echo >&2
 fi
 
 if [[ ${1:-} == --a11y ]]; then
