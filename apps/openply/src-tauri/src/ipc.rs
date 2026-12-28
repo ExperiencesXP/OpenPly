@@ -1098,7 +1098,7 @@ use openply_practice::store::{LessonProgress, PracticeOverview, ReviewItem};
 use openply_practice::strength::MoveChoice;
 use openply_practice::tablebase::{MoveJudgement, TablebaseMove, TablebaseResponse};
 
-use crate::practice::{PracticeBackend, PracticeCoachFeedback};
+use crate::practice::{EngineOpponent, EngineStrength, PracticeBackend, PracticeCoachFeedback};
 
 type PracticeShared<'a> = State<'a, Arc<PracticeBackend>>;
 
@@ -1257,7 +1257,8 @@ pub async fn practice_due_reviews(
     .await
 }
 
-/// Rated practice opponent: the search itself always goes through the shared engine command.
+/// Practice opponent on the shared engine: `opponent` when the player set its strength, else by
+/// `rating`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn practice_choose_move(
     state: Shared<'_>,
@@ -1265,10 +1266,26 @@ pub async fn practice_choose_move(
     fen: String,
     rating: Option<u16>,
     seed: u64,
+    opponent: Option<EngineOpponent>,
 ) -> Result<MoveChoice, AppError> {
-    practice
-        .choose_engine_move(&state, &fen, rating, seed)
-        .await
+    match opponent {
+        Some(opponent) => practice.choose_opponent_move(&state, &fen, opponent).await,
+        None => {
+            practice
+                .choose_engine_move(&state, &fen, rating, seed)
+                .await
+        }
+    }
+}
+
+/// The strength limits the engine offers for a practice opponent.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn practice_engine_strength(state: Shared<'_>) -> Result<EngineStrength, AppError> {
+    let ranges = state.strength_ranges().await?;
+    Ok(EngineStrength {
+        elo: ranges.elo,
+        skill: ranges.skill,
+    })
 }
 
 #[tauri::command(rename_all = "snake_case")]

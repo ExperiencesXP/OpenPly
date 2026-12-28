@@ -16,7 +16,9 @@ pub use openply_engine::budget::{
     max_threads_for, pool_layout, profile_for, resolve_threads, slug,
 };
 use openply_engine::discover::Candidate;
-use openply_engine::process::{Engine, EngineConfig, EngineIdentity, SearchLimit};
+use openply_engine::process::{
+    Engine, EngineConfig, EngineIdentity, SearchLimit, Strength, StrengthRanges,
+};
 use openply_engine::{EngineError, Result as EngineResult};
 use serde::Serialize;
 use tokio::sync::{RwLockWriteGuard, mpsc, watch};
@@ -270,6 +272,26 @@ pub trait PositionAnalyser: Send + Sync {
         self.analyse_position(fen, depth)
     }
 
+    /// The move a practice opponent of this strength plays, in UCI. Only the move: a search with
+    /// limited strength is never an evaluation.
+    fn choose_move<'a>(
+        &'a self,
+        _fen: &'a str,
+        _limit: SearchLimit,
+        _strength: Strength,
+    ) -> BoxFuture<'a, EngineResult<String>> {
+        Box::pin(async {
+            Err(EngineError::NotFound(
+                "no engine can play as an opponent".to_string(),
+            ))
+        })
+    }
+
+    /// The strength limits the engine offers; it is started when it does not run yet.
+    fn strength_ranges(&self) -> BoxFuture<'_, EngineResult<StrengthRanges>> {
+        Box::pin(async { Ok(StrengthRanges::default()) })
+    }
+
     /// Stop the engine processes for good; no search starts one again.
     fn shutdown(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {})
@@ -332,8 +354,9 @@ struct SharedPool {
     slot_idle: tokio::sync::Notify,
     branch_waiting: std::sync::atomic::AtomicUsize,
     branch_done: tokio::sync::Notify,
-    /// The running pool's identity and the total thread budget it was configured with.
-    identity: Mutex<Option<(EngineIdentity, u16)>>,
+    /// The running pool's identity, the total thread budget it was configured with, and the
+    /// strength limits that engine offers.
+    identity: Mutex<Option<(EngineIdentity, u16, StrengthRanges)>>,
     /// The app is closing: no engine starts any more.
     closed: std::sync::atomic::AtomicBool,
 }
@@ -391,7 +414,7 @@ impl SharedPool {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .as_ref()
-            .map(|(identity, threads)| profile_for(identity, *threads, self.hash_mb))
+            .map(|(identity, threads, _)| profile_for(identity, *threads, self.hash_mb))
     }
 
     /// Whether `inner` already runs with the wanted thread budget and engine.
@@ -512,8 +535,11 @@ impl SharedPool {
         *self
             .identity
             .lock()
-            .unwrap_or_else(|error| error.into_inner()) =
-            Some((engine.identity().clone(), total_threads));
+            .unwrap_or_else(|error| error.into_inner()) = Some((
+            engine.identity().clone(),
+            total_threads,
+            engine.strength_ranges(),
+        ));
         self.state.set_running(true, Some(name));
         self.state.set_running_threads(Some(total_threads));
         *slot_guard = Some(engine);
@@ -994,6 +1020,18 @@ impl PoolPositionAnalyser {
     /// One bounded position search through the shared pool. `exact` keeps the requested depth
     /// (1..=40) instead of the responsive branch clamp.
     async fn search(&self, fen: &str, depth: u16, exact: bool) -> EngineResult<PositionEval> {
+        let fen = fen.to_string();
+        self.with_engine(move |engine| {
+            Box::pin(async move { bounded_position(engine, &fen, depth, exact).await })
+        })
+        .await
+    }
+
+    /// Run `work` on one engine of the pool, started first when needed.
+    async fn with_engine<T: Send>(
+        &self,
+        work: impl for<'e> FnOnce(&'e mut Engine) -> BoxFuture<'e, EngineResult<T>> + Send,
+    ) -> EngineResult<T> {
         let chosen = self.pool.state.chosen();
         self.pool.reconfigure_if_idle(chosen.as_deref()).await;
         let guard = self.pool.inner.read().await;
@@ -1064,9 +1102,7 @@ impl PoolPositionAnalyser {
             .ensure_slot_started(&mut engine, layout, total_threads, path.as_deref())
             .await
         {
-            Ok(()) => {
-                bounded_position(engine.as_mut().expect("engine started"), fen, depth, exact).await
-            }
+            Ok(()) => work(engine.as_mut().expect("engine started")).await,
             Err(error) => Err(error),
         };
         drop(engine);
@@ -1092,6 +1128,46 @@ impl PositionAnalyser for PoolPositionAnalyser {
         depth: u16,
     ) -> BoxFuture<'a, EngineResult<PositionEval>> {
         Box::pin(self.search(fen, depth, true))
+    }
+
+    fn choose_move<'a>(
+        &'a self,
+        fen: &'a str,
+        limit: SearchLimit,
+        strength: Strength,
+    ) -> BoxFuture<'a, EngineResult<String>> {
+        let fen = fen.to_string();
+        Box::pin(self.with_engine(move |engine| {
+            Box::pin(async move {
+                engine
+                    .choose_move(&fen, limit, strength, POSITION_TIMEOUT)
+                    .await
+            })
+        }))
+    }
+
+    fn strength_ranges(&self) -> BoxFuture<'_, EngineResult<StrengthRanges>> {
+        Box::pin(async move {
+            let chosen = self.pool.state.chosen();
+            self.pool.reconfigure_if_idle(chosen.as_deref()).await;
+            let known = self
+                .pool
+                .identity
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .as_ref()
+                .map(|(_, _, ranges)| *ranges);
+            match known {
+                Some(ranges) => Ok(ranges),
+                None => {
+                    self.with_engine(|engine| {
+                        let ranges = engine.strength_ranges();
+                        Box::pin(async move { Ok(ranges) })
+                    })
+                    .await
+                }
+            }
+        })
     }
 
     fn shutdown(&self) -> BoxFuture<'_, ()> {
@@ -1793,6 +1869,129 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
+    }
+
+    /// A UCI engine with Stockfish's strength options that scores 999 while it is limited, so a
+    /// test can tell a leaked limit. It dies when it searches at Skill Level 1.
+    #[cfg(unix)]
+    fn limitable_engine(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("limitable");
+        std::fs::write(
+            &path,
+            r#"#!/bin/sh
+elo=false; skill=20
+while read -r line; do case "$line" in
+  uci) echo 'id name limitable 1'
+    echo 'option name Skill Level type spin default 20 min 0 max 20'
+    echo 'option name UCI_LimitStrength type check default false'
+    echo 'option name UCI_Elo type spin default 1320 min 1320 max 3190'
+    echo uciok ;;
+  isready) echo readyok ;;
+  'setoption name UCI_LimitStrength value '*) elo=${line##* } ;;
+  'setoption name Skill Level value '*) skill=${line##* } ;;
+  go*) [ "$skill" = 1 ] && exit 1
+    if [ "$elo" = true ] || [ "$skill" != 20 ]; then
+      echo 'info depth 10 multipv 1 score cp 999 nodes 1 pv e2e4'; echo 'bestmove a2a3'
+    else
+      echo 'info depth 10 multipv 1 score cp 20 nodes 1 pv e2e4'; echo 'bestmove e2e4'
+    fi ;;
+  quit) exit 0 ;;
+esac; done
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_limited_opponent_never_reaches_other_searches_of_the_pool() {
+        use openply_engine::analyze::Pass;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = limitable_engine(dir.path());
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(path.clone()));
+        // One worker, so every search below runs on the engine the opponent used.
+        let runner = EngineRunner::new(state.clone(), 1, 16);
+        let position = runner.position_analyser();
+        assert_eq!(
+            position.strength_ranges().await.unwrap(),
+            StrengthRanges {
+                elo: Some((1320, 3190)),
+                skill: Some((0, 20)),
+            }
+        );
+        let full = openply_core::Score::Cp(20);
+        let limit = SearchLimit::MoveTimeMs(100);
+        let start = openply_core::START_FEN;
+        for strength in [Strength::Elo(1500), Strength::Skill(4)] {
+            let chosen = position.choose_move(start, limit, strength).await;
+            assert_eq!(chosen.unwrap(), "a2a3", "the limit applies");
+            assert_eq!(score_of(&*position).await, full);
+
+            position.choose_move(start, limit, strength).await.unwrap();
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let (_cancel, cancelled) = watch::channel(false);
+            let game = crate::testing::game();
+            let request = AnalyseRequest {
+                game: &game,
+                passes: &[Pass {
+                    limit: SearchLimit::Depth(10),
+                    multipv: 1,
+                }],
+                seed: &[],
+                engine_path: Some(path.as_path()),
+                max_engines: 1,
+                order: AnalysisOrderConfig::default(),
+            };
+            let evals = runner.analyse(request, tx, cancelled).await.unwrap();
+            assert!(!evals.positions.is_empty());
+            for line in evals.positions.iter().flat_map(|eval| &eval.lines) {
+                assert_eq!(line.score, full);
+            }
+        }
+        let chosen = position.choose_move(start, limit, Strength::Full).await;
+        assert_eq!(chosen.unwrap(), "e2e4");
+
+        // An engine that dies while it is limited is replaced by a full-strength one.
+        let died = position.choose_move(start, limit, Strength::Skill(1)).await;
+        assert!(matches!(died, Err(EngineError::Crashed)), "{died:?}");
+        assert_eq!(score_of(&*position).await, full);
+    }
+
+    #[tokio::test]
+    async fn a_real_engine_plays_at_its_limit_and_judges_at_full_strength() {
+        let Some(path) = std::env::var_os("OPENPLY_TEST_STOCKFISH") else {
+            println!("skipping: OPENPLY_TEST_STOCKFISH is not set (no local Stockfish configured)");
+            return;
+        };
+        let _serial = REAL_ENGINE_LOCK.lock().await;
+        let state = Arc::new(EngineState::new());
+        state.choose(Some(PathBuf::from(path)));
+        let position = EngineRunner::new(state, 1, 16).position_analyser();
+        let ranges = position.strength_ranges().await.unwrap();
+        let (lowest, highest) = ranges.elo.expect("Stockfish has UCI_Elo");
+        assert!(lowest < highest);
+        assert_eq!(ranges.skill, Some((0, 20)));
+        // White wins the queen. The weakest level misses that sooner or later; full strength, on
+        // the same process right after, never does.
+        let fen = "3qk3/8/8/8/8/8/3R4/3RK3 w - - 0 1";
+        let limit = SearchLimit::Depth(6);
+        let mut missed = 0;
+        for _ in 0..60 {
+            let weak = position.choose_move(fen, limit, Strength::Skill(0)).await;
+            missed += usize::from(weak.unwrap() != "d2d8");
+            let judged = position.analyse_position(fen, 6).await.unwrap();
+            assert_eq!(judged.best().expect("a line").uci, "d2d8");
+            assert_eq!(judged.lines.len(), 3);
+        }
+        assert!(missed > 0, "the limit reached the engine");
+        for strength in [Strength::Elo(lowest), Strength::Full] {
+            position.choose_move(fen, limit, strength).await.unwrap();
+        }
     }
 
     #[cfg(unix)]
