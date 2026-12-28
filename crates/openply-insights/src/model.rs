@@ -148,6 +148,8 @@ pub struct GameFacts {
     pub id: String,
     pub started_at: Option<i64>,
     pub speed: Option<Speed>,
+    /// From the time control itself: over-the-board and unknown platforms give no speed for it.
+    pub correspondence: bool,
     pub platform: Platform,
     pub color: Color,
     /// `None` when the result is unknown (`*`).
@@ -452,6 +454,9 @@ pub struct TimeProfile {
     pub flagged_analysed: u32,
     /// Mean per-game share of the clock spent on book moves (games with 8+ timed moves).
     pub book_time_share: Option<f64>,
+    /// Games behind `book_time_share`.
+    #[serde(default)]
+    pub book_time_games: u32,
     /// Games in which the owner reached scramble or forced pressure for 3+ moves.
     pub scramble_games: u32,
 }

@@ -325,7 +325,7 @@ const statusTag = (c: Claim): string => `<span class="ins-status" data-status="$
 
 function priorityCard(f: FocusItem, claim: Claim | undefined, r: InsightsReport, s: RenderState): string {
   const impact = formatImpact(f.rating_points);
-  const need = claim ? needsMoreText(claim) : null;
+  const need = claim ? needsMoreText(claim, r) : null;
   const first = f.example_ids[0];
   // One action: train a weakness, otherwise go to the games.
   const action = claim?.kind === 'weakness'
@@ -624,7 +624,7 @@ export function renderTime(r: InsightsReport, s: RenderState): string {
     for (const row of t.median_think_by_phase) {
       tiles.push(tile(tr('insights.thinkTime', { value: PHASE_LABEL[row.phase] }), `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, tr('insights.medianPerMoveMoves', { moves: formatNumber(row.moves) })));
     }
-    if (t.book_time_share != null) tiles.push(tile(tr('insights.clockOnBookMoves'), pctText(t.book_time_share), tr('insights.ofTheTimeYouUsed', { games_with_clock: t.games_with_clock })));
+    if (t.book_time_share != null) tiles.push(tile(tr('insights.clockOnBookMoves'), pctText(t.book_time_share), tr('insights.ofTheTimeYouUsed', { games_with_clock: t.book_time_games ?? t.games_with_clock })));
     tiles.push(tile(tr('insights.scrambles'), String(t.scramble_games), tr('insights.gamesWith3MovesIn')));
   }
   if (t.losses > 0) {
@@ -753,7 +753,7 @@ export function renderSplits(r: InsightsReport, s: RenderState): string {
 /* ---------------------------------------------------------------------- findings */
 
 function claimCard(c: Claim, r: InsightsReport, s: RenderState): string {
-  const need = needsMoreText(c);
+  const need = needsMoreText(c, r);
   const impact = formatImpact(c.impact?.rating_points);
   return `<article class="ins-claim" id="claim-${esc(c.id.replace(/[^a-z0-9]+/gi, '-'))}" data-claim="${esc(c.id)}" data-kind="${c.kind}" data-status="${c.status}">
     <header><div class="ins-tags"><span class="ins-fam">${esc(familyLabel(c.family))}</span><span class="ins-kind" data-kind="${c.kind}">${kindLabel(c.kind)}</span>${statusTag(c)}<span class="ins-n">${esc(formatN(c))}</span>${impact ? `<span class="ins-impact">${esc(impact)}</span>` : ''}</div><h3>${esc(findingText(c.title))}</h3></header>

@@ -150,9 +150,11 @@ describe('claim wording', () => {
   it('says how big the sample is, and how many more an emerging claim needs', () => {
     expect(formatN(claim())).toBe('40 games');
     expect(formatN(claim({ n: 1 }))).toBe('1 game');
-    expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }))).toBe('12 more games needed before this can be established');
-    expect(needsMoreText(claim({ status: 'emerging', needs_more: 1, n_unit: 'losses' }))).toBe('1 more loss needed before this can be established');
-    expect(needsMoreText(claim())).toBeNull();
+    const established = { min_established_n: 20 };
+    expect(needsMoreText(claim({ status: 'emerging', n: 8, needs_more: 12 }), established)).toBe('12 more games needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', n: 19, needs_more: 1, n_unit: 'losses' }), established)).toBe('1 more loss needed before this can be established');
+    expect(needsMoreText(claim({ status: 'emerging', n: 20, needs_more: 10, n_unit: 'blunders' }), established)).toBe('10 more games needed before this can be established');
+    expect(needsMoreText(claim(), established)).toBeNull();
   });
   it('rounds the rating impact honestly', () => {
     expect(formatImpact(43.2)).toBe('about +45 rating');

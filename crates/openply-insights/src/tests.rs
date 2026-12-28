@@ -995,11 +995,15 @@ fn correspondence_losses_stay_out_of_flag_denominators_and_clock_axis() {
             Outcome::Loss,
             "Italian Game",
         );
-        g.speed = Some(if i % 2 == 0 {
-            openply_core::Speed::Daily
-        } else {
-            openply_core::Speed::Correspondence
-        });
+        match i % 3 {
+            0 => g.speed = Some(openply_core::Speed::Daily),
+            1 => g.speed = Some(openply_core::Speed::Correspondence),
+            // Over-the-board and unknown platforms give no speed, only the control.
+            _ => {
+                g.speed = None;
+                g.correspondence = true;
+            }
+        }
         g.lost_on_time = false;
         with_corr_games.push(g);
     }
@@ -1114,10 +1118,18 @@ fn book_time_share_matches_between_claim_and_time_profile() {
         .map(|i| make_game(&format!("b{i}"), i, 1000, 1000))
         .collect();
     games.push(make_game("long", 10, 0, 100_000));
+    // Too few timed moves for a share: it has a clock, but is not part of the average.
+    let mut short = make_game("short", 11, 1000, 1000);
+    if let Some(a) = short.analysis.as_mut() {
+        a.plies.truncate(5);
+    }
+    games.push(short);
 
     let report = compute_default(games);
     let c = claim(&report, "time:book:share").expect("book time claim");
     let profile_share = report.trends.time.book_time_share.expect("book time share");
+    assert_eq!(report.trends.time.games_with_clock, 7);
+    assert_eq!(report.trends.time.book_time_games, 6);
     assert!((profile_share - 0.25).abs() < 1e-9, "{profile_share}");
     assert!((c.value.unwrap() - profile_share).abs() < 1e-9);
 }

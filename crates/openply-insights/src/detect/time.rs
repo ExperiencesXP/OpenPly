@@ -13,7 +13,7 @@ fn scrambled(p: &PlyFacts) -> bool {
 
 /// Correspondence and daily games have no live clock and never count as losses on time.
 fn is_correspondence(g: &GameFacts) -> bool {
-    matches!(g.speed, Some(Speed::Daily | Speed::Correspondence))
+    g.correspondence || matches!(g.speed, Some(Speed::Daily | Speed::Correspondence))
 }
 
 /// Minimum timed moves in a game before its book-time share is meaningful.
@@ -323,6 +323,7 @@ pub fn profile(ctx: &Ctx<'_>) -> TimeProfile {
         flagged_from_equal: equal,
         flagged_analysed,
         book_time_share: stats::mean(&book_shares),
+        book_time_games: book_shares.len() as u32,
         scramble_games,
     }
 }

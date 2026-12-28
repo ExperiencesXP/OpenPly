@@ -184,6 +184,7 @@ export interface TimeProfile {
   flagged_from_equal: number;
   flagged_analysed?: number;
   book_time_share: number | null;
+  book_time_games?: number;
   scramble_games: number;
 }
 

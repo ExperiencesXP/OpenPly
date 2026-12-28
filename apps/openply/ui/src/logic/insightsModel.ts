@@ -197,9 +197,13 @@ export function formatN(c: Pick<Claim, 'n' | 'n_unit'>): string {
 }
 
 /** One line telling what is missing before a claim can be established, or null. */
-export function needsMoreText(c: Pick<Claim, 'needs_more' | 'n_unit' | 'status'>): string | null {
+export function needsMoreText(
+  c: Pick<Claim, 'n' | 'needs_more' | 'n_unit' | 'status'>,
+  { min_established_n }: Pick<InsightsReport, 'min_established_n'>,
+): string | null {
   if (c.status !== 'emerging' || c.needs_more <= 0) return null;
-  const unit = insightsUnit(c.n_unit, c.needs_more);
+  // Enough observations can still come from too few games.
+  const unit = insightsUnit(c.n >= min_established_n ? 'games' : c.n_unit, c.needs_more);
   return tr('insights.moreNeededBeforeThisCan', { needs_more: c.needs_more, unit });
 }
 

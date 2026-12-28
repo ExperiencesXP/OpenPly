@@ -364,6 +364,7 @@ pub(crate) fn game_facts(
         id: s.id.as_str().to_string(),
         started_at: s.started_at,
         speed: s.speed,
+        correspondence: tc.is_correspondence(),
         platform: s.platform,
         color,
         outcome,
