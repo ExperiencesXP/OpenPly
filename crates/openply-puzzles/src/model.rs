@@ -1,6 +1,58 @@
 use openply_core::{BlunderCause, Color, MoveClass, Speed};
 use serde::{Deserialize, Deserializer, Serialize};
 
+/// The longest a missed puzzle may stay away.
+pub const MAX_MISS_DAYS: u16 = 365;
+
+/// How many days a missed puzzle stays away: a fixed number, or any number up to `up_to`.
+/// Only valid ranges can be built, so a damaged stored value fails to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "MissDelayWire")]
+pub struct MissDelay {
+    days: u16,
+    up_to: Option<u16>,
+}
+
+#[derive(Deserialize)]
+struct MissDelayWire {
+    days: u16,
+    #[serde(default)]
+    up_to: Option<u16>,
+}
+
+impl TryFrom<MissDelayWire> for MissDelay {
+    type Error = &'static str;
+
+    fn try_from(wire: MissDelayWire) -> Result<Self, Self::Error> {
+        Self::new(wire.days, wire.up_to)
+            .ok_or("missed puzzles come back after 1 to 365 days, and the range must not end before it starts")
+    }
+}
+
+impl Default for MissDelay {
+    fn default() -> Self {
+        Self {
+            days: 1,
+            up_to: None,
+        }
+    }
+}
+
+impl MissDelay {
+    pub fn new(days: u16, up_to: Option<u16>) -> Option<Self> {
+        let valid = (1..=MAX_MISS_DAYS).contains(&days)
+            && up_to.is_none_or(|end| (days..=MAX_MISS_DAYS).contains(&end));
+        valid.then_some(Self { days, up_to })
+    }
+
+    /// The days for one miss: `seed` chooses evenly between both ends of the range.
+    pub fn pick(self, seed: u64) -> i64 {
+        let span = u64::from(self.up_to.unwrap_or(self.days) - self.days) + 1;
+        // Below the span, so always small enough.
+        i64::from(self.days) + i64::try_from(seed % span).unwrap_or(0)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PuzzleSpeedFilter {

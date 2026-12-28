@@ -179,11 +179,180 @@ async function arrowStyles(base) {
   await page.close();
 }
 
+// Moves entered on the Analysis board are saved through the PGN import, with the details from
+// the small dialog, and can be opened in Review afterwards.
+async function saveBoardGame(base) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  await page.goto(`${base}?games=0#/analysis`);
+  await page.locator('#anBoard cg-board').waitFor();
+  const own = await page.evaluate(() => [...window.openply.accounts.names()][0]);
+  const at = async ([file, row]) => {
+    const box = await page.locator('#anBoard cg-board').boundingBox();
+    return [box.x + (file + 0.5) * box.width / 8, box.y + (row + 0.5) * box.height / 8];
+  };
+  const play = async (from, to) => {
+    await page.mouse.click(...await at(from));
+    await page.waitForTimeout(60);
+    await page.mouse.click(...await at(to));
+    await page.waitForTimeout(140);
+  };
+  const open = page.locator('dialog.an-save-dialog[open]');
+  const saveTool = page.locator('[data-an="saveBoardGame"]');
+  const library = () => page.evaluate(async () => {
+    const source = window.openply.source;
+    const rows = await source.listLibrary({ limit: 20 });
+    return Promise.all(rows.map(async (row) => ({
+      row,
+      pgn: (await source.getEditablePgn(row.id)).pgn,
+      game: await source.getGame(row.id),
+      local: await source.gameIsLocalOnly?.(row.id) ?? false,
+    })));
+  });
+
+  // An empty board explains why it cannot be saved; Escape closes and returns the focus.
+  await saveTool.click();
+  await open.waitFor();
+  assert.match(await open.locator('[role="alert"]').innerText(), /Play at least one move before saving/);
+  assert.equal(await open.locator('[data-sg="save"]').isDisabled(), true);
+  assert.equal(await open.locator('#sgWhite').isDisabled(), true);
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.an-save-dialog[open]').waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.an), 'saveBoardGame');
+
+  // Scholar's mate entered by hand: the dialog presets the result and the linked account as side.
+  for (const [from, to] of [[[4, 6], [4, 4]], [[4, 1], [4, 3]], [[5, 7], [2, 4]], [[1, 0], [2, 2]], [[3, 7], [7, 3]], [[6, 0], [5, 2]], [[7, 3], [5, 1]]]) {
+    await play(from, to);
+  }
+  assert.equal(await page.locator('.an-move').count(), 7);
+  assert.match(await page.locator('.an-move').last().innerText(), /Qxf7#/);
+  await saveTool.click();
+  await open.waitFor();
+  assert.equal(await page.locator('#sgResult').inputValue(), '1-0');
+  assert.match(await page.locator('#sgDate').inputValue(), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await page.locator('#sgUserSide').inputValue(), 'neither');
+  await page.locator('#sgWhite').fill(own);
+  assert.equal(await page.locator('#sgUserSide').inputValue(), 'white');
+  await page.locator('#sgWhite').fill('Ada "Ace"');
+  assert.equal(await page.locator('#sgUserSide').inputValue(), 'neither');
+  await page.locator('#sgBlack').fill('Bob \\ Jr');
+  await open.locator('summary').click();
+  await page.locator('#sgWhiteElo').fill('0');
+  await page.locator('#sgBlackElo').fill('1400');
+  await page.locator('#sgEvent').fill('Club "A" \\ Night');
+  await page.locator('#sgTimeControl').fill('600+5');
+  // A rating of 0 is refused inline instead of by a native browser bubble.
+  await open.locator('[data-sg="save"]').click();
+  assert.match(await open.locator('#sgError').innerText(), /Ratings must be whole numbers between 1 and 9999/);
+  assert.equal(await page.locator('#sgWhiteElo').getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'sgWhiteElo');
+  assert.equal((await library()).length, 0);
+  await page.locator('#sgWhiteElo').fill('1500');
+  await open.locator('[data-sg="save"]').click();
+  await open.locator('[role="status"]', { hasText: 'Saved to your library' }).waitFor();
+  assert.equal(await open.locator('[data-sg="open"]').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.sg), 'open');
+  const first = (await library())[0];
+  assert.equal(first.row.white.name, 'Ada "Ace"');
+  assert.equal(first.row.black.name, 'Bob \\ Jr');
+  assert.equal(first.row.result, '1-0');
+  assert.equal(first.row.white.rating, 1500);
+  assert.equal(first.row.black.rating, 1400);
+  assert.match(first.pgn, /\[Event "Club \\"A\\" \\\\ Night"\]/);
+  assert.match(first.pgn, /\[White "Ada \\"Ace\\""\]/);
+  assert.match(first.pgn, /\[Black "Bob \\\\ Jr"\]/);
+  assert.match(first.pgn, /\[TimeControl "600\+5"\]/);
+  assert.match(first.pgn, /1\. e4 e5 2\. Bc4 Nc6 3\. Qh5 Nf6 4\. Qxf7# 1-0/);
+
+  // Saving the same game twice recognises it and offers to open the existing game.
+  await open.locator('[data-sg="close"]').click();
+  await page.locator('dialog.an-save-dialog[open]').waitFor({ state: 'detached' });
+  await saveTool.click();
+  await open.waitFor();
+  await page.locator('#sgWhite').fill('Ada "Ace"');
+  await page.locator('#sgBlack').fill('Bob \\ Jr');
+  await open.locator('summary').click();
+  await page.locator('#sgWhiteElo').fill('1500');
+  await page.locator('#sgBlackElo').fill('1400');
+  await page.locator('#sgEvent').fill('Club "A" \\ Night');
+  await page.locator('#sgTimeControl').fill('600+5');
+  await open.locator('[data-sg="save"]').click();
+  await open.locator('[role="status"]', { hasText: 'Already in your library' }).waitFor();
+  assert.equal(await open.locator('[data-sg="open"]').isVisible(), true);
+  assert.equal((await library()).length, 1);
+  await open.locator('[data-sg="open"]').click();
+  await page.waitForFunction(() => location.hash.startsWith('#/review/'));
+  await page.locator('#board cg-board').waitFor();
+
+  // A set-up position (FEN) keeps its FEN headers, its own result and the chosen side.
+  await page.evaluate(() => { location.hash = '#/analysis'; });
+  await page.locator('#anBoard cg-board').waitFor();
+  const fen = '7k/8/6K1/5Q2/8/8/8/8 w - - 0 1';
+  await page.locator('#anFen').fill(fen);
+  await page.locator('#anFen').press('Tab');
+  await page.waitForTimeout(250);
+  await play([5, 3], [5, 0]);
+  assert.equal(await page.locator('.an-move').count(), 1);
+  await saveTool.click();
+  await open.waitFor();
+  assert.equal(await page.locator('#sgResult').inputValue(), '1-0');
+  await page.locator('#sgWhite').fill('Fen Player');
+  await page.locator('#sgBlack').fill('Other');
+  await page.locator('#sgUserSide').selectOption('black');
+  await open.locator('[data-sg="save"]').click();
+  await open.locator('[role="status"]', { hasText: 'Saved to your library' }).waitFor();
+  const fenGame = (await library()).find((item) => item.row.white.name === 'Fen Player');
+  assert.equal(fenGame.game.initial_fen, fen);
+  assert.equal(fenGame.row.owner_side, 'black');
+  assert.equal(fenGame.row.user_color, 'b');
+  assert.match(fenGame.pgn, /\[SetUp "1"\]/);
+  assert.match(fenGame.pgn, new RegExp(`\\[FEN "${fen.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\]`));
+  assert.match(fenGame.pgn, /1\. Qf8# 1-0/);
+  await open.locator('[data-sg="close"]').click();
+  await page.locator('dialog.an-save-dialog[open]').waitFor({ state: 'detached' });
+
+  // A screenshot-derived game stays local-only, with its variations and notes kept in the PGN.
+  await page.locator('[data-an="reset"]').click();
+  await page.locator('.an-tools [data-an="load"]').click();
+  await page.locator('#anLoadText').fill(`[Event "Screenshot"]\n[OpenPlyLocalOnly "1"]\n[White "Local"]\n[Black "Only"]\n[Result "*"]\n\n1. d4 d5 (1... Nf6 {Indian}) 2. c4 {Queen's gambit} *`);
+  await page.locator('[data-an="loadApply"]').click();
+  await page.locator('#anGame').waitFor();
+  await saveTool.click();
+  await open.waitFor();
+  assert.match(await open.locator('[data-local-only]').innerText(), /stays on this device/);
+  await page.locator('#sgWhite').fill('Local');
+  await page.locator('#sgBlack').fill('Only');
+  await open.locator('[data-sg="save"]').click();
+  await open.locator('[role="status"]', { hasText: 'Saved to your library' }).waitFor();
+  const localGame = (await library()).find((item) => item.row.white.name === 'Local');
+  assert.equal(localGame.local, true);
+  assert.match(localGame.pgn, /\[OpenPlyLocalOnly "1"\]/);
+  assert.match(localGame.pgn, /\(1\.\.\. Nf6 \{Indian\}\)/);
+  assert.match(localGame.pgn, /2\. c4 \{Queen's gambit\}/);
+  assert.deepEqual(localGame.game.moves.map((move) => move.san), ['d4', 'd5', 'c4']);
+
+  if (process.env.SHOTS) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: `${process.env.SHOTS}/save-game-${width}-${theme}.png` });
+      }
+    }
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -227,7 +396,7 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   })]);
-  console.log('The analysis panel stays still while the board moves. A pasted game is only saved on request. The arrow style applies at once.');
+  console.log('The analysis panel stays still while the board moves. A pasted or hand-played game is only saved on request. The arrow style applies at once.');
 } catch (error) {
   await saveFailure(browser, error).catch(console.error);
   throw error;

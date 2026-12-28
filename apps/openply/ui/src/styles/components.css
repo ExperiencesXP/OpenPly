@@ -1118,6 +1118,10 @@
 .switch[aria-checked='true'] {
   color: var(--text);
 }
+.switch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
 .seg {
   display: inline-flex;
   background: var(--surface-3);

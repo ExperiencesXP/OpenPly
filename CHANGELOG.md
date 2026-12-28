@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-3] - 2026-12-28
+
 ### Added
 - **Annotated games for AI agents:** `openply-mcp` is a separate, optional program that lets an agent such as
   Claude or Codex have a finished game graded by your Stockfish and commented by the coach. It is not in the
@@ -18,6 +20,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Arrow style:** Settings → Review now offers Lichess-style arrows: slim and straight, also for knight moves,
   with circles around marked squares. The choice applies to every board and to shared move images. OpenPly's own
   arrows stay the default.
+- **Stockfish at your strength:** Practice → Play from position has an adjustable Stockfish. Set its Elo, or under
+  Advanced its Skill Level and how long it thinks. Your choice is remembered.
+- **Claim a draw:** In practice games you can claim a draw after the same position three times or 50 moves without
+  a capture or pawn move, and in a drawn endgame lesson once you have held it for 10 moves.
+- **When missed puzzles come back:** Settings → Puzzles sets after how many days, with an optional range so that
+  the day is a surprise. The default is one day. Missing a puzzle again no longer pushes it further away.
+- **Rated switch for puzzles:** Puzzle Rush, Themes, Daily, Your mistakes and Today each have one, off by default.
 
 ### Changed
 - **Import:** After importing a single game, "Open game" opens it, also when it was already in the archive.
@@ -25,7 +34,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with an even trade names what was really lost. Opening principles are judged more fairly, and a rating of 0
   counts as unrated. Analysing a game again after a grading update refreshes its grades without a new search.
 - **Clock and Calculation training** judge your moves by the same grades as Review.
-- **Puzzle Rush** starts easy, gets harder and varies more. Rated puzzles stay near your rating.
+- **Puzzle rating:** Only rated puzzles change it now. The others still count for history, streaks and repeats.
+- **Puzzle Rush** starts easy, gets harder and varies more. Rated and theme puzzles stay near your rating.
+- **Practice opponents** without Maia play closer to their rating from about 1300 Elo upwards.
 - **Insights:** Conversion compares your win rate, blunder patterns need at least 20 games, and the openings
   baseline includes games without an opening name. Charts over more than 1,200 games keep the oldest and newest.
 - **Small windows:** The review tools sit below the player bar and the move strip stays visible above the
@@ -60,7 +71,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Screenshot positions** stay private when the PGN headers are in another order.
 - **Practice:** Endgames cope with the 50-move rule and choose the best defence more often, and your move is kept
   if the engine fails. A White and a Black repertoire with the same name no longer replace each other. The mini
-  review shows the better move in normal notation and says where your game was saved.
+  review shows the better move in normal notation, names grades in your language and says where your game was saved.
 - **Puzzles:** Solving after the move hint no longer counts as solved. Puzzles from your own games accept another
   forced mate. A damaged best streak repairs itself, and Woodpecker no longer reports a false save error.
 - **Practice games** from the normal start are no longer linked to an unrelated game.
@@ -72,7 +83,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Coach AI** no longer presents a move from another moment as possible now, checks a claimed check or mate, and
   understands German and Spanish piece letters. The model list also works with a key from the environment.
 - **Reviews and journal notes** are no longer lost when saving fails. Accuracy by phase and after retries is
-  calculated like the main accuracy.
+  calculated like the main accuracy. A newer note written while the archive was not available is kept.
 - **Keyboard:** Focus stays in place when lists and engine lines update, and shortcuts no longer act behind an
   open dialog.
 - **Late answers** no longer show up in another game.

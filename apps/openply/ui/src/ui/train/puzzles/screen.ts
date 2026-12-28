@@ -5,7 +5,8 @@ import { playUci } from '../../../data/chessutil';
 import { asDrill, playDrill, readTarget, saveTarget, targets } from '../../../logic/mistakeDrills';
 import { DEFAULT_SETTINGS } from '../../../data/types';
 import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDownloadStatus, PuzzleQuery, PuzzleStats, ThemeSolveRate } from '../../../data/puzzleTypes';
-import { ratedPool, rushPool } from '../../../logic/puzzlePool';
+import { ratedIn, ratedLabel, ratedSwitch, toggleRated, type SwitchedMode } from '../../../logic/puzzleRated';
+import { ratedPool, rushPool, themePool } from '../../../logic/puzzlePool';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { solvePanel, themeLabel } from './solvePanel';
@@ -26,7 +27,7 @@ const MODES: { id: Mode; label: string }[] = [
   { id: 'database', get label() { return tr('training.puzzles.database'); } },
 ];
 const THEMES = ['fork', 'pin', 'skewer', 'hangingPiece', 'mateIn1', 'mateIn2', 'backRankMate', 'discoveredAttack', 'deflection', 'trappedPiece', 'sacrifice', 'endgame'];
-const DEFAULT_STATS: PuzzleStats = { rating: { rating: 1500, deviation: 200, volatility: 0.06 }, attempts: 0, solved: 0, current_streak: 0 };
+const DEFAULT_STATS: PuzzleStats = { rating: { rating: 1500, deviation: 200, volatility: 0.06 }, attempts: 0, solved: 0, rated_attempts: 0, current_streak: 0 };
 
 function localDate(): string {
   const date = new Date();
@@ -55,6 +56,9 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let checking = false;
   let includeOpponent = false;
   let recorded = false;
+  /** Whether the attempt on screen counts for the rating. Fixed by its first move, hint or solution. */
+  let rated = true;
+  let started = false;
   let schedule = '';
   let notice = '';
   let busy = false;
@@ -70,10 +74,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let rushSnapshot: RushSnapshot | null = null;
   let rushTicker: RushTicker | null = null;
   let rushMinutes: RushMinutes = 3;
+  let rushRated = false;
   let reviewPly: number | null = null;
   let transition: number | undefined;
   let replying = false;
   const settings = () => deps.getSettings?.() ?? DEFAULT_SETTINGS;
+  const switchedMode = (): SwitchedMode | null =>
+    mode === 'rush' || mode === 'themes' || mode === 'daily' || mode === 'mistakes' ? mode : null;
+  /** The Rated switch for whatever starts next in this mode. */
+  const nextRated = () => `<div class="puzzle-rated">${ratedSwitch(ratedIn(switchedMode()!), 'data-action="rated"')}</div>`;
 
   host.innerHTML = `
     <div class="puzzles-app" data-mode="rated">
@@ -117,7 +126,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   async function refreshStats(reportError = false): Promise<void> {
     try {
       [stats, history, themeRates, counts] = await Promise.all([
-        deps.source.puzzleStats(), deps.source.puzzleHistory(100), deps.source.puzzleThemeRates(), deps.source.puzzleCounts(),
+        deps.source.puzzleStats(), deps.source.puzzleHistory(100, true), deps.source.puzzleThemeRates(), deps.source.puzzleCounts(),
       ]);
     } catch (error) {
       // Keep the last good stats while solving, but surface database operation failures.
@@ -185,6 +194,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       solve = startPuzzle(mode === 'mistakes' ? asDrill(puzzle) : puzzle);
       if (mode === 'mistakes') solve.message = tr('training.puzzles.improveOnTheOriginalMoveAs', { value: solve.orientation === 'white' ? tr('summary.white') : tr('summary.black') });
       recorded = false;
+      started = false;
+      rated = switchedMode() ? ratedIn(switchedMode()!) : true;
       schedule = '';
       notice = '';
       busy = false;
@@ -218,6 +229,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   async function onSolveMove(uci: string): Promise<void> {
     if (!solve || busy || checking || solve.status !== 'active') return;
+    started = true;
     notice = '';
     if (mode === 'mistakes') {
       const current = solve;
@@ -254,7 +266,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     const current = solve;
     try {
       // After the hint that shows the move, the puzzle was not solved from memory or calculation.
-      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved && !solve.moveShown, mode);
+      const result = await deps.source.recordPuzzleAttempt(solve.puzzle.id, solved && !solve.moveShown, mode, rated);
       if (!disposed && solve?.puzzle === current.puzzle && result.due_at) {
         schedule = tr('training.puzzles.returns', { value: formatDayMonth(result.due_at) });
         const status = side.querySelector('[data-puzzle-schedule]');
@@ -411,7 +423,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     busy = true;
     paint();
     try {
-      const puzzles = await deps.source.listPuzzles({ theme, limit: 200 });
+      const puzzles = await themePool(listPuzzles, theme, stats.rating.rating);
       if (ticket !== version) return;
       pool = puzzles;
       poolIndex = 0;
@@ -450,6 +462,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   function startRush(): void {
     try {
       rush = PuzzleRushSession.start({ puzzles: pool, seed: Date.now(), now: Date.now(), minutes: rushMinutes });
+      rushRated = ratedIn('rush');
       solve = null;
       rushSnapshot = rush.snapshot(Date.now());
       rushTicker?.stop();
@@ -473,7 +486,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   function recordRush(puzzleId: string, solved: boolean): void {
-    void deps.source.recordPuzzleAttempt(puzzleId, solved, 'rush').catch(error => {
+    void deps.source.recordPuzzleAttempt(puzzleId, solved, 'rush', rushRated).catch(error => {
       if (!disposed) deps.toast(tr('training.puzzles.couldNotSaveRushAttempt', { value: String(error) }));
     });
   }
@@ -557,17 +570,17 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }
     if (mode === 'rush') {
       if (!rushSnapshot) {
-        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.threeStrikesNoRepeats')}</p><h2>${tr('training.puzzles.puzzleRush')}</h2><p>${tr('training.puzzles.scoreBySolvingAsManyPuzzles')}</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? tr('training.puzzles.survival') : `${minutes} min`}</button>`).join('')}</div><button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.startPuzzleRush')}</button></section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.threeStrikesNoRepeats')}</p><h2>${tr('training.puzzles.puzzleRush')}</h2><p>${tr('training.puzzles.scoreBySolvingAsManyPuzzles')}</p><div class="rush-lengths">${([3, 5, null] as RushMinutes[]).map((minutes) => `<button data-action="rush-minutes" data-minutes="${minutes ?? 'survival'}" class="${rushMinutes === minutes ? 'is-active' : ''}">${minutes === null ? tr('training.puzzles.survival') : `${minutes} min`}</button>`).join('')}</div>${nextRated()}<button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.startPuzzleRush')}</button></section>`;
       }
       const current = rushSnapshot.current;
-      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">${tr('training.puzzles.puzzleRush')}</p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>${tr('training.puzzles.points')}</span></div><div class="rush-grid"><div><span>${tr('summary.time')}</span><strong data-rush-clock>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>${tr('training.puzzles.strikes')}</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>${tr('training.puzzles.solved')}</span><strong>${rushSnapshot.solved}</strong></div><div><span>${tr('training.puzzles.streak')}</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>${tr('training.puzzles.runComplete')}</h2><p>${rushSnapshot.endReason === 'time' ? tr('training.puzzles.timeIsUp') : rushSnapshot.endReason === 'strikes' ? tr('training.puzzles.threeStrikes') : tr('training.puzzles.noMorePuzzles')}.</p><button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.playAgain')}</button>` : `<p>${current ? tr('training.puzzles.puzzleToMove', { value: rushSnapshot.puzzleIndex + 1, value2: current.fen.split(' ')[1] === 'w' ? tr('summary.white') : tr('summary.black') }) : ''}</p><button data-action="rush-skip">${tr('training.puzzles.skipPuzzleOneStrike')}</button>`}</section>`;
+      return `<section class="puzzle-panel rush-panel"><p class="eyebrow">${tr('training.puzzles.puzzleRush')} · <span data-rush-rated>${ratedLabel(rushRated)}</span></p><div class="rush-score"><strong>${rushSnapshot.score}</strong><span>${tr('training.puzzles.points')}</span></div><div class="rush-grid"><div><span>${tr('summary.time')}</span><strong data-rush-clock>${formatClock(rushSnapshot.remainingMs)}</strong></div><div><span>${tr('training.puzzles.strikes')}</span><strong>${rushSnapshot.strikes} / 3</strong></div><div><span>${tr('training.puzzles.solved')}</span><strong>${rushSnapshot.solved}</strong></div><div><span>${tr('training.puzzles.streak')}</span><strong>${rushSnapshot.streak}</strong></div></div>${rushSnapshot.status === 'finished' ? `<h2>${tr('training.puzzles.runComplete')}</h2><p>${rushSnapshot.endReason === 'time' ? tr('training.puzzles.timeIsUp') : rushSnapshot.endReason === 'strikes' ? tr('training.puzzles.threeStrikes') : tr('training.puzzles.noMorePuzzles')}.</p>${nextRated()}<button class="btn-primary puzzle-main-action" data-action="rush-start">${tr('training.puzzles.playAgain')}</button>` : `<p>${current ? tr('training.puzzles.puzzleToMove', { value: rushSnapshot.puzzleIndex + 1, value2: current.fen.split(' ')[1] === 'w' ? tr('summary.white') : tr('summary.black') }) : ''}</p><button data-action="rush-skip">${tr('training.puzzles.skipPuzzleOneStrike')}</button>`}</section>`;
     }
     if (!solve) {
       if (mode === 'themes') {
-        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.trainOnePattern')}</p><h2>${tr('training.puzzles.themes')}</h2><p>${tr('training.puzzles.chooseAThemeFromTheLocal')}</p><div class="puzzle-theme-grid">${THEMES.map((theme) => `<button data-action="theme" data-theme="${theme}" class="${selectedTheme === theme ? 'is-active' : ''}">${themeLabel(theme)}</button>`).join('')}</div></section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.trainOnePattern')}</p><h2>${tr('training.puzzles.themes')}</h2><p>${tr('training.puzzles.chooseAThemeFromTheLocal')}</p>${nextRated()}<div class="puzzle-theme-grid">${THEMES.map((theme) => `<button data-action="theme" data-theme="${theme}" class="${selectedTheme === theme ? 'is-active' : ''}">${themeLabel(theme)}</button>`).join('')}</div></section>`;
       }
       if (mode === 'mistakes') {
-        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.learnFromYourOwnGames')}</p><h2>${tr('training.puzzles.yourMistakes')}</h2><p>${tr('training.puzzles.findAStrongerMoveInA')}</p>${drillSettings()}</section>`;
+        return `<section class="puzzle-panel"><p class="eyebrow">${tr('training.puzzles.learnFromYourOwnGames')}</p><h2>${tr('training.puzzles.yourMistakes')}</h2><p>${tr('training.puzzles.findAStrongerMoveInA')}</p>${nextRated()}${drillSettings()}</section>`;
       }
       return `<section class="puzzle-panel"><h2>${tr('training.puzzles.puzzles')}</h2><p>${escapeHtml(notice || tr('training.puzzles.chooseAPuzzleToBegin'))}</p></section>`;
     }
@@ -577,6 +590,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       guide: mode === 'rated' ? tr('training.puzzles.guide') : undefined,
       schedule,
       canChangeTheme: mode === 'themes',
+      ratedSwitch: switchedMode() ? ratedSwitch(rated, 'data-action="rated"', started) : '',
       stats, settings: settings(), replying, ply: displayedPly(solve),
       drill: mode === 'mistakes' && solve.puzzle.origin ? drillSettings() : '',
     });
@@ -642,6 +656,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (action === 'hint' && (replying || solve.hint === 'move' || solve.status !== 'active')) return;
     if (action === 'solution' && (solve.status === 'solved' || solve.status === 'revealed')) return;
     if (action === 'step' && (solve.status === 'active' || !Number.isInteger(ply))) return;
+    if (action === 'hint' || action === 'solution') started = true;
     cancelTransition();
     reviewPly = null;
     notice = '';
@@ -664,6 +679,14 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (checking || busy) return;
     switch (target.dataset['action']) {
       case 'sounds': toggleSounds(); paint(); break;
+      case 'rated': {
+        const switched = switchedMode();
+        if (!switched || (solve && started)) break;
+        toggleRated(switched);
+        rated = ratedIn(switched);
+        paint();
+        break;
+      }
       case 'hint': case 'solution': case 'retry': case 'continue': case 'next': case 'step':
         solveAction(target.dataset['action'], Number(target.dataset['ply'])); break;
       case 'themes': await selectMode('themes'); break;

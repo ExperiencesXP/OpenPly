@@ -54,3 +54,25 @@ it('keeps local reviews the archive could not save and moves them at the next st
   expect(saved).toEqual(['two', 'one']);
   expect(values.has(KEY)).toBe(false);
 });
+
+it('moves a newer local review and keeps a newer stored one', async () => {
+  const values = new Map([[KEY, JSON.stringify([
+    { ...progress('one'), status: 'reviewed', updatedAt: 9 },
+    { ...progress('two'), updatedAt: 3 },
+  ])]]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
+  const save = vi.fn(async () => {});
+  await connectReviewProgress({
+    get: async () => null,
+    list: async () => [progress('one'), { ...progress('two'), status: 'reviewed', updatedAt: 5 }],
+    save,
+    reset: async () => {},
+  });
+  expect(readAllReviewProgress().map((p) => [p.gameId, p.status])).toEqual([['one', 'reviewed'], ['two', 'reviewed']]);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(values.has(KEY)).toBe(false);
+});

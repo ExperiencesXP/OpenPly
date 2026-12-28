@@ -78,7 +78,7 @@ describe('daily training', () => {
         ? [puzzle('a', ['short', 'pin']), puzzle('b', ['short', 'fork'])]
         : query.source === 'game' ? [puzzle('mine', [], { game_id: 'g', opponent: 'Rival' })] : [puzzle('back', [])],
       puzzleThemeRates: async () => [{ theme: 'short', attempts: 9, solved: 0, rate: 0 }, { theme: 'fork', attempts: 4, solved: 1, rate: 0.25 }],
-      puzzleStats: async () => ({ rating: { rating: 1000 }, attempts: 12, solved: 4, current_streak: 0 }),
+      puzzleStats: async () => ({ rating: { rating: 1000 }, attempts: 12, solved: 4, rated_attempts: 12, current_streak: 0 }),
     } as unknown as AppSource);
     expect(plan.coach).toEqual({
       attempts: 12, due: 2, mistakes: 1, opponent: 'Rival', weak: 'fork', lesson: true, endgame: false, waiting: false, focus: false,

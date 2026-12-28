@@ -1,4 +1,4 @@
-use openply_puzzles::model::{PuzzleQuery, PuzzleSource};
+use openply_puzzles::model::{MissDelay, PuzzleQuery, PuzzleSource};
 use openply_puzzles::starter::starter_puzzles;
 use openply_puzzles::store::PuzzleStore;
 
@@ -53,7 +53,14 @@ fn stats_count_every_attempt_not_only_the_last_thousand() {
     for index in 0..1_005_i64 {
         // Oldest first: three misses, then 1,002 solves.
         store
-            .record_attempt(&id, index >= 3, 1_000 + index, "rated")
+            .record_attempt(
+                &id,
+                index >= 3,
+                1_000 + index,
+                "rated",
+                true,
+                MissDelay::default(),
+            )
             .unwrap();
     }
     let stats = store.stats().unwrap();
@@ -61,7 +68,7 @@ fn stats_count_every_attempt_not_only_the_last_thousand() {
     assert_eq!(stats.solved, 1_002);
     assert_eq!(stats.current_streak, 1_002);
     assert_eq!(
-        store.history(5_000).unwrap().len(),
+        store.history(5_000, false).unwrap().len(),
         1_000,
         "history stays capped"
     );
@@ -75,10 +82,24 @@ fn removing_the_download_keeps_attempt_history_and_theme_rates() {
     let puzzles = downloaded(3);
     store.import_puzzles(&puzzles).unwrap();
     store
-        .record_attempt(&puzzles[0].id, true, 1_000, "rated")
+        .record_attempt(
+            &puzzles[0].id,
+            true,
+            1_000,
+            "rated",
+            true,
+            MissDelay::default(),
+        )
         .unwrap();
     store
-        .record_attempt(&puzzles[1].id, false, 2_000, "rated")
+        .record_attempt(
+            &puzzles[1].id,
+            false,
+            2_000,
+            "rated",
+            true,
+            MissDelay::default(),
+        )
         .unwrap();
     let rates_before = store.theme_rates().unwrap();
 
@@ -87,7 +108,7 @@ fn removing_the_download_keeps_attempt_history_and_theme_rates() {
     assert_eq!(store.counts().unwrap().starter, 300);
     let stats = store.stats().unwrap();
     assert_eq!((stats.attempts, stats.solved), (2, 1));
-    assert_eq!(store.history(10).unwrap().len(), 2);
+    assert_eq!(store.history(10, false).unwrap().len(), 2);
     assert_eq!(store.theme_rates().unwrap(), rates_before);
 
     // Foreign keys are back on: deleting a starter puzzle still cascades as before.
@@ -144,7 +165,14 @@ fn a_new_download_brings_the_review_dates_back() {
     let puzzles = downloaded(2);
     store.import_puzzles(&puzzles).unwrap();
     let due = store
-        .record_attempt(&puzzles[0].id, false, 1_000, "rated")
+        .record_attempt(
+            &puzzles[0].id,
+            false,
+            1_000,
+            "rated",
+            true,
+            MissDelay::default(),
+        )
         .unwrap()
         .due_at;
     let query = PuzzleQuery {

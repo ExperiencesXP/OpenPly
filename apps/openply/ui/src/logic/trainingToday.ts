@@ -207,7 +207,8 @@ export async function planToday(source: AppSource, focus?: TrainingFocus) {
   // Reserve a short finish even on days with a large backlog. Prefer fresh positions
   // near the player's level, with popularity breaking ties inside each rating band.
   const recent = new Set(history.map(a => a.puzzle_id));
-  const target = stats?.attempts ? stats.rating.rating : 1000;
+  // Until a rated attempt, the rating is only the starting value and says nothing about the player.
+  const target = stats?.rated_attempts ? stats.rating.rating : 1000;
   const band = (p: Puzzle) => Math.floor(Math.abs(p.rating - target) / 150);
   const pool = starters.filter(p => p.source === 'lichess_starter' && !queue.has(p.id))
     .sort((a, b) => Number(recent.has(a.id)) - Number(recent.has(b.id))
