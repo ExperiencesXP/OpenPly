@@ -5,7 +5,7 @@ import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../data/analysisPrefs';
 import { playUci } from '../data/chessutil';
-import type { CoachNote, Color, Game, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
+import type { CoachNote, Color, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
 import { AnalysisOpeningTracker } from '../logic/analysisOpening';
 import { OpeningTranslator, translationTarget } from '../logic/openingTranslator';
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
@@ -21,6 +21,7 @@ import { candidateMoves, traceLine } from '../logic/lineStudy';
 import { markPgnLocalOnly, pgnIsLocalOnly } from '../logic/pgnExport';
 import { openLineStudy } from './lineStudy';
 import { AnalysisBoard } from './analysisBoard';
+import { boardGame } from './analysisBoardGame';
 import { DepthStabilityPanel } from './depthStability';
 import { bindImagePaste, isBoardImage, pickBoardImage } from './imageImport';
 import { BoardEditor } from './boardEditor';
@@ -73,28 +74,6 @@ const SOURCE_LABEL: Record<EvalSource, string> = {
   get cloud() { return tr('boardView.analysis.lichessCloud'); },
   get local() { return tr('boardView.analysis.localEngine'); },
 };
-
-/** The game the grader and coach templates need; the analysis board has no players or clock. */
-function boardGame(rootFen: string): Game {
-  const nobody = { name: tr('nav.analysis'), rating: null, title: null };
-  return {
-    id: 'analysis-board',
-    platform: 'unknown',
-    external_id: null,
-    url: null,
-    white: nobody,
-    black: nobody,
-    user_color: null,
-    result: '*',
-    termination: null,
-    time_control: { raw: '-', initial_ms: 0, increment_ms: 0, delay_ms: 0, delay_kind: 'none', periods: [], daily_seconds_per_move: null, speed: null, speed_origin: 'derived' },
-    rated: null,
-    started_at: null,
-    initial_fen: rootFen,
-    moves: [],
-    opening: null,
-  };
-}
 
 /** A tablebase verdict as an evaluation, so lines, the eval bar and grades read it like any other. */
 function tablebaseEvaluation(report: ReviewTablebaseReport): PositionEvaluation | null {

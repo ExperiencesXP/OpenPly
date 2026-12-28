@@ -2,7 +2,7 @@ import { localizeError } from '../i18n/errors';
 import { t as tr } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import type { Color, Game, MoveClass, PositionEvaluation, ReviewSettings } from '../data/types';
+import type { Color, MoveClass, PositionEvaluation, ReviewSettings } from '../data/types';
 import type { AnalysisNode } from '../logic/analysisTree';
 import { makeBranchFeedback } from '../logic/branch';
 import {
@@ -16,30 +16,9 @@ import {
   type StabilityStatus,
 } from '../logic/depthStability';
 import { formatScore, toWhitePov } from '../logic/evalmath';
+import { boardGame } from './analysisBoardGame';
 import { classLabel } from './format';
 import { classBadge, escapeHtml, icons } from './icons';
-
-/** The game the grader and coach templates need; the analysis board has no players or clock. */
-function boardGame(rootFen: string): Game {
-  const nobody = { name: tr('nav.analysis'), rating: null, title: null };
-  return {
-    id: 'analysis-board',
-    platform: 'unknown',
-    external_id: null,
-    url: null,
-    white: nobody,
-    black: nobody,
-    user_color: null,
-    result: '*',
-    termination: null,
-    time_control: { raw: '-', initial_ms: 0, increment_ms: 0, delay_ms: 0, delay_kind: 'none', periods: [], daily_seconds_per_move: null, speed: null, speed_origin: 'derived' },
-    rated: null,
-    started_at: null,
-    initial_fen: rootFen,
-    moves: [],
-    opening: null,
-  };
-}
 
 /** "12. Nf3" for White, "12... Nf6" for Black. */
 function moveLabel(rootFen: string, node: AnalysisNode): string {
