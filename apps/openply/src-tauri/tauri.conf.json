@@ -60,7 +60,8 @@
     ],
     "resources": {
       "../../../LICENSE": "LICENSE",
-      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../ui/src/assets/pieces/chessnut/LICENSE.txt": "LICENSE-chessnut.txt"
     },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" }
