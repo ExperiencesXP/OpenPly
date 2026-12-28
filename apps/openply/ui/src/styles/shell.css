@@ -118,8 +118,12 @@
 }
 .nav-foot {
   display: grid;
+  gap: var(--sp-1);
   place-items: center;
   padding-bottom: var(--sp-1);
+}
+.nav-help kbd {
+  font-size: var(--fs-lg);
 }
 .nav-engine {
   position: relative;
@@ -174,7 +178,8 @@
   grid-column: 1;
 }
 .shell[data-nav='bar'] .nav-logo,
-.shell[data-nav='bar'] .nav-foot {
+.shell[data-nav='bar'] .nav-foot,
+.shell[data-nav='bar'] .nav-list li.nav-help-item {
   display: none;
 }
 .shell[data-nav='bar'] .nav-list {
@@ -675,6 +680,53 @@ button.fchip:hover {
   justify-content: flex-end;
   gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-5) var(--sp-5);
+}
+.modal-shortcuts {
+  width: min(560px, 100%);
+}
+.modal-shortcuts .modal-head h2 {
+  margin: 0;
+}
+.shortcut-question {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+}
+.shortcut-group + .shortcut-group {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.shortcut-group h3 {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-md);
+}
+.shortcut-group dl {
+  margin: 0;
+}
+.shortcut-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 5px 0;
+}
+.shortcut-row dt {
+  min-width: 0;
+}
+.shortcut-row dd {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+}
+.shortcut-row kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
 }
 @keyframes pop-in {
   from { transform: translateY(10px) scale(0.98); opacity: 0; }
