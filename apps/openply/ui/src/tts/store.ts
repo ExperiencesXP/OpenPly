@@ -7,7 +7,8 @@
  * Either way the files are fetched once, when the user asks, and never again.
  */
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { CATALOG, findModel, type ModelFile, type VoiceModel } from './catalog';
+import { filesByPath, sha256 } from '../modelStore';
+import { CATALOG, findModel, type VoiceModel } from './catalog';
 import type { FileSource } from './protocol';
 
 export type DownloadPhase = 'idle' | 'downloading' | 'complete' | 'failed' | 'cancelled';
@@ -75,18 +76,6 @@ export class TauriVoiceStore implements VoiceModelStore {
 
 export const BROWSER_CACHE = 'openply-voices-v1';
 
-async function sha256(buf: ArrayBuffer): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** Every catalogue file by stored path (the same file can appear in several models). */
-function filesByPath(): Map<string, ModelFile> {
-  const m = new Map<string, ModelFile>();
-  for (const model of CATALOG.models) for (const f of model.files) m.set(f.path, f);
-  return m;
-}
-
 export class BrowserVoiceStore implements VoiceModelStore {
   readonly kind = 'browser';
   private dl: VoiceDownload = { ...IDLE_DOWNLOAD };
@@ -98,7 +87,7 @@ export class BrowserVoiceStore implements VoiceModelStore {
   ) {}
 
   private async present(): Promise<Set<string>> {
-    const byUrl = new Map([...filesByPath().values()].map((f) => [f.url, f.path]));
+    const byUrl = new Map([...filesByPath(CATALOG.models).values()].map((f) => [f.url, f.path]));
     const out = new Set<string>();
     try {
       const cache = await caches.open(this.cacheName);
@@ -114,7 +103,7 @@ export class BrowserVoiceStore implements VoiceModelStore {
 
   async status(): Promise<VoiceModelsStatus> {
     const present = await this.present();
-    const all = filesByPath();
+    const all = filesByPath(CATALOG.models);
     return {
       installed: CATALOG.models.filter((m) => m.files.every((f) => present.has(f.path))).map((m) => m.id),
       present_files: [...present],

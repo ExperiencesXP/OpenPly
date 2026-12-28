@@ -18,26 +18,11 @@ import {
   type ClockDrillSourceKind,
 } from '../../../logic/clockTrainer';
 import type { TrainSectionDeps } from '../registry';
+import { esc, scoreTone } from '../shared';
 import { ClockBoard, type ClockBoardArrow } from './board';
 
 type CategoryFilter = 'all' | ClockDrillCategory;
 type SourceFilter = 'all' | ClockDrillSourceKind;
-
-function esc(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[char] as string);
-}
-
-function scoreTone(score: number): 'good' | 'warn' | 'bad' {
-  if (score >= 80) return 'good';
-  if (score >= 55) return 'warn';
-  return 'bad';
-}
 
 function categoryBadgeClass(category: ClockDrillCategory): string {
   if (category === 'time_trouble') return 'trainer-badge clock-badge--trouble';
