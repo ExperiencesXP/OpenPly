@@ -29,6 +29,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   When it is unclear which moment is meant, the move is shown as not checked.
 
 ### Fixed
+- **Mac:** Opening Settings no longer asks you to install Apple's command line developer tools. Only building
+  OpenPly from a branch needs them.
 - **File dialogs** belong to the OpenPly window, so they no longer open behind it.
 - **Old backups:** An engine program named in a backup is left out unless this computer already uses it.
 

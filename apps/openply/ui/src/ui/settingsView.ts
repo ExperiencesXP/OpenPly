@@ -928,17 +928,22 @@ export class SettingsView {
       this.update = { ...this.update, error: tr('settings.couldNotReadUpdaterState', { value: localizeError(e) }) };
     }
     this.render();
-    if (!this.prereqsChecked && this.deps.source.updaterCheckPrerequisites) {
-      this.prereqsChecked = true;
-      try {
-        const prerequisites = await this.deps.source.updaterCheckPrerequisites();
-        if (this.update.status) {
-          this.update = { ...this.update, status: { ...this.update.status, prerequisites } };
-          this.render();
-        }
-      } catch {
-        // Non-fatal: prerequisites will still be checked before a branch build starts.
+    await this.checkBuildTools();
+  }
+
+  /** Only building from a branch needs git and the other tools; everyone else is left alone. */
+  private async checkBuildTools(): Promise<void> {
+    if (this.prereqsChecked || this.deps.ctl.store.state.settings.update_mode !== 'branch') return;
+    if (!this.deps.source.updaterCheckPrerequisites) return;
+    this.prereqsChecked = true;
+    try {
+      const prerequisites = await this.deps.source.updaterCheckPrerequisites();
+      if (this.update.status) {
+        this.update = { ...this.update, status: { ...this.update.status, prerequisites } };
+        this.render();
       }
+    } catch {
+      // Non-fatal: prerequisites will still be checked before a branch build starts.
     }
   }
 
@@ -949,6 +954,7 @@ export class SettingsView {
       this.update = { ...this.update, error: this.deps.ctl.lastSettingsError ?? tr('settings.couldNotSaveUpdateSource') };
     }
     this.render();
+    await this.checkBuildTools();
   }
 
   private async saveUpdateBranch(branch: string): Promise<void> {

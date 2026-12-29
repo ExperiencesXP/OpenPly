@@ -2909,6 +2909,26 @@ async fn tool_version(program: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
+/// macOS ships a `/usr/bin/git` that only asks to install Apple's command line developer tools until
+/// they are there. Merely running it opens that dialog, so it counts as missing until then.
+fn is_git_placeholder(path: &Path) -> bool {
+    is_git_placeholder_without(
+        path,
+        &[
+            Path::new("/var/db/xcode_select_link"),
+            Path::new("/Library/Developer/CommandLineTools"),
+            Path::new("/Applications/Xcode.app/Contents/Developer"),
+        ],
+    )
+}
+
+fn is_git_placeholder_without(path: &Path, developer_dirs: &[&Path]) -> bool {
+    path == Path::new("/usr/bin/git")
+        && !developer_dirs
+            .iter()
+            .any(|dir| dir.join("usr/bin/git").is_file())
+}
+
 fn resolve_tool(name: &str) -> Option<PathBuf> {
     let candidates: Vec<&str> = match (cfg!(windows), name) {
         (true, "npm") => vec!["npm.cmd", "npm.exe"],
@@ -2922,7 +2942,7 @@ fn resolve_tool(name: &str) -> Option<PathBuf> {
         for dir in std::env::split_paths(&path_var) {
             for candidate in &candidates {
                 let full = dir.join(candidate);
-                if full.is_file() {
+                if full.is_file() && !(cfg!(target_os = "macos") && is_git_placeholder(&full)) {
                     return Some(full);
                 }
             }
@@ -2936,6 +2956,10 @@ fn resolve_tool(name: &str) -> Option<PathBuf> {
     {
         let bin = if cfg!(windows) { "cargo.exe" } else { "cargo" };
         fallbacks.push(PathBuf::from(home).join(".cargo").join("bin").join(bin));
+    }
+    #[cfg(target_os = "macos")]
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        fallbacks.push(Path::new(dir).join(name));
     }
     #[cfg(windows)]
     {
@@ -4468,6 +4492,22 @@ i+14fKKZfAHkVJYYtUR4F0teMlCx1jsuOsP843vYlOMgUjksjMWAX39jDdzmr82eyNRQCUwjx8r5kFz6
         std::fs::create_dir_all(&occupied).unwrap();
         std::fs::write(occupied.join("file.txt"), "keep").unwrap();
         assert!(validate_build_dir(&occupied, &default_dir).is_err());
+    }
+
+    #[test]
+    fn the_macos_git_placeholder_is_not_run_without_the_developer_tools() {
+        let tools = tempfile::tempdir().unwrap();
+        let placeholder = Path::new("/usr/bin/git");
+        assert!(is_git_placeholder_without(placeholder, &[tools.path()]));
+        assert!(!is_git_placeholder_without(
+            Path::new("/opt/homebrew/bin/git"),
+            &[tools.path()]
+        ));
+
+        let bin = tools.path().join("usr/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("git"), "").unwrap();
+        assert!(!is_git_placeholder_without(placeholder, &[tools.path()]));
     }
 
     #[test]
