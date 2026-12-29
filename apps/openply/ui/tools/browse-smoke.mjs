@@ -69,6 +69,25 @@ try {
   await page.locator('#set-updates [role="alert"]', { hasText: 'Could not open the folder picker' }).waitFor();
   assert.equal(await page.locator('#set-updates [data-form="updateBuildDir"] input').inputValue(), '/picked/build');
   assert.equal(await page.evaluate(() => window.settingsWrites), 0);
+
+  // Looking for git makes a Mac offer to install developer tools: only building from a branch may.
+  const fresh = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+  fresh.setDefaultTimeout(10000);
+  await fresh.goto(`${base}?games=3#/library`);
+  await fresh.waitForFunction(() => window.openply?.source && document.documentElement.dataset.ready === 'true');
+  await fresh.evaluate(() => {
+    const source = window.openply.source;
+    window.toolChecks = 0;
+    const real = source.updaterCheckPrerequisites.bind(source);
+    source.updaterCheckPrerequisites = async () => { window.toolChecks += 1; return real(); };
+    location.hash = '#/settings?section=updates';
+  });
+  const branchMode = fresh.locator('#set-updates [data-action="setUpdateMode"][data-value="branch"]').first();
+  await branchMode.waitFor({ state: 'attached' });
+  await fresh.waitForTimeout(300);
+  assert.equal(await fresh.evaluate(() => window.toolChecks), 0, 'opening Settings looks for no build tools');
+  await branchMode.evaluate(button => button.click());
+  await fresh.waitForFunction(() => window.toolChecks === 1);
   console.log('Browse buttons passed.');
 } catch (error) {
   await saveFailure(browser, error);
