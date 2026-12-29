@@ -312,6 +312,7 @@ const WEB_BOOL_KEYS: &[&str] = &[
     "coach_deeper_pinned",
     "coach_model_hint_seen",
     "today_coach",
+    "interface_tips",
     "puzzle_sounds",
 ];
 const WEB_MODEL_KEYS: &[&str] = &[
@@ -1596,6 +1597,7 @@ mod tests {
             "language": "de",
             "library_spoiler_free": true,
             "today_coach": false,
+            "interface_tips": false,
             "mistake_drill_target": "good",
             "coach_model_review": "model-x",
             "unknown": "ignored",
@@ -1669,6 +1671,7 @@ mod tests {
         assert_eq!(web_restored.get("language"), Some(&json!("de")));
         assert_eq!(web_restored.get("library_spoiler_free"), Some(&json!(true)));
         assert_eq!(web_restored.get("today_coach"), Some(&json!(false)));
+        assert_eq!(web_restored.get("interface_tips"), Some(&json!(false)));
         assert_eq!(
             web_restored.get("coach_model_review"),
             Some(&json!("model-x"))

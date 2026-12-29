@@ -12,6 +12,7 @@ export interface WebPreferences {
   coach_deeper_pinned?: boolean;
   coach_model_hint_seen?: boolean;
   today_coach?: boolean;
+  interface_tips?: boolean;
   puzzle_sounds?: boolean;
   mistake_drill_target?: 'improve' | 'good' | 'excellent';
   coach_model_review?: string;
@@ -26,6 +27,7 @@ const KEYS = {
   deeperPinned: 'openply.coach.deeperPinned',
   modelHint: 'openply.coach.modelHintSeen',
   todayCoach: 'openply.today.coach',
+  tips: 'openply.tips',
   puzzleSounds: 'openply.puzzleSounds',
   mistakeTarget: 'openply.puzzles.mistakes.target',
   modelReview: 'openply.coach.model.review',
@@ -72,6 +74,7 @@ export function collectWebPreferences(): WebPreferences {
     coach_deeper_pinned: flag(KEYS.deeperPinned),
     coach_model_hint_seen: flag(KEYS.modelHint),
     today_coach: read(KEYS.todayCoach) !== 'off',
+    interface_tips: read(KEYS.tips) !== 'off',
     puzzle_sounds: read(KEYS.puzzleSounds) === 'on',
     mistake_drill_target: target === 'good' || target === 'excellent' ? target : 'improve',
     coach_model_review: model(KEYS.modelReview),
@@ -107,6 +110,7 @@ export function applyWebPreferences(raw: unknown): void {
   write(KEYS.deeperPinned, bool(prefs['coach_deeper_pinned'], false) ? '1' : null);
   write(KEYS.modelHint, bool(prefs['coach_model_hint_seen'], false) ? '1' : null);
   write(KEYS.todayCoach, bool(prefs['today_coach'], true) ? null : 'off');
+  write(KEYS.tips, bool(prefs['interface_tips'], true) ? null : 'off');
   write(KEYS.puzzleSounds, bool(prefs['puzzle_sounds'], false) ? 'on' : null);
   const target = prefs['mistake_drill_target'];
   write(KEYS.mistakeTarget, target === 'good' || target === 'excellent' ? target : null);

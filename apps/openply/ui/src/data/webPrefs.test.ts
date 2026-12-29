@@ -26,6 +26,7 @@ describe('webview preferences', () => {
       'openply.coach.deeperPinned': '1',
       'openply.coach.modelHintSeen': '1',
       'openply.today.coach': 'off',
+      'openply.tips': 'off',
       'openply.puzzleSounds': 'on',
       'openply.puzzles.mistakes.target': 'excellent',
       'openply.coach.model.review': 'model-a',
@@ -41,6 +42,7 @@ describe('webview preferences', () => {
       coach_deeper_pinned: true,
       coach_model_hint_seen: true,
       today_coach: false,
+      interface_tips: false,
       puzzle_sounds: true,
       mistake_drill_target: 'excellent',
       coach_model_review: 'model-a',
@@ -56,6 +58,7 @@ describe('webview preferences', () => {
     expect(fresh.get('openply.coach.deeperPinned')).toBe('1');
     expect(fresh.get('openply.coach.modelHintSeen')).toBe('1');
     expect(fresh.get('openply.today.coach')).toBe('off');
+    expect(fresh.get('openply.tips')).toBe('off');
     expect(fresh.get('openply.puzzleSounds')).toBe('on');
     expect(fresh.get('openply.puzzles.mistakes.target')).toBe('excellent');
     expect(fresh.get('openply.coach.model.review')).toBe('model-a');

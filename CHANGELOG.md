@@ -23,6 +23,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Keyboard shortcuts:** Press ? to see the ones for the current screen. Ctrl+K or / jumps to the search in the
   Library and in the Insights openings list.
 - **Browse buttons** in Settings for the engine, the watched folder and the update build folder.
+- **Tour and first-time tips:** A short tour shows new users around, and one-line tips above a screen point out
+  what may be new. Turn them off or on again, or repeat the tour, under Settings → Tips and tour.
+- **Faster analysis:** When analysis takes a while, a tip offers three switches: use more of the computer, a
+  quicker analysis, and looking up known positions on Lichess. They stay off until you turn them on.
 
 ### Changed
 - **Coach AI:** In answers about a whole game, a numbered move is checked against the move played at that point.

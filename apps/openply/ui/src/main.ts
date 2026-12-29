@@ -58,7 +58,8 @@ void createSource().then(async (source) => {
   await passStartGate(host, source);
   const restored = await source.takeRestoredWebPreferences?.().catch(() => null);
   if (restored) applyWebPreferences(restored);
-  const shell = new Shell(host, source);
+  // The browser preview shows first-time tips only on request (`?tips`).
+  const shell = new Shell(host, source, isTauri() || new URLSearchParams(location.search).has('tips'));
   void shell.start();
   // Handy for the browser console while reviewing the design; the preview also feeds deep links here.
   // Development and the browser preview only: the desktop app does not publish it.
