@@ -1,0 +1,83 @@
+/* A tip is a line above the screen: the screen gives up the room, so nothing is covered. */
+.tip[hidden] {
+  display: none;
+}
+.views:has(> .tip:not([hidden])) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.views:has(> .tip:not([hidden])) > .view {
+  position: relative;
+  inset: auto;
+  grid-row: 2;
+  grid-column: 1;
+}
+.tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface-3);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+}
+.tip p {
+  flex: 1 1 280px;
+  margin: 0;
+  max-width: 90ch;
+}
+.tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.tip-off {
+  min-height: 28px;
+  padding: 0 var(--sp-1);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+}
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.tour-spot {
+  position: absolute;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 200vmax var(--overlay);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  transition: left var(--dur) var(--ease), top var(--dur) var(--ease);
+}
+.tour-card {
+  position: absolute;
+  width: min(360px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+.tour-card .modal-head {
+  justify-content: space-between;
+}
+.tour-text {
+  margin: 0;
+  padding: 0 var(--sp-5);
+  line-height: var(--lh-body);
+}
+/* The rows scroll on a short window; the buttons stay in view. */
+.speed-rows {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-2) var(--sp-5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot {
+    transition: none;
+  }
+}

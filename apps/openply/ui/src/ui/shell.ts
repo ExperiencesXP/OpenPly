@@ -26,6 +26,7 @@ import { openGradingUpdateModal } from './gradingUpdate';
 import { showUpgradeNotice } from './upgradeNotice';
 import { shouldShowGradingNotice } from '../logic/gradingUpdate';
 import { trainIcon } from './train/icon';
+import { Tips } from './tips';
 import { openShortcutsModal } from './modal';
 import { bindShortcutHelp, shortcutGroupsFor } from './shortcuts';
 
@@ -72,10 +73,13 @@ export class Shell {
   private unlistenUpdater: Unsubscribe | null = null;
   private lastReadyNotified: string | null = null;
   private uninstallReadSelection: (() => void) | null = null;
+  readonly tips: Tips;
+  private touring = false;
 
   constructor(
     private readonly host: HTMLElement,
     readonly source: AppSource,
+    showTips = false,
   ) {
     this.installer = new EngineInstaller(source, () => this.renderInstaller(), () => this.engine?.path);
     this.live = new LiveModel(source);
@@ -99,6 +103,7 @@ export class Shell {
             <div class="eng-pop" id="engPop" role="dialog" aria-label="${t('engine.dialog')}" hidden></div></div>
         </nav>
         <main class="views" id="views">
+          <aside class="tip" id="tip" hidden></aside>
           <section class="view" id="view-library" data-view="library" hidden></section>
           <section class="view" id="view-player" data-view="player" hidden></section>
           <section class="view" id="view-opening" data-view="opening" hidden></section>
@@ -127,6 +132,16 @@ export class Shell {
     this.review = new ReviewApp(this.view('review'), source, this.live, nav);
     this.review.start();
     const toast = (m: string) => this.review.ctl.toast(m);
+    this.tips = new Tips(this.shellEl(), host.querySelector<HTMLElement>('#tip')!, {
+      source,
+      ctl: this.review.ctl,
+      queue: this.queue,
+      go: (r) => this.navigate(r),
+      touring: (on) => {
+        this.touring = on;
+      },
+      auto: showTips,
+    });
     this.library = new LibraryView(this.view('library'), {
       source,
       live: this.live,
@@ -193,6 +208,7 @@ export class Shell {
       live: this.live,
       go: (r) => this.navigate(r),
       openShortcuts: () => openShortcutsModal(shortcutGroupsFor(this.route)),
+      tips: this.tips,
     });
   }
 
@@ -377,7 +393,8 @@ export class Shell {
     if (route.name === 'import') this.importView.apply(route);
     this.updateNav();
     document.title = t('title.page', { page: t(TITLES[route.name]) });
-    if (focus && !this.first) {
+    this.tips.screen(route);
+    if (focus && !this.first && !this.touring) {
       // Keyboard and screen-reader users land on the new screen's heading.
       if (route.name === 'library') this.library.focusTitle();
       else if (route.name === 'player') this.player.focusTitle();

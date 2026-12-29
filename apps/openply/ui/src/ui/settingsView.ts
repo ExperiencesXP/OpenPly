@@ -12,6 +12,7 @@ import type { Controller } from '../state/actions';
 import type { AccountsModel } from '../state/accounts';
 import type { LiveModel } from '../state/live';
 import { AccountsPanel } from './accounts';
+import type { Tips } from './tips';
 import { escapeHtml, icons } from './icons';
 import { DiagnosticsPanel } from './diagnosticsSettings';
 import { emptyLinkState, linkSection, type LinkJob, type LinkSectionState } from './linkSettings';
@@ -49,6 +50,7 @@ interface Deps {
   live: LiveModel;
   go(route: Route): void;
   openShortcuts(): void;
+  tips: Pick<Tips, 'enabled' | 'setEnabled' | 'restart' | 'startTour' | 'openSpeed'>;
 }
 
 interface Section {
@@ -70,6 +72,7 @@ const sections = (): [string, string][] => [
   ['puzzles', tr('training.puzzles.puzzles')],
   ['voice', tr('settings.voice')],
   ['appearance', tr('settings.appearance')],
+  ['tips', tr('tips.section')],
   ['names', tr('settings.classNames')],
   ['accounts', tr('settings.accounts')],
   ['link', 'Ply Link'],
@@ -185,6 +188,7 @@ export class SettingsView {
       { id: 'puzzles', title: tr('training.puzzles.puzzles'), el: inner('puzzles'), key: () => JSON.stringify([st().missed_puzzle_delay, this.puzzleMsg]), html: () => this.puzzlesHtml() },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices(voiceSettingsLanguage()).map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu(voiceSettingsLanguage())) },
       { id: 'appearance', title: tr('settings.appearance'), el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st(), this.languageSelector()) },
+      { id: 'tips', title: tr('tips.section'), el: inner('tips'), key: () => String(deps.tips.enabled), html: () => this.tipsHtml() },
       { id: 'names', title: tr('settings.classNames'), el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
       { id: 'accounts', title: tr('settings.accounts'), el: inner('accounts'), key: () => 'static', html: () => `<section><h3>${tr('settings.accounts')}</h3><p class="set-hint pad">${tr('settings.linkedAccountsKeepTheLibrary')}</p><div id="setAcct"></div></section>`, after: () => this.mountAccounts() },
       { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => linkSection(this.link) },
@@ -454,6 +458,18 @@ export class SettingsView {
     </section>`;
   }
 
+  private tipsHtml(): string {
+    return `<section>
+      <h3>${tr('tips.section')}</h3>
+      <div class="set-row"><div class="set-text"><span class="set-label">${tr('tips.show')}</span><span class="set-hint">${tr('tips.showHelp')}</span></div>
+        <button class="switch" role="switch" aria-checked="${this.deps.tips.enabled}" aria-label="${tr('tips.show')}" data-action="toggleTips"><span class="switch-track"><span class="switch-thumb"></span></span></button></div>
+      <div class="set-row is-stack"><div class="inline-form">
+        <button class="chip-btn" type="button" data-action="startTour">${tr('tips.startTour')}</button>
+        <button class="chip-btn" type="button" data-action="fasterAnalysis">${tr('speed.title')}</button>
+        <button class="chip-btn" type="button" data-action="restartTips">${tr('tips.restart')}</button></div></div>
+    </section>`;
+  }
+
   private puzzlesHtml(): string {
     const { days, up_to } = this.deps.ctl.store.state.settings.missed_puzzle_delay ?? DEFAULT_MISS_DELAY;
     const msg = this.puzzleMsg;
@@ -612,6 +628,22 @@ export class SettingsView {
       if (!el || (el as HTMLButtonElement).disabled) return;
       if (handleSettingsAction(ctl, el, this.host)) return;
       switch (el.dataset['action']) {
+        case 'toggleTips':
+        case 'restartTips':
+          if (el.dataset['action'] === 'toggleTips') this.deps.tips.setEnabled(!this.deps.tips.enabled);
+          else {
+            this.deps.tips.restart();
+            ctl.toast(tr('tips.restarted'));
+          }
+          this.render();
+          this.host.querySelector<HTMLElement>(`[data-action="${el.dataset['action']}"]`)?.focus({ preventScroll: true });
+          break;
+        case 'startTour':
+          this.deps.tips.startTour();
+          break;
+        case 'fasterAnalysis':
+          void this.deps.tips.openSpeed();
+          break;
         case 'openShortcuts':
           this.deps.openShortcuts();
           break;
