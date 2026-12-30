@@ -1152,6 +1152,9 @@ export interface PositionLookupResult {
   normalized_epd: string;
   total_matches: number;
   matches: PositionMatch[];
+  indexed_games?: number;
+  total_games?: number;
+  index_complete?: boolean;
 }
 
 export interface ExportVariationNode {

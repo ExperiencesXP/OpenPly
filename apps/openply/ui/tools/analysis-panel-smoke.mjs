@@ -375,11 +375,38 @@ async function saveBoardGame(base) {
   await context.close();
 }
 
+async function positionSearchOnAnalysis(url) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(30_000);
+  await page.goto(`${url}?games=12#/analysis`);
+  await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+  // Load a known opening line reached by preview games (`1. e4 e5`) and open position search.
+  await page.locator('[data-an="load"]').first().click();
+  await page.locator('#anLoadText').fill('1. e4 e5');
+  await page.locator('[data-an="loadApply"]').click();
+  await page.locator('[data-an="findGames"]').click();
+  const card = page.locator('#anFindGames');
+  await card.waitFor();
+  const firstMatch = card.locator('.pm-link').first();
+  await firstMatch.waitFor();
+  const expectedPly = Number(await firstMatch.getAttribute('data-ply'));
+  assert.ok(Number.isFinite(expectedPly) && expectedPly >= 0, 'match carries exact ply');
+  await firstMatch.click();
+  await page.locator('#shell[data-route="review"]').waitFor();
+  await page.locator('#appRoot[data-state="ready"]').waitFor();
+  await page.waitForFunction((ply) => window.openply.review.store.state.ply === ply, expectedPly);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), positionSearchOnAnalysis(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

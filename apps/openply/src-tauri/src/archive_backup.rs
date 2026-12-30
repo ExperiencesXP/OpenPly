@@ -1055,6 +1055,9 @@ fn apply(
             _ => {}
         }
     }
+    for (file, error) in openply_core::position_index::remove_sidecar(archive) {
+        tracing::warn!(path = %file.display(), %error, "could not remove the position index before a restore");
+    }
     let info = backup::restore_backup(archive, staged).map_err(backup_error)?;
     if let Err(error) = remove_if_present(&restored_web_path(archive)) {
         tracing::warn!(%error, "could not remove an old restored preferences file");

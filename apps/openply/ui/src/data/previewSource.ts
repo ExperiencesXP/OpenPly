@@ -2415,7 +2415,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async reviewFindPosition(fen: string, currentGameId?: string | null, limit = 100): Promise<PositionLookupResult> {
     await this.ready;
     await this.latency();
-    const epd = (value: string) => value.trim().split(/\s+/).slice(0, 4).join(' ');
+    const epd = (value: string) => {
+      const parts = value.trim().split(/\s+/);
+      if (parts.length < 4) return parts.slice(0, 4).join(' ');
+      let ep = parts[3]!;
+      if (ep !== '-') {
+        try {
+          const fullFen = parts.length === 4 ? `${parts.join(' ')} 0 1` : value.trim();
+          const board = new Chess(fullFen);
+          const hasLegalEp = board.moves({ verbose: true }).some((m) => m.isEnPassant());
+          if (!hasLegalEp) ep = '-';
+        } catch {
+          ep = '-';
+        }
+      }
+      return `${parts[0]} ${parts[1]} ${parts[2]} ${ep}`;
+    };
     const targetEpd = epd(fen);
     const matches: PositionMatch[] = [];
     for (const preview of this.games) {
@@ -2464,11 +2479,15 @@ export class PreviewSource extends FixtureSource implements AppSource {
       a.game_id.localeCompare(b.game_id) ||
       a.ply - b.ply,
     );
+    const clamped = Math.max(1, Math.min(500, limit));
     return {
       fen,
       normalized_epd: targetEpd,
       total_matches: matches.length,
-      matches: matches.slice(0, limit),
+      matches: matches.slice(0, clamped),
+      indexed_games: this.games.length,
+      total_games: this.games.length,
+      index_complete: true,
     };
   }
 

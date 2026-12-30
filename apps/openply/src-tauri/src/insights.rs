@@ -33,6 +33,8 @@ impl Backend {
         };
         if deleted > 0 {
             self.insights_cache.forget(&primary);
+            self.position_index
+                .notify_changed(primary.iter().map(|id| id.0.clone()));
         }
         Ok(deleted)
     }

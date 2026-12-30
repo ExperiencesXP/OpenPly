@@ -18,7 +18,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use serde::{Deserialize, Serialize};
 use shakmaty::fen::{Epd, Fen};
 use shakmaty::uci::UciMove;
@@ -66,13 +68,21 @@ pub fn sidecar_path(archive_path: &Path) -> PathBuf {
 }
 
 /// Remove the sidecar and any SQLite WAL/SHM/journal siblings (e.g. after restoring a backup).
-pub fn remove_sidecar(archive_path: &Path) {
+/// Returns any non-`NotFound` removal errors so callers can log them.
+pub fn remove_sidecar(archive_path: &Path) -> Vec<(PathBuf, std::io::Error)> {
     let base = sidecar_path(archive_path);
+    let mut errors = Vec::new();
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut os = base.as_os_str().to_owned();
         os.push(suffix);
-        let _ = std::fs::remove_file(PathBuf::from(os));
+        let target = PathBuf::from(os);
+        if let Err(error) = std::fs::remove_file(&target)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            errors.push((target, error));
+        }
     }
+    errors
 }
 
 /// Canonical 64-bit Zobrist hash and 4-field EPD for a FEN string:
@@ -313,7 +323,8 @@ impl PositionIndex {
             if !rows.is_empty() {
                 let last_rowid = rows.last().map_or(scan_rowid, |r| r.rowid);
                 let computed: Vec<ComputedGame> = rows.into_iter().map(compute_positions).collect();
-                self.write_batch(&computed, Some(last_rowid))?;
+                let known_new = indexed_games == 0 && scan_rowid == 0;
+                self.write_batch(&computed, Some(last_rowid), known_new)?;
             } else {
                 self.set_meta_i64("scan_rowid", max_rowid)?;
             }
@@ -335,9 +346,20 @@ impl PositionIndex {
             self.reconcile_membership(batch_size)?;
         }
 
-        // 3. For small archives or explicit revision drift, verify revisions cleanly.
+        // 3. Reconcile revision drift (edits made outside the in-app mutation hook).
+        // Small archives reconcile in one pass; large archives sweep in resumable batches.
         if total_games <= INLINE_CATCHUP_LIMIT {
             self.reconcile_revisions_small()?;
+        } else {
+            let sweep_done = self.reconcile_revisions_step(batch_size)?;
+            if !sweep_done {
+                let current_indexed = self.indexed_count()?;
+                return Ok(IndexStatus {
+                    indexed_games: current_indexed.min(total_games),
+                    total_games,
+                    complete: true,
+                });
+            }
         }
 
         let final_indexed = self.indexed_count()?;
@@ -385,12 +407,30 @@ impl PositionIndex {
                 }
             }
         }
+        let prev_scan = self.meta_i64("scan_rowid")?.unwrap_or(0);
+        let (archive_total, archive_max_rowid) = self.archive_counts()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         for id in &to_delete {
             delete_game_tx(&tx, id)?;
         }
+        let mut max_synced_rowid = prev_scan;
         for game in &to_upsert {
             upsert_game_tx(&tx, game)?;
+            max_synced_rowid = max_synced_rowid.max(game.rowid);
+        }
+        // Only advance `scan_rowid` if backfill was already caught up (so we never skip unindexed
+        // rows between `prev_scan` and a freshly inserted row during an ongoing initial backfill).
+        let indexed_after: i64 =
+            tx.query_row("SELECT COUNT(*) FROM indexed_games", [], |row| row.get(0))?;
+        if max_synced_rowid > prev_scan
+            && (indexed_after.max(0) as usize) == archive_total
+            && max_synced_rowid >= archive_max_rowid
+        {
+            tx.execute(
+                "INSERT INTO meta (key, value) VALUES ('scan_rowid', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [max_synced_rowid.to_string()],
+            )?;
         }
         tx.commit()?;
         self.last_data_version = None;
@@ -430,7 +470,10 @@ impl PositionIndex {
 
         let mut hits = Vec::with_capacity(limit.min(total_matches));
 
-        // 1. Other games first, ordered newest-first, matching `review_tools` contract.
+        // 1. Other games first, ordered newest-first in O(limit) using the WITHOUT ROWID PK
+        //    `(pos_hash, started_at DESC, gid, ply)`. If `limit` lands inside a `started_at` tie
+        //    group (e.g. undated games), fetch up to 256 additional ties at that exact timestamp
+        //    so `game_id` tie-breaking matches the archive scan deterministically.
         if let Some(cur_gid) = current_gid {
             let mut stmt = self.conn.prepare_cached(
                 "SELECT ig.game_id, ph.ply, ph.started_at
@@ -452,6 +495,35 @@ impl PositionIndex {
             for hit in rows {
                 hits.push(hit?);
             }
+            if hits.len() == limit {
+                let boundary = hits.last().and_then(|h| h.started_at).unwrap_or(i64::MIN);
+                let mut tie_stmt = self.conn.prepare_cached(
+                    "SELECT ig.game_id, ph.ply, ph.started_at
+                     FROM pos_hits ph
+                     JOIN indexed_games ig ON ig.gid = ph.gid
+                     WHERE ph.pos_hash = ?1 AND ph.started_at = ?2 AND ph.gid != ?3
+                     ORDER BY ph.gid ASC, ph.ply ASC
+                     LIMIT 512",
+                )?;
+                let mut seen: HashSet<(String, u16)> =
+                    hits.iter().map(|h| (h.game_id.clone(), h.ply)).collect();
+                for row in tie_stmt.query_map(params![target_hash, boundary, cur_gid], |row| {
+                    let started: i64 = row.get(2)?;
+                    Ok(IndexedHit {
+                        game_id: row.get(0)?,
+                        ply: row.get::<_, u16>(1)?,
+                        started_at: (started != i64::MIN).then_some(started),
+                        is_current_game: false,
+                    })
+                })? {
+                    let hit = row?;
+                    if seen.insert((hit.game_id.clone(), hit.ply)) {
+                        hits.push(hit);
+                    }
+                }
+            }
+            sort_hits(&mut hits);
+            hits.truncate(limit);
             // 2. Append matches from the current game if space remains in the page.
             if hits.len() < limit {
                 let rem = (limit - hits.len()) as i64;
@@ -497,20 +569,38 @@ impl PositionIndex {
             for hit in rows {
                 hits.push(hit?);
             }
+            if hits.len() == limit {
+                let boundary = hits.last().and_then(|h| h.started_at).unwrap_or(i64::MIN);
+                let mut tie_stmt = self.conn.prepare_cached(
+                    "SELECT ig.game_id, ph.ply, ph.started_at
+                     FROM pos_hits ph
+                     JOIN indexed_games ig ON ig.gid = ph.gid
+                     WHERE ph.pos_hash = ?1 AND ph.started_at = ?2
+                     ORDER BY ph.gid ASC, ph.ply ASC
+                     LIMIT 512",
+                )?;
+                let mut seen: HashSet<(String, u16)> =
+                    hits.iter().map(|h| (h.game_id.clone(), h.ply)).collect();
+                for row in tie_stmt.query_map(params![target_hash, boundary], |row| {
+                    let started: i64 = row.get(2)?;
+                    Ok(IndexedHit {
+                        game_id: row.get(0)?,
+                        ply: row.get::<_, u16>(1)?,
+                        started_at: (started != i64::MIN).then_some(started),
+                        is_current_game: false,
+                    })
+                })? {
+                    let hit = row?;
+                    if seen.insert((hit.game_id.clone(), hit.ply)) {
+                        hits.push(hit);
+                    }
+                }
+            }
+            sort_hits(&mut hits);
+            hits.truncate(limit);
         }
 
-        // Tie-break rows with identical `started_at` by `game_id` then `ply` so ordering is exact.
-        hits.sort_by(|a, b| {
-            a.is_current_game
-                .cmp(&b.is_current_game)
-                .then_with(|| {
-                    b.started_at
-                        .unwrap_or(i64::MIN)
-                        .cmp(&a.started_at.unwrap_or(i64::MIN))
-                })
-                .then_with(|| a.game_id.cmp(&b.game_id))
-                .then_with(|| a.ply.cmp(&b.ply))
-        });
+        sort_hits(&mut hits);
 
         Ok(IndexSearch {
             normalized_epd,
@@ -565,9 +655,9 @@ impl PositionIndex {
     }
 
     fn indexed_count(&self) -> Result<usize> {
-        let count: i64 =
-            self.conn
-                .query_row("SELECT COUNT(*) FROM indexed_games", [], |row| row.get(0))?;
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM indexed_games", [], |row| row.get(0))?;
         Ok(count.max(0) as usize)
     }
 
@@ -611,10 +701,61 @@ impl PositionIndex {
             .map_err(Into::into)
     }
 
-    fn write_batch(&mut self, games: &[ComputedGame], scan_rowid: Option<i64>) -> Result<()> {
+    fn write_batch(
+        &mut self,
+        games: &[ComputedGame],
+        scan_rowid: Option<i64>,
+        known_new: bool,
+    ) -> Result<()> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let mut all_hits: Vec<(i64, i64, i64, u16)> = Vec::new();
         for game in games {
-            upsert_game_tx(&tx, game)?;
+            if !known_new {
+                let existing: Option<(i64, i64)> = tx
+                    .prepare_cached("SELECT gid, revision FROM indexed_games WHERE game_id = ?1")?
+                    .query_row([game.game_id.as_str()], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })
+                    .optional()?;
+                if let Some((_, rev)) = existing {
+                    if rev == game.revision {
+                        continue;
+                    }
+                    delete_game_tx(&tx, &game.game_id)?;
+                }
+            }
+            tx.prepare_cached(
+                "INSERT INTO indexed_games (game_id, archive_rowid, revision, started_at, hashes)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![
+                game.game_id,
+                game.rowid,
+                game.revision,
+                game.started_at,
+                game.unique_hashes_blob
+            ])?;
+            let gid = tx.last_insert_rowid();
+            all_hits.reserve(game.positions.len());
+            for &(hash, ply) in &game.positions {
+                all_hits.push((hash, game.started_at, gid, ply));
+            }
+        }
+        // Sort by the PRIMARY KEY order `(pos_hash ASC, started_at DESC, gid ASC, ply ASC)`
+        // before inserting into the WITHOUT ROWID B-tree for sequential page-cache locality.
+        all_hits.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.3.cmp(&b.3))
+        });
+        {
+            let mut insert_hit = tx.prepare_cached(
+                "INSERT OR IGNORE INTO pos_hits (pos_hash, started_at, gid, ply) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for (hash, started_at, gid, ply) in all_hits {
+                insert_hit.execute(params![hash, started_at, gid, ply])?;
+            }
         }
         if let Some(cursor) = scan_rowid {
             tx.execute(
@@ -666,20 +807,64 @@ impl PositionIndex {
         Ok(())
     }
 
+    /// For large archives, sweep indexed games in resumable batches to catch external in-place
+    /// updates (e.g. `openply-link` merges or edits made outside the app's mutation hooks).
+    /// Returns `true` when the sweep has reached the end of `indexed_games`.
+    fn reconcile_revisions_step(&mut self, batch_size: usize) -> Result<bool> {
+        let cursor = self.meta_i64("rev_cursor")?.unwrap_or(0);
+        let batch: Vec<(i64, String, i64)> = {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT gid, game_id, revision FROM indexed_games
+                 WHERE gid > ?1 ORDER BY gid ASC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![cursor, batch_size as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if batch.is_empty() {
+            self.set_meta_i64("rev_cursor", 0)?;
+            return Ok(true);
+        }
+        let next_cursor = batch.last().map_or(cursor, |(gid, _, _)| *gid);
+        let mut drifted = Vec::new();
+        {
+            let mut stmt = self
+                .reader
+                .prepare_cached("SELECT revision FROM games WHERE id = ?1")?;
+            for (_, id, rev) in &batch {
+                let current: Option<i64> = stmt.query_row([id], |row| row.get(0)).optional()?;
+                if current != Some(*rev) {
+                    drifted.push(id.clone());
+                }
+            }
+        }
+        if !drifted.is_empty() {
+            self.sync_game_ids(&drifted)?;
+        }
+        let done = batch.len() < batch_size;
+        self.set_meta_i64("rev_cursor", if done { 0 } else { next_cursor })?;
+        Ok(done)
+    }
+
     /// For small archives, detect any direct-to-SQLite revision changes (such as PGN edits).
     fn reconcile_revisions_small(&mut self) -> Result<()> {
         let archive_revs: HashMap<String, i64> = {
             let mut stmt = self
                 .reader
                 .prepare_cached("SELECT id, revision FROM games")?;
-            let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         let indexed_revs: HashMap<String, i64> = {
             let mut stmt = self
                 .conn
                 .prepare_cached("SELECT game_id, revision FROM indexed_games")?;
-            let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         let changed: Vec<String> = archive_revs
@@ -692,6 +877,20 @@ impl PositionIndex {
         }
         Ok(())
     }
+}
+
+fn sort_hits(hits: &mut [IndexedHit]) {
+    hits.sort_by(|a, b| {
+        a.is_current_game
+            .cmp(&b.is_current_game)
+            .then_with(|| {
+                b.started_at
+                    .unwrap_or(i64::MIN)
+                    .cmp(&a.started_at.unwrap_or(i64::MIN))
+            })
+            .then_with(|| a.game_id.cmp(&b.game_id))
+            .then_with(|| a.ply.cmp(&b.ply))
+    });
 }
 
 fn open_archive_reader(path: &Path) -> Result<Connection> {
@@ -724,14 +923,12 @@ fn try_open_sidecar(path: &Path) -> Result<Connection> {
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          PRAGMA temp_store = MEMORY;
-         PRAGMA cache_size = -16000;",
+         PRAGMA cache_size = -64000;",
     )?;
     let existing_version: Option<String> = conn
-        .query_row(
-            "SELECT value FROM meta WHERE key = 'version'",
-            [],
-            |row| row.get(0),
-        )
+        .query_row("SELECT value FROM meta WHERE key = 'version'", [], |row| {
+            row.get(0)
+        })
         .optional()
         .ok()
         .flatten();
@@ -764,8 +961,8 @@ fn delete_game_tx(tx: &Transaction<'_>, game_id: &str) -> Result<()> {
         let mut del = tx.prepare_cached(
             "DELETE FROM pos_hits WHERE pos_hash = ?1 AND started_at = ?2 AND gid = ?3",
         )?;
-        for chunk in hashes.chunks_exact(8) {
-            let hash = i64::from_le_bytes(chunk.try_into().expect("8 bytes"));
+        for &chunk in hashes.as_chunks::<8>().0 {
+            let hash = i64::from_le_bytes(chunk);
             del.execute(params![hash, started_at, gid])?;
         }
     }
@@ -777,7 +974,9 @@ fn delete_game_tx(tx: &Transaction<'_>, game_id: &str) -> Result<()> {
 fn upsert_game_tx(tx: &Transaction<'_>, game: &ComputedGame) -> Result<()> {
     let existing: Option<(i64, i64)> = tx
         .prepare_cached("SELECT gid, revision FROM indexed_games WHERE game_id = ?1")?
-        .query_row([game.game_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
+        .query_row([game.game_id.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()?;
     if let Some((_, rev)) = existing {
         if rev == game.revision {
@@ -892,24 +1091,20 @@ mod tests {
         assert_eq!((h_pseudo, e_pseudo), (h_none, e_none));
 
         // 3. Horizontally pinned en passant pawn: ep capture would expose king on a5 to rook on h5!
-        let (h_pinned_ep, e_pinned_ep) =
-            position_key("4k3/8/8/K2pP2r/8/8/8/8 w - d6 0 1").unwrap();
+        let (h_pinned_ep, e_pinned_ep) = position_key("4k3/8/8/K2pP2r/8/8/8/8 w - d6 0 1").unwrap();
         let (h_pinned_no_ep, e_pinned_no_ep) =
             position_key("4k3/8/8/K2pP2r/8/8/8/8 w - - 0 1").unwrap();
         assert_eq!((h_pinned_ep, e_pinned_ep), (h_pinned_no_ep, e_pinned_no_ep));
 
         // 4. Legally possible en passant DOES NOT match the same board without ep right.
-        let (h_legal_ep, e_legal_ep) =
-            position_key("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
+        let (h_legal_ep, e_legal_ep) = position_key("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").unwrap();
         let (h_no_ep, e_no_ep) = position_key("4k3/8/8/3pP3/8/8/8/4K3 w - - 0 1").unwrap();
         assert_ne!(h_legal_ep, h_no_ep);
         assert_ne!(e_legal_ep, e_no_ep);
 
         // 5. Castling rights differ -> different key.
-        let (h_castle, _) =
-            position_key("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
-        let (h_no_castle, _) =
-            position_key("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1").unwrap();
+        let (h_castle, _) = position_key("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1").unwrap();
+        let (h_no_castle, _) = position_key("r3k2r/8/8/8/8/8/8/R3K2R w Kq - 0 1").unwrap();
         assert_ne!(h_castle, h_no_castle);
 
         // 6. Side to move differs -> different key.
@@ -933,7 +1128,12 @@ mod tests {
             } else {
                 vec!["d2d4", "d7d5", "c2c4", "e7e6"]
             };
-            let g = make_game(&format!("pgn:g{i:02}"), 1_700_000_000_000 + i * 1000, START_FEN, &ucis);
+            let g = make_game(
+                &format!("pgn:g{i:02}"),
+                1_700_000_000_000 + i * 1000,
+                START_FEN,
+                &ucis,
+            );
             archive.upsert_game(&g).unwrap();
         }
 
@@ -958,7 +1158,11 @@ mod tests {
         let start_res = idx.search(START_FEN, None, 100).unwrap();
         assert_eq!(start_res.total_matches, 26);
         assert_eq!(
-            start_res.hits.iter().filter(|h| h.game_id == "pgn:g05").count(),
+            start_res
+                .hits
+                .iter()
+                .filter(|h| h.game_id == "pgn:g05")
+                .count(),
             2
         );
 
@@ -970,10 +1174,20 @@ mod tests {
         assert!(!after_del.hits.iter().any(|h| h.game_id == "pgn:g00"));
 
         // Edit game 01's moves from 1.d4 d5 to 1.e4 c5 via save_game_pgn_with_outcome.
-        let old_g1 = archive.get_game(&GameId("pgn:g01".into())).unwrap().unwrap();
-        let mut new_g1 = make_game("pgn:g01", old_g1.started_at.unwrap(), START_FEN, &["e2e4", "c7c5"]);
+        let old_g1 = archive
+            .get_game(&GameId("pgn:g01".into()))
+            .unwrap()
+            .unwrap();
+        let mut new_g1 = make_game(
+            "pgn:g01",
+            old_g1.started_at.unwrap(),
+            START_FEN,
+            &["e2e4", "c7c5"],
+        );
         new_g1.updated_at = old_g1.updated_at + 1000;
-        archive.save_game_pgn_with_outcome(&old_g1, &new_g1).unwrap();
+        archive
+            .save_game_pgn_with_outcome(&old_g1, &new_g1)
+            .unwrap();
         idx.sync_game_ids(&["pgn:g01".into()]).unwrap();
 
         let sicilian = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
@@ -992,42 +1206,50 @@ mod tests {
         let path = dir.path().join("bench100k.sqlite");
         drop(Archive::open(&path).unwrap());
 
-        // Precompute 16 realistic ~60-ply game lines so generation is fast while still creating
-        // distinct middlegame/endgame branches and realistic JSON sizes.
-        let templates: [&[&str]; 4] = [
-            &[
-                "e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7",
-                "f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6a5", "b3c2", "c7c5",
-                "d2d4", "d8c7", "b1d2", "c5d4", "c3d4", "b8c6", "d2b3", "a6a5", "c1e3", "a5a4",
-                "b3d2", "c8d7", "a1c1", "c7b7", "c2b1", "f8c8", "d2f1", "a4a3", "b2b3", "h7h6",
-                "f1g3", "e7f8", "d1d2", "c6b4", "c1c8", "a8c8", "e1c1", "c8c1", "d2c1", "b4c6",
-                "d4d5", "c6b4", "c1a3", "b4a6", "a3c1", "b7c7", "c1c7", "a6c7", "f3d2", "f8e7",
-            ],
-            &[
-                "d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "c4d5", "e6d5", "c1g5", "f8e7",
-                "e2e3", "c7c6", "f1d3", "b8d7", "d1c2", "e8g8", "g1f3", "f8e8", "e1g1", "d7f8",
-                "h2h3", "c8e6", "a1b1", "a7a5", "a2a3", "f6d7", "g5f4", "d7b6", "f3e5", "f7f6",
-                "e5f3", "e7d6", "f4d6", "d8d6", "b2b4", "a5b4", "a3b4", "e6f7", "b4b5", "c6c5",
-                "d4c5", "d6c5", "f3d4", "e8c8", "f1c1", "f8d7", "d3f5", "g7g6", "f5d7", "b6d7",
-                "c2d2", "d7e5", "c3e2", "c5a3", "c1c8", "a8c8", "b1c1", "c8c1", "d2c1", "a3c1",
-            ],
-            &[
-                "e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6",
-                "f1e2", "e7e5", "d4b3", "f8e7", "e1g1", "e8g8", "c1e3", "c8e6", "d1d2", "b8d7",
-                "a2a4", "a8c8", "a4a5", "d8c7", "f1c1", "f8d8", "c3d5", "e6d5", "e4d5", "f6e4",
-                "d2e1", "e7g5", "e3g5", "e4g5", "c2c4", "h7h6", "e1b4", "d7c5", "b3c5", "c7c5",
-                "b4c5", "c8c5", "b2b4", "c5c7", "a1a3", "d8c8", "a3c3", "g5e4", "c3c2", "e4f6",
-                "f2f3", "g8f8", "g1f2", "f8e7", "f2e3", "g7g6", "g2g3", "h6h5", "h2h3", "f6d7",
-            ],
-            &[
-                "c2c4", "e7e5", "b1c3", "g8f6", "g1f3", "b8c6", "g2g3", "f8b4", "f1g2", "e8g8",
-                "e1g1", "e5e4", "f3g5", "b4c3", "b2c3", "f8e8", "f2f3", "e4f3", "g5f3", "d7d5",
-                "c4d5", "d8d5", "d2d4", "d5h5", "c1g5", "f6e4", "g5f4", "e4c3", "d1d2", "c3e2",
-                "g1h1", "e2f4", "d2f4", "c8e6", "f3g5", "a8d8", "g5e6", "e8e6", "d4d5", "e6f6",
-                "f4c7", "f6f1", "a1f1", "d8d5", "g2d5", "h5d5", "h1g1", "d5d4", "g1g2", "d4d5",
-                "f1f3", "d5d2", "f3f2", "d2d5", "g2h3", "d5e6", "h3g2", "e6d5", "g2g1", "d5d1",
-            ],
+        // Generate 64 genuinely distinct, 100%-legal ~60-ply games from common opening prefixes
+        // plus one rare 10-ply line occurring in only 2 of the 100,000 games.
+        let prefixes: [&[&str]; 4] = [
+            &["e2e4", "e7e5", "g1f3", "b8c6"],
+            &["e2e4", "c7c5", "g1f3", "d7d6"],
+            &["d2d4", "d7d5", "c2c4", "e7e6"],
+            &["c2c4", "e7e5", "b1c3", "g8f6"],
         ];
+        let mut template_jsons: Vec<(i64, String)> = Vec::with_capacity(64);
+        for seed in 0..64_u64 {
+            let mut pos = Chess::default();
+            let mut ucis: Vec<String> = Vec::with_capacity(60);
+            for mv_str in prefixes[(seed as usize) % prefixes.len()] {
+                let uci = UciMove::from_ascii(mv_str.as_bytes()).unwrap();
+                let m = uci.to_move(&pos).unwrap();
+                pos.play_unchecked(m);
+                ucis.push((*mv_str).to_string());
+            }
+            let mut rng = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            while ucis.len() < 60 {
+                let legals = pos.legal_moves();
+                if legals.is_empty() {
+                    break;
+                }
+                rng = rng
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let chosen = legals[(rng >> 33) as usize % legals.len()];
+                let uci_str = chosen.to_uci(CastlingMode::Standard).to_string();
+                pos.play_unchecked(chosen);
+                ucis.push(uci_str);
+            }
+            let refs: Vec<&str> = ucis.iter().map(String::as_str).collect();
+            let g = make_game(
+                &format!("pgn:tpl{seed}"),
+                1_700_000_000_000,
+                START_FEN,
+                &refs,
+            );
+            let plies = g.moves.len() as i64;
+            template_jsons.push((plies, serde_json::to_string(&g).unwrap()));
+        }
         // Rare 10-ply line used in only 2 of the 100,000 games.
         let rare_line: &[&str] = &[
             "f2f4", "d7d5", "g1f3", "g7g6", "e2e3", "f8g7", "f1e2", "g8f6", "e1g1", "e8g8",
@@ -1035,15 +1257,6 @@ mod tests {
         let rare_game = make_game("pgn:rare", 1_700_000_000_000, START_FEN, rare_line);
         let rare_target_fen = rare_game.moves.last().unwrap().fen_after.clone();
         let rare_json = serde_json::to_string(&rare_game).unwrap();
-
-        let template_jsons: Vec<String> = templates
-            .iter()
-            .enumerate()
-            .map(|(i, moves)| {
-                let g = make_game(&format!("pgn:tpl{i}"), 1_700_000_000_000, START_FEN, moves);
-                serde_json::to_string(&g).unwrap()
-            })
-            .collect();
 
         // Populate 100,000 games directly in one fast transaction (simulating an existing archive).
         let gen_start = Instant::now();
@@ -1072,8 +1285,8 @@ mod tests {
                 let (ply_count, json) = if i == 42_000 || i == 99_999 {
                     (rare_line.len() as i64, rare_json.as_str())
                 } else {
-                    let t = (i as usize) % template_jsons.len();
-                    (templates[t].len() as i64, template_jsons[t].as_str())
+                    let (plies, ref s) = template_jsons[(i as usize) % template_jsons.len()];
+                    (plies, s.as_str())
                 };
                 stmt.execute(params![id, started_at, START_FEN, ply_count, json])
                     .unwrap();
@@ -1114,12 +1327,14 @@ mod tests {
             std::fs::metadata(idx.sidecar_file()).unwrap().len() as f64 / (1024.0 * 1024.0);
 
         // Measure queries!
+        // Note: i=42_000 (even, would have been 1.e4) and i=99_999 (odd, 1.c4) use the rare 1.f4 line,
+        // so 1.e4 occurs in 50,000 - 1 = 49,999 games.
         let queries = [
             ("start_100k_matches", START_FEN, 100_000usize),
             (
                 "common_e4_50k_matches",
                 "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
-                50_000usize,
+                49_999usize,
             ),
             ("rare_2_matches", rare_target_fen.as_str(), 2usize),
             (
@@ -1147,5 +1362,19 @@ mod tests {
                 res.hits.len()
             );
         }
+
+        // Measure incremental single-game update & delete on 100,000 games.
+        let t_del = Instant::now();
+        _archive
+            .delete_games(&[GameId("pgn:bench-042000".into())])
+            .unwrap();
+        idx.sync_game_ids(&["pgn:bench-042000".into()]).unwrap();
+        let del_ms = t_del.elapsed().as_secs_f64() * 1000.0;
+        let after_del = idx.search(&rare_target_fen, None, 100).unwrap();
+        assert_eq!(after_del.total_matches, 1);
+        eprintln!(
+            "  incremental delete+sync  : {del_ms:6.2} ms (rare matches now={})",
+            after_del.total_matches
+        );
     }
 }

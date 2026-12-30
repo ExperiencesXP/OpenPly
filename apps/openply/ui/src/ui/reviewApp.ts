@@ -1043,6 +1043,7 @@ export class ReviewApp {
         }
         break;
       case 'toggleFindInGames': ctl.toggleFindInGames(); break;
+      case 'morePositionMatches': ctl.morePositionMatches(); break;
       case 'toggleDecisionJournal': ctl.toggleDecisionJournal(); break;
       case 'closeDecisionJournal': ctl.closeDecisionJournal(); break;
       case 'journalTab':

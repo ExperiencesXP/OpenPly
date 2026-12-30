@@ -616,6 +616,8 @@ pub struct Backend {
     /// Facts and reports derived from this archive, reused across insights requests while the
     /// games they came from are unchanged.
     pub(crate) insights_cache: openply_insights::FileInsights,
+    /// Sidecar position index built in resumable background steps for fast position search.
+    pub(crate) position_index: Arc<crate::position_indexer::PositionIndexer>,
     /// One engine comparison at a time: each one starts two engine processes with their own hash.
     compare_gate: tokio::sync::Semaphore,
     install_gate: tokio::sync::Mutex<()>,
@@ -702,6 +704,7 @@ impl Backend {
             threads,
             hash_mb,
             insights_cache: openply_insights::FileInsights::new(path),
+            position_index: crate::position_indexer::PositionIndexer::start(path),
             compare_gate: tokio::sync::Semaphore::new(1),
             install_gate: tokio::sync::Mutex::new(()),
             live_search: tokio::sync::watch::Sender::new(None),
@@ -748,6 +751,7 @@ impl Backend {
             .wait_for(|running| !running)
             .await;
         self.publisher.flush().await;
+        self.position_index.shutdown();
         if let Some(position) = &self.position {
             position.shutdown().await;
         }
@@ -921,6 +925,7 @@ impl Backend {
             None
         };
         drop(archive);
+        self.position_index.notify_changed([game.id.0.clone()]);
         let analysis_regraded = saved.is_some_and(|saved| {
             self.regrade_from_stored_evals(&saved, profile.as_deref())
                 .is_some()
@@ -1204,8 +1209,9 @@ impl Backend {
         current_game_id: Option<&str>,
         limit: Option<usize>,
     ) -> Result<crate::review_tools::PositionLookupResult, AppError> {
-        crate::review_tools::find_position_in_archive(
-            &lock(&self.archive),
+        crate::review_tools::find_position_with_index(
+            &self.archive,
+            &self.position_index,
             fen,
             current_game_id,
             limit,
@@ -2865,7 +2871,11 @@ impl Backend {
     }
 
     fn store_game(&self, game: &Game, mode: ImportMode) -> CoreResult<UpsertResult> {
-        lock(&self.archive).import_game(game, mode)
+        let res = lock(&self.archive).import_game(game, mode)?;
+        if res.outcome != UpsertOutcome::Duplicate {
+            self.position_index.notify_changed([res.game_id.0.clone()]);
+        }
+        Ok(res)
     }
 
     fn store_games(&self, games: &[Game]) -> StoreCounts {

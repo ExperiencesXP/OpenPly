@@ -631,6 +631,35 @@ fn an_archive_in_a_read_only_folder_loses_nothing() {
 }
 
 #[test]
+fn an_upgraded_0_2_0_archive_indexes_and_finds_positions_without_altering_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = old_archive(dir.path());
+    drop(Archive::open(&path).unwrap());
+    let before = contents_started(&path);
+
+    let (backend, _practice) = start(&path);
+    let found = backend
+        .review_find_position(openply_core::START_FEN, None, Some(100))
+        .unwrap();
+    assert!(found.index_complete);
+    assert!(found.total_games > 0);
+    assert_eq!(found.indexed_games, found.total_games);
+    assert!(found.total_matches > 0);
+    // The 0.2.0 fixture also has a practice game started from a custom screenshot position.
+    let custom = backend
+        .review_find_position("4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1", None, Some(100))
+        .unwrap();
+    assert!(custom.total_matches >= 1);
+
+    let sidecar = openply_core::position_index::sidecar_path(&path);
+    assert!(sidecar.is_file(), "sidecar position index should exist");
+    drop((backend, _practice));
+
+    assert_eq!(changed(&before, &contents_started(&path)), [] as [&str; 0]);
+    assert_healthy(&path);
+}
+
+#[test]
 #[ignore = "started by tools/release/upgrade/full-disk.sh"]
 fn the_interrupted_archive_recovers() {
     let path = PathBuf::from(std::env::var_os("OPENPLY_TEST_UPGRADED").unwrap());

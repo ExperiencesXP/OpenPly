@@ -8,6 +8,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Search your library for a position:** Both the Analysis board and Game Review can now find every
+  Library game that reached the position on the board (matching pieces, side to move, castling rights
+  and legally possible en passant, ignoring move counters) and open any match at that move. Backed by
+  a compact sidecar position index built in resumable background steps without blocking startup or
+  changing the archive schema.
 - **First-start checklist:** New setups now show a short, dismissible checklist in Library — find the
   engine, link an account or import a game, and open a first review. Steps tick themselves from the
   real state, existing setups with those steps done do not see it, and turning first-time tips off or

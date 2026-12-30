@@ -1,8 +1,8 @@
-import { documentLanguage, t as tr, tn } from '../i18n';
-import type { PositionMatch, ReviewTablebaseMove } from '../data/appTypes';
+import { documentLanguage, t as tr } from '../i18n';
+import type { ReviewTablebaseMove } from '../data/appTypes';
+import { renderPositionMatchesBody } from './positionMatches';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { explainGrade } from '../logic/gradeExplain';
-import { formatPlayed } from '../logic/library';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
 import { tablebaseOutcome } from '../logic/tablebase';
 import type { ThreatTab } from '../logic/threat';
@@ -380,33 +380,15 @@ export function renderFindInGamesPanel(s: AppState): string {
   const pm = s.positionMatches;
   if (!pm.open) return '';
 
-  let body = '';
-  if (pm.loading) {
-    body = `<p class="rv-muted">${tr('boardView.reviewPanels.searchingArchivedGames')}</p>`;
-  } else if (pm.error) {
-    body = `<p class="is-wrong" role="alert">${escapeHtml(pm.error)}</p>`;
-  } else if (pm.result) {
-    const res = pm.result;
-    if (res.matches.length === 0) {
-      body = `<p class="rv-muted">${tr('boardView.reviewPanels.noArchivedGamesReachThisPosition')}</p>`;
-    } else {
-      const items = res.matches
-        .map((m: PositionMatch) => `<li class="pm-item">
-          <button class="pm-link" data-action="openGame" data-id="${escapeHtml(m.game_id)}" data-ply="${m.ply}">
-            <span class="pm-players">${tr('boardView.openingExplorer.vs', { value: escapeHtml(m.white), value2: escapeHtml(m.black) })}</span>
-            <span class="pm-meta">${tr('boardView.reviewPanels.ply', { value: m.ply, value2: m.played_san ? ` ${tr('boardView.reviewPanels.next', { value: escapeHtml(m.played_san) })}` : '', value3: escapeHtml(m.result), value4: m.started_at ? ` · ${escapeHtml(formatPlayed(m.started_at, Date.now()))}` : '', value5: m.is_current_game ? ` ${tr('boardView.reviewPanels.currentGame')}` : '' })}</span>
-          </button>
-        </li>`)
-        .join('');
-      body = `<p class="rv-muted">${tn('boardView.reviewPanels.matches', res.total_matches)}</p>
-        <ul class="pm-list">${items}</ul>`;
-    }
-  }
+  const body = renderPositionMatchesBody(
+    { loading: pm.loading, error: pm.error, result: pm.result },
+    { attr: 'action', openAction: 'openGame', moreAction: 'morePositionMatches' },
+  );
 
   return `<section class="rv-panel rv-find-games" aria-label="${tr('boardView.reviewPanels.findThisPositionInMyGames')}">
     <header class="rv-panel-head">
       <h3>${tr('boardView.reviewPanels.thisPositionInMyGames', { value: icons.search(16) })}</h3>
-      <button class="chip-btn" data-action="toggleFindInGames">${icons.close(14)}<span>${tr('settings.close')}</span></button>
+      <button class="chip-btn" type="button" data-action="toggleFindInGames">${icons.close(14)}<span>${tr('settings.close')}</span></button>
     </header>
     ${body}
   </section>`;

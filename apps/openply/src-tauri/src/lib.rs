@@ -39,6 +39,7 @@ pub mod maia_models;
 pub mod opening_translation;
 pub mod openings;
 mod pgn_stream;
+pub mod position_indexer;
 pub mod practice;
 pub mod puzzles;
 pub mod queue;
