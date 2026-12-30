@@ -15,15 +15,17 @@ import { createServer } from 'vite';
 
 const TOLERANCE = 0.05; // CSS px
 
+const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 const settle = async (page) => {
+  // Chessground marks a sliding piece in the next frame, so let that frame pass before looking for one.
+  await frames(page);
   await page.waitForFunction(() => document.getAnimations({ subtree: true }).every((a) => {
     const iterations = a.effect?.getTiming?.().iterations;
     return iterations === Infinity || a.playState !== 'running';
   }) && document.querySelectorAll('cg-board piece.anim').length === 0);
-  await page.evaluate(async () => {
-    await document.fonts?.ready;
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  });
+  await page.evaluate(async () => { await document.fonts?.ready; });
+  await frames(page);
 };
 
 const waitForBoard = async (page, route, open) => {
@@ -42,10 +44,10 @@ const waitForBoard = async (page, route, open) => {
   } else {
     await page.locator(`#view-${section}:not([hidden]) .cg-wrap cg-board piece`).first().waitFor();
   }
-  if (route === 'train/puzzles') {
-    // Wait for the puzzle's opening opponent move (set after pauseBoard) before waiting for piece.anim to finish.
-    await page.locator('.puzzles-app .puzzle-entry input:enabled').waitFor();
-    await page.locator('.puzzles-app .op-board-marks rect.op-last-move').first().waitFor({ state: 'attached' });
+  if (route === 'train/puzzles') await page.locator('.puzzles-app .puzzle-entry input:enabled').waitFor();
+  if (route === 'train/puzzles' || route === 'train/woodpecker') {
+    // Both open with the opponent's move: wait until it is played before waiting for the piece to stop.
+    await page.locator('#view-train .op-board-marks rect.op-last-move').first().waitFor({ state: 'attached' });
   }
   await page.waitForFunction(() => [...document.querySelectorAll('.cg-wrap')]
     .some((wrap) => wrap.offsetParent && wrap.querySelector('cg-board piece') && parseFloat(wrap.querySelector('cg-container')?.style.width) > 0));
