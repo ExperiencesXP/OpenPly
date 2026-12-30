@@ -401,6 +401,63 @@ fn find_position_scans_archive_directly_and_returns_exact_game_and_ply() {
     assert_eq!(res.matches[1].ply, 4);
     assert_eq!(res.matches[1].played_san.as_deref(), Some("Bb5"));
     assert!(res.matches[1].is_current_game);
+    assert!(res.index_complete);
+    assert_eq!(res.indexed_games, 2);
+    assert_eq!(res.total_games, 2);
+}
+
+#[test]
+fn find_position_respects_legal_en_passant_castling_and_ignores_move_counters() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db(dir.path());
+    let backend = backend_with_fake(&path, HashMap::new());
+
+    // Game A: 1. e4 d6 2. e5 d5 (d6 en passant is NOT legally possible because d5 was a 1-square push).
+    let pgn_no_ep = "[Event \"NoEP\"]\n[Site \"https://lichess.org/epno1111\"]\n[Date \"2026.11.01\"]\n[White \"PlayerA\"]\n[Black \"PlayerB\"]\n[Result \"*\"]\n\n1. e4 d6 2. e5 d5 *\n";
+    // Game B: starts with White pawn on e5 and Black plays 2... d5 (d6 en passant IS legally possible).
+    let pgn_legal_ep = "[Event \"LegalEP\"]\n[Site \"https://lichess.org/epyes111\"]\n[Date \"2026.11.02\"]\n[White \"PlayerC\"]\n[Black \"PlayerD\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2\"]\n\n2... d5 *\n";
+    backend
+        .import_pgn(pgn_no_ep, Some(Platform::Lichess))
+        .unwrap();
+    backend
+        .import_pgn(pgn_legal_ep, Some(Platform::Lichess))
+        .unwrap();
+
+    // Query WITH legal en passant (different move counters 0 9 -> should match ONLY Game B!).
+    let res_ep = backend
+        .review_find_position(
+            "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 9",
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(res_ep.total_matches, 1);
+    assert_eq!(res_ep.matches[0].game_id, "lichess:epyes111");
+    assert_eq!(res_ep.matches[0].ply, 1);
+
+    // Query WITHOUT en passant (different move counters 4 12 -> should match ONLY Game A!).
+    let res_no_ep = backend
+        .review_find_position(
+            "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 4 12",
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(res_no_ep.total_matches, 1);
+    assert_eq!(res_no_ep.matches[0].game_id, "lichess:epno1111");
+    assert_eq!(res_no_ep.matches[0].ply, 4);
+
+    // Query with pseudo-legal ep after 1. e4 (no adjacent black pawn!) matches 1. e4 in Game A.
+    let res_pseudo = backend
+        .review_find_position(
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 5 10",
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(res_pseudo.total_matches, 1);
+    assert_eq!(res_pseudo.matches[0].game_id, "lichess:epno1111");
+    assert_eq!(res_pseudo.matches[0].ply, 1);
 }
 
 #[test]

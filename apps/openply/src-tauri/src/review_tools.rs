@@ -2,7 +2,6 @@
 //! accounting and Review-owned position search across archived games. Annotated PGN export lives in
 //! `openply_import::annotate`.
 
-use openply_analysis::book::normalize_fen;
 use openply_analysis::winprob::expected_points;
 use openply_coach::{
     Arrow, ArrowColor, CoachLanguage, CoachNote, PanelFact, Span, VisualAction, VisualButton,
@@ -1341,19 +1340,97 @@ pub struct PositionLookupResult {
     pub normalized_epd: String,
     pub total_matches: usize,
     pub matches: Vec<PositionMatch>,
+    #[serde(default)]
+    pub indexed_games: usize,
+    #[serde(default)]
+    pub total_games: usize,
+    #[serde(default = "default_index_complete")]
+    pub index_complete: bool,
 }
 
-/// Review-owned lookup over archived games. Reads `Archive` directly without depending on
-/// `openply_insights`, and matches both owner and non-owner games by transposition-safe 4-field
-/// normalized EPD.
+fn default_index_complete() -> bool {
+    true
+}
+
+/// Fast indexed position lookup over archived games. Queries the sidecar position index in
+/// O(limit) time without holding the archive mutex, then hydrates and verifies canonical 4-field
+/// EPD (pieces, side to move, castling rights and legally possible en passant) against the archive
+/// for the returned page.
+pub fn find_position_with_index(
+    archive: &std::sync::Mutex<Archive>,
+    index: &crate::position_indexer::PositionIndexer,
+    fen: &str,
+    current_game_id: Option<&str>,
+    limit: Option<usize>,
+) -> Result<PositionLookupResult, AppError> {
+    let max_items = limit.unwrap_or(100).clamp(1, 500);
+    let search = index.search(fen, current_game_id, max_items)?;
+    let mut loaded: std::collections::HashMap<String, Option<openply_core::Game>> =
+        std::collections::HashMap::new();
+    let mut matches = Vec::with_capacity(search.hits.len());
+
+    let mut skipped = 0usize;
+    {
+        let archive = archive.lock().unwrap_or_else(|e| e.into_inner());
+        for hit in &search.hits {
+            let game = loaded.entry(hit.game_id.clone()).or_insert_with(|| {
+                archive
+                    .get_game(&openply_core::GameId(hit.game_id.clone()))
+                    .ok()
+                    .flatten()
+            });
+            let Some(game) = game.as_ref() else {
+                skipped += 1;
+                continue;
+            };
+            if !openply_core::position_index::verify_game_ply(game, hit.ply, &search.normalized_epd)
+            {
+                skipped += 1;
+                continue;
+            }
+            let opening = game
+                .opening
+                .as_ref()
+                .map(|o| o.name.trim().to_string())
+                .filter(|name| !name.is_empty());
+            let next = game.moves.get(usize::from(hit.ply));
+            matches.push(PositionMatch {
+                game_id: game.id.as_str().to_string(),
+                ply: hit.ply,
+                white: game.white.name.clone(),
+                black: game.black.name.clone(),
+                user_color: game.user_color,
+                result: game.result,
+                started_at: game.started_at,
+                opening,
+                played_san: next.map(|m| m.san.clone()),
+                played_uci: next.map(|m| m.uci.clone()),
+                is_current_game: hit.is_current_game,
+            });
+        }
+    }
+
+    Ok(PositionLookupResult {
+        fen: fen.to_string(),
+        normalized_epd: search.normalized_epd,
+        total_matches: search.total_matches.saturating_sub(skipped),
+        matches,
+        indexed_games: search.status.indexed_games,
+        total_games: search.status.total_games,
+        index_complete: search.status.complete,
+    })
+}
+
+/// Direct archive scan fallback (used when no sidecar index is attached). Matches both owner and
+/// non-owner games by canonical 4-field EPD (pieces, side to move, castling rights and legally
+/// possible en passant).
 pub fn find_position_in_archive(
     archive: &Archive,
     fen: &str,
     current_game_id: Option<&str>,
     limit: Option<usize>,
 ) -> Result<PositionLookupResult, AppError> {
-    let _ = parse_chess(fen)?;
-    let target_epd = epd4(&normalize_fen(fen));
+    let (_, target_epd) = openply_core::position_index::position_key(fen)?;
     let placement = target_epd.split(' ').next().unwrap_or_default();
     let mut matches = Vec::new();
 
@@ -1368,7 +1445,7 @@ pub fn find_position_in_archive(
             .map(|o| o.name.trim().to_string())
             .filter(|name| !name.is_empty());
 
-        if epd4(&normalize_fen(&game.initial_fen)) == target_epd {
+        if openply_core::position_index::verify_game_ply(&game, 0, &target_epd) {
             let next = game.moves.first();
             matches.push(PositionMatch {
                 game_id: game.id.as_str().to_string(),
@@ -1385,9 +1462,9 @@ pub fn find_position_in_archive(
             });
         }
 
-        for (index, mv) in game.moves.iter().enumerate() {
-            if epd4(&normalize_fen(&mv.fen_after)) == target_epd {
-                let ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
+        for (index, _mv) in game.moves.iter().enumerate() {
+            let ply = u16::try_from(index + 1).unwrap_or(u16::MAX);
+            if openply_core::position_index::verify_game_ply(&game, ply, &target_epd) {
                 let next = game.moves.get(index + 1);
                 matches.push(PositionMatch {
                     game_id: game.id.as_str().to_string(),
@@ -1421,12 +1498,18 @@ pub fn find_position_in_archive(
     let total_matches = matches.len();
     let max_items = limit.unwrap_or(100).clamp(1, 500);
     matches.truncate(max_items);
+    let total_games = archive
+        .count_games(&openply_core::archive::GameQuery::default())
+        .unwrap_or(0) as usize;
 
     Ok(PositionLookupResult {
         fen: fen.to_string(),
         normalized_epd: target_epd,
         total_matches,
         matches,
+        indexed_games: total_games,
+        total_games,
+        index_complete: true,
     })
 }
 

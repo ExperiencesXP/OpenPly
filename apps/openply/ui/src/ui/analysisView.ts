@@ -33,6 +33,7 @@ import { downloadPgnFile } from './pgnEditDialog';
 import { SaveGameDialog } from './saveGameDialog';
 import type { StabilityStatus } from '../logic/depthStability';
 import { EngineComparePanel } from './engineCompare';
+import { PositionMatchesPanel } from './positionMatches';
 import { CoachChatDrawer } from './coachChat';
 import { openConfirmModal } from './modal';
 import { replaceHtml } from './replaceHtml';
@@ -115,6 +116,7 @@ export class AnalysisView {
   private readonly openingTranslator: OpeningTranslator;
   private openingCollapsed = readAnalysisOpeningCollapsed();
   private comparePanel!: EngineComparePanel;
+  private positionMatches: PositionMatchesPanel | null = null;
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
@@ -235,6 +237,7 @@ export class AnalysisView {
             <button class="chip-btn" data-an="load" aria-expanded="false" aria-controls="anLoad" ${label('boardView.analysis.pasteAFENOrPGN', 'title')}>${icons.file(14)}<span ${label('boardView.analysis.pastePGN')}></span></button>
             <button class="chip-btn" data-an="image" ${label('boardView.analysis.dropAPNGOrJPEGOr', 'title')} ${label('boardView.analysis.fromScreenshotPasteImage')}></button>
             <button class="icon-btn" data-an="compare" ${label('boardView.analysis.compareEngines', 'aria-label')} ${label('boardView.analysis.compareEngines', 'title')}>${icons.columns(20)}</button>
+            <button class="icon-btn" data-an="findGames" aria-pressed="false" aria-controls="anFindGames" ${label('boardView.reviewPanels.findThisPositionInMyGames', 'aria-label')} ${label('boardView.reviewPanels.findThisPositionInMyGames', 'title')}>${icons.search(20)}</button>
             <button class="icon-btn" data-an="flip" ${label('boardView.analysis.flipTheBoard', 'aria-label')} ${label('boardView.analysis.flipTheBoard', 'title')}>${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" ${label('boardView.analysis.editBoard', 'aria-label')} ${label('boardView.analysis.editBoard', 'title')}>${icons.edit(20)}</button>
             <button class="icon-btn" data-an="copyPgn" ${label('boardView.analysis.copyThePGN', 'aria-label')} ${label('boardView.analysis.copyThePGN', 'title')}>${icons.download(20)}</button>
@@ -273,6 +276,7 @@ export class AnalysisView {
           <aside class="an-side">
             <section class="an-card an-engine" id="anEngineCard" ${label('summary.evaluation', 'aria-label')} aria-live="polite"></section>
             <div class="an-coach-chat" id="anCoachChat"></div>
+            <section class="an-card an-find-games" id="anFindGames" hidden></section>
             <section class="an-card an-compare" id="anCompare" hidden></section>
             <section class="an-card an-coach" id="anCoach" tabindex="0" ${label('oneCoach.title', 'aria-label')} aria-live="polite" hidden></section>
             <section class="an-card an-moves" id="anMoves" ${label('boardView.analysis.moves', 'aria-label')}></section>
@@ -307,7 +311,10 @@ export class AnalysisView {
         <div id="anEditor"></div>
       </div>`;
     bindLabels(this.host, () => {
-      if (this.active) this.render(false);
+      if (this.active) {
+        this.render(false);
+        this.positionMatches?.rerender();
+      }
     });
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.openingPanel = new AnalysisOpeningPanel(
@@ -340,6 +347,16 @@ export class AnalysisView {
       onLoadFen: (fen) => {
         this.openFen(fen);
         this.render();
+      },
+    });
+    this.positionMatches = new PositionMatchesPanel(this.$('anFindGames'), {
+      source: this.deps.source,
+      openGame: (gameId, ply) => this.deps.go({ name: 'review', gameId, ply }),
+      onToggle: (open) => {
+        this.host.querySelector<HTMLElement>('[data-an="findGames"]')?.setAttribute('aria-pressed', String(open));
+      },
+      onCloseWithFocus: () => {
+        this.host.querySelector<HTMLElement>('[data-an="findGames"]')?.focus({ preventScroll: true });
       },
     });
     bindImagePaste(this.host, file => this.openEditor(file));
@@ -393,6 +410,7 @@ export class AnalysisView {
       this.editor?.close();
       this.saveDialog?.close();
       this.live.stop();
+      this.positionMatches?.deactivate();
       this.openingTracker.cancelPending();
       this.openingTranslator.sync(null);
       return;
@@ -412,7 +430,10 @@ export class AnalysisView {
         this.deps.toast(tr('boardView.analysis.thatPositionIsNotAValid'));
       }
     }
-    if (entered) void this.studyAction(async () => { this.studies = await this.studyStore.list(); });
+    if (entered) {
+      void this.studyAction(async () => { this.studies = await this.studyStore.list(); });
+      this.positionMatches?.activate();
+    }
     this.render();
     requestAnimationFrame(() => this.board.redraw());
   }
@@ -821,6 +842,7 @@ export class AnalysisView {
       case 'deeper': this.goDeeper(); break;
       case 'stability': this.stabilityPanel?.toggle(); break;
       case 'compare': this.comparePanel.toggle(); return;
+      case 'findGames': this.positionMatches?.toggle(this.tree.current.fen, this.sourceGame?.gameId ?? null); return;
       case 'promote': this.tree.promote(target.closest<HTMLElement>('[data-id]')?.dataset['id'] ?? this.tree.current.id); break;
       case 'delete': this.tree.remove(this.tree.current.id); break;
       case 'image':
@@ -1340,6 +1362,7 @@ export class AnalysisView {
     // Before painting, so that the cards know a result is on its way.
     if (schedule) this.schedule();
     this.comparePanel.setFen(node.fen);
+    this.positionMatches?.setPosition(node.fen, this.sourceGame?.gameId ?? null);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
     (this.$('anReview') as HTMLInputElement).checked = this.reviewMode;

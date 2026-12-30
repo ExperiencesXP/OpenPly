@@ -619,7 +619,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 200px;
+  max-height: min(40vh, 18rem);
   overflow-y: auto;
 }
 
@@ -649,6 +649,34 @@
 .pm-meta {
   font-size: var(--fs-2xs);
   color: var(--text-muted);
+}
+
+.pm-status {
+  margin: 0 0 var(--sp-1);
+}
+
+.pm-foot {
+  margin-top: var(--sp-2);
+  display: flex;
+  justify-content: flex-start;
+}
+
+.an-find-games .rv-muted {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.an-find-games .is-wrong {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--loss);
+}
+
+.an-find-games .an-card-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Feature 8: Explain the grade */

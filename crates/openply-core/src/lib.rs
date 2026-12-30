@@ -17,6 +17,7 @@ pub mod ids;
 pub mod model;
 pub mod paths;
 pub mod pgn_tags;
+pub mod position_index;
 pub mod setting_keys;
 pub mod timecontrol;
 

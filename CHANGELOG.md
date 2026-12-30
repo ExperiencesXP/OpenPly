@@ -8,6 +8,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Search your library for a position:** Both the Analysis board and Game Review can now find every
+  Library game that reached the position on the board (matching pieces, side to move, castling rights
+  and legally possible en passant, ignoring move counters) and open any match at that move. Backed by
+  a compact sidecar position index built in resumable background steps without blocking startup or
+  changing the archive schema.
 - **Local Syzygy tablebases and extra UCI options:** Under Settings → Engine (in a collapsible section),
   you can point supported engines to a local Syzygy folder (checked and reported when missing or empty) and
   tune a small set of safe extra UCI options offered by your engine, validated against its limits with a

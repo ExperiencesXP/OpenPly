@@ -15,6 +15,7 @@ import {
   type EvalAssessment,
 } from '../logic/decisionJournal';
 import { clearReviewProgress, readReviewProgress, writeReviewProgress } from '../data/reviewProgress';
+import { nextPositionSearchLimit, POSITION_SEARCH_STEP } from '../ui/positionMatches';
 import {
   markReviewComplete,
   recordExaminedExplanation,
@@ -199,6 +200,8 @@ export class Controller {
   private coachChatToken = 0;
   private tablebaseToken = 0;
   private positionLookupToken = 0;
+  private positionLookupLimit: number = POSITION_SEARCH_STEP[0];
+  private positionPollTimer: ReturnType<typeof setTimeout> | null = null;
   private playoutSession: PracticeSession | null = null;
   private playoutToken = 0;
 
@@ -455,6 +458,9 @@ export class Controller {
     this.seedQueued = null;
     this.lastFocusSent = null;
     this.clearFocusTimer();
+    this.clearPositionPoll();
+    this.positionLookupToken++;
+    this.positionLookupLimit = POSITION_SEARCH_STEP[0];
     const token = ++this.loadToken;
     this.coachChatToken++;
     this.store.set({
@@ -528,6 +534,9 @@ export class Controller {
     this.seedQueued = null;
     this.lastFocusSent = null;
     this.clearFocusTimer();
+    this.clearPositionPoll();
+    this.positionLookupToken++;
+    this.positionLookupLimit = POSITION_SEARCH_STEP[0];
     this.openPly = null;
     this.coachChatToken++;
     this.store.set({
@@ -2972,15 +2981,40 @@ export class Controller {
     }
   }
 
-  toggleFindInGames(): void {
-    const open = !this.s.positionMatches.open;
-    this.store.set({ positionMatches: { ...this.s.positionMatches, open } });
-    if (open) void this.loadPositionMatchesForActiveFen();
+  private clearPositionPoll(): void {
+    if (this.positionPollTimer != null) {
+      clearTimeout(this.positionPollTimer);
+      this.positionPollTimer = null;
+    }
   }
 
-  async loadPositionMatchesForActiveFen(): Promise<void> {
+  toggleFindInGames(): void {
+    const open = !this.s.positionMatches.open;
+    this.clearPositionPoll();
+    if (!open) {
+      this.positionLookupToken++;
+      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
+    }
+    this.store.set({ positionMatches: { ...this.s.positionMatches, open } });
+    if (open) {
+      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
+      void this.loadPositionMatchesForActiveFen(true);
+    }
+  }
+
+  morePositionMatches(): void {
+    if (!this.s.positionMatches.open) return;
+    this.positionLookupLimit = nextPositionSearchLimit(this.positionLookupLimit);
+    void this.loadPositionMatchesForActiveFen(false);
+  }
+
+  async loadPositionMatchesForActiveFen(resetLimit = true): Promise<void> {
     if (!this.s.bundle) return;
+    this.clearPositionPoll();
     const fen = activeFen(this.s);
+    if (resetLimit && fen !== this.s.positionMatches.fen) {
+      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
+    }
     const lookup = this.source.reviewFindPosition;
     if (!lookup) {
       this.store.set({
@@ -2989,13 +3023,23 @@ export class Controller {
       return;
     }
     const token = ++this.positionLookupToken;
-    this.store.set({ positionMatches: { ...this.s.positionMatches, open: true, loading: true, fen, error: null } });
+    const prevResult = fen === this.s.positionMatches.fen ? this.s.positionMatches.result : null;
+    this.store.set({
+      positionMatches: { open: true, loading: true, fen, result: prevResult, error: null },
+    });
     try {
-      const result = await lookup.call(this.source, fen, this.s.gameId, 100);
-      if (token !== this.positionLookupToken) return;
+      const result = await lookup.call(this.source, fen, this.s.gameId, this.positionLookupLimit);
+      if (token !== this.positionLookupToken || !this.s.positionMatches.open) return;
       this.store.set({ positionMatches: { open: true, loading: false, fen, result, error: null } });
+      if (result.index_complete === false && this.s.screen === 'review') {
+        this.positionPollTimer = setTimeout(() => {
+          if (this.s.positionMatches.open && this.s.screen === 'review' && token === this.positionLookupToken) {
+            void this.loadPositionMatchesForActiveFen(false);
+          }
+        }, 1500);
+      }
     } catch (e) {
-      if (token !== this.positionLookupToken) return;
+      if (token !== this.positionLookupToken || !this.s.positionMatches.open) return;
       this.store.set({ positionMatches: { open: true, loading: false, fen, result: null, error: errorText(e) } });
     }
   }
