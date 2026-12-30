@@ -47,6 +47,7 @@ async function run(locale, viewport) {
   const page = await open(locale, viewport);
   const tip = page.locator('#tip');
   await tip.waitFor();
+  assert.equal(await page.locator('#libChecklist').isHidden(), true, `${name}: existing users do not see the checklist`);
   await shot(page, `${name}-welcome`);
   const layout = await page.evaluate(() => {
     const bar = document.querySelector('#tip').getBoundingClientRect();
@@ -150,6 +151,95 @@ async function slowAnalysis() {
   await page.context().close();
 }
 
+// First-start checklist: visible for a fresh setup without duplicate prompts, ticks from real
+// state, respects the tips setting and dismissal, and stays hidden for existing users.
+async function checklistFlow(locale, viewport) {
+  const name = `checklist-${locale}-${viewport.width}`;
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.errors = [];
+  page.on('pageerror', (error) => page.errors.push(error.message));
+
+  await page.goto(`${base}?games=0&accounts=0&engine=missing&tips#/library`);
+  await ready(page);
+  const box = page.locator('#libChecklist');
+  await box.waitFor();
+  await shot(page, `${name}-start`);
+  // No duplicate welcome tip or separate engine-setup banner while the checklist is shown.
+  assert.equal(await page.locator('#tip').isHidden(), true, `${name}: no duplicate tip bar on library`);
+  assert.equal(await page.locator('.lib-engine-setup').isHidden(), true, `${name}: no duplicate engine banner`);
+  assert.equal(await box.locator('.checklist-step.is-done').count(), 0, `${name}: starts at 0/3`);
+  await accessible(page, '#libChecklist');
+
+  // Fits horizontally even on narrow viewports.
+  const fits = await page.evaluate(() => {
+    const r = document.querySelector('#libChecklist').getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth + 1;
+  });
+  assert.equal(fits, true, `${name}: checklist fits viewport`);
+
+  // Step 1 ticks from real engine state.
+  await page.evaluate(async () => {
+    await window.openply.review.ctl.updateSettings({ engine_path: '/tmp/stockfish' });
+    await window.openply.refreshEngine();
+  });
+  await box.locator('[data-step="engine"].is-done').waitFor();
+
+  // Step 2 ticks when a game is imported, and Step 3 becomes actionable.
+  await page.evaluate(async () => {
+    await window.openply.source.importPgn('[Event "Test"]\n[White "Alpha"]\n[Black "Beta"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n');
+    await window.openply.checklist.refreshArchive();
+    await window.openply.library.reload();
+  });
+  await box.locator('[data-step="games"].is-done').waitFor();
+  const openBtn = box.locator('[data-checklist="review"]');
+  await openBtn.waitFor();
+
+  // Turning tips off in Settings also hides the checklist; turning it on shows it again.
+  await page.evaluate(() => { location.hash = '#/settings?section=tips'; });
+  const toggle = page.locator('[data-action="toggleTips"]');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await page.locator('#shell[data-route="library"]').waitFor();
+  assert.equal(await box.isHidden(), true, `${name}: hidden when tips are off`);
+  await page.evaluate(() => { location.hash = '#/settings?section=tips'; });
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await box.waitFor();
+
+  // Dismissing hides it and persists across reload; "Show all tips again" brings it back.
+  await box.locator('[data-checklist="dismiss"]').click();
+  assert.equal(await box.isHidden(), true, `${name}: hidden after dismiss`);
+  assert.equal(await page.locator('#tip').isHidden(), true, `${name}: dismissing does not immediately flash a tip`);
+  await page.reload();
+  await ready(page);
+  assert.equal(await box.isHidden(), true, `${name}: stays dismissed after reload`);
+  await page.evaluate(() => { location.hash = '#/settings?section=tips'; });
+  await page.locator('[data-action="restartTips"]').click();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await box.waitFor();
+
+  // PreviewSource stores imported PGNs in memory only, so import again after the reload.
+  await page.evaluate(async () => {
+    await window.openply.source.importPgn('[Event "Test"]\n[White "Alpha"]\n[Black "Beta"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n');
+    await window.openply.checklist.refreshArchive();
+    await window.openply.library.reload();
+  });
+  await box.locator('[data-step="games"].is-done').waitFor();
+
+  // Step 3 ticks when opening the first review and completes/hides the checklist.
+  await box.locator('[data-checklist="review"]').click();
+  await page.locator('#shell[data-route="review"]').waitFor();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await page.locator('#shell[data-route="library"]').waitFor();
+  assert.equal(await box.isHidden(), true, `${name}: completed checklist stays hidden`);
+  assert.deepEqual(page.errors, []);
+  await context.close();
+}
+
 try {
   browser = await launch();
   if (shots) await mkdir(shots, { recursive: true });
@@ -158,10 +248,14 @@ try {
     run('de', { width: 390, height: 750 }),
     run('es', { width: 360, height: 560 }),
     slowAnalysis(),
+    checklistFlow('en', { width: 1280, height: 860 }),
+    checklistFlow('de', { width: 390, height: 750 }),
+    checklistFlow('es', { width: 360, height: 560 }),
   ]);
   const plain = await open('en', { width: 1280, height: 860 }, '');
   assert.equal(await plain.locator('#tip').isHidden(), true, 'the preview shows no tips unless asked');
-  console.log('Tips cover nothing and stay away once answered; the tour and Faster analysis work.');
+  assert.equal(await plain.locator('#libChecklist').isHidden(), true, 'existing users and plain preview do not see the checklist');
+  console.log('Tips and first-start checklist cover nothing and stay away once answered or complete; the tour and Faster analysis work.');
 } catch (error) {
   await saveFailure(browser, error).catch(console.error);
   throw error;

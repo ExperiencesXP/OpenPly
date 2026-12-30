@@ -22,6 +22,8 @@ interface Deps {
   touring(on: boolean): void;
   /** False in the browser preview unless it asks for tips. The tour and Settings always work. */
   auto: boolean;
+  /** Whether the first-start checklist is still loading, visible, or done/off. */
+  checklistState?(): 'pending' | 'active' | 'inactive';
 }
 
 function read(key: string): string | null {
@@ -84,6 +86,7 @@ export class Tips {
   private slow = false;
   private slowTimer: number | null = null;
   private dialogOpen = false;
+  private listeners = new Set<(event: 'enabled' | 'restart') => void>();
 
   constructor(
     private readonly shell: HTMLElement,
@@ -109,11 +112,21 @@ export class Tips {
     return this.on;
   }
 
+  subscribe(fn: (event: 'enabled' | 'restart') => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify(event: 'enabled' | 'restart'): void {
+    for (const fn of this.listeners) fn(event);
+  }
+
   setEnabled(on: boolean): void {
     this.on = on;
     write(OFF_KEY, on ? null : 'off');
     this.current = null;
     this.given = false;
+    this.notify('enabled');
     this.pick();
   }
 
@@ -121,7 +134,30 @@ export class Tips {
   restart(): void {
     this.seen.clear();
     write(SEEN_KEY, null);
-    this.setEnabled(true);
+    this.on = true;
+    write(OFF_KEY, null);
+    this.current = null;
+    this.given = false;
+    this.notify('restart');
+    this.pick();
+  }
+
+  /** Re-evaluate the current screen (e.g. after the first-start checklist settles). */
+  refresh(): void {
+    const status = this.deps.checklistState?.() ?? 'inactive';
+    if (status === 'active' && this.current && this.current !== 'speed') {
+      this.current = null;
+      this.given = false;
+    }
+    this.pick();
+  }
+
+  /** Keep the tip bar quiet for the rest of this screen visit (e.g. right after dismissing the checklist). */
+  suppressCurrentVisit(): void {
+    if (this.current === 'speed') return;
+    this.current = null;
+    this.given = true;
+    this.render();
   }
 
   screen(route: Route): void {
@@ -138,7 +174,12 @@ export class Tips {
 
   private pick(): void {
     if (this.deps.auto && this.on && !this.dialogOpen) {
-      const next = nextTip(this.route.name, this.seen, this.deps.ctl.store.state.settings, this.slow);
+      const checklist = this.deps.checklistState?.() ?? 'inactive';
+      if (checklist === 'pending' && !this.slow) {
+        this.render();
+        return;
+      }
+      const next = nextTip(this.route.name, this.seen, this.deps.ctl.store.state.settings, this.slow, checklist === 'active');
       if (next && (!this.given || next === 'speed')) {
         this.current = next;
         this.given = true;

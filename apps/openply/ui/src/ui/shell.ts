@@ -26,6 +26,7 @@ import { openGradingUpdateModal } from './gradingUpdate';
 import { showUpgradeNotice } from './upgradeNotice';
 import { shouldShowGradingNotice } from '../logic/gradingUpdate';
 import { trainIcon } from './train/icon';
+import { FirstStartChecklist } from './checklist';
 import { Tips } from './tips';
 import { openShortcutsModal } from './modal';
 import { bindShortcutHelp, shortcutGroupsFor } from './shortcuts';
@@ -74,6 +75,7 @@ export class Shell {
   private lastReadyNotified: string | null = null;
   private uninstallReadSelection: (() => void) | null = null;
   readonly tips: Tips;
+  readonly checklist: FirstStartChecklist;
   private touring = false;
 
   constructor(
@@ -141,6 +143,23 @@ export class Shell {
         this.touring = on;
       },
       auto: showTips,
+      checklistState: () => this.checklist?.status ?? 'inactive',
+    });
+    this.checklist = new FirstStartChecklist({
+      source,
+      tips: this.tips,
+      auto: showTips,
+      go: (r) => this.navigate(r),
+      openFirstGame: () => this.openFirstLibraryGame(),
+      onChange: () => {
+        this.renderInstaller();
+        this.tips.refresh();
+      },
+      onDismiss: () => {
+        this.tips.suppressCurrentVisit();
+        this.library.focusTitle();
+      },
+      onHiddenWithFocus: () => this.library.focusTitle(),
     });
     this.library = new LibraryView(this.view('library'), {
       source,
@@ -153,9 +172,12 @@ export class Shell {
         if (this.review.openGameId === id || this.review.store.state.bundle?.game.id === id) this.review.close();
         this.insights.invalidate();
       },
+      onGamesDeleted: () => void this.checklist.refreshArchive(),
+      onUnfilteredCount: (total) => this.checklist.setGameCount(total),
       getAccuracyMethod: () => this.review.store.state.settings.accuracy_method,
       getSettings: () => this.review.store.state.settings,
     });
+    this.checklist.attach(this.library.checklistSlot());
     this.player = new PlayerView(this.view('player'), source, this.accounts, (route) => this.navigate(route), () => this.insights.invalidate());
     this.opening = new OpeningView(this.view('opening'), source, this.accounts, (route) => this.navigate(route));
     const gamesChanged = () => {
@@ -163,6 +185,7 @@ export class Shell {
       this.insights.invalidate();
       this.player.refresh();
       this.opening.refresh();
+      void this.checklist.refreshArchive();
     };
     this.importView = new ImportView(this.view('import'), {
       source,
@@ -223,7 +246,7 @@ export class Shell {
     window.addEventListener('hashchange', () => this.onHash());
     this.live.on(() => this.scheduleEngine());
     this.queue.subscribe(() => this.updateQueueBadge());
-    this.accounts.subscribe(() => undefined);
+    this.accounts.subscribe((state) => this.checklist.setAccounts(state));
     this.queue.subscribe(() => this.renderEnginePop());
     this.bindNav();
     const { ctl, store } = this.review;
@@ -265,6 +288,7 @@ export class Shell {
     });
     void this.accounts.refresh();
     void this.refreshEngine();
+    void this.checklist.refreshArchive();
     this.unlistenDeep = await this.source.onDeepLink((link) => this.onDeepLink(link)).catch((error: unknown) => {
       this.review.ctl.toast(t('engine.linksUnavailable', { error: localizeError(error) }));
       return null;
@@ -276,6 +300,7 @@ export class Shell {
       if (event.games_changed) {
         void this.library.reload();
         this.insights.invalidate();
+        void this.checklist.refreshArchive();
       }
     }).catch(() => undefined);
     await this.review.ctl.initSettings();
@@ -379,7 +404,10 @@ export class Shell {
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
     this.review.setActive(route.name === 'review');
-    if (route.name === 'review') this.review.open(route.gameId, route.ply, route.spoilerFree);
+    if (route.name === 'review') {
+      this.review.open(route.gameId, route.ply, route.spoilerFree);
+      this.checklist.noteReviewOpened();
+    }
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
     this.opening.setActive(route.name === 'opening' ? route.opening : null);
@@ -446,6 +474,7 @@ export class Shell {
 
   private renderInstaller(): void {
     const missing = !!this.engine && engineHealth(this.engine) === 'missing';
+    const showLibrarySetup = missing && this.checklist.status === 'inactive';
     const library = this.host.querySelector<HTMLElement>('.lib-engine-setup [data-engine-install]');
     const keepOpen = (slot: HTMLElement | null, render: () => void) => {
       // Progress re-renders the slot; keep "Other versions" open while it does.
@@ -453,7 +482,7 @@ export class Shell {
       render();
       if (open) slot?.querySelector('details')?.setAttribute('open', '');
     };
-    keepOpen(library, () => this.library.showEngineSetup(missing ? this.installer.html() : ''));
+    keepOpen(library, () => this.library.showEngineSetup(showLibrarySetup ? this.installer.html() : ''));
     for (const slot of this.host.querySelectorAll<HTMLElement>('#engPop [data-engine-install], #view-settings [data-engine-install]')) {
       const pop = slot.closest<HTMLElement>('#engPop');
       const hadFocus = Boolean(pop && !pop.hidden && slot.contains(document.activeElement));
@@ -498,6 +527,20 @@ export class Shell {
     }, 1200);
   }
 
+  private async openFirstLibraryGame(): Promise<void> {
+    const loaded = this.library.firstGameId();
+    if (loaded) {
+      this.navigate({ name: 'review', gameId: loaded });
+      return;
+    }
+    try {
+      const [first] = await this.source.listLibrary({ limit: 1, offset: 0 });
+      if (first) this.navigate({ name: 'review', gameId: first.id });
+    } catch {
+      this.library.focusTitle();
+    }
+  }
+
   private async refreshEngine(): Promise<void> {
     try {
       this.engine = await this.source.engineStatus();
@@ -505,6 +548,7 @@ export class Shell {
         this.engineWarningShown = true;
         this.review.ctl.toast(t(this.engine.path ? 'engine.sessionFallback' : 'engine.savedUnavailable'));
       }
+      this.checklist.setEngine(this.engine);
     } catch {
       this.engine = null;
     }
@@ -690,6 +734,7 @@ export class Shell {
     this.uninstallReadSelection?.();
     this.unlistenDeep?.();
     this.unlistenUpdater?.();
+    this.checklist.dispose();
     this.settings.dispose();
     this.queue.dispose();
     this.accounts.dispose();
