@@ -5,7 +5,7 @@ description: Change OpenPly SQLite migrations, Library writes, PGN edits, retain
 
 # Preserve archive state
 
-Work against temporary databases. Read `crates/openply-core/src/archive.rs` alongside `crates/openply-core/tests/archive.rs`. Trace the write and the read that should observe it. Choose the relevant checks below.
+Work against temporary databases. Read `crates/openply-core/src/archive.rs` (and its topic submodules under `crates/openply-core/src/archive/`) alongside `crates/openply-core/tests/archive.rs`. Trace the write and the read that should observe it. Choose the relevant checks below.
 
 ## Upgrade a database
 
