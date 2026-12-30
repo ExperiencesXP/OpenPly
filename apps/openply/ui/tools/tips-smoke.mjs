@@ -22,9 +22,10 @@ async function accessible(page, selector) {
   if (!await page.evaluate(() => 'axe' in window)) await page.addScriptTag({ path: axePath });
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
-    // Colours fade to the new theme: measure them once they have settled.
-    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity));
-    await page.waitForTimeout(250);
+    // Colours fade to the new theme: flush layout, then measure once transitions have settled.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
     const found = await page.evaluate(async (target) => (await window.axe.run(target)).violations
       .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), selector);
     assert.deepEqual(found, [], `${selector} in the ${theme} theme`);
@@ -34,7 +35,7 @@ async function accessible(page, selector) {
 async function open(locale, viewport, query = '&tips') {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale });
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30_000);
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
   await page.goto(`${base}?games=12${query}#/library`);
@@ -66,7 +67,13 @@ async function run(locale, viewport) {
   await accessible(page, '.tour-card');
   for (const route of ['import', 'library', 'insights', 'train', 'analysis', 'settings']) {
     await page.locator(`#shell[data-route="${route}"]`).waitFor();
-    await page.waitForTimeout(150);
+    await page.waitForFunction((r) => {
+      const n = document.querySelector(`[data-nav-route="${r}"]`)?.getBoundingClientRect();
+      const s = document.querySelector('.tour-spot')?.getBoundingClientRect();
+      return Boolean(n && s && Math.abs(n.left - s.left) < 2 && Math.abs(n.top - s.top) < 2);
+    }, route);
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const state = await page.evaluate((r) => {
       const c = document.querySelector('.tour-card').getBoundingClientRect();
       const n = document.querySelector(`[data-nav-route="${r}"]`).getBoundingClientRect();

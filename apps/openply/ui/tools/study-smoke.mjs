@@ -10,7 +10,7 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   const open = route => page.goto(`${server.resolvedUrls.local[0]}?games=3#/${route}`);
   const click = selector => page.locator(selector).first().click();
   const dialog = page.locator('.line-study[open]');

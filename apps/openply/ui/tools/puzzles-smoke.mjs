@@ -8,7 +8,7 @@ let browser;
 try {
   browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const app = page.locator('.puzzles-app');
@@ -78,7 +78,8 @@ try {
 
   for (const [width, height] of [[1000, 900], [768, 1024], [390, 844], [320, 640]]) {
     await page.setViewportSize({ width, height });
-    await page.waitForTimeout(100);
+    await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     await checkBadge('best', 5, 7);
     assert.ok(await app.locator('.puzzle-side').evaluate(el => el.scrollWidth <= el.clientWidth));
   }
@@ -117,7 +118,8 @@ try {
   assert.equal(await app.locator('[data-rush-rated]').textContent(), 'Rated');
   assert.equal(await rated.count(), 0, 'no switch during a run');
   await app.locator('[data-action="rush-skip"]').focus();
-  await page.waitForTimeout(1100);
+  const clockBefore = await app.locator('[data-rush-clock]').textContent();
+  await page.waitForFunction(was => document.querySelector('[data-rush-clock]')?.textContent !== was, clockBefore);
   assert.ok(await app.locator('[data-action="rush-skip"]').evaluate(el => el === document.activeElement));
   for (let i = 0; i < 3; i++) await click('rush-skip');
   await app.getByText('Run complete').waitFor();
@@ -172,6 +174,7 @@ try {
   });
   await click('download-start');
   await app.getByText('Status failed', { exact: true }).waitFor();
+  // Negative timing check: wait past one 500 ms download-poll interval to verify polling stopped.
   await page.waitForTimeout(650);
   assert.equal(await page.evaluate(() => window.statusReads), 1);
   await page.evaluate(() => {

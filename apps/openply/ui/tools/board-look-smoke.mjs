@@ -14,7 +14,7 @@ async function open(viewport) {
   const page = await browser.newPage({ viewport });
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
-  page.setDefaultTimeout(10_000);
+  page.setDefaultTimeout(30_000);
   // Counts the sounds by the first pitch of each note.
   await page.addInitScript(() => {
     window.notes = [];
@@ -24,11 +24,23 @@ async function open(viewport) {
   return page;
 }
 
+const settle = async (page) => {
+  await page.waitForFunction(() => document.getAnimations({ subtree: true }).every((a) => {
+    const iterations = a.effect?.getTiming?.().iterations;
+    return iterations === Infinity || a.playState !== 'running';
+  }));
+  await page.evaluate(async () => {
+    await document.fonts?.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+};
+
 async function shot(page, name) {
   if (!process.env.SHOTS) return;
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
-    await page.waitForTimeout(250);
+    await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+    await settle(page);
     await page.screenshot({ path: `${process.env.SHOTS}/look-${name}-${page.viewportSize().width}-${theme}.png` });
   }
 }
@@ -133,12 +145,17 @@ async function sounds() {
   const notes = () => page.evaluate(() => window.notes.splice(0).length);
   await page.goto(`${base}?games=3#/review/game-1`);
   await page.locator('#board cg-board piece').first().waitFor();
+  const waitPly = async (target) => {
+    await page.waitForFunction((want) => window.openply.review.store.state.ply === want, target);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  };
   const step = async () => {
+    const before = await page.evaluate(() => window.openply.review.store.state.ply);
     await page.evaluate(() => window.openply.review.ctl.next());
-    await page.waitForTimeout(300);
+    await waitPly(before + 1);
   };
   await page.evaluate(() => window.openply.review.ctl.goto(0));
-  await page.waitForTimeout(300);
+  await waitPly(0);
   await step();
   assert.equal(await notes(), 0, 'Off by default');
 
@@ -146,30 +163,41 @@ async function sounds() {
   await page.locator('.drawer [data-key="move_sounds"]').click();
   assert.equal(await notes(), 1, 'Turning it on plays an example');
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
+  await page.locator('.settings-host:not(.is-open)').waitFor({ state: 'attached' });
+  await page.locator('.drawer').waitFor({ state: 'detached' });
   await step();
   assert.equal(await notes(), 1, 'One sound for one move, with other boards open behind');
+  const beforeBack = await page.evaluate(() => window.openply.review.store.state.ply);
   await page.evaluate(() => window.openply.review.ctl.prev());
-  await page.waitForTimeout(300);
+  await waitPly(beforeBack - 1);
   assert.equal(await notes(), 0, 'A step back is silent');
   await page.locator('#board').click({ position: { x: 5, y: 5 } });
   await page.evaluate(() => window.openply.review.ctl.goto(0));
-  await page.waitForTimeout(300);
+  await waitPly(0);
+  // Wait past BURST_MS (150ms) in src/logic/sounds.ts so the burst test begins with a clean window.
+  await page.waitForTimeout(200);
+  const totalPlies = await page.evaluate(() => window.openply.review.store.state.bundle.game.moves.length);
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('ArrowRight');
+    // Intentional timed interval: presses must arrive faster than BURST_MS (150ms) in src/logic/sounds.ts
+    // to verify held-key sound throttling.
     await page.waitForTimeout(20);
   }
-  await page.waitForTimeout(300);
+  await waitPly(Math.min(12, totalPlies));
   assert.ok((await notes()) <= 2, 'Holding the key gives one sound (a capture has two notes)');
 
   // A move of one's own on the analysis board: 1. e4 by click.
   await page.goto(`${base}?games=3#/analysis`);
-  await page.locator('#anBoard cg-board piece').first().waitFor();
-  await page.waitForTimeout(500);
+  await page.locator('#view-analysis:not([hidden]) #anBoard cg-board piece').first().waitFor();
+  await page.waitForFunction(() => (document.querySelector('#anFen')?.value ?? '').length > 0);
+  await settle(page);
+  // Wait past BURST_MS (150ms) in src/logic/sounds.ts after the burst test so a hand move is not throttled.
+  await page.waitForTimeout(200);
   await notes();
   const box = await page.locator('#anBoard cg-board').boundingBox();
   for (const row of [6, 4]) await page.mouse.click(box.x + box.width * 4.5 / 8, box.y + box.height * (row + 0.5) / 8);
-  await page.waitForTimeout(500);
+  await page.locator('.an-move.is-current', { hasText: 'e4' }).waitFor();
+  await settle(page);
   assert.equal(await notes(), 1, 'A move by hand sounds once');
   assert.deepEqual(page.errors, []);
   await page.close();
@@ -181,7 +209,16 @@ async function settings(viewport) {
   await page.locator('#set-review .look-preview').waitFor();
   await page.locator('#set-review input[data-value="purple"]').click();
   await page.locator('#set-review input[data-value="chessnut"]').click();
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => {
+    const purple = document.querySelector('#set-review input[data-value="purple"]')?.checked;
+    const chessnut = document.querySelector('#set-review input[data-value="chessnut"]')?.checked;
+    const board = document.querySelector('#set-review .look-preview cg-board');
+    const piece = board?.querySelector('piece');
+    const pieceImage = piece ? getComputedStyle(piece).backgroundImage : '';
+    return purple && chessnut &&
+      board && decodeURIComponent(getComputedStyle(board).backgroundImage).includes('#8470a6') &&
+      !pieceImage.includes('data:') && /\/[wb][PNBRQK]-[\w-]+\.svg/.test(pieceImage);
+  });
   const squares = (await lookOf(page, '#set-review .look-preview')).squares;
   assert.ok(squares.includes('#8470a6'), 'The preview follows the choice');
   // The volume is a tab stop with a name, and nothing is wider than the window.

@@ -49,9 +49,20 @@ const failures = [];
 const widths = new Map(SIZES.map((size) => [size.join('x'), {}]));
 let browser;
 
+const settle = async (page) => {
+  await page.waitForFunction(() => document.getAnimations({ subtree: true }).every((a) => {
+    const iterations = a.effect?.getTiming?.().iterations;
+    return iterations === Infinity || a.playState !== 'running';
+  }));
+  await page.evaluate(async () => {
+    await document.fonts?.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+};
+
 async function check(name, [route, open]) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30_000);
   if (route === 'blunder-shield' || route === 'woodpecker') await page.addInitScript(standIns);
   page.on('pageerror', (error) => failures.push(`${name}: ${error.message}`));
   await page.goto(`${server.resolvedUrls.local[0]}?games=3#/train/${route}`);
@@ -59,7 +70,8 @@ async function check(name, [route, open]) {
   await page.locator(BOARD).locator('cg-board').waitFor();
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
-    await page.waitForTimeout(300);
+    await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
+    await settle(page);
     const m = await page.evaluate(([boardSelector, sideSelector]) => {
       const body = document.querySelector('.train-body');
       const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
@@ -92,8 +104,11 @@ async function check(name, [route, open]) {
   if (name === 'scored') {
     // An open conversation takes a column of its own; the exercise still fits beside it.
     await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForFunction(() => window.innerWidth === 1600 && window.innerHeight === 900);
     await page.locator('.train-coach .cc-toggle').click();
-    await page.waitForTimeout(300);
+    await page.locator('.train-coach .cc-toggle[aria-expanded="true"]').waitFor();
+    await page.locator('.train-coach .cc-body:not([hidden])').waitFor();
+    await settle(page);
     if (shots) await page.screenshot({ path: `${shots}/conversation.png` });
     assert.ok(await page.locator('.train-body').evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
     await page.locator('.train-coach .cc-toggle').click();

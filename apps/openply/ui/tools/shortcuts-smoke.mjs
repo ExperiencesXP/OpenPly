@@ -14,7 +14,7 @@ let browser;
 async function open(hash, viewport = { width: 1280, height: 860 }, locale = 'en', games = 12) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-GB' });
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30_000);
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
   await page.goto(`${base}?games=${games}&locale=${locale}${hash}`);
@@ -151,7 +151,7 @@ async function reviewHelp() {
   }
   assert.deepEqual(await state(), before, '? itself does not act on the Review screen');
   for (const key of ['ArrowRight', 'f', 'b', 'r', 'e', 'Space']) await page.keyboard.press(key);
-  await page.waitForTimeout(120);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   assert.deepEqual(await state(), before, 'Review shortcuts do not run behind the open dialog');
   await closeHelp(page);
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'navHelp');
@@ -159,38 +159,39 @@ async function reviewHelp() {
   // The review keys work once the dialog is gone.
   await page.evaluate(() => { document.activeElement?.blur(); });
   await page.keyboard.press('f');
+  await page.waitForFunction((flipped) => window.openply.review.store.state.flipped === flipped, !before.flipped);
   assert.equal((await state()).flipped, !before.flipped, 'F flips the board');
   await page.keyboard.press('f');
-  const settle = () => page.waitForTimeout(150);
+  await page.waitForFunction((flipped) => window.openply.review.store.state.flipped === flipped, before.flipped);
   await page.keyboard.press('ArrowRight');
-  await settle();
+  await page.waitForFunction((ply) => window.openply.review.store.state.ply === ply, before.ply + 1);
   assert.equal((await state()).ply, before.ply + 1, 'Right goes to the next move');
   await page.keyboard.press('Home');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.ply === 0);
   assert.equal((await state()).ply, 0);
   await page.keyboard.press('End');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.ply > 0);
   assert.ok((await state()).ply > 0);
   await page.evaluate(() => window.openply.review.ctl.goto(6));
   await page.waitForFunction(() => window.openply.review.store.state.ply === 6);
   await page.evaluate(() => { document.activeElement?.blur(); });
   await page.keyboard.press('Space');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.variation != null);
   assert.notEqual((await state()).variation, null, 'Space shows the continuation');
   await page.keyboard.press('Space');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.variation == null);
   assert.equal((await state()).variation, null, 'Space hides the continuation again');
   await page.keyboard.press('e');
-  await settle();
+  await page.waitForFunction(() => !!window.openply.review.store.state.explore);
   assert.equal((await state()).explore, true, 'E explores the position');
   await page.keyboard.press('e');
-  await settle();
+  await page.waitForFunction(() => !window.openply.review.store.state.explore);
   assert.equal((await state()).explore, false, 'E leaves exploring');
   await page.keyboard.press('b');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.variation?.kind === 'best');
   assert.equal((await state()).variation, 'best', 'B shows the best move');
   await page.keyboard.press('Escape');
-  await settle();
+  await page.waitForFunction(() => window.openply.review.store.state.variation == null);
   assert.equal((await state()).variation, null, 'Escape leaves the shown line');
 
   // R retries a move that can be improved.
@@ -205,10 +206,10 @@ async function reviewHelp() {
     await page.waitForFunction((ply) => window.openply.review.store.state.ply === ply, retryPly);
     await page.evaluate(() => { document.activeElement?.blur(); });
     await page.keyboard.press('r');
-    await settle();
+    await page.waitForFunction((ply) => window.openply.review.store.state.retry?.ply === ply, retryPly);
     assert.equal(await page.evaluate(() => window.openply.review.store.state.retry?.ply ?? null), retryPly, 'R retries the current move');
     await page.keyboard.press('Escape');
-    await settle();
+    await page.waitForFunction(() => window.openply.review.store.state.retry == null);
     assert.equal(await page.evaluate(() => window.openply.review.store.state.retry?.ply ?? null), null, 'Escape leaves the retry drill');
   }
 
@@ -292,7 +293,9 @@ async function trainHelp() {
   for (const [section, heading, rows] of sections) {
     const page = await open(`#/train${section ? `/${section}` : ''}`, { width: 1280, height: 860 }, 'en', 3);
     await page.locator('#trainTitle').waitFor();
-    await page.waitForTimeout(250);
+    await page.locator(`#train-tab-${section || 'today'}[aria-selected="true"]`).waitFor();
+    await page.locator('#trainPanel:not(:empty)').waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await page.locator('#trainTitle').focus();
     await pressHelp(page);
     const groups = await headings(page);

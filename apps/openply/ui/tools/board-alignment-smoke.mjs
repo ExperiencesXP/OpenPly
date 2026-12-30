@@ -15,6 +15,43 @@ import { createServer } from 'vite';
 
 const TOLERANCE = 0.05; // CSS px
 
+const settle = async (page) => {
+  await page.waitForFunction(() => document.getAnimations({ subtree: true }).every((a) => {
+    const iterations = a.effect?.getTiming?.().iterations;
+    return iterations === Infinity || a.playState !== 'running';
+  }) && document.querySelectorAll('cg-board piece.anim').length === 0);
+  await page.evaluate(async () => {
+    await document.fonts?.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+};
+
+const waitForBoard = async (page, route, open) => {
+  const [section, sub] = route.split('/');
+  await page.locator(`#view-${section}:not([hidden])`).waitFor();
+  if (section === 'train' && sub) {
+    await page.locator(`#train-tab-${sub}[aria-selected="true"]`).waitFor();
+  }
+  if (open) {
+    await page.locator(open).first().click();
+    if (open === '[data-an="editBoard"]') {
+      await page.locator('.be-dialog[open] #beBoard cg-board piece').first().waitFor();
+    } else {
+      await page.locator(`#view-${section}:not([hidden]) .cg-wrap cg-board piece`).first().waitFor();
+    }
+  } else {
+    await page.locator(`#view-${section}:not([hidden]) .cg-wrap cg-board piece`).first().waitFor();
+  }
+  if (route === 'train/puzzles') {
+    // Wait for the puzzle's opening opponent move (set after pauseBoard) before waiting for piece.anim to finish.
+    await page.locator('.puzzles-app .puzzle-entry input:enabled').waitFor();
+    await page.locator('.puzzles-app .op-board-marks rect.op-last-move').first().waitFor({ state: 'attached' });
+  }
+  await page.waitForFunction(() => [...document.querySelectorAll('.cg-wrap')]
+    .some((wrap) => wrap.offsetParent && wrap.querySelector('cg-board piece') && parseFloat(wrap.querySelector('cg-container')?.style.width) > 0));
+  await settle(page);
+};
+
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
 await server.listen();
 const base = `${server.resolvedUrls.local[0]}?games=3`;
@@ -102,6 +139,7 @@ try {
     for (const scaled of [false, true]) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: scale });
       const page = await context.newPage();
+      page.setDefaultTimeout(30_000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
       const setScaled = (on) => page.evaluate((on) => {
@@ -116,7 +154,10 @@ try {
       const check = async (name) => {
         if (scaled) {
           await setScaled(false);
-          await page.waitForTimeout(250);
+          await page.waitForFunction(() => [...document.querySelectorAll('.view')]
+            .filter((el) => !el.hidden)
+            .every((el) => getComputedStyle(el).transform === 'none'));
+          await settle(page);
         }
         const results = await page.evaluate(measure);
         assert.ok(results.length > 0, `${name}: no board on screen`);
@@ -138,28 +179,28 @@ try {
         if (board.before) await page.evaluate(board.before);
         if (scaled) await setScaled(true);
         await page.goto(`${base}#/${board.route}`);
-        await page.waitForTimeout(900);
-        if (board.open) {
-          await page.locator(board.open).first().click();
-          await page.waitForTimeout(700);
-        }
+        await waitForBoard(page, board.route, board.open);
         await check(board.name);
         if (board.name === 'Board editor') {
           for (const [width, height] of [[1003, 701], [412, 915]]) {
             await page.setViewportSize({ width, height });
-            await page.waitForTimeout(250);
+            await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height]);
+            await settle(page);
             await check(`Board editor ${width}x${height}`);
           }
           await page.setViewportSize({ width: 1280, height: 800 });
           await page.keyboard.press('Escape');
+          await page.locator('.be-dialog[open]').waitFor({ state: 'detached' });
         }
       }
       // Today and Practice share one board; the preview has no session to open, so mount it directly.
       if (scaled) await setScaled(true);
       await page.goto(`${base}#/train/today`);
-      await page.waitForTimeout(900);
+      await page.locator('#train-tab-today[aria-selected="true"]').waitFor();
+      await page.locator('.train-body .training-today:not([aria-busy="true"])').waitFor();
       await page.evaluate(mountPracticeBoard);
-      await page.waitForTimeout(400);
+      await page.locator('.practice-board cg-board piece').first().waitFor();
+      await settle(page);
       await check('Today/Practice');
       assert.deepEqual(errors, [], `page errors: ${errors.join('; ')}`);
       await context.close();

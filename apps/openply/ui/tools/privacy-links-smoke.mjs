@@ -8,7 +8,7 @@ let browser;
 try {
   browser = await launch();
   const page = await browser.newPage({ reducedMotion: 'reduce' });
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30_000);
   await page.context().route('**/*', route =>
     route.request().url().startsWith(base) ? route.continue() : route.abort());
   await page.goto(`${base}?games=3&engine=missing#/settings?section=engine`);

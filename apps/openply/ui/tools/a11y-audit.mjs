@@ -69,12 +69,16 @@ const SCREENS = ['library', 'insights', 'train', 'train/puzzles', 'analysis', 'i
 const THEMES = ['dark', 'light'];
 const TAB_STOPS = 25;
 /** How long a screen may take to show its content. Generous, because CI machines can be busy. */
-const READY_TIMEOUT = 15_000;
+const READY_TIMEOUT = 30_000;
 const SUMMARY = '#appRoot[data-state="ready"][data-screen="summary"] #summary [data-action="startSpoilerFree"]';
 
-async function settle(page, extraMs = 60) {
+async function settle(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  if (extraMs > 0) await page.waitForTimeout(extraMs);
+  await page.waitForFunction(
+    () => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+    undefined,
+    { timeout: READY_TIMEOUT },
+  );
 }
 
 /** Opens a route and waits until the shell shows it, and until `ready` (a selector) is visible. */
@@ -403,7 +407,7 @@ async function auditDialog(page, results, label, {
 
   if (closeWithEscape) {
     await page.keyboard.press('Escape');
-    await settle(page, 80);
+    await settle(page);
     const closed = await page.evaluate((sel) => {
       const d = document.querySelector(sel);
       if (!d) return true;
@@ -442,7 +446,7 @@ async function auditMenu(page, results, label, { openAction, menuSelector, trigg
   const violations = await axe(page, menuSelector);
   const problems = await motion(page);
   await page.keyboard.press('Escape');
-  await settle(page, 60);
+  await settle(page);
   const stillOpen = await page.locator(menuSelector).first().isVisible().catch(() => false);
   if (stillOpen) problems.push('Escape did not close menu');
   else if (triggerSelector) {
@@ -477,6 +481,7 @@ async function createThemedPage(browser, base, theme, { query = '?games=40', has
     });
   }, theme);
   const page = await context.newPage();
+  page.setDefaultTimeout(READY_TIMEOUT);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const sep = query.includes('?') ? '&' : '?';
@@ -591,11 +596,11 @@ async function runCoreSuite(browser, base, theme) {
       // Dispatch keyboard navigation so `:focus-visible` matches.
       await page.locator('.an-tools [data-an="compare"]').focus();
       await page.keyboard.press('Tab');
-      await page.locator('.icon-tip:popover-open').waitFor({ timeout: 5000 });
+      await page.locator('.icon-tip:popover-open').waitFor({ timeout: READY_TIMEOUT });
       const violations = await axe(page);
       const problems = await motion(page);
       await page.keyboard.press('Escape');
-      await settle(page, 60);
+      await settle(page);
       const stillOpen = await page.locator('.icon-tip:popover-open').count();
       if (stillOpen > 0) problems.push('Escape did not dismiss icon tooltip popover');
       recordResult(results, `popover: icon tooltip (${theme})`, violations, problems);
@@ -726,7 +731,7 @@ async function runDialogsSuite(browser, base, theme) {
         returnSelector: '[data-an="editBoard"]',
         extraWhileOpen: async () => {
           await page.locator('dialog.be-dialog [data-be="clear"]').click();
-          await page.locator('#beValid[role="alert"]').waitFor({ timeout: 5000 });
+          await page.locator('#beValid[role="alert"]').waitFor({ timeout: READY_TIMEOUT });
           return axe(page);
         },
       });
@@ -862,7 +867,9 @@ async function runDialogsSuite(browser, base, theme) {
 
       // Narrow topbar "More" menu at 390x750.
       await page.setViewportSize({ width: 390, height: 750 });
-      await settle(page, 120);
+      await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [390, 750], { timeout: READY_TIMEOUT });
+      await page.locator('#topbar details.tb-more > summary').waitFor({ state: 'visible', timeout: READY_TIMEOUT });
+      await settle(page);
       await auditMenu(page, results, `menu: review narrow topbar More (${theme})`, {
         openAction: async () => {
           await page.locator('#topbar details.tb-more > summary').focus();
@@ -1123,7 +1130,8 @@ async function runResponsiveAndLocaleSuite(browser, base, theme) {
       }
       for (const [width, height] of [[1280, 860], [390, 750], [360, 560]]) {
         await page.setViewportSize({ width, height });
-        await settle(page, 100);
+        await page.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height], { timeout: READY_TIMEOUT });
+        await settle(page);
         recordResult(results, `queue badge [${locale} ${width}x${height}] (${theme})`, [], await queueBadge(page));
         // Audit representative screens at each viewport (full set on 1280 & 390, core compact set on 360).
         const screens = width === 360 ? REP_SCREENS.filter((s) => ['library', 'review', 'train/puzzles', 'settings'].includes(s.name)) : REP_SCREENS;
@@ -1155,7 +1163,7 @@ async function runResponsiveAndLocaleSuite(browser, base, theme) {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
       });
-      await settle(page, 100);
+      await settle(page);
       const scaledPx = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
       const scaleRatio = basePx > 0 ? scaledPx / basePx : 0;
       recordResult(results, `queue badge [200% text ${width}x${height}] (${theme})`, [], await queueBadge(page));
