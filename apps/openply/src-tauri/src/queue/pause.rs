@@ -95,8 +95,10 @@ mod tests {
     use std::time::Duration;
 
     #[cfg(unix)]
-    use super::super::tests::harness_with_pool;
+    use super::super::AnalysisProgress;
     use super::super::tests::{FakeRunner, FixedSettings, Sink, harness, wait_for};
+    #[cfg(unix)]
+    use super::super::tests::{harness_with_pool, long_game};
     use super::super::{AnalysisPhase, AnalysisQueue, Worker, lock};
     use super::*;
     use crate::engine::EngineState;
