@@ -778,6 +778,7 @@ impl Archive {
         ensure_summary_indexes(&conn)?;
         // Tidying up: when it cannot run now, the next start tries again.
         let _ = clear_invented_think_times(&conn);
+        let _ = separate_misfiled_chesscom_games(&conn);
         Ok(Archive { conn })
     }
 
@@ -3046,6 +3047,89 @@ fn clear_invented_think_times(conn: &Connection) -> Result<()> {
     tx.execute(
         "INSERT INTO settings (key, value) VALUES (?1, 'true')",
         [THINK_TIMES_CLEARED],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+const CHESSCOM_GAMES_SEPARATED: &str = "maintenance.misfiled_chesscom_games_separated";
+
+/// Until 0.3.0-4, the digits at the start of a Chess.com uuid were taken for a game number. Games
+/// whose uuids start alike were filed as copies of one of them, or skipped as copies of a deleted
+/// one. Forget the numbers that belong to other games once, and let the next sync read every month
+/// again: it stores the games that are missing. Data only, so not a schema version.
+fn separate_misfiled_chesscom_games(conn: &Connection) -> Result<()> {
+    for table in ["settings", "games", "deleted_game_ids"] {
+        if !table_exists(conn, table)? {
+            return Ok(());
+        }
+    }
+    let done = |conn: &Connection| -> Result<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+            [CHESSCOM_GAMES_SEPARATED],
+            |row| row.get(0),
+        )?)
+    };
+    if done(conn)? {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    if done(&tx)? {
+        return Ok(());
+    }
+    // Both ids are Chess.com game numbers, and not the same one.
+    let other_number = |known: &str| {
+        format!(
+            "{known} GLOB 'chesscom:[0-9]*' AND substr({known}, 10) NOT GLOB '*[^0-9]*'
+             AND game_id GLOB 'chesscom:[0-9]*' AND substr(game_id, 10) NOT GLOB '*[^0-9]*'
+             AND {known} != game_id"
+        )
+    };
+    let ids: Vec<String> = tx
+        .prepare(&format!(
+            "SELECT DISTINCT game_id FROM game_alt_ids WHERE {}",
+            other_number("alt_id")
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut separated = tx.execute(
+        &format!("DELETE FROM deleted_game_ids WHERE {}", other_number("id")),
+        [],
+    )?;
+    for id in ids {
+        let json: String =
+            tx.query_row("SELECT game_json FROM games WHERE id = ?1", [&id], |row| {
+                row.get(0)
+            })?;
+        let Ok(mut game) = serde_json::from_str::<Game>(&json) else {
+            continue;
+        };
+        // Nothing tells which of the uuids and content ids came from another game. Its own follow
+        // from the game, and the next sync adds its uuid.
+        game.alternate_ids = unique(content_ids_for_game(&game));
+        tx.execute(
+            "UPDATE games SET game_json = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&game)?, id],
+        )?;
+        tx.execute("DELETE FROM game_alt_ids WHERE game_id = ?1", [&id])?;
+        for alias in &game.alternate_ids {
+            tx.execute(
+                "INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)",
+                [alias, &id],
+            )?;
+        }
+        separated += 1;
+    }
+    if separated > 0 {
+        tx.execute(
+            "UPDATE accounts SET sync_checkpoint = NULL WHERE platform = ?1",
+            [enum_text(&Platform::ChessCom)?],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, 'true')",
+        [CHESSCOM_GAMES_SEPARATED],
     )?;
     tx.commit()?;
     Ok(())

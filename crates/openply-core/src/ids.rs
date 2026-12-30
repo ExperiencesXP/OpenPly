@@ -33,8 +33,10 @@ pub struct GameIdentity {
     pub alternate_ids: Vec<String>,
 }
 
+/// The whole segment: since December 2026 Chess.com also writes `/game/live/<uuid>`, and the digits
+/// such a uuid starts with are no game number.
 static CHESSCOM_GAME_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)/game/(?:live|daily)/(\d+)").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"(?i)/game/(?:live|daily)/(\d+)(?:/|$)").expect("valid regex"));
 static NUMERIC_SEGMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"/(\d{4,})/?$").expect("valid regex"));
 static LICHESS_GAME_PATH: LazyLock<Regex> =
@@ -354,6 +356,23 @@ mod tests {
             link_reference("https://www.chess.com/game/daily/987654321"),
             Some((Source::ChessCom, "987654321".into()))
         );
+        for path in ["live/186857487618/", "live/186857487618?move=3"] {
+            assert_eq!(
+                link_reference(&format!("https://www.chess.com/game/{path}")),
+                Some((Source::ChessCom, "186857487618".into()))
+            );
+        }
+        // A uuid names no game number, whatever digits it starts with.
+        for uuid in [
+            "1c000000-0000-11f2-8000-000000000001",
+            "21097531-0000-11f2-8000-000000000003",
+            "db000000-0000-11f2-8000-000000000004",
+        ] {
+            for kind in ["live", "daily"] {
+                let link = format!("https://www.chess.com/game/{kind}/{uuid}");
+                assert_eq!(link_reference(&link), None);
+            }
+        }
         // Lichess's export API writes [Site "https://lichess.org/game/<id>"].
         assert_eq!(
             link_reference("https://lichess.org/game/OOF6Pi6Z"),
