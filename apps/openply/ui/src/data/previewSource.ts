@@ -158,7 +158,7 @@ const PREVIEW_RESTORED_WEB_KEY = 'openply.preview.restored-web.v1';
 /** Browser preview: the allow-listed part of a backup's preference block (no secrets or paths). */
 function previewPortableSettings(settings: ReviewSettings): Record<string, unknown> {
   const excluded = new Set([
-    'engine_path', 'engine_compare_path', 'update_build_dir', 'update_allow_unprotected', 'coach_ai_ollama_url', 'coach_ai_base_url',
+    'engine_path', 'engine_compare_path', 'engine_syzygy_path', 'update_build_dir', 'update_allow_unprotected', 'coach_ai_ollama_url', 'coach_ai_base_url',
     'coach_ai_api_key', 'update_github_token', 'lichess_explorer_token', 'secrets_in_keychain',
   ]);
   return Object.fromEntries(Object.entries(settings).filter(([key]) => !excluded.has(key)));
@@ -2019,10 +2019,21 @@ export class PreviewSource extends FixtureSource implements AppSource {
         threads,
         max_threads: PREVIEW_MAX_THREADS,
         hash_mb: 512,
+        syzygy_supported: false,
+        syzygy_status: st.engine_syzygy_path?.trim() ? { state: 'missing' } : { state: 'unset' },
+        uci_options: [],
         queued: this.waiting.length,
         active: null,
       };
     }
+    const syzygy = st.engine_syzygy_path?.trim() || '';
+    const syzygy_status = !syzygy
+      ? { state: 'unset' as const }
+      : /empty/i.test(syzygy)
+        ? { state: 'empty' as const }
+        : /missing/i.test(syzygy)
+          ? { state: 'missing' as const }
+          : { state: 'ready' as const, wdl_files: 145, dtz_files: 145 };
     return {
       path: configured ?? 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
       name: configured ? 'Stockfish (configured)' : 'Stockfish 19 (preview, not running)',
@@ -2034,6 +2045,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
       threads,
       max_threads: PREVIEW_MAX_THREADS,
       hash_mb: 512,
+      syzygy_supported: true,
+      syzygy_status,
+      uci_options: [
+        { kind: 'spin', name: 'SyzygyProbeDepth', default: 1, min: 1, max: 100, affects_eval: true },
+        { kind: 'spin', name: 'SyzygyProbeLimit', default: 7, min: 0, max: 7, affects_eval: true },
+        { kind: 'check', name: 'Syzygy50MoveRule', default: true, affects_eval: true },
+        { kind: 'spin', name: 'Move Overhead', default: 10, min: 0, max: 5000, affects_eval: false },
+      ],
       queued: this.waiting.length,
       active: this.running?.id ?? null,
     };

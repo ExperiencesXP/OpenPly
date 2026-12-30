@@ -8,6 +8,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Local Syzygy tablebases and extra UCI options:** Under Settings → Engine (in a collapsible section),
+  you can point supported engines to a local Syzygy folder (checked and reported when missing or empty) and
+  tune a small set of safe extra UCI options offered by your engine, validated against its limits with a
+  one-click reset to defaults. Analysis caches stay isolated whenever evaluation-affecting options change.
 - **First-start checklist:** New setups now show a short, dismissible checklist in Library — find the
   engine, link an account or import a game, and open a first review. Steps tick themselves from the
   real state, existing setups with those steps done do not see it, and turning first-time tips off or

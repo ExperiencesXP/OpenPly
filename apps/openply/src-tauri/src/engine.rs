@@ -3,6 +3,7 @@
 //! `openply_engine::discover` probes candidates at startup; the result is kept here so the settings
 //! UI can offer it and the worker can start the engine lazily, on the first game that needs one.
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +16,10 @@ pub use openply_engine::budget::{
     HASH_MB, MAX_WORKERS, PoolLayout, default_threads, identity_parts, max_threads,
     max_threads_for, pool_layout, profile_for, resolve_threads, slug,
 };
-use openply_engine::discover::Candidate;
+use openply_engine::discover::{Candidate, DiscoveredCandidate};
+use openply_engine::options::{
+    EngineCapabilities, SyzygyFolderStatus, UciOptionSpec, check_syzygy_folder,
+};
 use openply_engine::process::{
     Engine, EngineConfig, EngineIdentity, SearchLimit, Strength, StrengthRanges,
 };
@@ -55,12 +59,19 @@ pub struct EngineStatus {
     /// The most threads the Threads setting accepts on this machine.
     pub max_threads: u16,
     pub hash_mb: u32,
+    /// Whether the chosen engine reported `option name SyzygyPath type string`.
+    pub syzygy_supported: bool,
+    /// Checked state of the configured local Syzygy folder (`unset`, `missing`, `empty`, `ready`).
+    pub syzygy_status: SyzygyFolderStatus,
+    /// Safe allow-listed extra UCI options offered by the chosen engine.
+    pub uci_options: Vec<UciOptionSpec>,
 }
 
 #[derive(Debug, Default)]
 struct Inner {
     data_dir: Option<PathBuf>,
     candidates: Vec<Candidate>,
+    capabilities: HashMap<PathBuf, EngineCapabilities>,
     /// Explicit setting, else the first discovered candidate.
     chosen: Option<PathBuf>,
     running: bool,
@@ -69,6 +80,10 @@ struct Inner {
     wanted_threads: Option<u16>,
     /// Threads the running process was started with.
     running_threads: Option<u16>,
+    /// Optional local Syzygy folder path for the next engine start.
+    wanted_syzygy_path: Option<String>,
+    /// Optional allow-listed extra UCI options for the next engine start.
+    wanted_uci_options: BTreeMap<String, String>,
     /// Last-known local cache profile key paired with the engine binary path it came from.
     cached_profile: Option<(Option<PathBuf>, String)>,
     /// Pause switch shared with the queue, once the worker is up.
@@ -137,6 +152,35 @@ impl EngineState {
         inner.candidates = candidates;
     }
 
+    /// Replace the discovered candidates and record the safe UCI capabilities each one reported.
+    pub fn set_discovered(&self, discovered: Vec<DiscoveredCandidate>) {
+        let mut inner = self.lock();
+        for entry in &discovered {
+            inner
+                .capabilities
+                .insert(entry.candidate.path.clone(), entry.capabilities.clone());
+        }
+        let candidates: Vec<Candidate> = discovered.into_iter().map(|e| e.candidate).collect();
+        inner.chosen = inner
+            .chosen
+            .clone()
+            .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
+            .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
+        inner.candidates = candidates;
+    }
+
+    /// Record the safe UCI capabilities reported by the engine at `path`.
+    pub fn set_capabilities(&self, path: PathBuf, capabilities: EngineCapabilities) {
+        self.lock().capabilities.insert(path, capabilities);
+    }
+
+    /// Safe UCI capabilities known for `path` (or the currently chosen engine when `None`).
+    pub fn capabilities_for(&self, path: Option<&Path>) -> Option<EngineCapabilities> {
+        let inner = self.lock();
+        let target = path.or(inner.chosen.as_deref())?;
+        inner.capabilities.get(target).cloned()
+    }
+
     pub fn candidates(&self) -> Vec<CandidateInfo> {
         self.lock()
             .candidates
@@ -191,6 +235,29 @@ impl EngineState {
         self.lock().wanted_threads
     }
 
+    /// Optional local Syzygy folder and allow-listed extra UCI options the next engine start uses.
+    /// Clears the cached profile key when anything changed so preview lookups never mix results.
+    pub fn set_extra_options(
+        &self,
+        syzygy_path: Option<String>,
+        uci_options: BTreeMap<String, String>,
+    ) {
+        let mut inner = self.lock();
+        if inner.wanted_syzygy_path != syzygy_path || inner.wanted_uci_options != uci_options {
+            inner.wanted_syzygy_path = syzygy_path;
+            inner.wanted_uci_options = uci_options;
+            inner.cached_profile = None;
+        }
+    }
+
+    pub fn wanted_extra_options(&self) -> (Option<String>, BTreeMap<String, String>) {
+        let inner = self.lock();
+        (
+            inner.wanted_syzygy_path.clone(),
+            inner.wanted_uci_options.clone(),
+        )
+    }
+
     /// What the UI is told: the running process's count, else the one the next start will use.
     pub fn reported_threads(&self) -> Option<u16> {
         let inner = self.lock();
@@ -228,6 +295,13 @@ impl EngineState {
 
     pub fn status(&self, threads: u16, hash_mb: u32) -> EngineStatus {
         let inner = self.lock();
+        let caps = inner
+            .chosen
+            .as_ref()
+            .and_then(|path| inner.capabilities.get(path))
+            .cloned()
+            .unwrap_or_default();
+        let syzygy_status = check_syzygy_folder(inner.wanted_syzygy_path.as_deref());
         EngineStatus {
             path: inner
                 .chosen
@@ -246,6 +320,9 @@ impl EngineState {
             threads,
             max_threads: max_threads(),
             hash_mb,
+            syzygy_supported: caps.supports_syzygy,
+            syzygy_status,
+            uci_options: caps.extra_options,
         }
     }
 
@@ -325,17 +402,26 @@ struct PoolInner {
     layout: PoolLayout,
     configured_threads: u16,
     configured_path: Option<PathBuf>,
+    configured_syzygy_path: Option<String>,
+    configured_uci_options: BTreeMap<String, String>,
     slots: Vec<Arc<EngineSlot>>,
 }
 
 impl PoolInner {
-    fn new(threads: u16, hash_mb: u32) -> PoolInner {
+    fn new(
+        threads: u16,
+        hash_mb: u32,
+        syzygy_path: Option<String>,
+        uci_options: BTreeMap<String, String>,
+    ) -> PoolInner {
         let layout = pool_layout(threads, hash_mb);
         let slots = (0..layout.workers).map(|_| EngineSlot::new()).collect();
         PoolInner {
             layout,
             configured_threads: threads.max(1),
             configured_path: None,
+            configured_syzygy_path: syzygy_path,
+            configured_uci_options: uci_options,
             slots,
         }
     }
@@ -364,6 +450,7 @@ struct SharedPool {
 impl SharedPool {
     fn new(state: Arc<EngineState>, threads: u16, hash_mb: u32) -> Arc<SharedPool> {
         let initial_threads = state.wanted_threads().unwrap_or(threads).max(1);
+        let (initial_syzygy, initial_uci) = state.wanted_extra_options();
         Arc::new(SharedPool {
             state,
             default_threads: threads.max(1),
@@ -371,6 +458,8 @@ impl SharedPool {
             inner: Arc::new(tokio::sync::RwLock::new(PoolInner::new(
                 initial_threads,
                 hash_mb,
+                initial_syzygy,
+                initial_uci,
             ))),
             slot_released: tokio::sync::Notify::new(),
             slot_idle: tokio::sync::Notify::new(),
@@ -417,9 +506,12 @@ impl SharedPool {
             .map(|(identity, threads, _)| profile_for(identity, *threads, self.hash_mb))
     }
 
-    /// Whether `inner` already runs with the wanted thread budget and engine.
+    /// Whether `inner` already runs with the wanted thread budget, engine path, and UCI options.
     fn is_configured(&self, inner: &PoolInner, path: Option<&Path>) -> bool {
+        let (wanted_syzygy, wanted_uci) = self.state.wanted_extra_options();
         inner.configured_threads == self.wanted_threads()
+            && inner.configured_syzygy_path == wanted_syzygy
+            && inner.configured_uci_options == wanted_uci
             && (path.is_none() || inner.configured_path.as_deref() == path)
     }
 
@@ -460,6 +552,7 @@ impl SharedPool {
             return;
         }
         let wanted = self.wanted_threads();
+        let (wanted_syzygy, wanted_uci) = self.state.wanted_extra_options();
         // The slots stay in place until the new ones are ready, so that a cancelled caller
         // leaves a pool that still works.
         let old_slots = guard.slots.clone();
@@ -479,6 +572,8 @@ impl SharedPool {
         let layout = pool_layout(wanted, self.hash_mb);
         guard.layout = layout;
         guard.configured_threads = wanted;
+        guard.configured_syzygy_path = wanted_syzygy;
+        guard.configured_uci_options = wanted_uci;
         if let Some(path) = path {
             guard.configured_path = Some(path.to_path_buf());
         }
@@ -519,14 +614,18 @@ impl SharedPool {
                 .await
                 .map_err(|error| EngineError::Spawn(error.to_string()))?;
         }
+        let (wanted_syzygy, wanted_uci) = self.state.wanted_extra_options();
         let config = EngineConfig {
             path,
             threads: layout.threads_per_worker,
             hash_mb: layout.hash_per_worker,
             options: Vec::new(),
         };
-        let engine = Engine::start(config).await?;
+        let engine =
+            Engine::start_with_user_options(config, wanted_syzygy.as_deref(), &wanted_uci).await?;
         let name = engine.identity().name.clone();
+        self.state
+            .set_capabilities(chosen_path.clone(), engine.capabilities().clone());
         let profile = profile_for(engine.identity(), total_threads, self.hash_mb);
         self.state.set_cached_profile_key(
             Some(chosen_path),

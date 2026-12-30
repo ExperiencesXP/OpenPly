@@ -90,10 +90,30 @@ fn parse_id(line: &str, rest: &[&str]) -> EngineMessage {
     }
 }
 
-fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
-    let Some(name_pos) = rest.iter().position(|t| *t == "name") else {
-        return EngineMessage::Other(line.to_string());
-    };
+/// Full parsed UCI `option` declaration, including `var` choices for `combo` options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedUciOption {
+    pub name: String,
+    pub kind: String,
+    pub default: Option<String>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub vars: Vec<String>,
+}
+
+/// Parse an `option name ...` line including any `var` choices on `combo` options.
+pub fn parse_option_line(line: &str) -> Option<ParsedUciOption> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let mut tokens = line.split_ascii_whitespace();
+    if tokens.next()? != "option" {
+        return None;
+    }
+    let rest: Vec<&str> = tokens.collect();
+    parse_option_parts(&rest)
+}
+
+fn parse_option_parts(rest: &[&str]) -> Option<ParsedUciOption> {
+    let name_pos = rest.iter().position(|t| *t == "name")?;
     let after_name = &rest[name_pos + 1..];
     let type_pos = after_name.iter().position(|t| *t == "type");
     let (name_tokens, kind_tokens) = match type_pos {
@@ -102,13 +122,14 @@ fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
         None => (after_name, &[][..]),
     };
     if name_tokens.is_empty() {
-        return EngineMessage::Other(line.to_string());
+        return None;
     }
     let kind = kind_tokens.first().copied().unwrap_or("").to_string();
 
     let mut default = None;
     let mut min = None;
     let mut max = None;
+    let mut vars = Vec::new();
     let mut i = 0;
     while i < kind_tokens.len() {
         match kind_tokens[i] {
@@ -135,16 +156,43 @@ fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
                 max = kind_tokens.get(i + 1).and_then(|t| t.parse::<i64>().ok());
                 i += 2;
             }
+            "var" if kind == "combo" => {
+                let start = i + 1;
+                let mut end = start;
+                while end < kind_tokens.len()
+                    && !matches!(kind_tokens[end], "var" | "min" | "max" | "default")
+                {
+                    end += 1;
+                }
+                if end > start {
+                    vars.push(kind_tokens[start..end].join(" "));
+                }
+                i = end;
+            }
             _ => i += 1,
         }
     }
 
-    EngineMessage::Option {
+    Some(ParsedUciOption {
         name: name_tokens.join(" "),
         kind,
         default,
         min,
         max,
+        vars,
+    })
+}
+
+fn parse_option(line: &str, rest: &[&str]) -> EngineMessage {
+    match parse_option_parts(rest) {
+        Some(opt) => EngineMessage::Option {
+            name: opt.name,
+            kind: opt.kind,
+            default: opt.default,
+            min: opt.min,
+            max: opt.max,
+        },
+        None => EngineMessage::Other(line.to_string()),
     }
 }
 
@@ -563,10 +611,9 @@ mod tests {
 
     #[test]
     fn combo_option_default_stops_before_var_choices() {
+        let line = "option name Style type combo default Normal var Solid var Normal var Risky";
         assert_eq!(
-            parse_line(
-                "option name Style type combo default Normal var Solid var Normal var Risky"
-            ),
+            parse_line(line),
             EngineMessage::Option {
                 name: "Style".into(),
                 kind: "combo".into(),
@@ -575,6 +622,10 @@ mod tests {
                 max: None,
             }
         );
+        let parsed = parse_option_line(line).expect("combo option");
+        assert_eq!(parsed.name, "Style");
+        assert_eq!(parsed.default.as_deref(), Some("Normal"));
+        assert_eq!(parsed.vars, vec!["Solid", "Normal", "Risky"]);
     }
 
     #[test]

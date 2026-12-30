@@ -169,6 +169,10 @@ const PORTABLE_SETTINGS: &[SettingField] = &[
         key: settings::KEY_ENGINE_THREADS,
     },
     SettingField {
+        field: "engine_uci_options",
+        key: settings::KEY_ENGINE_UCI_OPTIONS,
+    },
+    SettingField {
         field: "sealed_live",
         key: settings::KEY_SEALED_LIVE,
     },
@@ -268,6 +272,10 @@ const MACHINE_SETTINGS: &[SettingField] = &[
     SettingField {
         field: "engine_compare_path",
         key: settings::KEY_ENGINE_COMPARE_PATH,
+    },
+    SettingField {
+        field: "engine_syzygy_path",
+        key: settings::KEY_ENGINE_SYZYGY_PATH,
     },
     SettingField {
         field: "update_build_dir",

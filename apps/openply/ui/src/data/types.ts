@@ -434,6 +434,10 @@ export interface ReviewSettings {
   engine_depths?: EngineDepths | null;
   /** Desktop shell only: search threads for the engine; `null`/absent = the default (2). */
   engine_threads?: number | null;
+  /** Desktop shell only: optional local folder containing Syzygy tablebases (`.rtbw` / `.rtbz`). */
+  engine_syzygy_path?: string | null;
+  /** Desktop shell only: optional allow-listed extra UCI options (canonical name -> value). */
+  engine_uci_options?: Record<string, string>;
   /** Desktop shell only. Off by default; turning it on needs the acknowledged warning. */
   sealed_live?: boolean | null;
   /**
