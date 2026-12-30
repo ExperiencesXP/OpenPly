@@ -682,6 +682,11 @@ impl Backend {
             settings.get().engine_threads.or(Some(threads)),
             max_threads(),
         ));
+        let initial_settings = settings.get();
+        engine.set_extra_options(
+            initial_settings.engine_syzygy_path,
+            initial_settings.engine_uci_options,
+        );
         // The Link host (a separate process) reads the queue from the archive to tell the
         // browser extension which games are queued.
         let publisher = Arc::new(crate::link_queue::QueuePublisher::start(
@@ -1747,12 +1752,72 @@ impl Backend {
         next.engine_threads = next
             .engine_threads
             .map(|threads| resolve_threads(Some(threads), max_threads()));
+        next.engine_syzygy_path = match next.engine_syzygy_path {
+            Some(raw) => openply_engine::options::validate_syzygy_path_input(&raw)
+                .map_err(AppError::Settings)?,
+            None => None,
+        };
+        let target_engine_path = next
+            .engine_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(Path::new);
+        let caps = self.engine.capabilities_for(target_engine_path);
+        let mut cleaned_uci = BTreeMap::new();
+        for (raw_name, raw_val) in next.engine_uci_options {
+            let canonical = openply_engine::options::canonical_extra_option_name(&raw_name)
+                .ok_or_else(|| {
+                    AppError::Settings(format!("UCI option {raw_name} is not in the allowed list"))
+                })?;
+            let value = raw_val.trim();
+            if value.is_empty() {
+                continue;
+            }
+            if let Some(ref caps) = caps {
+                if let Some(spec) = caps.option(canonical) {
+                    let normalized = openply_engine::options::validate_option_value(spec, value)
+                        .map_err(AppError::Settings)?;
+                    if normalized != spec.default_string() {
+                        cleaned_uci.insert(canonical.to_string(), normalized);
+                    }
+                } else if current
+                    .engine_uci_options
+                    .get(canonical)
+                    .map(String::as_str)
+                    != Some(value)
+                {
+                    return Err(AppError::Settings(format!(
+                        "the selected engine does not offer UCI option {canonical}"
+                    )));
+                } else {
+                    cleaned_uci.insert(canonical.to_string(), value.to_string());
+                }
+            } else {
+                if value.chars().any(char::is_control) {
+                    return Err(AppError::Settings(format!(
+                        "UCI option {canonical} cannot contain control characters"
+                    )));
+                }
+                cleaned_uci.insert(canonical.to_string(), value.to_string());
+            }
+        }
+        next.engine_uci_options = cleaned_uci;
         let stored = self.settings.apply(&save, next)?;
         // Picked up by the engine at the start of the next game (see `EngineRunner`).
         self.engine.set_threads(resolve_threads(
             stored.engine_threads.or(Some(self.threads)),
             max_threads(),
         ));
+        let options_changed = stored.engine_syzygy_path != current.engine_syzygy_path
+            || stored.engine_uci_options != current.engine_uci_options;
+        self.engine.set_extra_options(
+            stored.engine_syzygy_path.clone(),
+            stored.engine_uci_options.clone(),
+        );
+        if options_changed {
+            self.queue.local_cache().clear_profile_keys();
+        }
         Ok(stored)
     }
 
@@ -2393,6 +2458,20 @@ impl Backend {
     /// next launch, so the first available alternative is a session-only fallback.
     pub fn adopt_engine(&self, candidates: Vec<Candidate>) -> Option<PathBuf> {
         self.engine.set_candidates(candidates);
+        self.finish_adopt_engine()
+    }
+
+    /// Like [`adopt_engine`], also retaining the safe UCI capabilities each discovered engine
+    /// reported during its startup `uci` probe.
+    pub fn adopt_discovered_engines(
+        &self,
+        discovered: Vec<openply_engine::discover::DiscoveredCandidate>,
+    ) -> Option<PathBuf> {
+        self.engine.set_discovered(discovered);
+        self.finish_adopt_engine()
+    }
+
+    fn finish_adopt_engine(&self) -> Option<PathBuf> {
         let save = self.settings.begin_save();
         let mut settings = self.get_settings();
         if let Some(path) = settings.engine_path.as_deref().filter(|s| !s.is_empty()) {
@@ -2428,6 +2507,9 @@ impl Backend {
             .map_err(|_| AppError::Engine("Stockfish installation already in progress".into()))?;
         let candidate =
             crate::engine_install::install(&self.data_dir(), version, build_id, report).await?;
+        if let Ok((_, caps)) = crate::engine_path::probe_with_capabilities(&candidate.path).await {
+            self.engine.set_capabilities(candidate.path.clone(), caps);
+        }
         self.activate_installed(candidate)
     }
 
@@ -2568,7 +2650,8 @@ impl Backend {
             })
             .await?;
             if !self.engine.is_candidate(&path) {
-                crate::engine_path::probe(&path).await?;
+                let (_, caps) = crate::engine_path::probe_with_capabilities(&path).await?;
+                self.engine.set_capabilities(path, caps);
             }
         }
         let stored_build_dir = current.update_build_dir.clone();
@@ -7091,6 +7174,153 @@ pub(crate) mod tests {
         assert!(backend.prioritise_analysis(id, true, Some(3)));
         assert_eq!(backend.analysis_queue().let_through, [id]);
         assert_eq!(backend.queue().pending_focus_for_test(id), Some(3));
+    }
+
+    #[test]
+    fn syzygy_folder_and_extra_uci_options_are_validated_reported_and_invalidate_cache_key() {
+        use openply_engine::options::{EngineCapabilities, SyzygyFolderStatus};
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine_state = Arc::new(EngineState::new());
+        let engine_path = dir.path().join("fake-stockfish.exe");
+        let mut caps = EngineCapabilities::default();
+        caps.record_uci_option("SyzygyPath", "string", Some("<empty>"), None, None, &[]);
+        caps.record_uci_option(
+            "SyzygyProbeDepth",
+            "spin",
+            Some("1"),
+            Some(1),
+            Some(100),
+            &[],
+        );
+        caps.record_uci_option("Syzygy50MoveRule", "check", Some("true"), None, None, &[]);
+        caps.record_uci_option(
+            "Analysis Contempt",
+            "combo",
+            Some("Both"),
+            None,
+            None,
+            &["Off".into(), "White".into(), "Black".into(), "Both".into()],
+        );
+        engine_state.set_discovered(vec![openply_engine::discover::DiscoveredCandidate {
+            candidate: Candidate {
+                path: engine_path.clone(),
+                name: "Fake Stockfish".into(),
+            },
+            capabilities: caps,
+        }]);
+
+        let backend = Backend::open(
+            &dir.path().join("openply.sqlite"),
+            engine_state.clone(),
+            Box::new(IdleRunner),
+            2,
+            32,
+            Arc::new(Silent),
+        )
+        .unwrap();
+
+        let status = backend.engine_status();
+        assert!(status.engine.syzygy_supported);
+        assert_eq!(status.engine.syzygy_status, SyzygyFolderStatus::Unset);
+        assert_eq!(status.engine.uci_options.len(), 3);
+
+        // Relative path and file path are rejected for Syzygy.
+        let mut bad = backend.get_settings();
+        bad.engine_syzygy_path = Some("relative/syzygy".into());
+        assert!(backend.set_settings(bad, None).is_err());
+
+        // Missing folder is accepted and clearly reported as Missing.
+        let tb_dir = dir.path().join("syzygy");
+        let mut s = backend.get_settings();
+        s.engine_syzygy_path = Some(tb_dir.to_string_lossy().into_owned());
+        backend.set_settings(s, None).unwrap();
+        assert_eq!(
+            backend.engine_status().engine.syzygy_status,
+            SyzygyFolderStatus::Missing
+        );
+
+        // Empty folder is reported as Empty; adding tablebase files makes it Ready.
+        std::fs::create_dir(&tb_dir).unwrap();
+        assert_eq!(
+            backend.engine_status().engine.syzygy_status,
+            SyzygyFolderStatus::Empty
+        );
+        std::fs::write(tb_dir.join("KQvK.rtbw"), b"wdl").unwrap();
+        assert_eq!(
+            backend.engine_status().engine.syzygy_status,
+            SyzygyFolderStatus::Ready {
+                wdl_files: 1,
+                dtz_files: 0,
+            }
+        );
+
+        // Dangerous or unoffered UCI options are rejected.
+        for forbidden in ["Debug Log File", "EvalFile", "BookFile", "Move Overhead"] {
+            let mut bad_opt = backend.get_settings();
+            bad_opt
+                .engine_uci_options
+                .insert(forbidden.into(), "10".into());
+            assert!(
+                backend.set_settings(bad_opt, None).is_err(),
+                "{forbidden} must be rejected"
+            );
+        }
+
+        // Out-of-range spin and invalid combo are rejected.
+        let mut bad_range = backend.get_settings();
+        bad_range
+            .engine_uci_options
+            .insert("SyzygyProbeDepth".into(), "101".into());
+        assert!(backend.set_settings(bad_range, None).is_err());
+
+        // Seed a cached profile key, then change a valid option and verify cache key is cleared.
+        backend
+            .queue()
+            .local_cache()
+            .set_profile_key(Some(&engine_path), "stockfish:18:base".into());
+        assert!(
+            backend
+                .queue()
+                .local_cache()
+                .cached_profile_key(Some(&engine_path))
+                .is_some()
+        );
+
+        let mut valid = backend.get_settings();
+        valid
+            .engine_uci_options
+            .insert("SyzygyProbeDepth".into(), "6".into());
+        valid
+            .engine_uci_options
+            .insert("Syzygy50MoveRule".into(), "true".into()); // default -> normalized out
+        valid
+            .engine_uci_options
+            .insert("Analysis Contempt".into(), "white".into());
+        let saved = backend.set_settings(valid, None).unwrap();
+        assert_eq!(
+            saved
+                .engine_uci_options
+                .get("SyzygyProbeDepth")
+                .map(String::as_str),
+            Some("6")
+        );
+        assert_eq!(saved.engine_uci_options.get("Syzygy50MoveRule"), None);
+        assert_eq!(
+            saved
+                .engine_uci_options
+                .get("Analysis Contempt")
+                .map(String::as_str),
+            Some("White")
+        );
+        assert_eq!(
+            backend
+                .queue()
+                .local_cache()
+                .cached_profile_key(Some(&engine_path)),
+            None,
+            "changing engine options must clear cached profile keys"
+        );
     }
 
     #[tokio::test]

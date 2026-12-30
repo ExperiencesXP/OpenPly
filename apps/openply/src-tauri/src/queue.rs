@@ -29,6 +29,7 @@ use openply_engine::EngineError;
 use openply_engine::analyze::{
     AnalysisOrderConfig, Pass, PassOrder, Progress, first_missing_pass, game_positions,
 };
+use openply_engine::options::eval_fingerprint_of;
 use openply_engine::process::SearchLimit;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -1597,6 +1598,30 @@ async fn run_job(
     let mut partial_throttle = PartialThrottle::default();
 
     let seed = {
+        // Resolve the active engine profile key first so stored evaluations made with other engine
+        // options (Syzygy, evaluation-affecting UCI options) are not silently mixed in.
+        let min_depth = if progressive {
+            ladder
+                .first()
+                .map(|pass| pass_depth(Some(pass)))
+                .unwrap_or(0)
+        } else {
+            ladder
+                .last()
+                .map(|pass| pass_depth(Some(pass)))
+                .unwrap_or(0)
+        };
+        let min_multipv = ladder.iter().map(|pass| pass.multipv).max().unwrap_or(1);
+        let profile_key = if min_depth > 0 {
+            runner.profile_key(engine_path.as_deref()).await
+        } else {
+            None
+        };
+        if *job.cancel.borrow() {
+            report_cancelled(context, &id, total, target);
+            return false;
+        }
+
         let read = {
             let archive = lock(&context.archive);
             // A PGN edit that changed the moves keeps the evaluations of every position the game
@@ -1607,7 +1632,19 @@ async fn run_job(
         };
         let stored = match read {
             Ok((stored, retained)) => {
-                let stored = stored.map(|stored| stored.positions).unwrap_or_default();
+                // Only the options count. A newer engine version keeps the stored evaluations, so a
+                // regrade after an engine update does not search the whole library again.
+                let stored_matches = stored.as_ref().is_none_or(|evals| {
+                    profile_key.as_deref().is_none_or(|current| {
+                        eval_fingerprint_of(&evals.profile.weights_hash)
+                            == eval_fingerprint_of(current)
+                    })
+                });
+                let stored = if stored_matches {
+                    stored.map(|stored| stored.positions).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 crate::cloud::merge_seed(stored, retained)
             }
             // Not "nothing stored": a run from scratch would overwrite what could not be read.
@@ -1666,27 +1703,6 @@ async fn run_job(
         }
 
         // Reuse local evaluations already computed for this engine profile across previous games.
-        let min_depth = if progressive {
-            ladder
-                .first()
-                .map(|pass| pass_depth(Some(pass)))
-                .unwrap_or(0)
-        } else {
-            ladder
-                .last()
-                .map(|pass| pass_depth(Some(pass)))
-                .unwrap_or(0)
-        };
-        let min_multipv = ladder.iter().map(|pass| pass.multipv).max().unwrap_or(1);
-        let profile_key = if min_depth > 0 {
-            runner.profile_key(engine_path.as_deref()).await
-        } else {
-            None
-        };
-        if *job.cancel.borrow() {
-            report_cancelled(context, &id, total, target);
-            return false;
-        }
         if let Some(profile_key) = profile_key {
             context
                 .local_cache
@@ -4568,5 +4584,62 @@ mod tests {
         let reloaded = backend2.get_game(&id).unwrap();
         assert!(backend2.queue().live_evals_for(&game).is_none());
         assert!(backend2.queue().live_evals_for(&reloaded).is_none());
+    }
+
+    /// Analyses a game, then asks again with an engine whose profile key is `new_profile_key`.
+    /// Returns the seed sizes of the searches the second request started.
+    async fn seeds_after_engine_change(new_profile_key: String) -> Vec<usize> {
+        let old_profile_key = crate::local_cache::profile_cache_key(&testing::profile());
+
+        // Run a first analysis and persist evals stamped with `testing::profile()`.
+        let harness =
+            build_with_workers(Settings::default(), None, 1, Some(old_profile_key.clone()));
+        let id = harness.game.id.0.clone();
+        harness.queue.request(&id, AnalysisDepth::Fast);
+        wait_for(AnalysisPhase::Complete, &harness.sink).await;
+        assert_eq!(harness.log.games.lock().unwrap().len(), 1);
+
+        // Start a second worker pointing at the SAME archive with a changed profile key
+        // (another engine version or other engine options).
+        let (runner2, log2) = FakeRunner::with_workers(None, 1, Some(new_profile_key));
+        let sink2 = Arc::new(Sink::default());
+        let (queue2, jobs2, state2) = AnalysisQueue::new(sink2.clone());
+        let worker2 = tokio::spawn(
+            Worker {
+                archive: harness.archive.clone(),
+                runner: Box::new(runner2),
+                events: sink2.clone(),
+                settings: Arc::new(FixedSettings(Settings::default())),
+                state: state2,
+                engine: Arc::new(EngineState::new()),
+            }
+            .run(jobs2),
+        );
+        queue2.request(&id, AnalysisDepth::Fast);
+        wait_for(AnalysisPhase::Complete, &sink2).await;
+
+        let seeds = log2.seeds.lock().unwrap().clone();
+        drop(queue2);
+        let _ = worker2.await;
+        seeds
+    }
+
+    #[tokio::test]
+    async fn changed_engine_options_do_not_silently_reuse_stored_evals() {
+        let key = crate::local_cache::profile_cache_key(&testing::profile());
+        assert_eq!(
+            seeds_after_engine_change(format!("{key}+opts:0123456789abcdef")).await,
+            vec![0],
+            "a fresh search without the evals from the old options"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_updated_engine_keeps_stored_evals() {
+        assert_eq!(
+            seeds_after_engine_change("stockfish:99:another-binary".into()).await,
+            Vec::<usize>::new(),
+            "nothing to search again"
+        );
     }
 }

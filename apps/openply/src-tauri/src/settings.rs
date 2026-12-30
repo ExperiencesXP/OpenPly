@@ -54,6 +54,8 @@ pub const KEY_THEME: &str = "theme";
 pub const KEY_RISKY_LAYER: &str = "risky_layer";
 pub const KEY_CLASS_LABELS: &str = "class_labels";
 pub const KEY_ENGINE_COMPARE_PATH: &str = "engine.compare_path";
+pub const KEY_ENGINE_SYZYGY_PATH: &str = "engine.syzygy_path";
+pub const KEY_ENGINE_UCI_OPTIONS: &str = "engine.uci_options";
 pub const KEY_SEALED_LIVE: &str = "link.sealed_live";
 /// Opt-in use of Lichess's cloud evaluations to seed local analysis (off by default).
 pub const KEY_CLOUD_EVALS: &str = "cloud.lichess_evals";
@@ -407,6 +409,13 @@ pub struct Settings {
     /// [`crate::engine::resolve_threads`]); a stored value is clamped to the machine on use.
     #[serde(default)]
     pub engine_threads: Option<u16>,
+    /// Optional local folder holding Syzygy tablebases (`.rtbw` / `.rtbz`). Passed via
+    /// `SyzygyPath` only to engines that support it when the folder is ready.
+    #[serde(default)]
+    pub engine_syzygy_path: Option<String>,
+    /// Optional extra UCI options (strict allow-list of canonical names -> normalized values).
+    #[serde(default)]
+    pub engine_uci_options: BTreeMap<String, String>,
     /// Sealed during-game analysis (`link.sealed_live`). `None` in an incoming payload means
     /// "leave the stored value alone".
     #[serde(default)]
@@ -555,6 +564,8 @@ impl Default for Settings {
             engine_compare_path: None,
             engine_depths: None,
             engine_threads: None,
+            engine_syzygy_path: None,
+            engine_uci_options: BTreeMap::new(),
             sealed_live: Some(false),
             cloud_evals: Some(false),
             cloud_cdb_evals: Some(false),
@@ -622,6 +633,8 @@ impl std::fmt::Debug for Settings {
             .field("engine_compare_path", &self.engine_compare_path)
             .field("engine_depths", &self.engine_depths)
             .field("engine_threads", &self.engine_threads)
+            .field("engine_syzygy_path", &self.engine_syzygy_path)
+            .field("engine_uci_options", &self.engine_uci_options)
             .field("queue_on_pause", &self.queue_on_pause)
             .field("queue_prioritise_paused", &self.queue_prioritise_paused)
             .field("queue_on_open", &self.queue_on_open)
@@ -754,6 +767,8 @@ impl Settings {
         settings.engine_compare_path = read(archive, KEY_ENGINE_COMPARE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
         settings.engine_threads = read(archive, KEY_ENGINE_THREADS);
+        settings.engine_syzygy_path = non_empty(read(archive, KEY_ENGINE_SYZYGY_PATH));
+        settings.engine_uci_options = read(archive, KEY_ENGINE_UCI_OPTIONS).unwrap_or_default();
         settings.sealed_live = Some(read(archive, KEY_SEALED_LIVE).unwrap_or(false));
         settings.cloud_evals = Some(read(archive, KEY_CLOUD_EVALS).unwrap_or(false));
         settings.cloud_cdb_evals = Some(read(archive, KEY_CDB_EVALS).unwrap_or(false));
@@ -899,6 +914,14 @@ impl Settings {
             (
                 KEY_ENGINE_THREADS,
                 serde_json::to_value(self.engine_threads)?,
+            ),
+            (
+                KEY_ENGINE_SYZYGY_PATH,
+                serde_json::to_value(&self.engine_syzygy_path)?,
+            ),
+            (
+                KEY_ENGINE_UCI_OPTIONS,
+                serde_json::to_value(&self.engine_uci_options)?,
             ),
             (
                 KEY_SEALED_LIVE,

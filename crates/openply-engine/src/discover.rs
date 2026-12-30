@@ -10,8 +10,9 @@ use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::time::timeout;
 
+use crate::options::EngineCapabilities;
 use crate::process::{command_for, read_line_lossy};
-use crate::uci::{EngineMessage, parse_line};
+use crate::uci::{EngineMessage, parse_line, parse_option_line};
 
 /// A candidate must answer `uci` with `uciok` within this window.
 /// Generous on purpose: the first launch of a large NNUE binary under an antivirus scan or a busy
@@ -32,6 +33,14 @@ pub struct Candidate {
     pub name: String,
 }
 
+/// A discovered UCI engine together with the safe optional capabilities it reported during its
+/// startup `uci` handshake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredCandidate {
+    pub candidate: Candidate,
+    pub capabilities: EngineCapabilities,
+}
+
 pub async fn discover(explicit: Option<&Path>, exe_dir: Option<&Path>) -> Vec<Candidate> {
     discover_filtered(explicit, exe_dir, |_| true).await
 }
@@ -42,14 +51,30 @@ pub async fn discover_filtered(
     exe_dir: Option<&Path>,
     allowed: impl Fn(&Path) -> bool,
 ) -> Vec<Candidate> {
+    discover_detailed(explicit, exe_dir, allowed)
+        .await
+        .into_iter()
+        .map(|entry| entry.candidate)
+        .collect()
+}
+
+/// Like [`discover_filtered`], also returning the safe UCI capabilities each candidate reported.
+pub async fn discover_detailed(
+    explicit: Option<&Path>,
+    exe_dir: Option<&Path>,
+    allowed: impl Fn(&Path) -> bool,
+) -> Vec<DiscoveredCandidate> {
     let paths = candidate_paths(explicit, exe_dir);
 
     let mut found = Vec::new();
     for path in paths {
         if allowed(&path)
-            && let Some(name) = probe(&path).await
+            && let Some((name, capabilities)) = probe_with_capabilities(&path).await
         {
-            found.push(Candidate { path, name });
+            found.push(DiscoveredCandidate {
+                candidate: Candidate { path, name },
+                capabilities,
+            });
         }
     }
     found
@@ -213,7 +238,14 @@ fn path_key(path: &Path) -> String {
 }
 
 /// Ask a candidate for its identity. `Some(name)` only when it answered `uciok` in time.
+#[cfg(test)]
 async fn probe(path: &Path) -> Option<String> {
+    probe_with_capabilities(path).await.map(|(name, _)| name)
+}
+
+/// Ask a candidate for its identity and safe UCI capabilities. `Some((name, capabilities))` only
+/// when it answered `uciok` in time.
+pub async fn probe_with_capabilities(path: &Path) -> Option<(String, EngineCapabilities)> {
     if !path.is_file() {
         return None;
     }
@@ -236,14 +268,26 @@ async fn probe(path: &Path) -> Option<String> {
         let mut reader = BufReader::new(stdout);
         let mut buffer = Vec::new();
         let mut name: Option<String> = None;
+        let mut capabilities = EngineCapabilities::default();
         while let Ok(Some(line)) = read_line_lossy(&mut reader, &mut buffer).await {
+            if let Some(opt) = parse_option_line(&line) {
+                capabilities.record_uci_option(
+                    &opt.name,
+                    &opt.kind,
+                    opt.default.as_deref(),
+                    opt.min,
+                    opt.max,
+                    &opt.vars,
+                );
+                continue;
+            }
             match parse_line(&line) {
                 EngineMessage::Id { name: key, value } if key == "name" => {
                     if !value.trim().is_empty() {
                         name = Some(value);
                     }
                 }
-                EngineMessage::UciOk => return Some(name),
+                EngineMessage::UciOk => return Some((name, capabilities)),
                 _ => {}
             }
         }
@@ -255,13 +299,14 @@ async fn probe(path: &Path) -> Option<String> {
     // Always reap the probe process: a stockfish that is left running would sit on the CPU.
     let _ = child.kill().await;
 
-    let reported_name = answer.ok().flatten()?;
-    Some(reported_name.unwrap_or_else(|| {
+    let (reported_name, capabilities) = answer.ok().flatten()?;
+    let name = reported_name.unwrap_or_else(|| {
         path.file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "unknown engine".to_string())
-    }))
+    });
+    Some((name, capabilities))
 }
 
 #[cfg(test)]
