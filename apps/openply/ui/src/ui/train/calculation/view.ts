@@ -7,6 +7,7 @@ import {
   loadCalculationDrills,
   parseVariationTokens,
   scoreCalculationVariation,
+  validateVariation,
   type CalculationCategory,
   type CalculationDrill,
   type CalculationScoreReport,
@@ -14,6 +15,7 @@ import {
 } from '../../../logic/calculationDrills';
 import type { TrainSectionDeps } from '../registry';
 import { esc, scoreTone } from '../shared';
+import { PuzzleBoard } from '../puzzles/board';
 import { CalculationBoard, type CalculationBoardArrow } from './board';
 
 type SourceFilter = 'all' | CalculationSourceKind;
@@ -35,6 +37,22 @@ function formatPlyPrefix(startFen: string, plyIndex: number): string {
   return absPly % 2 === 0 ? `${moveNum}.` : `${moveNum}...`;
 }
 
+const PREMOVE_KEY = 'openply.calculation.premove';
+
+function readPremove(): boolean {
+  try { return localStorage.getItem(PREMOVE_KEY) === 'on'; } catch { return false; }
+}
+
+/** Moves as numbered text: `12... Bg4 13. h3`. */
+function numbered(startFen: string, moves: string[]): string {
+  return moves
+    .map((move, index) => {
+      const prefix = formatPlyPrefix(startFen, index);
+      return index === 0 || !prefix.endsWith('...') ? `${prefix} ${move}` : move;
+    })
+    .join(' ');
+}
+
 export class CalculationView {
   private drills: CalculationDrill[] = [];
   private sourceFilter: SourceFilter = 'all';
@@ -53,6 +71,9 @@ export class CalculationView {
   /** What went wrong with the saved results, shown next to the totals. */
   private statsProblem = '';
   private board: CalculationBoard | null = null;
+  /** Optional aid: the line is played on the board, for both sides, and written down as it goes. */
+  private premove = readPremove();
+  private premoveBoard: PuzzleBoard | null = null;
   private disposed = false;
   /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
   private readonly listeners = new AbortController();
@@ -106,8 +127,14 @@ export class CalculationView {
     this.disposed = true;
     this.listeners.abort();
     this.stopAutoplay();
+    this.dropBoards();
+  }
+
+  private dropBoards(): void {
     this.board?.dispose();
     this.board = null;
+    this.premoveBoard?.destroy();
+    this.premoveBoard = null;
   }
 
   private filteredDrills(): CalculationDrill[] {
@@ -236,7 +263,7 @@ export class CalculationView {
         arrows: [],
         caption: this.report
           ? tr('training.calculation.startPositionStepForwardOrPress')
-          : tr('training.calculation.boardIsLockedCalculateTheFull'),
+          : tr(this.premove ? 'training.calculation.premoveCaption' : 'training.calculation.boardIsLockedCalculateTheFull'),
       };
     }
 
@@ -340,8 +367,7 @@ export class CalculationView {
 
     const workspaceHtml = drill ? this.workspaceHtml(drill) : `<div class="trainer-empty">${tr('training.calculation.noCalculationDrillsMatchTheCurrent')}</div>`;
 
-    this.board?.dispose();
-    this.board = null;
+    this.dropBoards();
 
     // Every replay step repaints the section, so keep the reader's place in the card and its move list.
     const paintKey = `${drill?.id ?? ''}|${this.report ? 'scored' : 'input'}|${this.replayMode}`;
@@ -355,7 +381,7 @@ export class CalculationView {
           <div>
             <p class="practice-kicker">${tr('training.calculation.deepVISUALIZATION')}</p>
             <h2>${tr('training.calculation.calculationDrills')}</h2>
-            <p>${tr('training.calculation.piecesAreLockedCalculateAnEntire')}</p>
+            <p>${tr(this.premove ? 'training.calculation.premoveIntro' : 'training.calculation.piecesAreLockedCalculateAnEntire')}</p>
           </div>
           <div class="trainer-stats" aria-label="${tr('training.calculation.calculationSessionStats')}">
             ${this.statsHtml()}
@@ -404,7 +430,10 @@ export class CalculationView {
 
     if (drill) {
       const boardHost = this.host.querySelector<HTMLElement>('.calc-board');
-      if (boardHost) {
+      if (boardHost && this.premove && !this.report) {
+        this.premoveBoard = new PuzzleBoard(boardHost, (uci) => this.onPremove(uci), () => false);
+        this.paintPremoves(drill);
+      } else if (boardHost) {
         this.board = new CalculationBoard(boardHost);
         const view = this.currentBoardView(drill);
         this.board.update({
@@ -416,6 +445,39 @@ export class CalculationView {
         });
       }
     }
+  }
+
+  /** The part of the written line that can be played, and where it leads. */
+  private playedLine(drill: CalculationDrill): { sans: string[]; fen: string; uci: string | null } {
+    const legal = validateVariation(drill.fen, this.rawInput).plies.filter((ply) => ply.legal);
+    const last = legal.at(-1);
+    return { sans: legal.map((ply) => ply.san!), fen: last?.fenAfter ?? drill.fen, uci: last?.uci ?? null };
+  }
+
+  private paintPremoves(drill: CalculationDrill): void {
+    const { fen, uci } = this.playedLine(drill);
+    this.premoveBoard?.setPosition({
+      fen,
+      orientation: drill.sideToMove === 'w' ? 'white' : 'black',
+      active: !this.scoring,
+      lastMove: uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null,
+    });
+  }
+
+  private onPremove(uci: string): void {
+    const drill = this.activeDrill();
+    if (!drill || this.scoring || this.disposed) return;
+    // Anything after a move that cannot be played goes: the line continues from the board.
+    const { sans } = this.playedLine(drill);
+    const next = validateVariation(drill.fen, [...sans, uci].join(' ')).plies.at(-1);
+    this.writeLine(drill, next?.san ? [...sans, next.san] : sans);
+  }
+
+  private writeLine(drill: CalculationDrill, moves: string[]): void {
+    this.rawInput = numbered(drill.fen, moves);
+    const input = this.host.querySelector<HTMLTextAreaElement>('#calcVariationInput');
+    if (input) input.value = this.rawInput;
+    this.paintInput(drill);
   }
 
   private workspaceHtml(drill: CalculationDrill): string {
@@ -460,6 +522,7 @@ export class CalculationView {
           </div>
           <div class="calc-input-actions">
             <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? tr('training.calculation.scoringWithEngine') : tr('training.calculation.scoreVariation')}</button>
+            ${this.premove ? `<button type="button" class="btn chip-btn" data-action="take-back" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${tr('training.calculation.takeBack')}</button>` : ''}
             <button type="button" class="btn chip-btn" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
           </div>
         </div>`;
@@ -468,12 +531,13 @@ export class CalculationView {
       <div class="trainer-layout">
         <div class="trainer-board-col">
           <div class="calc-board-banner">
-            <span class="calc-lock-badge" data-locked="${locked}">
-              ${locked ? tr('training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
+            <span class="calc-lock-badge" data-locked="${locked && !this.premove}">
+              ${locked ? tr(this.premove ? 'training.calculation.premoveBadge' : 'training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
             </span>
+            ${locked ? `<button type="button" class="chip-btn calc-premove" data-action="premove" aria-pressed="${this.premove}" title="${esc(tr('training.calculation.premoveHelp'))}" ${this.scoring ? 'disabled' : ''}>${tr('training.calculation.premove')}</button>` : ''}
             <span class="calc-turn-pill">${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
-          <div class="calc-board" data-locked="${locked}"></div>
+          <div class="calc-board" data-locked="${locked && !this.premove}"></div>
         </div>
 
         <aside class="trainer-panel">
@@ -643,6 +707,15 @@ export class CalculationView {
       case 'submit':
         await this.submitVariation();
         return;
+      case 'premove':
+        this.premove = !this.premove;
+        try { localStorage.setItem(PREMOVE_KEY, this.premove ? 'on' : 'off'); } catch { /* It holds for this session. */ }
+        this.render();
+        this.host.querySelector<HTMLElement>('[data-action="premove"]')?.focus({ preventScroll: true });
+        return;
+      case 'take-back':
+        if (drill && !this.scoring) this.writeLine(drill, parseVariationTokens(this.rawInput).slice(0, -1));
+        return;
       case 'clear':
         this.rawInput = '';
         this.render();
@@ -713,9 +786,13 @@ export class CalculationView {
     if (target.dataset['role'] !== 'variation-input') return;
     this.rawInput = (target as HTMLTextAreaElement).value;
 
-    // Update live token preview and submit button without losing textarea focus
     const drill = this.activeDrill();
-    if (!drill) return;
+    if (drill) this.paintInput(drill);
+  }
+
+  /** Update the token preview, the buttons and the board without losing the text field's focus. */
+  private paintInput(drill: CalculationDrill): void {
+    this.paintPremoves(drill);
     const tokens = parseVariationTokens(this.rawInput);
     const preview = this.host.querySelector<HTMLElement>('.calc-token-preview');
     if (preview) {
@@ -737,6 +814,8 @@ export class CalculationView {
     if (submitBtn) submitBtn.disabled = this.scoring || tokens.length === 0;
     const clearBtn = this.host.querySelector<HTMLButtonElement>('[data-action="clear"]');
     if (clearBtn) clearBtn.disabled = this.scoring || !this.rawInput;
+    const takeBack = this.host.querySelector<HTMLButtonElement>('[data-action="take-back"]');
+    if (takeBack) takeBack.disabled = this.scoring || tokens.length === 0;
   }
 
   private onChange(event: Event): void {

@@ -59,6 +59,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let recorded = false;
   /** Whether the attempt on screen counts for the rating. Fixed by its first move, hint or solution. */
   let rated = true;
+  /** Where Next goes after the one Daily puzzle: back to the mode before it, or to the themes. */
+  let beforeDaily: Mode = 'themes';
   let started = false;
   let schedule = '';
   let notice = '';
@@ -352,6 +354,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (mode === next && ((solve && next !== 'themes') || next === 'rush' || next === 'stats')) return;
     const ticket = ++version;
     stopDownloadPoll();
+    if (next === 'daily' && solve && (mode === 'rated' || mode === 'mistakes')) beforeDaily = mode;
     mode = next;
     checking = false;
     pool = [];
@@ -667,7 +670,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       case 'retry': solve = retryPuzzle(solve); break;
       case 'continue': solve = retryDecision(solve); break;
       case 'step': reviewPly = Math.max(0, Math.min(solve.played.length, ply)); break;
-      case 'next': if (mode === 'daily') void selectMode('rated'); else startNext(); return;
+      case 'next': if (mode === 'daily') void selectMode(beforeDaily); else startNext(); return;
     }
     paint();
   }

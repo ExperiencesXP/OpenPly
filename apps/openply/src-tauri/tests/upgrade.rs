@@ -54,8 +54,11 @@ fn read_only(path: &Path) -> Connection {
 const QUEUE_SETTINGS: &str = "'link.analysis_queue', 'analysis.queue_resume'";
 
 fn contents(path: &Path) -> Contents {
-    contents_where(path, "TRUE")
+    contents_where(path, &format!("key != '{THINK_TIMES_CLEARED}'"))
 }
+
+/// Opening an archive notes here that the think times older versions made up are gone.
+const THINK_TIMES_CLEARED: &str = "maintenance.invented_think_times_cleared";
 
 /// The column the first start adds to a table 0.2.0 already had. [`contents`] leaves it out, so the
 /// columns 0.2.0 wrote are still compared one by one; [`upgrade_and_compare`] checks its values.
@@ -63,7 +66,10 @@ const NEW_COLUMN: (&str, &str) = ("puzzle_attempts", "rated");
 
 /// [`contents`] without the queue's own settings, for an archive the app has started with.
 fn contents_started(path: &Path) -> Contents {
-    contents_where(path, &format!("key NOT IN ({QUEUE_SETTINGS})"))
+    contents_where(
+        path,
+        &format!("key != '{THINK_TIMES_CLEARED}' AND key NOT IN ({QUEUE_SETTINGS})"),
+    )
 }
 
 fn contents_where(path: &Path, settings: &str) -> Contents {

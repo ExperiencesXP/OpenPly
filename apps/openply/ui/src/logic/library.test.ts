@@ -166,6 +166,8 @@ describe('opening, date and opponent rating searches', () => {
       const q = query({ dateFrom: text, dateTo: text });
       expect(q.started_after).toBe(start.getTime());
       expect(q.started_before).toBe(new Date(2026, 0, day + 1).getTime() - 1);
+      expect(q.date_only_from).toBe(Date.UTC(start.getFullYear(), start.getMonth(), start.getDate()));
+      expect(q.date_only_to).toBe(q.date_only_from);
     }
   });
 
@@ -373,4 +375,9 @@ describe('spoiler-free library', () => {
     const mine = { ...DEFAULT_FILTERS, ownerResult: 'mine', sort: 'rating_first' } as const;
     expect(withoutSpoilerFilters(mine)).toEqual(mine);
   });
+});
+
+it('shows a game with only a date on that date in every time zone', () => {
+  expect(formatPlayed(Date.UTC(2025, 2, 5), Date.UTC(2026, 5, 1))).toBe('5 Mar 2025');
+  expect(formatPlayed(Date.UTC(2026, 0, 1), Date.UTC(2026, 5, 1))).toBe('1 Jan');
 });

@@ -112,6 +112,9 @@ export interface GameQuery {
   review_status?: ReviewStatus | null;
   started_after?: number | null;
   started_before?: number | null;
+  /** First and last day as midnight UTC, for games of which only the date is known. */
+  date_only_from?: number | null;
+  date_only_to?: number | null;
   sort?: GameSort | null;
   limit?: number | null;
   offset?: number | null;

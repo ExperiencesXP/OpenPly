@@ -5,22 +5,46 @@ the comments of OpenPly's coach. It is a small program that speaks the
 [Model Context Protocol](https://modelcontextprotocol.io) (MCP) on stdin and stdout.
 
 **It is fully optional.** Nothing in OpenPly starts it, registers it or needs it, and the app behaves
-the same without it. It is not part of the installers. It never edits the configuration of another
+the same without it. It is a separate download, not part of the installers. It never edits the configuration of another
 program: you add it to your agent yourself, and remove it the same way. Your games stay out of reach
 unless you start it with `--library`.
 
-## Build
+## Get it
 
-You need Rust, and Stockfish. If OpenPly already analyses games on this computer, there is nothing
-more to install.
+You need Stockfish. If OpenPly already analyses games on this computer, you have it.
+
+Download `openply-mcp` for your system from the
+[release page](https://github.com/ExperiencesXP/OpenPly/releases) (from v0.3.0-4), of the same version
+as your OpenPly, and unpack it to a folder where it can stay:
+
+| System | File |
+| --- | --- |
+| Windows | `openply-mcp_…_windows-x64.zip` |
+| Linux | `openply-mcp_…_linux-x64.tar.gz` |
+| Mac, Apple chip or Intel | `openply-mcp_…_mac.tar.gz` |
+
+It is not signed. On a Mac, allow it once in Terminal, or macOS will not start it:
+
+```sh
+xattr -d com.apple.quarantine /full/path/to/openply-mcp
+```
+
+OpenPly does not update it. Download it again when you update OpenPly: with `--library` the two
+versions have to match.
+
+### Or build it
+
+This needs Rust.
 
 ```sh
 cargo build --release -p openply-mcp
 ```
 
-The program is `target/release/openply-mcp` (`openply-mcp.exe` on Windows). Use its full path below.
+The program is `target/release/openply-mcp`.
 
 ## Add it to your agent
+
+Use the full path of the program. On Windows it ends in `openply-mcp.exe`.
 
 **Claude Code**
 

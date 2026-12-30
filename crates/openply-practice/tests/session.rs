@@ -96,3 +96,19 @@ fn move_records_can_be_derived_from_uci_for_play_from_position() {
     assert_eq!(game.moves[3].san, "Qh4#");
     assert!(game.moves.iter().all(|mv| !mv.fen_after.is_empty()));
 }
+
+#[test]
+fn a_game_that_starts_with_black_to_move_is_numbered_from_there() {
+    let (mut input, _) = fixture();
+    let parsed = openply_import::pgn::parse_pgn(
+        "[White \"A\"]\n[Black \"Me\"]\n[Result \"*\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 12\"]\n\n12... Kd7 13. e4 Kd6 *",
+        None,
+        0,
+    )
+    .remove(0)
+    .unwrap();
+    input.initial_fen = parsed.initial_fen;
+    input.moves = parsed.moves;
+    let game = build_practice_game(&input, 1_000).unwrap();
+    assert!(game.pgn.contains("\n12... Kd7 13. e4 Kd6 "), "{}", game.pgn);
+}

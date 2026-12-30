@@ -109,6 +109,12 @@ jobs:
     with:
       sha: ${{ needs.verify.outputs.sha }}
 
+  mcp:
+    needs: verify
+    uses: ./.github/workflows/mcp.yml
+    with:
+      sha: ${{ needs.verify.outputs.sha }}
+
   build-windows:
     needs: verify
     runs-on: windows-latest
@@ -339,7 +345,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [verify, installed, build-windows, build-linux, build-macos]
+    needs: [verify, installed, mcp, build-windows, build-linux, build-macos]
     # build-macos is skipped unless OPENPLY_MACOS is on; a skipped job must not hold back a release.
     # A failed or cancelled installer test must block publishing.
     if: ${{ !failure() && !cancelled() }}
