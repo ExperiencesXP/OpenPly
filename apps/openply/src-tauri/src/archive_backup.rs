@@ -305,6 +305,10 @@ const SECRET_SETTINGS: &[SettingField] = &[
         field: "lichess_explorer_token",
         key: settings::KEY_LICHESS_EXPLORER_TOKEN,
     },
+    SettingField {
+        field: "lichess_sync_token",
+        key: settings::KEY_LICHESS_SYNC_TOKEN,
+    },
 ];
 
 /// Runtime-only fields of `Settings`, never stored in the archive.
@@ -1446,6 +1450,9 @@ mod tests {
             settings::KEY_LICHESS_EXPLORER_TOKEN => {
                 settings.lichess_explorer_token = Some(value.to_string())
             }
+            settings::KEY_LICHESS_SYNC_TOKEN => {
+                settings.lichess_sync_token = Some(value.to_string())
+            }
             other => panic!("classify the new secret field {other} in this test"),
         }
     }
@@ -1673,6 +1680,10 @@ mod tests {
             restored.lichess_explorer_token.as_deref(),
             Some("CURRENT_lichess.explorer_token")
         );
+        // The Lichess sync token lives only in the system keychain, never in the archive.
+        assert_eq!(restored.lichess_sync_token, None);
+        assert!(!file_contains(&archive, "BACKUP_lichess.sync_token"));
+        assert!(!file_contains(&archive, "CURRENT_lichess.sync_token"));
         assert!(!restored.coach_ai_key_mismatch);
 
         let web_restored = take_restored_web_preferences(&archive).unwrap();

@@ -453,6 +453,8 @@ export interface ReviewSettings {
   opening_wikibooks?: boolean | null;
   /** Optional OAuth token for the Lichess-games opening explorer; masters needs none. */
   lichess_explorer_token?: string | null;
+  /** Optional Lichess personal access token for account sync; stored only in the system keychain. */
+  lichess_sync_token?: string | null;
   /**
    * Desktop shell only: how close (percent EP) a grade must sit to a loss-band cutoff to be
    * re-checked deeper with a cleared hash. Absent/`null` = the default (1.5); 0 turns it off.
@@ -478,6 +480,8 @@ export interface ReviewSettings {
   has_update_github_token?: boolean;
   /** Desktop shell only, read-only: whether a Lichess explorer token is saved. */
   has_lichess_explorer_token?: boolean;
+  /** Desktop shell only, read-only: whether a Lichess sync token is saved in the system keychain. */
+  has_lichess_sync_token?: boolean;
   /**
    * Desktop shell only, off by default: the optional conversational coach. `off` never contacts
    * a model; `ollama` uses a local Ollama server; `openai` a user-supplied compatible endpoint.

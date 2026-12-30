@@ -67,6 +67,8 @@ pub const KEY_CLOUD_IMPORT_EVALS: &str = "cloud.lichess_import_evals";
 pub const KEY_OPENING_WIKIBOOKS: &str = "cloud.opening_wikibooks";
 /// Optional OAuth token for the Lichess-games opening explorer. Masters needs no token.
 pub const KEY_LICHESS_EXPLORER_TOKEN: &str = "lichess.explorer_token";
+/// Optional Lichess personal access token for account sync. Stored only in the system keychain.
+pub const KEY_LICHESS_SYNC_TOKEN: &str = "lichess.sync_token";
 /// Release channel (`stable` or `prerelease`). Default `stable`.
 pub const KEY_UPDATE_CHANNEL: &str = "updater.channel";
 /// In-app updater mode (`releases` or `branch`). Default `releases`.
@@ -440,6 +442,11 @@ pub struct Settings {
     /// means "leave the stored token alone"; an empty string clears it.
     #[serde(default)]
     pub lichess_explorer_token: Option<String>,
+    /// Optional Lichess personal access token for syncing games from `https://lichess.org`.
+    /// Stored only in the system keychain (never in `openply.sqlite`). `None` in an incoming
+    /// payload means "leave the stored token alone"; an empty string removes it.
+    #[serde(default)]
+    pub lichess_sync_token: Option<String>,
     /// Boundary re-check margin in percent expected points (`grading.boundary_margin_pct`): a
     /// loss-band grade this close to a cutoff is re-searched deeper with a cleared hash. `None` =
     /// the default (1.5); 0 turns the re-check off.
@@ -565,6 +572,7 @@ impl Default for Settings {
             cloud_import_evals: Some(false),
             opening_wikibooks: Some(false),
             lichess_explorer_token: None,
+            lichess_sync_token: None,
             boundary_margin_pct: None,
             update_mode: Some(UpdateMode::Releases),
             update_channel: Some(UpdateChannel::Stable),
@@ -640,6 +648,10 @@ impl std::fmt::Debug for Settings {
             .field(
                 "lichess_explorer_token",
                 &self.lichess_explorer_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field(
+                "lichess_sync_token",
+                &self.lichess_sync_token.as_ref().map(|_| "[redacted]"),
             )
             .field("update_mode", &self.update_mode)
             .field("update_channel", &self.update_channel)
@@ -763,6 +775,7 @@ impl Settings {
         settings.cloud_import_evals = Some(read(archive, KEY_CLOUD_IMPORT_EVALS).unwrap_or(false));
         settings.opening_wikibooks = Some(read(archive, KEY_OPENING_WIKIBOOKS).unwrap_or(false));
         settings.lichess_explorer_token = read(archive, KEY_LICHESS_EXPLORER_TOKEN);
+        settings.lichess_sync_token = read(archive, KEY_LICHESS_SYNC_TOKEN);
         settings.boundary_margin_pct = read(archive, KEY_BOUNDARY_MARGIN);
         settings.update_mode = Some(read(archive, KEY_UPDATE_MODE).unwrap_or_default());
         settings.update_channel = Some(read(archive, KEY_UPDATE_CHANNEL).unwrap_or_default());
@@ -934,6 +947,8 @@ impl Settings {
                 KEY_LICHESS_EXPLORER_TOKEN,
                 serde_json::to_value(&self.lichess_explorer_token)?,
             ),
+            // Stored only in the system keychain, never in openply.sqlite.
+            (KEY_LICHESS_SYNC_TOKEN, serde_json::Value::Null),
             (
                 KEY_BOUNDARY_MARGIN,
                 serde_json::to_value(self.boundary_margin_pct)?,

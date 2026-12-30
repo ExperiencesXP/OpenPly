@@ -22,6 +22,18 @@ const INNER_PATTERNS: ErrorPattern[] = [
   [/^HTTP (\d+) from (.+)$/, (m) => t('rustError.httpStatus', { status: m[1]!, url: m[2]! })],
   [/^rate limited by (.+); retry later$/, (m) => t('rustError.rateLimited', { host: m[1]! })],
   [/^user not found: (.+)$/, (m) => t('rustError.userNotFound', { detail: m[1]! })],
+  [
+    /^Lichess rejected the saved token; it may be invalid or revoked\. Replace or remove it in Settings\.$/,
+    () => t('rustError.lichessInvalidToken'),
+  ],
+  [
+    /^could not save the Lichess sync token: no system keychain is available$/,
+    () => t('rustError.lichessTokenNeedsKeychain'),
+  ],
+  [
+    /^the Lichess token cannot contain spaces or line breaks$/,
+    () => t('rustError.lichessTokenFormat'),
+  ],
   [/^unexpected response: (.+)$/, (m) => t('rustError.unexpectedResponse', { detail: m[1]! })],
   [/^PGN parse error in game (\d+): (.+)$/, (m) => t('rustError.pgnParse', { index: Number(m[1]!), detail: m[2]! })],
   [

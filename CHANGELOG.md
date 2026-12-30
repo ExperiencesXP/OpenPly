@@ -12,6 +12,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   you can point supported engines to a local Syzygy folder (checked and reported when missing or empty) and
   tune a small set of safe extra UCI options offered by your engine, validated against its limits with a
   one-click reset to defaults. Analysis caches stay isolated whenever evaluation-affecting options change.
+- **Optional Lichess token for account sync:** Under Settings → Accounts, you can save a personal Lichess API
+  token (with no permissions enabled) in your system keychain for faster downloads and games the public export
+  leaves out. Syncing without a token keeps working as before, and the token is only ever sent to
+  `https://lichess.org`.
 - **First-start checklist:** New setups now show a short, dismissible checklist in Library — find the
   engine, link an account or import a game, and open a first review. Steps tick themselves from the
   real state, existing setups with those steps done do not see it, and turning first-time tips off or

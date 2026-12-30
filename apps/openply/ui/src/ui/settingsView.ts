@@ -37,6 +37,7 @@ import {
 } from './settings';
 import { formatBytes, updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
 import { engineAdvancedSection, validateEngineUciForm, validateSyzygyFolderInput } from './engineOptionsSettings';
+import { lichessTokenSection, validateLichessSyncToken, type LichessTokenSectionState } from './lichessTokenSettings';
 import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, pinPatch, useOllamaPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey, voiceSettingsLanguage } from './voiceSettings';
 import { scrollBehavior } from './motion';
@@ -129,6 +130,8 @@ export class SettingsView {
   private coachAiModelsTicket = 0;
   private readonly coachAiSetup: CoachAiSetup;
   private liveError: string | null = null;
+  private lichessToken: LichessTokenSectionState = { open: false, msg: null };
+  private lichessTokenKey = '';
   private backup: BackupSectionState = emptyBackupState();
   private readonly diagnostics: DiagnosticsPanel;
   private update: UpdateSectionState = {
@@ -192,7 +195,7 @@ export class SettingsView {
       { id: 'appearance', title: tr('settings.appearance'), el: inner('appearance'), key: () => st().theme, html: () => appearanceSection(st(), this.languageSelector()) },
       { id: 'tips', title: tr('tips.section'), el: inner('tips'), key: () => String(deps.tips.enabled), html: () => this.tipsHtml() },
       { id: 'names', title: tr('settings.classNames'), el: inner('names'), key: () => Object.keys(st().class_labels).sort().join(','), html: () => classNamesSection(st()) },
-      { id: 'accounts', title: tr('settings.accounts'), el: inner('accounts'), key: () => 'static', html: () => `<section><h3>${tr('settings.accounts')}</h3><p class="set-hint pad">${tr('settings.linkedAccountsKeepTheLibrary')}</p><div id="setAcct"></div></section>`, after: () => this.mountAccounts() },
+      { id: 'accounts', title: tr('settings.accounts'), el: inner('accounts'), key: () => 'static', html: () => `<section><h3>${tr('settings.accounts')}</h3><p class="set-hint pad">${tr('settings.linkedAccountsKeepTheLibrary')}</p><div id="setAcct"></div><div id="setLichessToken"></div></section>`, after: () => { this.mountAccounts(); this.lichessTokenKey = ''; this.renderLichessToken(); } },
       { id: 'link', title: 'Ply Link', el: inner('link'), key: () => JSON.stringify(this.link), html: () => linkSection(this.link) },
       { id: 'live', title: tr('settings.duringGames'), el: inner('live'), key: () => JSON.stringify([st().sealed_live, this.liveBusy, this.liveError]), html: () => this.liveHtml() },
       {
@@ -236,6 +239,7 @@ export class SettingsView {
         host.querySelector(`#set-${id}-h`)!.textContent = label;
       }
       this.keys.clear();
+      this.lichessTokenKey = '';
       this.render();
       host.querySelector<HTMLSelectElement>('[data-language]')?.focus({ preventScroll: true });
     });
@@ -377,6 +381,18 @@ export class SettingsView {
       if (focused) sec.el.querySelector<HTMLElement>(`[data-action="pauseType"][value="${focused}"]`)?.focus({ preventScroll: true });
       sec.after?.();
     }
+    this.renderLichessToken();
+  }
+
+  private renderLichessToken(): void {
+    const slot = this.host.querySelector<HTMLElement>('#setLichessToken');
+    if (!slot) return;
+    const st = this.deps.ctl.store.state.settings;
+    const key = JSON.stringify([Boolean(st.lichess_sync_token?.trim()), st.secrets_in_keychain, this.lichessToken]);
+    if (this.lichessTokenKey === key) return;
+    if (slot.contains(document.activeElement) && document.activeElement?.matches('input:not([type="checkbox"])')) return;
+    this.lichessTokenKey = key;
+    slot.innerHTML = lichessTokenSection(st, this.lichessToken);
   }
 
   /* ------------------------------------------------------------------ sections */
@@ -800,12 +816,17 @@ export class SettingsView {
         case 'clearUpdateToken':
           void this.saveUpdateSetting({ update_github_token: '' }, tr('settings.githubTokenCleared'));
           break;
+        case 'clearLichessSyncToken':
+          void this.saveLichessSyncToken('', tr('accounts.lichessToken.removed'));
+          break;
       }
     });
     this.host.addEventListener('toggle', (e) => {
       const target = e.target as HTMLElement;
       if (target instanceof HTMLDetailsElement && target.hasAttribute('data-engine-advanced-details')) {
         this.engineAdvancedOpen = target.open;
+      } else if (target instanceof HTMLDetailsElement && target.hasAttribute('data-lichess-token-details')) {
+        this.lichessToken = { ...this.lichessToken, open: target.open };
       } else if (target instanceof HTMLDetailsElement && target.classList.contains('upd-adv')) {
         this.update = { ...this.update, advancedOpen: target.open };
       }
@@ -992,8 +1013,31 @@ export class SettingsView {
           return;
         }
         void this.saveUpdateSetting({ update_github_token: token }, tr('settings.githubTokenSaved'));
+      } else if (form.dataset['form'] === 'lichessSyncToken') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const check = validateLichessSyncToken(String(data.get('token') ?? ''));
+        if (!check.ok) {
+          this.lichessToken = { ...this.lichessToken, open: true, msg: { ok: false, text: check.message } };
+          this.renderLichessToken();
+          return;
+        }
+        void this.saveLichessSyncToken(check.token, tr('accounts.lichessToken.saved'));
       }
     });
+  }
+
+  private async saveLichessSyncToken(token: string, okText: string): Promise<void> {
+    this.lichessToken = { ...this.lichessToken, open: true, msg: null };
+    const ok = await this.deps.ctl.updateSettings({ lichess_sync_token: token });
+    this.lichessToken = {
+      ...this.lichessToken,
+      open: true,
+      msg: ok
+        ? { ok: true, text: okText }
+        : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.saveFailed') },
+    };
+    this.lichessTokenKey = '';
+    this.renderLichessToken();
   }
 
   private scrollUpdateLog(): void {

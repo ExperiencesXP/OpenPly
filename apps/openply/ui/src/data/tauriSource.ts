@@ -163,11 +163,12 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
  */
 export const SAVED_TOKEN = '\u2022\u2022\u2022\u2022';
 
-type TokenKey = 'update_github_token' | 'lichess_explorer_token' | 'coach_ai_api_key';
-type TokenFlag = 'has_update_github_token' | 'has_lichess_explorer_token' | 'has_coach_ai_api_key';
+type TokenKey = 'update_github_token' | 'lichess_explorer_token' | 'lichess_sync_token' | 'coach_ai_api_key';
+type TokenFlag = 'has_update_github_token' | 'has_lichess_explorer_token' | 'has_lichess_sync_token' | 'has_coach_ai_api_key';
 const TOKEN_FLAGS: [TokenKey, TokenFlag][] = [
   ['update_github_token', 'has_update_github_token'],
   ['lichess_explorer_token', 'has_lichess_explorer_token'],
+  ['lichess_sync_token', 'has_lichess_sync_token'],
   ['coach_ai_api_key', 'has_coach_ai_api_key'],
 ];
 

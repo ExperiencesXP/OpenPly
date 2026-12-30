@@ -12,13 +12,17 @@ describe('saved tokens between the shell and the page', () => {
       ...DEFAULT_SETTINGS,
       update_github_token: null,
       lichess_explorer_token: null,
+      lichess_sync_token: null,
       has_update_github_token: true,
       has_lichess_explorer_token: false,
+      has_lichess_sync_token: true,
     });
     expect(fromShell.update_github_token).toBe(SAVED_TOKEN);
     expect(fromShell.update_github_token?.trim()).toBeTruthy();
     expect(fromShell.lichess_explorer_token).toBeNull();
+    expect(fromShell.lichess_sync_token).toBe(SAVED_TOKEN);
     expect('has_update_github_token' in fromShell).toBe(false);
+    expect('has_lichess_sync_token' in fromShell).toBe(false);
   });
 
   it('never sends the placeholder back, so the shell keeps the stored token', () => {
@@ -26,15 +30,18 @@ describe('saved tokens between the shell and the page', () => {
       ...DEFAULT_SETTINGS,
       update_github_token: SAVED_TOKEN,
       lichess_explorer_token: 'lip_new',
+      lichess_sync_token: SAVED_TOKEN,
     };
     const wire = settingsForShell(page);
     expect(wire.update_github_token).toBeNull();
     expect(wire.lichess_explorer_token).toBe('lip_new');
+    expect(wire.lichess_sync_token).toBeNull();
   });
 
   it('passes an explicit clear through unchanged', () => {
-    const wire = settingsForShell({ ...DEFAULT_SETTINGS, update_github_token: '' });
+    const wire = settingsForShell({ ...DEFAULT_SETTINGS, update_github_token: '', lichess_sync_token: '' });
     expect(wire.update_github_token).toBe('');
+    expect(wire.lichess_sync_token).toBe('');
   });
 });
 
