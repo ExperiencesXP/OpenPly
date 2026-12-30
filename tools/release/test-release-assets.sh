@@ -12,12 +12,13 @@ reject() {
   fi
 }
 
-for file in OpenPly_x64-setup.exe OpenPly_x64_en-US.msi OpenPly_amd64.deb OpenPly_amd64.AppImage; do
+for file in OpenPly_x64-setup.exe OpenPly_x64_en-US.msi OpenPly_amd64.deb OpenPly_amd64.AppImage \
+  openply-mcp_0.1.0_windows-x64.zip openply-mcp_0.1.0_linux-x64.tar.gz openply-mcp_0.1.0_mac.tar.gz; do
   reject skipped
   echo sample > "$file"
 done
 bash "$script" skipped
-[[ "$(wc -l < SHA256SUMS.txt)" -eq 4 ]]
+[[ "$(wc -l < SHA256SUMS.txt)" -eq 7 ]]
 rm SHA256SUMS.txt
 reject failure
 reject success
@@ -34,7 +35,7 @@ reject success
 echo sample > OpenPly_x64.dmg
 reject skipped
 bash "$script" success
-[[ "$(wc -l < SHA256SUMS.txt)" -eq 6 ]]
+[[ "$(wc -l < SHA256SUMS.txt)" -eq 9 ]]
 
 # Reproduce the merged Windows and Linux artifacts from the v0.1.0 run.
 mkdir merged
@@ -45,6 +46,7 @@ echo setup > "nsis/$exe"
 echo msi > msi/OpenPly_0.1.0_x64_en-US.msi
 echo deb > deb/OpenPly_0.1.0_amd64.deb
 echo appimage > appimage/OpenPly_0.1.0_amd64.AppImage
+for file in windows-x64.zip linux-x64.tar.gz mac.tar.gz; do echo mcp > "openply-mcp_0.1.0_$file"; done
 echo original > "$exe"
 reject skipped
 [[ "$(cat "$exe")" == original ]]
@@ -53,7 +55,7 @@ echo extra > nsis/.hidden
 reject skipped
 rm nsis/.hidden
 bash "$script" skipped
-[[ "$(wc -l < SHA256SUMS.txt)" -eq 4 ]]
+[[ "$(wc -l < SHA256SUMS.txt)" -eq 7 ]]
 [[ -f "$exe" && -f OpenPly_0.1.0_x64_en-US.msi ]]
 [[ -f OpenPly_0.1.0_amd64.deb && -f OpenPly_0.1.0_amd64.AppImage ]]
 sha256sum --check --strict SHA256SUMS.txt

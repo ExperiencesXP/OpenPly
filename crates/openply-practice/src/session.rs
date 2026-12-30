@@ -96,9 +96,20 @@ fn pgn(game: &Game) -> String {
         text.push_str(&format!("[SetUp \"1\"]\n[FEN \"{}\"]\n", game.initial_fen));
     }
     text.push('\n');
+    let fields: Vec<&str> = game.initial_fen.split_ascii_whitespace().collect();
+    let black_first = usize::from(fields.get(1) == Some(&"b"));
+    let first_move: usize = fields
+        .get(5)
+        .and_then(|number| number.parse().ok())
+        .filter(|number| *number > 0)
+        .unwrap_or(1);
     for (index, record) in game.moves.iter().enumerate() {
-        if index % 2 == 0 {
-            text.push_str(&format!("{}. ", index / 2 + 1));
+        let half_moves = index + black_first;
+        let number = first_move + half_moves / 2;
+        if half_moves % 2 == 0 {
+            text.push_str(&format!("{number}. "));
+        } else if index == 0 {
+            text.push_str(&format!("{number}... "));
         }
         text.push_str(&record.san);
         text.push(' ');

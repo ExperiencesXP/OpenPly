@@ -1,0 +1,85 @@
+name: MCP downloads
+
+# Ready-made openply-mcp programs for a release. Release.yml calls this; a pull request that changes
+# the packaging tries it out.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: "Commit to build"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/mcp.yml"
+      - "tools/release/package-mcp.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+          - os: ubuntu-24.04
+            platform: linux-x64
+          - os: macos-latest
+            platform: mac
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - name: Build
+        run: |
+          set -euo pipefail
+          if [[ "$PLATFORM" == mac ]]; then
+            # One file for Apple and Intel chips.
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+            cargo build --release --locked -p openply-mcp --target aarch64-apple-darwin --target x86_64-apple-darwin
+            mkdir -p target/mac
+            lipo -create -output target/mac/openply-mcp target/{aarch64,x86_64}-apple-darwin/release/openply-mcp
+            # Only an "ad hoc" signature: the project has no Apple certificate yet.
+            codesign --force --sign - target/mac/openply-mcp
+            codesign --verify --strict target/mac/openply-mcp
+            echo "PROGRAM=target/mac/openply-mcp" >> "$GITHUB_ENV"
+          else
+            cargo build --release --locked -p openply-mcp
+            suffix=""
+            if [[ "$PLATFORM" == windows-* ]]; then suffix=".exe"; fi
+            echo "PROGRAM=target/release/openply-mcp$suffix" >> "$GITHUB_ENV"
+          fi
+      - name: Pack
+        run: bash tools/release/package-mcp.sh "$PROGRAM" "$PLATFORM" mcp-download
+      - name: Unpack it and let it answer an MCP client
+        run: |
+          set -euo pipefail
+          mkdir try
+          if [[ "$PLATFORM" == windows-* ]]; then
+            7z x -bso0 -otry mcp-download/*.zip
+          else
+            tar -xzf mcp-download/*.tar.gz -C try
+          fi
+          ls -l try/*
+          program="$(find try -name 'openply-mcp*' -type f)"
+          export OPENPLY_DATA_DIR="$RUNNER_TEMP/openply-empty"
+          mkdir -p "$OPENPLY_DATA_DIR"
+          request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+          { printf '%s\n' "$request"; sleep 5; } | "$program" | tee answer.json
+          grep -q '"serverInfo"' answer.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-mcp-${{ matrix.platform }}
+          path: mcp-download/*
+          if-no-files-found: error

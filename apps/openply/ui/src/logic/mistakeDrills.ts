@@ -1,13 +1,14 @@
 import { Chess } from 'chess.js';
+import { t as tr } from '../i18n';
 import { DEFAULT_CLASS_LABELS, MOVE_CLASSES, retryEligible, type MoveClass, type ReviewBundle, type Score } from '../data/types';
 import type { Puzzle } from '../data/puzzleTypes';
 import { chesscomCentipawns, classPoints, lossBand, tiesForBest } from './grading';
 import { puzzleStep, type PuzzleSolveState } from './puzzles';
 
 export const targets = {
-  improve: 'Better than the original',
-  good: 'Good or better',
-  excellent: 'Excellent or better',
+  get improve() { return tr('drillTarget.improve'); },
+  get good() { return tr('drillTarget.good'); },
+  get excellent() { return tr('drillTarget.excellent'); },
 };
 export type Target = keyof typeof targets;
 const preference = 'openply.puzzles.mistakes.target';

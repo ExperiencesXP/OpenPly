@@ -89,6 +89,11 @@ function dayStart(day: string | null, plus = 0): number | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + plus).getTime() : null;
 }
 
+/** The same day as midnight UTC, where games with only a date stand. */
+function utcDay(day: string | null): number | null {
+  return dayStart(day) == null ? null : Date.parse(`${day}T00:00:00Z`);
+}
+
 /** Two bounds in either order: a range typed backwards means the same range. */
 function ordered<T>(from: T | null, to: T | null): [T | null, T | null] {
   return from != null && to != null && from > to ? [to, from] : [from, to];
@@ -132,6 +137,8 @@ export function queryFromFilters(f: LibraryFilters, offset: number, limit = PAGE
     unanalysed_only: f.unanalysed,
     started_after: firstDay || lastDay ? dayStart(firstDay) : periodSince(f.period, Math.floor(now / 60_000) * 60_000),
     started_before: nextDay == null ? null : nextDay - 1,
+    date_only_from: utcDay(firstDay),
+    date_only_to: utcDay(lastDay),
     sort: f.sort,
     limit,
     offset,

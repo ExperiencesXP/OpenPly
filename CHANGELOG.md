@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-4] - 2026-12-30
+
 ### Added
 - **Search the Library** by opening name or ECO code, by date and by opponent rating, under More filters.
 - **Save a game from the analysis board:** The Moves card has a "Save to library" button that asks for the players,
@@ -27,12 +29,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   what may be new. Turn them off or on again, or repeat the tour, under Settings → Tips and tour.
 - **Faster analysis:** When analysis takes a while, a tip offers three switches: use more of the computer, a
   quicker analysis, and looking up known positions on Lichess. They stay off until you turn them on.
+- **Premove in calculation drills:** An optional switch above the board. Play the whole line on the board, your
+  moves and the replies you expect, and score it when you are done. Off by default, so the pieces stay locked.
+- **Downloads of `openply-mcp`:** The optional program that lets an AI agent annotate your finished games is now
+  ready-made for Windows, Linux and Mac on the release page. No Rust needed.
 
 ### Changed
+- **Puzzles:** "Next puzzle" after the Daily puzzle goes back to the mode you came from, or to Themes. It no
+  longer starts a rated puzzle you did not ask for.
 - **Coach AI:** In answers about a whole game, a numbered move is checked against the move played at that point.
   When it is unclear which moment is meant, the move is shown as not checked.
 
 ### Fixed
+- **Dates:** A game with a date but no time shows that date in every time zone, and is found by it.
+- **Think times:** Times that versions before 0.3.0-3 made up for correspondence games and games without a time
+  control are removed once. Recorded times stay.
+- **Practice games** that start with Black to move are saved with the right move numbers.
+- **Translations:** The puzzle setting "Accept moves rated" and the results of conversion challenges are now in
+  German and Spanish too.
 - **Mac:** Opening Settings no longer asks you to install Apple's command line developer tools. Only building
   OpenPly from a branch needs them.
 - **File dialogs** belong to the OpenPly window, so they no longer open behind it.

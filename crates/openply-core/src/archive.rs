@@ -299,6 +299,10 @@ pub struct GameQuery {
     pub started_after: Option<i64>,
     /// Inclusive upper bound on `started_at` (Unix ms). Games without a date never match.
     pub started_before: Option<i64>,
+    /// The first and last day of the same search as midnight UTC, for games of which only the date
+    /// is known. They stand at midnight UTC of their date, whatever the reader's time zone is.
+    pub date_only_from: Option<i64>,
+    pub date_only_to: Option<i64>,
     pub sort: Option<GameSort>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
@@ -772,6 +776,8 @@ impl Archive {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         migrate(&conn)?;
         ensure_summary_indexes(&conn)?;
+        // Tidying up: when it cannot run now, the next start tries again.
+        let _ = clear_invented_think_times(&conn);
         Ok(Archive { conn })
     }
 
@@ -2942,6 +2948,109 @@ fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A game without a time of day is stored at midnight UTC of its date. A game that really began in
+/// that second counts as one, which moves it by a day at most.
+const DATE_ONLY_SQL: &str = "g.started_at % 86400000 = 0";
+
+const THINK_TIMES_CLEARED: &str = "maintenance.invented_think_times_cleared";
+
+/// Until 0.3.0-3, imports worked out think times from the clocks of correspondence games and of
+/// games without a time control, where the clocks do not tell. Forget those once, in the games and
+/// in their analyses; recorded think times stay. Data only, so not a schema version.
+fn clear_invented_think_times(conn: &Connection) -> Result<()> {
+    for table in ["settings", "games", "analyses"] {
+        if !table_exists(conn, table)? {
+            return Ok(());
+        }
+    }
+    let done = |conn: &Connection| -> Result<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+            [THINK_TIMES_CLEARED],
+            |row| row.get(0),
+        )?)
+    };
+    if done(conn)? {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    if done(&tx)? {
+        return Ok(());
+    }
+    let ids: Vec<String> = tx
+        .prepare(
+            "SELECT id FROM games WHERE daily_seconds IS NOT NULL
+                 OR speed IN ('daily', 'correspondence') OR (initial_ms = 0 AND increment_ms = 0)",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let json: String =
+            tx.query_row("SELECT game_json FROM games WHERE id = ?1", [&id], |row| {
+                row.get(0)
+            })?;
+        let Ok(mut game) = serde_json::from_str::<Game>(&json) else {
+            continue;
+        };
+        let control = &game.time_control;
+        if control.is_known() && !control.is_correspondence() {
+            continue;
+        }
+        let clocks: Vec<Option<u64>> = game.moves.iter().map(|record| record.clock_ms).collect();
+        let first = game.side_to_move_at_start();
+        let as_if_from_zero = clock_differences(&clocks, first, 0, 0);
+        let as_if_running =
+            clock_differences(&clocks, first, control.initial_ms, control.increment_ms);
+        let mut cleared: HashMap<u64, u64> = HashMap::new();
+        for ((record, zero), running) in game
+            .moves
+            .iter_mut()
+            .zip(as_if_from_zero)
+            .zip(as_if_running)
+        {
+            if let Some(think) = record.think_ms
+                && (record.think_ms == zero || record.think_ms == running)
+            {
+                cleared.insert(u64::from(record.ply), think);
+                record.think_ms = None;
+            }
+        }
+        if cleared.is_empty() {
+            continue;
+        }
+        tx.execute(
+            "UPDATE games SET game_json = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&game)?, id],
+        )?;
+        let analyses: Vec<(i64, String)> = tx
+            .prepare("SELECT rowid, json FROM analyses WHERE game_id = ?1")?
+            .query_map([&id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (row, json) in analyses {
+            let Ok(mut analysis) = serde_json::from_str::<GameAnalysis>(&json) else {
+                continue;
+            };
+            for ply in &mut analysis.plies {
+                if ply.think_ms.is_some()
+                    && ply.think_ms == cleared.get(&u64::from(ply.ply)).copied()
+                {
+                    ply.think_ms = None;
+                }
+            }
+            tx.execute(
+                "UPDATE analyses SET json = ?1 WHERE rowid = ?2",
+                rusqlite::params![serde_json::to_string(&analysis)?, row],
+            )?;
+        }
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, 'true')",
+        [THINK_TIMES_CLEARED],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
@@ -3494,12 +3603,19 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         (&mut search, &mut search_values)
     };
     if let Some(after) = query.started_after {
-        dates.push("g.started_at >= ?".into());
-        date_values.push(Value::Integer(after));
+        let day = query.date_only_from.unwrap_or(after);
+        // The first bound is the wider one, for the index.
+        dates.push(format!(
+            "g.started_at >= ? AND g.started_at >= CASE WHEN {DATE_ONLY_SQL} THEN ? ELSE ? END"
+        ));
+        date_values.extend([after.min(day), day, after].map(Value::Integer));
     }
     if let Some(before) = query.started_before {
-        dates.push("g.started_at <= ?".into());
-        date_values.push(Value::Integer(before));
+        let day = query.date_only_to.unwrap_or(before);
+        dates.push(format!(
+            "g.started_at <= ? AND g.started_at <= CASE WHEN {DATE_ONLY_SQL} THEN ? ELSE ? END"
+        ));
+        date_values.extend([before.max(day), day, before].map(Value::Integer));
     }
     if !search.is_empty() {
         // Found in idx_games_search alone, so only the rows of matching games are read.

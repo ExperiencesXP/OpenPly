@@ -3310,3 +3310,78 @@ fn think_times_that_follow_from_the_clocks_keep_the_analysis() {
     assert_eq!(stored.moves[0].think_ms, Some(2_400));
     assert!(archive.get_analysis(&timed.id, None).unwrap().is_some());
 }
+
+#[test]
+fn a_game_with_only_a_date_is_found_by_that_date_in_every_time_zone() {
+    let (_dir, archive) = open_temp();
+    let mut dated = game("chesscom:720");
+    dated.started_at = Some(T0 - T0 % DAY);
+    archive.upsert_game(&dated).unwrap();
+    let mut timed = game("chesscom:721");
+    timed.moves.pop();
+    timed.started_at = Some(T0 - T0 % DAY + 1_000);
+    archive.upsert_game(&timed).unwrap();
+    let day = T0 - T0 % DAY;
+    // The same calendar day five hours west of UTC starts at 05:00 UTC.
+    let found = |shift: i64| {
+        let query = GameQuery {
+            started_after: Some(day + shift),
+            started_before: Some(day + shift + DAY - 1),
+            date_only_from: Some(day),
+            date_only_to: Some(day),
+            ..GameQuery::default()
+        };
+        archive
+            .list_games(&query)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.as_str().to_string())
+            .collect::<Vec<_>>()
+    };
+    let hour = 3_600_000;
+    assert_eq!(
+        found(5 * hour),
+        ["chesscom:720"],
+        "the other began the evening before"
+    );
+    assert_eq!(found(-9 * hour).len(), 2);
+    assert_eq!(found(0).len(), 2);
+}
+
+#[test]
+fn invented_think_times_are_cleared_once_and_recorded_ones_stay() {
+    use openply_core::timecontrol::parse_pgn_time_control;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let known = game("chesscom:730");
+    let mut unknown = game("chesscom:731");
+    unknown.time_control = parse_pgn_time_control("?");
+    unknown.moves[0].think_ms = Some(0);
+    unknown.moves[1].think_ms = Some(3_100);
+    {
+        let archive = Archive::open(&path).unwrap();
+        archive.upsert_game(&known).unwrap();
+        archive.upsert_game(&unknown).unwrap();
+    }
+    let think = |id: &openply_core::GameId| {
+        let archive = Archive::open(&path).unwrap();
+        let stored = archive.get_game(id).unwrap().unwrap();
+        stored
+            .moves
+            .iter()
+            .map(|record| record.think_ms)
+            .collect::<Vec<_>>()
+    };
+    // The marker is there since the archive was made: nothing is touched twice.
+    assert_eq!(think(&unknown.id)[0], Some(0));
+    // An archive from before has no marker.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("DELETE FROM settings WHERE key LIKE 'maintenance.%'", [])
+        .unwrap();
+    let cleared = think(&unknown.id);
+    assert_eq!(cleared[0], None);
+    assert_eq!(cleared[1], Some(3_100), "recorded, so kept");
+    let kept: Vec<_> = known.moves.iter().map(|record| record.think_ms).collect();
+    assert_eq!(think(&known.id), kept);
+}

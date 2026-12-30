@@ -97,15 +97,19 @@ export function formatDecimal(n: number, digits: number): string {
   return numberFormat({ minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 }
 
+/** A game of which only the date is known stands at midnight UTC of that date: read it there, or it shows a day early in the west. */
+const zone = (ms: number): Intl.DateTimeFormatOptions => (ms % 86_400_000 === 0 ? { timeZone: 'UTC' } : {});
+
 /** `30 Nov` (or `Nov 30`), with the year when it differs from `now`'s. */
 export function formatShortDate(ms: number, now = Date.now()): string {
-  const sameYear = new Date(ms).getFullYear() === new Date(now).getFullYear();
-  return dateFormat(sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
+  const year = ms % 86_400_000 === 0 ? new Date(ms).getUTCFullYear() : new Date(ms).getFullYear();
+  const sameYear = year === new Date(now).getFullYear();
+  return dateFormat({ day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), ...zone(ms) }).format(ms);
 }
 
 /** `30 Nov 2026` (or `Nov 30, 2026`). */
 export function formatMediumDate(ms: number): string {
-  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(ms);
+  return dateFormat({ day: 'numeric', month: 'short', year: 'numeric', ...zone(ms) }).format(ms);
 }
 
 /** `30 Nov` (or `Nov 30`), never with the year: chart ticks. */

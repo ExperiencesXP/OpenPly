@@ -103,6 +103,15 @@ fn a_king_beside_a_defended_knight_is_no_threat() {
     let e5 = shakmaty::Square::E5;
     let guarded = board("8/8/3k4/4N3/5P2/8/8/4K3 w - - 0 1");
     assert!(!threatened(&guarded, e5, shakmaty::Color::White));
+    // A pinned defender still guards: a king may not step onto a square it attacks.
+    let pinned = board("4r3/8/8/3k4/4N3/8/4B3/4K3 w - - 0 1");
+    assert!(!threatened(
+        &pinned,
+        shakmaty::Square::D3,
+        shakmaty::Color::White
+    ));
+    let pinned = board("8/8/3k4/4N3/5P2/6K1/7b/8 w - - 0 1");
+    assert!(!threatened(&pinned, e5, shakmaty::Color::White));
     let loose = board("8/8/3k4/4N3/8/8/8/4K3 w - - 0 1");
     assert!(threatened(&loose, e5, shakmaty::Color::White));
 }

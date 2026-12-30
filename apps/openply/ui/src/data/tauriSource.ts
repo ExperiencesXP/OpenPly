@@ -134,6 +134,8 @@ export function wireQuery(query: GameQuery): Required<GameQuery> {
     review_status: query.review_status ?? null,
     started_after: query.started_after ?? null,
     started_before: query.started_before ?? null,
+    date_only_from: query.date_only_from ?? null,
+    date_only_to: query.date_only_to ?? null,
     sort: query.sort ?? null,
     limit: query.limit ?? null,
     offset: query.offset ?? null,

@@ -38,11 +38,14 @@ require_one 'Windows NSIS' *-setup.exe
 require_one 'Windows MSI' *.msi
 require_one 'Linux Debian' *.deb
 require_one 'Linux AppImage' *.AppImage
-expected=4
+require_one 'MCP for Windows' openply-mcp_*_windows-x64.zip
+require_one 'MCP for Linux' openply-mcp_*_linux-x64.tar.gz
+require_one 'MCP for Mac' openply-mcp_*_mac.tar.gz
+expected=7
 if [[ "${1:?pass the macOS job result}" == success ]]; then
   require_one 'Apple Silicon' *_aarch64.dmg
   require_one 'Intel Mac' *_x64.dmg
-  expected=6
+  expected=9
 elif [[ "$1" != skipped ]]; then
   echo "Unexpected macOS build result: $1" >&2
   exit 1

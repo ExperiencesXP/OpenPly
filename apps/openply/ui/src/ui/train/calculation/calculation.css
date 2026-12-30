@@ -4,7 +4,10 @@
 .calc-lock-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-semibold); color: var(--text); }
 .calc-lock-badge[data-locked='true'] { color: var(--warn); }
 .calc-lock-badge[data-locked='false'] { color: var(--primary-text); }
-.calc-turn-pill { padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text); font-weight: var(--fw-semibold); }
+.calc-lock-badge { flex: 1; min-width: 0; }
+.calc-premove { flex: none; min-height: 28px; }
+.calc-premove[aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }
+.calc-turn-pill { flex: none; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text); font-weight: var(--fw-semibold); }
 
 .calc-board { position: relative; width: 100%; aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; }
 .calc-board .cg-host { width: 100%; height: 100%; }

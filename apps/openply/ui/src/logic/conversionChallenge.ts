@@ -3,6 +3,7 @@
  * and auto-grading for completed attempts.
  */
 import { Chess } from 'chess.js';
+import { formatDecimal, t as tr } from '../i18n';
 import type { ConversionChallenge, PracticeMiniReview } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { Color, Game, GameAnalysis, GameResult, ReviewBundle, Score } from '../data/types';
@@ -167,7 +168,7 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
   const { userColor, result, flaggedColor, finalUserClockMs, miniReview, userMovesPlayed } = input;
   const accuracy = miniReview.accuracy;
   const mistakes = miniReview.mistakes.length;
-  const accText = accuracy == null ? '' : ` Accuracy: ${accuracy.toFixed(1)}%.`;
+  const accText = accuracy == null ? '' : ` ${tr('conversionGrade.accuracy', { value: formatDecimal(accuracy, 1) })}`;
 
   if (flaggedColor === userColor) {
     return {
@@ -177,7 +178,7 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
       accuracy,
       mistakes,
       timeRemainingMs: 0,
-      summary: `Flagged on time before converting.${accText}`,
+      summary: `${tr('conversionGrade.flagged')}${accText}`,
     };
   }
 
@@ -194,7 +195,7 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
       accuracy,
       mistakes,
       timeRemainingMs: finalUserClockMs,
-      summary: `Win converted under clock pressure!${accText}`,
+      summary: `${tr('conversionGrade.converted')}${accText}`,
     };
   }
 
@@ -207,8 +208,8 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
       mistakes,
       timeRemainingMs: finalUserClockMs,
       summary: result === '1/2-1/2'
-        ? `Position ended in a draw — advantage slipped.${accText}`
-        : `Lost the winning position.${accText}`,
+        ? `${tr('conversionGrade.drawn')}${accText}`
+        : `${tr('conversionGrade.lost')}${accText}`,
     };
   }
 
@@ -228,7 +229,7 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
       accuracy,
       mistakes,
       timeRemainingMs: finalUserClockMs,
-      summary: `Kept a winning advantage under clock pressure.${accText}`,
+      summary: `${tr('conversionGrade.held')}${accText}`,
     };
   }
 
@@ -239,6 +240,6 @@ export function gradeConversionAttempt(input: GradeConversionInput): ConversionG
     accuracy,
     mistakes,
     timeRemainingMs: finalUserClockMs,
-    summary: `Winning edge was not converted yet.${accText}`,
+    summary: `${tr('conversionGrade.open')}${accText}`,
   };
 }
