@@ -21,6 +21,7 @@ on:
       - "apps/openply/src-tauri/build.rs"
       - "apps/openply/src-tauri/Cargo.toml"
       - "apps/openply/src-tauri/src/updater.rs"
+      - "apps/openply/src-tauri/src/updater/**"
       - "apps/openply/src-tauri/src/main.rs"
       - "crates/openply-link/src/host.rs"
       - "apps/openply/src-tauri/src/archive_backup.rs"
