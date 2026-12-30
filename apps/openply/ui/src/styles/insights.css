@@ -710,3 +710,11 @@
 .ins-stale[hidden] {
   display: none;
 }
+
+/* Kept here, not in insights-responsive.css: card variants such as .ins-recurring
+   set their own padding in later files and must keep winning. */
+@container (max-width: 640px) {
+  .ins-card {
+    padding-inline: var(--sp-4);
+  }
+}
