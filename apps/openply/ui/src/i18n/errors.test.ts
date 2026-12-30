@@ -48,3 +48,17 @@ it('explains a refused translation language', () => {
   expect(localizeError(raw)).toContain('höchstens 40 Zeichen');
   setLanguage('auto');
 });
+
+it('translates rejected Lichess sync token and missing keychain errors', () => {
+  const rejected = 'import: Lichess rejected the saved token; it may be invalid or revoked. Replace or remove it in Settings.';
+  setLanguage('de');
+  expect(localizeError(rejected)).toContain('ungültig oder widerrufen');
+  setLanguage('es');
+  expect(localizeError(rejected)).toContain('inválido o haber sido revocado');
+
+  const noKeychain = 'settings: could not save the Lichess sync token: no system keychain is available';
+  setLanguage('de');
+  expect(localizeError(noKeychain)).toContain('Schlüsselbund');
+  setLanguage('es');
+  expect(localizeError(noKeychain)).toContain('llavero del sistema');
+});

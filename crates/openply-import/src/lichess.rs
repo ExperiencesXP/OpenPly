@@ -9,9 +9,11 @@
 //! in the first batch instead of after the whole download.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
+use std::time::Duration;
 
 use reqwest::RequestBuilder;
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 
 use openply_core::archive::AccountSyncCheckpoint;
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
@@ -19,7 +21,9 @@ use serde_json::Value;
 
 use crate::chesscom::SyncOptions;
 use crate::pgn::{parse_pgn, reidentify};
-use crate::{ImportError, Result, api_client, client_or_error, username_segment};
+use crate::{
+    ImportError, READ_TIMEOUT, Result, api_client_builder, client_or_error, username_segment,
+};
 
 /// Lichess API root.
 pub const DEFAULT_BASE_URL: &str = "https://lichess.org";
@@ -38,11 +42,73 @@ const CREATION_OVERLAP_MS: i64 = 5 * 60 * 1000;
 const ABSENT_LIMIT_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 const EXPORT_QUERY: &str = "pgnInJson=true&clocks=true&opening=true&moves=true";
 
+#[derive(Clone, PartialEq, Eq)]
+struct AllowedOrigin {
+    scheme: String,
+    host: String,
+    port: Option<u16>,
+}
+
+impl AllowedOrigin {
+    fn from_url(url: &reqwest::Url) -> Option<Self> {
+        if !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        let host = url.host_str()?.to_ascii_lowercase();
+        Some(Self {
+            scheme: url.scheme().to_ascii_lowercase(),
+            host,
+            port: url.port_or_known_default(),
+        })
+    }
+
+    fn matches(&self, url: &reqwest::Url) -> bool {
+        Self::from_url(url).is_some_and(|other| other == *self)
+    }
+
+    /// Tokens may only be sent to `https://lichess.org` (default port 443), or to an IP loopback
+    /// literal (`127.0.0.1` / `[::1]`) for local contract tests.
+    fn allows_token(&self) -> bool {
+        if self.scheme == "https" && self.host == "lichess.org" && self.port == Some(443) {
+            return true;
+        }
+        let host_ip = self.host.trim_start_matches('[').trim_end_matches(']');
+        matches!(self.scheme.as_str(), "http" | "https")
+            && host_ip.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }
+}
+
+fn lichess_http_client(
+    expected: Option<AllowedOrigin>,
+    read_timeout: Duration,
+) -> std::result::Result<reqwest::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("too many redirects");
+        }
+        if expected
+            .as_ref()
+            .is_some_and(|origin| origin.matches(attempt.url()))
+        {
+            attempt.follow()
+        } else {
+            attempt.error("blocked redirect to another host")
+        }
+    });
+    api_client_builder(read_timeout)
+        .redirect(policy)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
 pub struct LichessClient {
     base: String,
+    origin: Option<AllowedOrigin>,
     http: std::result::Result<reqwest::Client, String>,
     /// Ask for Lichess's own analysis in the export (`evals=true`).
     evals: bool,
+    /// Optional Lichess personal access token, sent only to [`Self::origin`] when allowed.
+    token: Option<String>,
 }
 
 impl LichessClient {
@@ -51,11 +117,17 @@ impl LichessClient {
     }
 
     pub fn with_base_url(base: &str) -> LichessClient {
-        let http = api_client();
+        let base = base.trim_end_matches('/').to_string();
+        let origin = reqwest::Url::parse(&base)
+            .ok()
+            .and_then(|url| AllowedOrigin::from_url(&url));
+        let http = lichess_http_client(origin.clone(), READ_TIMEOUT);
         LichessClient {
-            base: base.trim_end_matches('/').to_string(),
+            base,
+            origin,
             http,
             evals: false,
+            token: None,
         }
     }
 
@@ -64,6 +136,19 @@ impl LichessClient {
     pub fn with_evals(mut self, evals: bool) -> LichessClient {
         self.evals = evals;
         self
+    }
+
+    /// Attach an optional Lichess personal access token. Sent only to `https://lichess.org` (or a
+    /// local loopback test server), and never across a redirect to another host.
+    pub fn with_token(mut self, token: impl Into<String>) -> LichessClient {
+        let trimmed = token.into().trim().to_string();
+        self.token = (!trimmed.is_empty()).then_some(trimmed);
+        self
+    }
+
+    /// Whether this client will send a Lichess token.
+    pub fn has_token(&self) -> bool {
+        self.token.is_some()
     }
 
     /// Whether this client asks for `evals=true`.
@@ -255,11 +340,32 @@ impl LichessClient {
 
     async fn read_export(
         &self,
-        request: RequestBuilder,
+        mut request: RequestBuilder,
         url: &str,
         user: &str,
         mut on_record: impl FnMut(Value) -> Result<bool> + Send,
     ) -> Result<()> {
+        if let Some(token) = &self.token {
+            let parsed = reqwest::Url::parse(url)
+                .map_err(|_| ImportError::Network("invalid Lichess export URL".to_string()))?;
+            let allowed = self
+                .origin
+                .as_ref()
+                .is_some_and(|origin| origin.allows_token() && origin.matches(&parsed));
+            if !allowed {
+                return Err(ImportError::Network(
+                    "refused to send Lichess token to untrusted host".to_string(),
+                ));
+            }
+            if !token.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(ImportError::InvalidToken);
+            }
+            let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| ImportError::InvalidToken)?;
+            value.set_sensitive(true);
+            request = request.header(AUTHORIZATION, value);
+        }
+
         let mut response = request
             .header(ACCEPT, "application/x-ndjson")
             .send()
@@ -268,6 +374,7 @@ impl LichessClient {
 
         match response.status().as_u16() {
             200 => {}
+            401 if self.token.is_some() => return Err(ImportError::InvalidToken),
             404 => return Err(ImportError::UserNotFound(user.to_string())),
             // Lichess asks clients to wait a full minute after a 429; retrying fast makes it worse.
             429 => return Err(ImportError::RateLimited("lichess.org".to_string())),

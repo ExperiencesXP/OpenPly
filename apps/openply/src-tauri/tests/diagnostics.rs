@@ -43,6 +43,7 @@ const API_KEY: &str = "plainlookingkey";
 const COACH_ENV: &str = "plantedcoachenv";
 const OPENAI_ENV: &str = "plantedopenaienv";
 const TOKEN: &str = "lip_plantedToken123";
+const SYNC_TOKEN: &str = "planted-sync-token-456";
 const ACCOUNT: &str = "Quuxmeister";
 const WHITE: &str = "Anna Plantedwhite";
 const BLACK: &str = "Bert Plantedblack";
@@ -65,18 +66,21 @@ async fn planted_run() {
         .unwrap();
     let id = game.id.0.clone();
     Archive::open(&path).unwrap().upsert_game(&game).unwrap();
-    let backend = Backend::open(
+    let store = Arc::new(openply_app::secrets::MemoryStore::default());
+    let backend = Backend::open_with_vault(
         &path,
         Arc::new(EngineState::new()),
         Box::new(IdleRunner),
         1,
         16,
         Arc::new(Silent),
+        openply_app::secrets::SecretVault::with_store(Box::new(store)),
     )
     .unwrap();
     let mut settings = backend.get_settings();
     settings.coach_ai_api_key = Some(API_KEY.to_string());
     settings.lichess_explorer_token = Some(TOKEN.to_string());
+    settings.lichess_sync_token = Some(SYNC_TOKEN.to_string());
     backend.set_settings(settings, None).unwrap();
     backend.add_account(Platform::ChessCom, ACCOUNT).unwrap();
 
@@ -86,6 +90,7 @@ async fn planted_run() {
     for secret in [
         API_KEY,
         TOKEN,
+        SYNC_TOKEN,
         COACH_ENV,
         OPENAI_ENV,
         ACCOUNT,
@@ -146,6 +151,7 @@ fn assert_private(text: &str) {
     for secret in [
         API_KEY,
         TOKEN,
+        SYNC_TOKEN,
         COACH_ENV,
         OPENAI_ENV,
         ACCOUNT,

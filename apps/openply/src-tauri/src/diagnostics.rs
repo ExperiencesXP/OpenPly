@@ -52,6 +52,7 @@ pub(crate) fn protect_secrets(settings: &Settings) {
             &settings.coach_ai_api_key,
             &settings.update_github_token,
             &settings.lichess_explorer_token,
+            &settings.lichess_sync_token,
         ]
         .into_iter()
         .flatten(),

@@ -159,7 +159,7 @@ const PREVIEW_RESTORED_WEB_KEY = 'openply.preview.restored-web.v1';
 function previewPortableSettings(settings: ReviewSettings): Record<string, unknown> {
   const excluded = new Set([
     'engine_path', 'engine_compare_path', 'update_build_dir', 'update_allow_unprotected', 'coach_ai_ollama_url', 'coach_ai_base_url',
-    'coach_ai_api_key', 'update_github_token', 'lichess_explorer_token', 'secrets_in_keychain',
+    'coach_ai_api_key', 'update_github_token', 'lichess_explorer_token', 'lichess_sync_token', 'has_lichess_sync_token', 'secrets_in_keychain',
   ]);
   return Object.fromEntries(Object.entries(settings).filter(([key]) => !excluded.has(key)));
 }
