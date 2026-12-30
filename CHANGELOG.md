@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
+  the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
+  after the page appears.
+
 ### Fixed
 - **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
   for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads

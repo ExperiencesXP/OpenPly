@@ -695,24 +695,35 @@ export class LibraryView {
     this.loading = true;
     const v = this.version;
     this.paint();
+    let fetched = false;
     try {
-      const pendingPage = this.deps.source.listLibrary({ ...this.query, offset: this.items.length });
-      if (reset) {
-        void this.loadCount(v);
-        void this.loadView(v);
-      }
-      const page = await pendingPage;
+      const page = await this.deps.source.listLibrary({ ...this.query, offset: this.items.length });
       if (v !== this.version) return;
       this.items = this.items.concat(page);
       this.done = page.length < PAGE_SIZE;
       this.error = null;
+      fetched = true;
     } catch (e) {
       if (v !== this.version) return;
       this.error = localizeError(e);
     } finally {
       if (v === this.version) this.loading = false;
     }
-    if (v === this.version) this.paint();
+    if (v === this.version) {
+      if (reset && fetched && this.done) {
+        this.total = this.items.length;
+        this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, favourite }) => ({
+          id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+        }));
+      }
+      this.paint();
+      if (reset && fetched && !this.done) {
+        // Load the count and the full batch list after the first page so they cannot contend with it.
+        void this.loadCount(v).then(() => {
+          if (v === this.version) void this.loadView(v);
+        });
+      }
+    }
   }
 
   private async loadCount(version: number): Promise<void> {

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
-import { DEFAULT_FILTERS } from '../logic/library';
+import { DEFAULT_FILTERS, PAGE_SIZE } from '../logic/library';
 import { gameLink, LibraryView, playerLink } from './library';
 
 afterEach(() => setLanguage('auto'));
@@ -145,5 +145,78 @@ describe('Games stored by another process', () => {
     for (const state of [{ active: false }, { loading: true }, { total: null }, { selected: new Set(['game-1']) }]) {
       expect(await check(state, async () => 4)).toBe(0);
     }
+  });
+});
+
+describe('Library initial page loading order', () => {
+  const makeView = (listLibrary: ReturnType<typeof vi.fn>, countLibrary: ReturnType<typeof vi.fn>) =>
+    Object.assign(Object.create(LibraryView.prototype), {
+      filters: { ...DEFAULT_FILTERS },
+      query: {},
+      version: 0,
+      items: [],
+      total: null,
+      countFailed: false,
+      done: false,
+      loading: false,
+      error: null,
+      nodes: new Map(),
+      sigs: new Map(),
+      els: { scroll: { scrollTop: 0 } },
+      focusIndex: 0,
+      selected: new Set(),
+      anchor: null,
+      viewRows: [],
+      deps: { source: { listLibrary, countLibrary } },
+      syncControls: vi.fn(),
+      paint: vi.fn(),
+      renderCount: vi.fn(),
+      renderBatch: vi.fn(),
+    });
+
+  it('waits for a full first page before asking for the count and full view', async () => {
+    const order: string[] = [];
+    let finishPage!: (rows: { id: string; title: string; analysed: boolean; analysis_depth: number | null }[]) => void;
+    let finishCount!: (n: number) => void;
+    const listLibrary = vi.fn((query: { limit?: number }) => {
+      if (query.limit === 1_000_000) {
+        order.push('view');
+        return Promise.resolve([]);
+      }
+      order.push('page');
+      return new Promise((resolve) => { finishPage = resolve; });
+    });
+    const countLibrary = vi.fn(() => {
+      order.push('count');
+      return new Promise<number>((resolve) => { finishCount = resolve; });
+    });
+    const view = makeView(listLibrary, countLibrary);
+
+    const pending = view.load(true);
+    expect(order).toEqual(['page']);
+    expect(countLibrary).not.toHaveBeenCalled();
+
+    finishPage(Array.from({ length: PAGE_SIZE }, (_, i) => ({
+      id: `game-${i}`, title: `A vs B ${i}`, analysed: false, analysis_depth: null,
+    })));
+    await pending;
+    expect(order).toEqual(['page', 'count']);
+
+    finishCount(500);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['page', 'count', 'view']);
+  });
+
+  it('reuses a short first page without extra count or full-view requests', async () => {
+    const listLibrary = vi.fn(async () => [{ id: 'game-1', title: 'A vs B', analysed: false, analysis_depth: null }]);
+    const countLibrary = vi.fn(async () => 1);
+    const view = makeView(listLibrary, countLibrary);
+
+    await view.load(true);
+    expect(view.total).toBe(1);
+    expect(view.viewRows).toHaveLength(1);
+    expect(countLibrary).not.toHaveBeenCalled();
+    expect(listLibrary).toHaveBeenCalledTimes(1);
   });
 });
