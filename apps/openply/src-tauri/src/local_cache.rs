@@ -128,6 +128,15 @@ impl LocalEvalCache {
         keys.get(&path_key).cloned()
     }
 
+    /// Forget cached profile keys after engine options change, so preview/seed lookups wait for the
+    /// newly configured engine profile instead of reading evaluations from an older configuration.
+    pub fn clear_profile_keys(&self) {
+        self.profile_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
     /// Look up cached local evaluations for `positions` that satisfy `(min_depth, min_multipv)`.
     ///
     /// Checks L1 memory first, then performs at most one batched SQLite read for opening/early

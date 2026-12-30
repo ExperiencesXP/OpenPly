@@ -36,6 +36,7 @@ import {
   voiceSection,
 } from './settings';
 import { formatBytes, updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
+import { engineAdvancedSection, validateEngineUciForm, validateSyzygyFolderInput } from './engineOptionsSettings';
 import { lichessTokenSection, validateLichessSyncToken, type LichessTokenSectionState } from './lichessTokenSettings';
 import { addModelPatch, CoachAiSetup, coachAiPatch, coachAiSection, defaultPatch, pinPatch, useOllamaPatch, type CoachModelsState } from './coachAiSettings';
 import { voicePanelKey, voiceSettingsLanguage } from './voiceSettings';
@@ -120,6 +121,7 @@ export class SettingsView {
   private engine: EngineStatus | null = null;
   private engineError: string | null = null;
   private engineMsg: { ok: boolean; text: string } | null = null;
+  private engineAdvancedOpen = false;
   private puzzleMsg: { ok: boolean; text: string } | null = null;
   private link: LinkSectionState = emptyLinkState();
   private liveBusy = false;
@@ -183,7 +185,7 @@ export class SettingsView {
       return JSON.stringify(rest);
     };
     this.sections = [
-      { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().boundary_margin_pct]), html: () => this.engineHtml() },
+      { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, this.engineAdvancedOpen, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().engine_syzygy_path, st().engine_uci_options, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals, st().opening_wikibooks]), html: () => cloudSection(st()) },
       { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_reasoning, st().coach_ai_translate_openings, st().coach_ai_translate_model, st().coach_ai_translate_language, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
       { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) + queueSection(st()) },
@@ -470,6 +472,7 @@ export class SettingsView {
           <label class="field num"><span>${tr('settings.margin')}</span><input name="margin" inputmode="decimal" value="${margin}" aria-label="${tr('settings.gradeBoundaryMarginPercent')}" /></label>
           <button class="chip-btn" type="submit" data-primary>${tr('settings.saveMargin')}</button><button class="chip-btn" type="button" data-action="resetBoundaryMargin" ${margin === DEFAULT_BOUNDARY_MARGIN_PCT ? 'disabled' : ''}>${tr('settings.reset')}</button>
         </form></div>
+      ${engineAdvancedSection(s, e, this.engineAdvancedOpen, Boolean(this.deps.source.pickSyzygyFolder))}
       ${msg}
     </section>`;
   }
@@ -594,6 +597,15 @@ export class SettingsView {
     );
   }
 
+  private pickSyzygyFolder(): Promise<void> {
+    return this.pickPath(
+      '[data-form="syzygyPath"] input',
+      ['[data-form="syzygyPath"] input'],
+      this.deps.source.pickSyzygyFolder?.bind(this.deps.source),
+      () => { this.engineMsg = { ok: false, text: tr('settings.folderPickerFailed') }; },
+    );
+  }
+
   private scheduleEngineRefresh(): void {
     if (!this.active || this.refreshTimer != null) return;
     this.refreshTimer = window.setTimeout(() => {
@@ -671,6 +683,15 @@ export class SettingsView {
           break;
         case 'pickUpdateBuildDir':
           void this.pickUpdateBuildDir();
+          break;
+        case 'pickSyzygyFolder':
+          void this.pickSyzygyFolder();
+          break;
+        case 'clearSyzygyPath':
+          void this.saveEngine({ engine_syzygy_path: null }, tr('engineOptions.syzygyCleared'));
+          break;
+        case 'resetEngineUciOptions':
+          void this.saveEngine({ engine_uci_options: {} }, tr('engineOptions.resetDone'));
           break;
         case 'useEngine':
           void this.saveEngine({ engine_path: el.dataset['path'] ?? null }, tr('settings.using', { value: baseName(el.dataset['path'] ?? '') }));
@@ -802,7 +823,9 @@ export class SettingsView {
     });
     this.host.addEventListener('toggle', (e) => {
       const target = e.target as HTMLElement;
-      if (target instanceof HTMLDetailsElement && target.hasAttribute('data-lichess-token-details')) {
+      if (target instanceof HTMLDetailsElement && target.hasAttribute('data-engine-advanced-details')) {
+        this.engineAdvancedOpen = target.open;
+      } else if (target instanceof HTMLDetailsElement && target.hasAttribute('data-lichess-token-details')) {
         this.lichessToken = { ...this.lichessToken, open: target.open };
       } else if (target instanceof HTMLDetailsElement && target.classList.contains('upd-adv')) {
         this.update = { ...this.update, advancedOpen: target.open };
@@ -910,6 +933,33 @@ export class SettingsView {
           { boundary_margin_pct: check.pct },
           check.pct === 0 ? tr('settings.marginDisabled') : tr('settings.marginSaved', { pct: check.pct }),
         );
+      } else if (form.dataset['form'] === 'syzygyPath') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const check = validateSyzygyFolderInput(String(data.get('syzygy_path') ?? ''));
+        if (!check.ok) {
+          this.engineMsg = { ok: false, text: check.message };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine(
+          { engine_syzygy_path: check.path },
+          check.path ? tr('engineOptions.syzygySaved') : tr('engineOptions.syzygyCleared'),
+        );
+      } else if (form.dataset['form'] === 'engineUciOptions') {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        const specs = this.engine?.uci_options ?? [];
+        const check = validateEngineUciForm(specs, (name) => {
+          const val = data.get(name);
+          return typeof val === 'string' ? val : null;
+        });
+        if (!check.ok) {
+          this.engineMsg = { ok: false, text: check.message };
+          this.keys.delete('engine');
+          this.render();
+          return;
+        }
+        void this.saveEngine({ engine_uci_options: check.options }, tr('engineOptions.saved'));
       } else if (form.dataset['form'] === 'coachAi') {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         const provider = String(data.get('provider') ?? 'off');

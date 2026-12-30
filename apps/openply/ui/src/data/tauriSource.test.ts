@@ -102,6 +102,7 @@ it('calls each purpose-specific desktop file or folder dialog with no arguments'
     [() => source.pickCompareEngineFile(), 'pick_compare_engine_file'],
     [() => source.pickWatchedPgnFolder(), 'pick_watched_pgn_folder'],
     [() => source.pickUpdateBuildFolder(), 'pick_update_build_folder'],
+    [() => source.pickSyzygyFolder(), 'pick_syzygy_folder'],
   ] as const) {
     vi.mocked(invoke).mockResolvedValueOnce('/chosen/path');
     await expect(call()).resolves.toBe('/chosen/path');

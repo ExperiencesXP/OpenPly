@@ -16,6 +16,7 @@ pub mod budget;
 pub mod discover;
 pub mod ladder;
 pub mod managed;
+pub mod options;
 pub mod process;
 pub mod sealed;
 pub mod trust;

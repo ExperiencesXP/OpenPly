@@ -664,6 +664,10 @@ export class TauriSource implements AppSource {
     return call<string | null>('pick_update_build_folder');
   }
 
+  pickSyzygyFolder(): Promise<string | null> {
+    return call<string | null>('pick_syzygy_folder');
+  }
+
   startStatus(): Promise<ArchiveCopyFailure | null> {
     return call<ArchiveCopyFailure | null>('start_status');
   }

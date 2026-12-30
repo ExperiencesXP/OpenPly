@@ -247,6 +247,17 @@ export interface EngineInstallProgress {
   total: number | null;
 }
 
+export type SyzygyFolderStatus =
+  | { state: 'unset' }
+  | { state: 'missing' }
+  | { state: 'empty' }
+  | { state: 'ready'; wdl_files: number; dtz_files: number };
+
+export type UciOptionSpec =
+  | { kind: 'spin'; name: string; default: number; min: number; max: number; affects_eval: boolean }
+  | { kind: 'check'; name: string; default: boolean; affects_eval: boolean }
+  | { kind: 'combo'; name: string; default: string; vars: string[]; affects_eval: boolean };
+
 export interface EngineStatus {
   configured_unavailable?: boolean;
   path: string | null;
@@ -257,6 +268,12 @@ export interface EngineStatus {
   /** Most threads the Threads setting accepts here (every core but one). */
   max_threads?: number;
   hash_mb: number;
+  /** Whether the chosen engine advertises `SyzygyPath`. */
+  syzygy_supported?: boolean;
+  /** Checked state of the configured local Syzygy folder. */
+  syzygy_status?: SyzygyFolderStatus;
+  /** Safe allow-listed extra UCI options offered by the chosen engine. */
+  uci_options?: UciOptionSpec[];
   queued: number;
   active: string | null;
 }
@@ -672,6 +689,7 @@ export interface AppSource extends ReviewSource {
   pickEngineFile?(): Promise<string | null>;
   pickCompareEngineFile?(): Promise<string | null>;
   pickUpdateBuildFolder?(): Promise<string | null>;
+  pickSyzygyFolder?(): Promise<string | null>;
 
   /** Desktop only: why the user has to be asked before the archive is opened, or null once it is open. */
   startStatus?(): Promise<ArchiveCopyFailure | null>;

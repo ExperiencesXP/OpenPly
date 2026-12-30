@@ -1,5 +1,6 @@
 //! One supervised UCI engine process.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout};
 
+use crate::options::{EngineCapabilities, combine_weights_hash, resolve_engine_options};
 use crate::uci::{EngineMessage, InfoLine};
 use crate::{EngineError, Result, board, uci};
 
@@ -194,7 +196,10 @@ pub struct Engine {
     writer_task: Option<JoinHandle<()>>,
     reader_task: Option<JoinHandle<()>>,
     rx: mpsc::UnboundedReceiver<EngineMessage>,
+    /// Combo option `var` lists parsed by `reader_loop` in handshake order.
+    option_vars: Option<mpsc::UnboundedReceiver<Vec<String>>>,
     identity: EngineIdentity,
+    capabilities: EngineCapabilities,
     stopping: Arc<AtomicBool>,
     last_multipv: Option<u16>,
     /// Set when a timed-out search could not be drained to its `bestmove`: the process may still be
@@ -215,6 +220,18 @@ impl Engine {
     /// Spawn, `uci` handshake (timeout 10 s), apply threads/hash/options, `isready`.
     /// On Windows the child is created with CREATE_NO_WINDOW.
     pub async fn start(config: EngineConfig) -> Result<Engine> {
+        Engine::start_with_user_options(config, None, &BTreeMap::new()).await
+    }
+
+    /// Like [`Engine::start`], also applying a validated optional Syzygy folder and allow-listed
+    /// extra UCI options that this engine reported during its `uci` handshake. Any active
+    /// evaluation-affecting options are folded into `identity().weights_hash` so cached analyses
+    /// are never silently mixed.
+    pub async fn start_with_user_options(
+        config: EngineConfig,
+        syzygy_path: Option<&str>,
+        extra_options: &BTreeMap<String, String>,
+    ) -> Result<Engine> {
         if !config.path.is_file() {
             return Err(EngineError::NotFound(config.path.display().to_string()));
         }
@@ -240,8 +257,9 @@ impl Engine {
 
         let (write_tx, write_rx) = mpsc::unbounded_channel::<String>();
         let (read_tx, read_rx) = mpsc::unbounded_channel::<EngineMessage>();
+        let (vars_tx, vars_rx) = mpsc::unbounded_channel::<Vec<String>>();
         let writer_task = tokio::spawn(writer_loop(stdin, write_rx));
-        let reader_task = tokio::spawn(reader_loop(stdout, read_tx));
+        let reader_task = tokio::spawn(reader_loop(stdout, read_tx, vars_tx));
 
         let mut engine = Engine {
             child,
@@ -249,11 +267,13 @@ impl Engine {
             writer_task: Some(writer_task),
             reader_task: Some(reader_task),
             rx: read_rx,
+            option_vars: Some(vars_rx),
             identity: EngineIdentity {
                 name: String::new(),
                 author: String::new(),
                 weights_hash: String::new(),
             },
+            capabilities: EngineCapabilities::default(),
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
             poisoned: false,
@@ -264,6 +284,13 @@ impl Engine {
 
         engine.handshake().await?;
 
+        let resolved = resolve_engine_options(&engine.capabilities, syzygy_path, extra_options);
+        let base_weights_hash = {
+            let config = config.clone();
+            tokio::task::spawn_blocking(move || weights_hash(&config))
+                .await
+                .unwrap_or_default()
+        };
         let identity = EngineIdentity {
             name: if engine.identity.name.is_empty() {
                 config
@@ -275,22 +302,24 @@ impl Engine {
                 engine.identity.name.clone()
             },
             author: engine.identity.author.clone(),
-            // Hashing reads the whole binary (tens of MB): keep it off the async workers.
-            weights_hash: {
-                let config = config.clone();
-                tokio::task::spawn_blocking(move || weights_hash(&config))
-                    .await
-                    .unwrap_or_default()
-            },
+            weights_hash: combine_weights_hash(
+                &base_weights_hash,
+                resolved.eval_fingerprint.as_deref(),
+            ),
         };
         engine.identity = identity;
 
-        engine.apply_options(&config).await?;
+        engine.apply_options(&config, &resolved.setoptions).await?;
         Ok(engine)
     }
 
     pub fn identity(&self) -> &EngineIdentity {
         &self.identity
+    }
+
+    /// Safe optional capabilities reported by this engine during its `uci` handshake.
+    pub fn capabilities(&self) -> &EngineCapabilities {
+        &self.capabilities
     }
 
     /// A handle that can stop the current search from another task (see [`EngineHandle`]).
@@ -589,9 +618,23 @@ impl Engine {
                     default,
                     min,
                     max,
-                } => self
-                    .strength
-                    .read(name, &kind, default.as_deref(), min, max),
+                } => {
+                    let vars = self
+                        .option_vars
+                        .as_mut()
+                        .and_then(|rx| rx.try_recv().ok())
+                        .unwrap_or_default();
+                    self.capabilities.record_uci_option(
+                        &name,
+                        &kind,
+                        default.as_deref(),
+                        min,
+                        max,
+                        &vars,
+                    );
+                    self.strength
+                        .read(name, &kind, default.as_deref(), min, max);
+                }
                 EngineMessage::UciOk => return Ok(()),
                 _ => {}
             }
@@ -614,7 +657,11 @@ impl Engine {
         }
     }
 
-    async fn apply_options(&mut self, config: &EngineConfig) -> Result<()> {
+    async fn apply_options(
+        &mut self,
+        config: &EngineConfig,
+        user_options: &[(String, String)],
+    ) -> Result<()> {
         self.send(format!(
             "setoption name Threads value {}",
             config.threads.max(1)
@@ -623,7 +670,7 @@ impl Engine {
             "setoption name Hash value {}",
             config.hash_mb.max(1)
         ))?;
-        for (name, value) in &config.options {
+        for (name, value) in config.options.iter().chain(user_options.iter()) {
             if name.trim().is_empty() {
                 continue;
             }
@@ -760,13 +807,24 @@ async fn writer_loop(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Stri
     let _ = stdin.shutdown().await;
 }
 
-async fn reader_loop(stdout: ChildStdout, tx: mpsc::UnboundedSender<EngineMessage>) {
+async fn reader_loop(
+    stdout: ChildStdout,
+    tx: mpsc::UnboundedSender<EngineMessage>,
+    vars_tx: mpsc::UnboundedSender<Vec<String>>,
+) {
     let mut reader = BufReader::new(stdout);
     let mut buffer = Vec::new();
     loop {
         match read_line_lossy(&mut reader, &mut buffer).await {
             Ok(Some(line)) => {
-                if tx.send(uci::parse_line(&line)).is_err() {
+                let parsed = uci::parse_line(&line);
+                if matches!(parsed, EngineMessage::Option { .. }) {
+                    let vars = uci::parse_option_line(&line)
+                        .map(|opt| opt.vars)
+                        .unwrap_or_default();
+                    let _ = vars_tx.send(vars);
+                }
+                if tx.send(parsed).is_err() {
                     return;
                 }
             }
@@ -1155,11 +1213,13 @@ pub(crate) mod tests {
             writer_task: None,
             reader_task: None,
             rx,
+            option_vars: None,
             identity: EngineIdentity {
                 name: "stub".into(),
                 author: "stub".into(),
                 weights_hash: String::new(),
             },
+            capabilities: EngineCapabilities::default(),
             stopping: Arc::new(AtomicBool::new(false)),
             last_multipv: None,
             poisoned: false,

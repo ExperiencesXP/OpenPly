@@ -918,6 +918,11 @@ const UPDATE_BUILD_FOLDER_DIALOG: DialogSpec = DialogSpec {
     filter: None,
 };
 
+const SYZYGY_FOLDER_DIALOG: DialogSpec = DialogSpec {
+    title: "Choose a local Syzygy tablebase folder",
+    filter: None,
+};
+
 const BACKUP_FILE_DIALOG: DialogSpec = DialogSpec {
     title: "Save an OpenPly backup",
     filter: Some(("OpenPly backup", &["sqlite"])),
@@ -995,6 +1000,14 @@ pub async fn pick_watched_pgn_folder(window: tauri::WebviewWindow) -> Option<Str
 #[tauri::command(rename_all = "snake_case")]
 pub async fn pick_update_build_folder(window: tauri::WebviewWindow) -> Option<String> {
     pick_folder_path(&window, UPDATE_BUILD_FOLDER_DIALOG)
+        .await
+        .map(path_string)
+}
+
+/// Picking only fills the local Syzygy folder field. Saving checks and applies it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_syzygy_folder(window: tauri::WebviewWindow) -> Option<String> {
+    pick_folder_path(&window, SYZYGY_FOLDER_DIALOG)
         .await
         .map(path_string)
 }

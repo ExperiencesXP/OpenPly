@@ -237,7 +237,7 @@ fn open_app(
             .get_settings()
             .engine_path
             .map(std::path::PathBuf::from);
-        let candidates = openply_engine::discover::discover_filtered(
+        let discovered = openply_engine::discover::discover_detailed(
             explicit.as_deref(),
             exe_dir.as_deref(),
             |path| {
@@ -247,9 +247,15 @@ fn open_app(
             },
         )
         .await;
-        let summary: Vec<String> = candidates
+        let summary: Vec<String> = discovered
             .iter()
-            .map(|candidate| format!("{} ({})", candidate.name, candidate.path.display()))
+            .map(|entry| {
+                format!(
+                    "{} ({})",
+                    entry.candidate.name,
+                    entry.candidate.path.display()
+                )
+            })
             .collect();
         // A setup action may have completed while discovery was probing candidates.
         if discovery
@@ -260,7 +266,7 @@ fn open_app(
         {
             return;
         }
-        match discovery.adopt_engine(candidates) {
+        match discovery.adopt_discovered_engines(discovered) {
             Some(path) => tracing::info!(
                 found = summary.len(),
                 engine = %path.display(),
@@ -441,6 +447,7 @@ pub fn run() {
             ipc::pick_compare_engine_file,
             ipc::pick_watched_pgn_folder,
             ipc::pick_update_build_folder,
+            ipc::pick_syzygy_folder,
             ipc::backup_archive,
             ipc::stage_archive_restore,
             ipc::cancel_archive_restore,

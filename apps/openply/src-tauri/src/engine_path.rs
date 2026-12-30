@@ -54,6 +54,13 @@ pub async fn checked_launch(path: PathBuf, data: PathBuf) -> Result<PathBuf, App
 
 /// Start the engine, wait for `uciok` and stop it again. `Ok(name)` when it is a UCI engine.
 pub async fn probe(path: &Path) -> Result<String, AppError> {
+    probe_with_capabilities(path).await.map(|(name, _)| name)
+}
+
+/// Like [`probe`], also returning the safe optional UCI capabilities the engine advertised.
+pub async fn probe_with_capabilities(
+    path: &Path,
+) -> Result<(String, openply_engine::options::EngineCapabilities), AppError> {
     let config = EngineConfig {
         path: path.to_path_buf(),
         threads: 1,
@@ -64,8 +71,9 @@ pub async fn probe(path: &Path) -> Result<String, AppError> {
     match started {
         Ok(Ok(engine)) => {
             let name = engine.identity().name.clone();
+            let capabilities = engine.capabilities().clone();
             let _ = engine.shutdown().await;
-            Ok(name)
+            Ok((name, capabilities))
         }
         Ok(Err(error)) => Err(AppError::Engine(format!(
             "{} did not answer as a UCI engine: {error}",
