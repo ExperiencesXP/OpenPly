@@ -19,7 +19,7 @@ apps/openply/src-tauri/
   src/start.rs              asks before an upgrade when the archive could not be copied
   src/sealed_live.rs        the sealed-live opt-in and its verbatim policy warning
   src/deeplink.rs           openply:// parsing (untrusted input)
-  src/updater.rs            in-app updater (GitHub Releases and local branch builds)
+  src/updater.rs            in-app updater (GitHub Releases and local branch builds; split under src/updater/)
   src/error.rs              AppError, serialized to one string for the UI
   tools/make_icon.py        regenerates all desktop icons (PNGs, ICO, ICNS) without external tools
 ```
