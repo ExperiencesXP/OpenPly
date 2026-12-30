@@ -25,7 +25,7 @@ Distinguish three cases using `analysis_inputs_match` and `PositionEdit::between
 | Inputs changed, positions unchanged | Clear derived grades and keep position evaluations |
 | Positions changed | Clear stale grades and retain only reusable evaluations |
 
-For the last case, edit twice before reanalysis. Check that the second edit filters previously retained positions. Trace `get_retained_evals` into `apps/openply/src-tauri/src/queue.rs` and verify the resulting seed. For bulk writes, force a failure partway through and verify rollback.
+For the last case, edit twice before reanalysis. Check that the second edit filters previously retained positions. Trace `get_retained_evals` into `apps/openply/src-tauri/src/queue/worker.rs` (rooted at `apps/openply/src-tauri/src/queue.rs`) and verify the resulting seed. For bulk writes, force a failure partway through and verify rollback.
 
 ## Check cache validity
 

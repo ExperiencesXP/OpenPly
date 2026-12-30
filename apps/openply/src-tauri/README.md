@@ -10,7 +10,7 @@ apps/openply/src-tauri/
   src/lib.rs                the Tauri builder: plugins, state, worker, discovery, deep links
   src/ipc.rs                #[tauri::command] wrappers (snake_case arguments)
   src/commands.rs           Backend: command surface root (split by topic under src/commands/)
-  src/queue.rs              the analysis worker: passes, grading, storage, analysis-progress
+  src/queue.rs              the analysis worker: passes, grading, storage, analysis-progress (split under src/queue/)
   src/engine.rs             discovery state + the one engine process (EngineRunner)
   src/bundle.rs             get_bundle in the UI's ReviewBundle shape
   src/settings.rs           settings store (one archive key per field)
