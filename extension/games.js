@@ -16,7 +16,9 @@ export function gameFromUrl(text) {
   if (url.hostname === 'www.chess.com' || url.hostname === 'chess.com') {
     const match = /^\/(?:[a-z]{2}(?:[-_][A-Za-z]{2})?\/)?(?:analysis\/)?game\/(?:(live|daily)\/)?(\d{4,20})(?:\/|$)/.exec(url.pathname);
     if (!match) return null;
-    return { site: 'chesscom', kind: match[1] ?? 'live', id: match[2], gameId: `chesscom:${match[2]}` };
+    const kind = match[1] ?? 'live';
+    const gameId = kind === 'daily' ? `chesscom:daily-${match[2]}` : `chesscom:${match[2]}`;
+    return { site: 'chesscom', kind, id: match[2], gameId };
   }
   if (url.hostname === 'lichess.org') {
     // A player's own link carries four more characters than the public id.

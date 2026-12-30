@@ -293,6 +293,11 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
     let external_id = raw
         .id
         .strip_prefix("chesscom:")
+        .map(|id| {
+            id.strip_prefix("daily-")
+                .or_else(|| id.strip_prefix("live-"))
+                .unwrap_or(id)
+        })
         .or_else(|| raw.id.strip_prefix("lichess:"))
         .map(|id| id.to_string());
     let url = external_id.as_deref().and_then(|external| match platform {

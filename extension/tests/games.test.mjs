@@ -6,7 +6,8 @@ test('only game pages on the two sites are games', () => {
   const ids = {
     'https://www.chess.com/game/live/123456789': 'chesscom:123456789',
     'https://www.chess.com/game/123456789': 'chesscom:123456789',
-    'https://www.chess.com/de/game/daily/123456?move=3': 'chesscom:123456',
+    'https://www.chess.com/de/game/daily/123456?move=3': 'chesscom:daily-123456',
+    'https://www.chess.com/game/daily/123456789': 'chesscom:daily-123456789',
     'https://www.chess.com/analysis/game/live/123456789/review': 'chesscom:123456789',
     'https://lichess.org/abcd1234': 'lichess:abcd1234',
     'https://lichess.org/abcd1234/black#12': 'lichess:abcd1234',
