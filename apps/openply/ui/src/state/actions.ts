@@ -1,21 +1,9 @@
 import { localClock } from '../logic/insightsTime';
-import { writeDeeperPinned } from '../data/coachPrefs';
-import { Chess } from 'chess.js';
-import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot, ReviewSeed } from '../data/appTypes';
-import { enrichBranchGrade } from '../data/coachGen';
+import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
-import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
-import { readDecisionEntries, removeDecisionEntry, writeDecisionEntry } from '../data/decisionJournal';
-import {
-  compareDecisionWithCoach,
-  createDraftForPly,
-  parseCandidateMove,
-  type ConfidenceLevel,
-  type DecisionDraft,
-  type EvalAssessment,
-} from '../logic/decisionJournal';
+import type { NamedBranch, ReviewBookmark } from '../data/reviewBookmarks';
+import type { ConfidenceLevel, DecisionDraft, EvalAssessment } from '../logic/decisionJournal';
 import { clearReviewProgress, readReviewProgress, writeReviewProgress } from '../data/reviewProgress';
-import { nextPositionSearchLimit, POSITION_SEARCH_STEP } from '../ui/positionMatches';
 import {
   markReviewComplete,
   recordExaminedExplanation,
@@ -25,79 +13,33 @@ import {
   reviewProgressSummary,
   type ReviewProgress,
 } from '../logic/reviewProgress';
-import { retryEligible, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
-import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
-import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
-import { formatScore, toWhitePov } from '../logic/evalmath';
-import { replySamples } from '../logic/risky';
+import { retryEligible, type Color, type OwnerSide, type ReviewBundle, type ReviewSettings, type VisualButton } from '../data/types';
 import type { KeyAction } from '../logic/keyboard';
 import { clampPly, nextTarget, prevTarget, type NavFilter } from '../logic/nav';
 import { isPassDone } from '../logic/library';
-import { buildPlayoutComparison } from '../logic/playout';
-import { PracticeSession } from '../logic/practice';
 import { heldByPause, targetDepth } from '../logic/queue';
 import { changedPlies, isNotAnalysed, needsContinuing } from '../logic/refine';
-import { isSpoilerHidden as isReplayHidden, recordSpoilerChoice } from '../logic/spoilerFree';
-import { applyThreatTab, defaultThreatTab, fallbackThreatReport, jumpThreatState, stepThreatState, type ThreatTab } from '../logic/threat';
+import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
+import type { ThreatTab } from '../logic/threat';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
-import { evaluateRetry } from '../logic/retry';
-import { createBranchFromUcis, flattenBranchPath } from '../logic/variationTree';
 import { Voice, type NoteInFull } from '../ui/voice';
 import { richNoteKey, type NoteRewriter, type RichNote } from './noteRewriter';
 import {
-  START_FEN,
-  activeFen,
-  canRetry,
-  cloudGradeAt,
-  displayedScore,
-  effectivePlyAnalysis,
   effectivePlyNote,
-  effectivePlyPosition,
-  isCloudOnlySource,
-  isHiddenCloud,
-  isSpoilerHidden,
-  previewAt,
-  visiblePreview,
-  fenAtPly,
   guideTargets,
-  plyAnalysis,
+  isSpoilerHidden,
   plyPosition,
   repertoireReplies,
   totalPlies,
   trainingKey,
-  turnOf,
   reviewTargets,
-  trickyAt,
 } from './selectors';
 import type { InsightsReport } from '../data/insightsTypes';
-import {
-  applyExplanation,
-  chooseCandidate,
-  failWhyNot,
-  fallbackCandidateExplanation,
-  jumpWhyNotState,
-  resetWhyNot,
-  showRefutation,
-  startWhyNot,
-  stepWhyNotState,
-} from '../logic/whyNot';
-import {
-  chatHistory,
-  applyCoachProgress,
-  coachAiConfigured,
-  failCoachTurn,
-  pushAssistantTurn,
-  pushUserTurn,
-  resetCoachChatMessages,
-  tellBuiltIn,
-  type BuiltInReply,
-  type CoachAbout,
-} from '../logic/coachChat';
+import { resetCoachChatMessages, type BuiltInReply, type CoachAbout } from '../logic/coachChat';
 import { speechLanguageName } from '../logic/speechLanguage';
 import { t as tr, tn } from '../i18n';
 import { localizeError } from '../i18n/errors';
-import { spansToPlain } from '../ui/format';
-import { coachMayAnswer, coachTarget, currentTalk, plyFrom, retoldTalk, reviewCoachView } from './coachContext';
+import { retoldTalk } from './coachContext';
 import type { TrainingStatus } from '../data/puzzleTypes';
 import {
   KIND_LABEL,
@@ -111,14 +53,14 @@ import {
 } from '../logic/session';
 import type { LiveModel } from './live';
 import type { GuideState } from '../logic/guide';
-import type { AppState, ExploreState, PendingGame, Store, Variation } from './store';
+import type { AppState, PendingGame, Store } from './store';
+import { CloudActions } from './actionsCloud';
+import { ExploreActions } from './actionsExplore';
+import { ReviewToolsActions } from './actionsTools';
+import { PlayoutActions } from './actionsPlayout';
+import { ReviewPanelsActions } from './actionsPanels';
 
 const AUTOPLAY_MS = 1250;
-const VARIATION_MS = 850;
-/** How far into the game the cloud walk looks; the cloud rarely knows positions past this. */
-const CLOUD_OPENING_PLIES = 40;
-const BRANCH_DEPTH = 10;
-const FOCUS_DEBOUNCE_MS = 120;
 
 function requestFrame(fn: () => void): number {
   if (typeof globalThis.requestAnimationFrame === 'function') return globalThis.requestAnimationFrame(fn);
@@ -129,13 +71,6 @@ function cancelFrame(id: number): void {
   if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(id);
   else globalThis.clearTimeout(id);
 }
-
-/** FEN identity for "is this the same position", ignoring halfmove and move counters. */
-function positionKey(fen: string): string {
-  return fen.split(/\s+/).slice(0, 4).join(' ');
-}
-
-const t = (text: string): Span => ({ kind: 'text', text });
 
 function trainingMessage(status: TrainingStatus, solverMoves: number): string {
   switch (status) {
@@ -158,7 +93,6 @@ export const REWRITE_SPEECH_WAIT_MS = 15_000;
 /** All user intents. The DOM layer calls these; they only touch the store. */
 export class Controller {
   private autoplayTimer: number | null = null;
-  private variationTimer: number | null = null;
   private toastTimer: number | null = null;
   readonly voice = new Voice();
   /** Set by the review screen: the model's rewrite of a note, see `NoteRewriter.expect`. */
@@ -172,38 +106,20 @@ export class Controller {
   private personalRun = 0;
   private readonly rewriteTimers = new Set<ReturnType<typeof setTimeout>>();
   private stopCloudPreview: (() => void) | null;
-  private coverageRun = 0;
-  private cloudInFlight: Promise<void> | null = null;
-  /** The load token the cloud opening walk last ran for (one walk per opened game). */
-  private cloudSweep = -1;
-  private cloudReads: { token: number; reads: Map<number, Promise<void>> } = { token: -1, reads: new Map() };
   private refreshing = false;
   private refreshAgain = false;
   private unlive: (() => void) | null = null;
   private unqueue: (() => void) | null = null;
   private unpartial: (() => void) | null = null;
-  private seedInFlight: { gameId: string; token: number } | null = null;
-  private seedQueued: { gameId: string; token: number } | null = null;
-  private pendingSeed: { token: number; gameId: string; seed: ReviewSeed } | null = null;
-  private focusTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastFocusSent: { token: number; gameId: string; ply: number } | null = null;
   private navFrame: number | null = null;
   private pendingPly: number | null = null;
   private pendingNavCallbacks: (() => void)[] = [];
   private navGeneration = 0;
-  private branchGeneration = 0;
-  private branchInFlight = false;
-  private branchQueued: { fen: string; generation: number } | null = null;
-  private branchCache = new Map<string, PositionEvaluation>();
-  private threatToken = 0;
-  private whyNotToken = 0;
-  private coachChatToken = 0;
-  private tablebaseToken = 0;
-  private positionLookupToken = 0;
-  private positionLookupLimit: number = POSITION_SEARCH_STEP[0];
-  private positionPollTimer: ReturnType<typeof setTimeout> | null = null;
-  private playoutSession: PracticeSession | null = null;
-  private playoutToken = 0;
+  private readonly cloud: CloudActions;
+  private readonly explore: ExploreActions;
+  private readonly tools: ReviewToolsActions;
+  private readonly playout: PlayoutActions;
+  private readonly panels: ReviewPanelsActions;
 
   constructor(
     readonly store: Store,
@@ -211,11 +127,64 @@ export class Controller {
     live: LiveModel,
     private readonly onOwnershipChanged?: () => void,
   ) {
+    this.explore = new ExploreActions({
+      store: this.store,
+      source: this.source,
+      loadToken: () => this.loadToken,
+      stopAutoplay: () => this.stopAutoplay(),
+      stopAll: () => this.stopAll(),
+      cancelPendingNavigation: () => this.cancelPendingNavigation(),
+      clearTransient: () => this.clearTransient(),
+      noteExaminedVariation: (ply, id) => this.noteExaminedVariation(ply, id),
+      toast: (msg) => this.toast(msg),
+    });
+    this.cloud = new CloudActions({
+      store: this.store,
+      source: this.source,
+      loadToken: () => this.loadToken,
+      isActive: () => Boolean(this.stopCloudPreview),
+      goto: (ply) => this.goto(ply),
+      stopAutoplay: () => this.stopAutoplay(),
+      stopAll: () => this.stopAll(),
+      clearTransient: () => this.clearTransient(),
+      buildVariation: (kind, startFen, ucis, label, note, arrows) => this.explore.buildVariation(kind, startFen, ucis, label, note, arrows),
+      setVariation: (v, animate) => this.explore.setVariation(v, animate),
+      toast: (msg) => this.toast(msg),
+    });
+    this.tools = new ReviewToolsActions({
+      store: this.store,
+      source: this.source,
+      stopAll: () => this.stopAll(),
+      clearTransient: () => this.clearTransient(),
+      noteExaminedVariation: (ply, id) => this.noteExaminedVariation(ply, id),
+      replayUcisInExplore: (fromPly, rootFen, ucis) => this.explore.replayUcisInExplore(fromPly, rootFen, ucis),
+      backToSummary: () => this.backToSummary(),
+      goto: (ply) => this.goto(ply),
+      toast: (msg) => this.toast(msg),
+    });
+    this.playout = new PlayoutActions({
+      store: this.store,
+      source: this.source,
+      stopAll: () => this.stopAll(),
+      clearTransient: () => this.clearTransient(),
+      attachBranchToBookmark: (ply, branch) => this.explore.attachBranchToBookmark(ply, branch),
+      toast: (msg) => this.toast(msg),
+    });
+    this.panels = new ReviewPanelsActions({
+      store: this.store,
+      source: this.source,
+      stopAll: () => this.stopAll(),
+      clearTransient: () => this.clearTransient(),
+      goto: (ply) => this.goto(ply),
+      noteExaminedExplanation: (ply) => this.noteExaminedExplanation(ply),
+      branchEval: (fen) => this.explore.branchEval(fen),
+      toast: (msg) => this.toast(msg),
+    });
     this.stopCloudPreview = store.subscribe(() => {
-      void this.previewCloudPosition();
-      this.maybeGradeCloudOpening();
-      void this.loadTrickySamples();
-      this.syncActivePanels();
+      void this.cloud.previewCloudPosition();
+      this.cloud.maybeGradeCloudOpening();
+      void this.cloud.loadTrickySamples();
+      this.panels.syncActivePanels();
       this.noteGuideStop();
     });
     this.voice.onSilent = (language) => this.toast(tr('voiceSettings.silent', { language: speechLanguageName(language) }));
@@ -241,164 +210,40 @@ export class Controller {
   }
 
   /** Only the visible Tricky card needs historical replies. Explorer can also supply fresh results. */
-  async loadTrickySamples(loaded?: { fen: string; data: ArchiveExplorer }): Promise<void> {
-    const s = this.s;
-    if (s.screen !== 'review' || !s.settings.risky_layer || !s.bundle ||
-        s.explore || s.variation || s.retry || s.guess) return;
-    const p = plyAnalysis(s);
-    const tricky = p && trickyAt(s, p);
-    if (!tricky) return;
-    const fen = fenAtPly(s, s.ply);
-    const key = `${fen}|${tricky.refutationUci}`;
-    const gameId = s.bundle.game.id;
-    const save = (data: ArchiveExplorer) => {
-      const samples = replySamples(data, gameId, tricky.refutationUci);
-      this.store.set({ trickySamples: { ...this.s.trickySamples, [key]: samples } });
-    };
-    if (loaded) {
-      if (loaded.fen === fen) save(loaded.data);
-      return;
-    }
-    if (!this.source.archiveOpeningExplorer || Object.hasOwn(s.trickySamples, key)) return;
-    const token = this.loadToken;
-    // Null reserves this lookup until a response arrives. A newer Explorer result takes priority.
-    this.store.set({ trickySamples: { ...s.trickySamples, [key]: null } });
-    try {
-      const data = await this.source.archiveOpeningExplorer(fen);
-      if (this.stopCloudPreview && token === this.loadToken && this.s.trickySamples[key] === null) save(data);
-    } catch {
-      // The engine explanation stands on its own if the archive is unavailable.
-    }
+  loadTrickySamples(loaded?: { fen: string; data: ArchiveExplorer }): Promise<void> {
+    return this.cloud.loadTrickySamples(loaded);
   }
 
-  private async previewCloudPosition(): Promise<void> {
-    const { bundle, gameId, ply, settings, cloudPreview, screen, explore, variation, checkingCoverage } = this.s;
-    if (!this.stopCloudPreview || this.cloudInFlight || !this.source.reviewCloudEval ||
-        !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle) || screen !== 'review' ||
-        explore || variation || checkingCoverage || Object.hasOwn(cloudPreview, ply)) return;
-    const request = this.readCloudPosition(gameId, ply, this.loadToken);
-    this.cloudInFlight = request;
-    await request;
-    this.cloudInFlight = null;
-    if (gameId !== this.s.gameId || ply !== this.s.ply) void this.previewCloudPosition();
-  }
-
-  /** One cloud request per position and opened game, however many callers want it at once. */
-  private readCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
-    if (this.cloudReads.token !== token) this.cloudReads = { token, reads: new Map() };
-    const reads = this.cloudReads.reads;
-    const hit = reads.get(ply);
-    if (hit) return hit;
-    const read = this.fetchCloudPosition(gameId, ply, token).finally(() => reads.delete(ply));
-    reads.set(ply, read);
-    return read;
-  }
-
-  private async fetchCloudPosition(gameId: string, ply: number, token: number): Promise<void> {
-    const lookup = this.source.reviewCloudEval;
-    if (!lookup) return;
-    let evaluation: PositionEvaluation | null = null;
-    try {
-      evaluation = await lookup.call(this.source, gameId, ply);
-    } catch {
-      // The placement of missing scores in the review never depends on a successful lookup.
-    }
-    if (this.stopCloudPreview && token === this.loadToken && this.s.settings.cloud_evals) {
-      // The review seed may have filled this position, with its source, while the lookup ran.
-      if (this.s.cloudPreview[ply]?.lines.length) return;
-      const cloudPreviewSources = { ...(this.s.cloudPreviewSources ?? {}) };
-      delete cloudPreviewSources[ply];
-      this.store.set({ cloudPreview: { ...this.s.cloudPreview, [ply]: evaluation }, cloudPreviewSources });
-    }
-  }
-
-  async firstUncoveredPosition(): Promise<void> {
-    const { bundle, gameId, checkingCoverage, settings } = this.s;
-    if (!bundle || hasEngineAnalysis(bundle) || checkingCoverage || !settings.cloud_evals ||
-        !this.source.reviewCloudEval) return;
-    const token = this.loadToken;
-    const run = ++this.coverageRun;
-    const isCurrent = () => this.stopCloudPreview && run === this.coverageRun && token === this.loadToken &&
-      this.s.settings.cloud_evals && this.s.bundle && !hasEngineAnalysis(this.s.bundle) &&
-      this.s.screen === 'review';
-    this.stopAutoplay();
-    this.store.set({ checkingCoverage: true });
-    try {
-      await this.cloudInFlight;
-      for (let ply = 0; ply <= totalPlies(this.s) && isCurrent(); ply++) {
-        if (this.s.positionPreviews[ply]?.lines.length) continue;
-        if (!Object.hasOwn(this.s.cloudPreview, ply)) await this.readCloudPosition(gameId, ply, token);
-        if (!isCurrent()) return;
-        if (!previewAt(this.s, ply)?.evaluation.lines.length) {
-          this.goto(ply);
-          return;
-        }
-      }
-      if (isCurrent()) this.toast(tr('reviewAction.everyPositionEvaluated'));
-    } finally {
-      if (run === this.coverageRun) this.store.set({ checkingCoverage: false });
-    }
+  firstUncoveredPosition(): Promise<void> {
+    return this.cloud.firstUncoveredPosition();
   }
 
   showPreviewLine(): void {
-    const preview = visiblePreview(this.s);
-    const pv = preview?.evaluation.lines[0]?.pv;
-    if (!preview || !pv?.length) return;
-    this.stopAutoplay();
-    const variation = this.buildVariation('preview', preview.evaluation.fen, pv, preview.label, [], []);
-    if (variation) this.setVariation(variation, false);
-    else this.toast(tr('reviewAction.continuationUnavailable'));
+    this.cloud.showPreviewLine();
   }
 
   stepPreviewLine(delta: number): void {
-    const variation = this.s.variation;
-    if (variation?.kind !== 'preview') return;
-    const idx = clampPly(variation.idx + delta, variation.ucis.length);
-    this.store.set({ variation: { ...variation, idx } });
+    this.cloud.stepPreviewLine(delta);
   }
 
   closePreviewLine(): void {
-    if (this.s.variation?.kind === 'preview') this.setVariation(null);
+    this.cloud.closePreviewLine();
   }
 
   startGuess(): void {
-    const bundle = this.s.bundle;
-    if (!bundle || hasEngineAnalysis(bundle) || !new Chess(fenAtPly(this.s, this.s.ply)).moves().length) return;
-    this.stopAll();
-    this.store.set({ ...this.clearTransient(), guess: { uci: null, after: null } });
+    this.cloud.startGuess();
   }
 
   guessMove(uci: string): void {
-    if (!this.s.guess || this.s.guess.uci || !playUci(fenAtPly(this.s, this.s.ply), uci)) return;
-    this.store.set({ guess: { uci, after: null }, promotion: null });
+    this.cloud.guessMove(uci);
   }
 
   endGuess(): void {
-    this.store.set({ guess: null, promotion: null });
+    this.cloud.endGuess();
   }
 
-  async analyseReviewPosition(afterGuess = false): Promise<void> {
-    const analyse = this.source.analysePosition;
-    const { bundle, ply, guess, searchingPosition } = this.s;
-    if (!bundle || searchingPosition || !analyse) return;
-    const root = fenAtPly(this.s, ply);
-    const move = afterGuess && guess?.uci ? playUci(root, guess.uci) : null;
-    if (afterGuess && !move) return;
-    const token = this.loadToken;
-    this.store.set({ searchingPosition: true });
-    try {
-      const evaluation = await analyse.call(this.source, move?.chess.fen() ?? root, BRANCH_DEPTH);
-      if (token !== this.loadToken || !this.stopCloudPreview) return;
-      if (!afterGuess) {
-        this.store.set({ positionPreviews: { ...this.s.positionPreviews, [ply]: evaluation } });
-      } else if (guess && guess === this.s.guess) {
-        this.store.set({ guess: { ...guess, after: evaluation } });
-      }
-    } catch (e) {
-      if (this.stopCloudPreview && token === this.loadToken && this.s.ply === ply) this.toast(tr('reviewAction.couldNotAnalysePosition', { error: errorText(e) }));
-    } finally {
-      if (this.stopCloudPreview && token === this.loadToken) this.store.set({ searchingPosition: false });
-    }
+  analyseReviewPosition(afterGuess = false): Promise<void> {
+    return this.cloud.analyseReviewPosition(afterGuess);
   }
 
   private onQueue(snapshot: QueueSnapshot): void {
@@ -421,7 +266,7 @@ export class Controller {
     this.unqueue?.();
     this.unpartial?.();
     this.unpartial = null;
-    this.clearFocusTimer();
+    this.cloud.clearFocusTimer();
     if (this.toastTimer != null) globalThis.clearTimeout(this.toastTimer);
     for (const timer of this.rewriteTimers) globalThis.clearTimeout(timer);
     this.rewriteTimers.clear();
@@ -454,15 +299,10 @@ export class Controller {
     this.stopAll();
     this.openPly = ply;
     this.refreshAgain = false;
-    this.pendingSeed = null;
-    this.seedQueued = null;
-    this.lastFocusSent = null;
-    this.clearFocusTimer();
-    this.clearPositionPoll();
-    this.positionLookupToken++;
-    this.positionLookupLimit = POSITION_SEARCH_STEP[0];
+    this.cloud.resetForGame();
+    this.panels.resetPositionLookup();
     const token = ++this.loadToken;
-    this.coachChatToken++;
+    this.tools.bumpCoachChatToken();
     this.store.set({
       gameId: id,
       bundle: null,
@@ -504,7 +344,7 @@ export class Controller {
       decisionJournal: null,
       reviewProgress: null,
     });
-    this.requestReviewSeed(id, token);
+    this.cloud.requestReviewSeed(id, token);
     try {
       const [bundle, storedProgress] = await Promise.all([
         this.source.getBundle(id),
@@ -530,15 +370,10 @@ export class Controller {
     this.stopAll();
     this.loadToken++;
     this.refreshAgain = false;
-    this.pendingSeed = null;
-    this.seedQueued = null;
-    this.lastFocusSent = null;
-    this.clearFocusTimer();
-    this.clearPositionPoll();
-    this.positionLookupToken++;
-    this.positionLookupLimit = POSITION_SEARCH_STEP[0];
+    this.cloud.resetForGame();
+    this.panels.resetPositionLookup();
     this.openPly = null;
-    this.coachChatToken++;
+    this.tools.bumpCoachChatToken();
     this.store.set({
       gameId: '',
       bundle: null,
@@ -585,7 +420,7 @@ export class Controller {
   }
 
   private showBundle(id: string, bundle: ReviewBundle, progress: ReviewProgress | null = null): void {
-    this.pendingSeed = null;
+    this.cloud.clearPendingSeed();
     const replay = isReplayHidden(this.s);
     this.store.set({
       gameId: id,
@@ -838,264 +673,17 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
-    if (this.pendingSeed && this.pendingSeed.token === this.loadToken && this.pendingSeed.gameId === id) {
-      const pending = this.pendingSeed;
-      this.pendingSeed = null;
-      this.applyReviewSeed(id, this.loadToken, pending.seed);
-    }
-    this.requestReviewSeed(id, this.loadToken);
-    if (!this.isPlySeeded(ply)) this.scheduleFocusPrioritise(ply);
-  }
-
-  private requestReviewSeed(id: string, token: number): void {
-    const getSeed = this.source.getReviewSeed;
-    if (typeof getSeed !== 'function' || !this.stopCloudPreview || !id) return;
-    if (token !== this.loadToken || this.s.gameId !== id) return;
-    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return;
-
-    if (this.seedInFlight && this.seedInFlight.gameId === id && this.seedInFlight.token === token) {
-      this.seedQueued = { gameId: id, token };
-      return;
-    }
-
-    const override = this.s.sessionOwnerOverride;
-    const req = { gameId: id, token };
-    this.seedInFlight = req;
-    void (async () => {
-      try {
-        const seed = await getSeed.call(this.source, id, override ? { ownerOverride: override } : undefined);
-        this.applyReviewSeed(id, token, seed);
-      } catch {
-        // Seed hydration is opportunistic; Pass 0 completion loads the authoritative bundle.
-      } finally {
-        if (this.seedInFlight === req) this.seedInFlight = null;
-        const queued = this.seedQueued;
-        if (queued && queued.gameId === id && queued.token === token) {
-          this.seedQueued = null;
-          this.requestReviewSeed(id, token);
-        }
-      }
-    })();
-  }
-
-  private applyReviewSeed(id: string, token: number, seed: ReviewSeed): void {
-    if (!this.stopCloudPreview || token !== this.loadToken || this.s.gameId !== id) return;
-    const bundle = this.s.bundle;
-    if (!bundle) {
-      this.pendingSeed = { token, gameId: id, seed };
-      return;
-    }
-    if (hasEngineAnalysis(bundle)) return;
-
-    const hidden = (src?: EvaluationSource | null) => isHiddenCloud(this.s, src);
-
-    const nextCloudPreview: AppState['cloudPreview'] = { ...this.s.cloudPreview };
-    const nextCloudPreviewSources: Record<number, EvaluationSource> = { ...(this.s.cloudPreviewSources ?? {}) };
-    for (const [key, ev] of Object.entries(seed.positions)) {
-      const idx = Number(key);
-      if (!Number.isInteger(idx) || idx < 0) continue;
-      const existing = nextCloudPreview[idx];
-      const existingHidden = hidden(nextCloudPreviewSources[idx]);
-      const incomingHidden = hidden(seed.sources?.[idx]);
-      if (existing?.lines.length && !existingHidden && incomingHidden) continue;
-      const forceVisibleReplace = !!existing?.lines.length && existingHidden && !!ev?.lines.length && !incomingHidden;
-      if (!forceVisibleReplace && existing?.lines.length && (!ev?.lines.length || ev.depth < existing.depth)) continue;
-      if (ev) {
-        nextCloudPreview[idx] = ev;
-        const src = seed.sources?.[idx];
-        if (src != null) nextCloudPreviewSources[idx] = src;
-        else delete nextCloudPreviewSources[idx];
-      }
-    }
-
-    const nextCloudGrades: AppState['cloudGrades'] = { ...this.s.cloudGrades };
-    const addressing = this.s.settings.coach_addressing ?? 'you';
-    const startFen = bundle.game.initial_fen || START_FEN;
-    for (const [key, rawGrade] of Object.entries(seed.grades)) {
-      const ply = Number(key);
-      if (!Number.isInteger(ply) || ply < 1 || !rawGrade?.analysis) continue;
-      const move = bundle.game.moves[ply - 1];
-      const fenBefore = bundle.positions[ply - 1]?.fen_before
-        ?? (ply === 1 ? startFen : bundle.game.moves[ply - 2]?.fen_after);
-      const before = nextCloudPreview[ply - 1] ?? null;
-      const after = nextCloudPreview[ply] ?? (move ? { fen: move.fen_after, depth: 0, lines: [] } : null);
-      const enriched = fenBefore && after
-        ? enrichBranchGrade(
-            rawGrade,
-            {
-              game: bundle.game,
-              ply,
-              uci: rawGrade.analysis.uci,
-              san: rawGrade.analysis.san,
-              fenBefore,
-              before,
-              after,
-            },
-            addressing,
-          )
-        : rawGrade;
-
-      const existing = nextCloudGrades[ply];
-      const prevDepth = this.s.cloudPreview[ply - 1]?.depth ?? 0;
-      const incomingDepth = seed.positions[ply - 1]?.depth ?? nextCloudPreview[ply - 1]?.depth ?? 0;
-      const srcBefore = seed.sources?.[ply - 1] ?? nextCloudPreviewSources[ply - 1];
-      const srcAfter = seed.sources?.[ply] ?? nextCloudPreviewSources[ply];
-      const source = isCloudOnlySource(srcBefore)
-        ? srcBefore
-        : isCloudOnlySource(srcAfter)
-          ? srcAfter
-          : srcBefore ?? srcAfter ?? existing?.source;
-      if (existing && !hidden(existing.source) && hidden(source)) continue;
-      const forceVisibleGradeReplace = !!existing?.confirmed && hidden(existing.source) && !hidden(source);
-      if (existing?.confirmed && !forceVisibleGradeReplace) {
-        if (incomingDepth < prevDepth) continue;
-        if (existing.note && !enriched.note && incomingDepth <= prevDepth) continue;
-      }
-      nextCloudGrades[ply] = {
-        analysis: enriched.analysis,
-        note: enriched.note ?? (forceVisibleGradeReplace ? null : existing?.note ?? null),
-        confirmed: true,
-        ...(source != null ? { source } : {}),
-      };
-    }
-
-    const openingsChanged = !bundle.openings
-      || bundle.openings.length !== seed.openings.length
-      || seed.openings.some((op, idx) => {
-        const cur = bundle.openings?.[idx] ?? null;
-        return cur?.eco !== op?.eco || cur?.name !== op?.name || cur?.book_plies !== op?.book_plies;
-      });
-
-    this.store.set({
-      ...(openingsChanged ? { bundle: { ...bundle, openings: seed.openings } } : {}),
-      cloudPreview: nextCloudPreview,
-      cloudPreviewSources: nextCloudPreviewSources,
-      cloudGrades: nextCloudGrades,
-    });
+    this.cloud.applyPendingSeedIfReady(id);
+    this.cloud.requestReviewSeed(id, this.loadToken);
+    if (!this.cloud.isPlySeeded(ply)) this.cloud.scheduleFocusPrioritise(ply);
   }
 
   onAnalysisPartial(ev: AnalysisPartialEvent): void {
-    if (ev.game_id !== this.s.gameId) return;
-    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return;
-    this.requestReviewSeed(ev.game_id, this.loadToken);
+    this.cloud.onAnalysisPartial(ev);
   }
 
-  private isPass0Active(id: string): boolean {
-    if (!id) return false;
-    if (this.s.bundle && hasEngineAnalysis(this.s.bundle)) return false;
-    const p = this.s.pending;
-    if (p?.id === id && (p.phase === 'requesting' || p.phase === 'queued' || p.phase === 'running')) return true;
-    if (p?.id === id && (p.phase === 'noengine' || p.phase === 'failed' || p.phase === 'cancelled')) return false;
-    const a = this.s.analysis;
-    if (a && (a.status === 'queued' || a.status === 'running') && a.pass === 0) return true;
-    const q = this.s.analysisQueue;
-    if (q && (q.active?.id === id || q.activeGames?.some((g) => g.id === id) || q.queued.some((entry) => entry.id === id))) {
-      return true;
-    }
-    return false;
-  }
-
-  private isDesktopPass0Active(id: string): boolean {
-    return this.source.kind === 'tauri' && this.isPass0Active(id);
-  }
-
-  private isPlySeeded(ply: number): boolean {
-    if (ply <= 0) return !!previewAt(this.s, 0);
-    return !!cloudGradeAt(this.s, ply);
-  }
-
-  private clearFocusTimer(): void {
-    if (this.focusTimer != null) globalThis.clearTimeout(this.focusTimer);
-    this.focusTimer = null;
-  }
-
-  private scheduleFocusPrioritise(ply: number): void {
-    if (typeof this.source.prioritiseAnalysis !== 'function') return;
-    const gameId = this.s.gameId;
-    if (!gameId || !this.isPass0Active(gameId)) return;
-    const token = this.loadToken;
-    if (this.lastFocusSent?.token === token && this.lastFocusSent.gameId === gameId && this.lastFocusSent.ply === ply) {
-      return;
-    }
-    this.clearFocusTimer();
-    this.focusTimer = globalThis.setTimeout(() => {
-      this.focusTimer = null;
-      if (!this.stopCloudPreview || token !== this.loadToken || this.s.gameId !== gameId) return;
-      if (!this.isPass0Active(gameId)) return;
-      this.lastFocusSent = { token, gameId, ply };
-      void this.source.prioritiseAnalysis?.(gameId, false, ply).catch(() => undefined);
-    }, FOCUS_DEBOUNCE_MS);
-  }
-
-  /**
-   * Grade the opening moves the Lichess cloud covers while the local engine is still busy: walk
-   * the mainline from the start, read the cloud evaluation of each position, and grade every move
-   * whose positions on both sides have one. The walk stops at the first position the cloud does
-   * not know (its coverage is the popular opening tree), or when the first local pass lands.
-   */
-  /** Start the cloud walk once per opened game, including when cloud evaluations are turned on later. */
-  private maybeGradeCloudOpening(): void {
-    const { bundle, gameId, settings } = this.s;
-    if (this.cloudSweep === this.loadToken || !settings.cloud_evals || !bundle || hasEngineAnalysis(bundle)) return;
-    if (this.isDesktopPass0Active(gameId)) return;
-    void this.gradeCloudOpening(gameId, this.loadToken);
-  }
-
-  async gradeCloudOpening(id: string, token: number): Promise<void> {
-    const isCurrent = () =>
-      !!this.stopCloudPreview && token === this.loadToken && this.s.gameId === id &&
-      !!this.s.settings.cloud_evals && !!this.s.bundle && !hasEngineAnalysis(this.s.bundle);
-    if (!this.source.reviewCloudEval || !isCurrent() || this.cloudSweep === token) return;
-    this.cloudSweep = token;
-    try {
-      await this.walkCloudOpening(id, token, isCurrent);
-    } finally {
-      // Turning cloud evaluations off (or yielding to desktop Pass 0) allows a fresh walk later.
-      if ((!this.s.settings.cloud_evals || this.isDesktopPass0Active(id)) && this.cloudSweep === token) {
-        this.cloudSweep = -1;
-      }
-    }
-  }
-
-  private async walkCloudOpening(id: string, token: number, isCurrent: () => boolean): Promise<void> {
-    const bundle = this.s.bundle!;
-    const game = bundle.game;
-    const last = Math.min(game.moves.length, CLOUD_OPENING_PLIES);
-    for (let ply = 1; ply <= last; ply++) {
-      if (this.isDesktopPass0Active(id)) return;
-      if (this.s.cloudGrades[ply]) continue;
-      if (!Object.hasOwn(this.s.cloudPreview, ply - 1)) await this.readCloudPosition(id, ply - 1, token);
-      if (!isCurrent() || this.isDesktopPass0Active(id)) return;
-      const before = this.s.cloudPreview[ply - 1] ?? null;
-      if (!before?.lines.length) return;
-      if (!Object.hasOwn(this.s.cloudPreview, ply)) await this.readCloudPosition(id, ply, token);
-      if (!isCurrent() || this.isDesktopPass0Active(id)) return;
-      const after = this.s.cloudPreview[ply];
-      if (!after?.lines.length) return;
-      // The review seed may have graded this move while the lookups ran.
-      if (this.s.cloudGrades[ply]) continue;
-      const move = game.moves[ply - 1];
-      const position = bundle.positions[ply - 1];
-      if (!move || !position) return;
-      const input = { game, ply, uci: move.uci, san: move.san, fenBefore: position.fen_before, before, after };
-      const local = makeBranchFeedback(input);
-      if (!local.analysis) continue;
-      const think = move.think_ms ?? null;
-      this.store.set({
-        cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis: { ...local.analysis, think_ms: think }, note: local.note, confirmed: false } },
-      });
-      const grade = this.source.gradeBranchMove;
-      if (!grade) continue;
-      try {
-        const result = await grade.call(this.source, input);
-        if (!isCurrent()) return;
-        if (this.s.cloudGrades[ply]?.confirmed) continue;
-        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
-        this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
-      } catch {
-        // Keep the provisional grade; the first local pass replaces it anyway.
-      }
-    }
+  gradeCloudOpening(id: string, token: number): Promise<void> {
+    return this.cloud.gradeCloudOpening(id, token);
   }
 
   /**
@@ -1138,8 +726,8 @@ export class Controller {
       await this.prioritiseOpen(id);
       // The queue answers with events; `queued` or `running` may already have arrived.
       if (this.pendingOf(id)?.phase === 'requesting') patch({ phase: 'queued' });
-      if (token === this.loadToken && !this.isPlySeeded(this.s.ply)) {
-        this.scheduleFocusPrioritise(this.s.ply);
+      if (token === this.loadToken && !this.cloud.isPlySeeded(this.s.ply)) {
+        this.cloud.scheduleFocusPrioritise(this.s.ply);
       }
     } catch (e) {
       patch({ phase: 'failed', message: errorText(e) });
@@ -1374,12 +962,10 @@ export class Controller {
   /* --------------------------------------------------------------- navigation */
 
   private clearTransient(): Partial<ReturnType<() => typeof this.store.state>> {
-    this.cancelBranchAnalysis();
-    this.clearVariationTimer();
-    this.threatToken++;
-    this.whyNotToken++;
-    this.playoutToken++;
-    this.playoutSession = null;
+    this.explore.cancelBranchAnalysis();
+    this.explore.clearVariationTimer();
+    this.tools.cancelTransient();
+    this.playout.cancelTransient();
     return {
       variation: null,
       retry: null,
@@ -1411,8 +997,8 @@ export class Controller {
     this.noteExaminedPosition(target);
     this.speakCard();
     if (this.s.gameId && (!this.s.bundle || !hasEngineAnalysis(this.s.bundle))) {
-      this.requestReviewSeed(this.s.gameId, this.loadToken);
-      if (!this.isPlySeeded(target)) this.scheduleFocusPrioritise(target);
+      this.cloud.requestReviewSeed(this.s.gameId, this.loadToken);
+      if (!this.cloud.isPlySeeded(target)) this.cloud.scheduleFocusPrioritise(target);
     }
   }
 
@@ -1498,7 +1084,7 @@ export class Controller {
       this.store.set({ ...this.clearTransient(), screen: 'review', ply: target, deeperOpen: this.s.deeperPinned });
       this.noteExaminedPosition(target);
       this.speakCard();
-      if (!this.isPlySeeded(target)) this.scheduleFocusPrioritise(target);
+      if (!this.cloud.isPlySeeded(target)) this.cloud.scheduleFocusPrioritise(target);
       for (const cb of callbacks) cb();
     });
   }
@@ -1606,453 +1192,36 @@ export class Controller {
     this.autoplayTimer = null;
   }
 
-  private clearVariationTimer(): void {
-    if (this.variationTimer != null) window.clearInterval(this.variationTimer);
-    this.variationTimer = null;
-  }
-
   stopAll(): void {
-    this.coverageRun++;
-    if (this.s.checkingCoverage) this.store.set({ checkingCoverage: false });
+    this.cloud.stopCoverage();
     this.cancelPendingNavigation();
-    this.cancelBranchAnalysis();
+    this.explore.cancelBranchAnalysis();
     this.stopAutoplay();
-    this.clearVariationTimer();
+    this.explore.clearVariationTimer();
   }
 
-  /* ---------------------------------------------------------- coach variations */
+  /* ------------------------------------------ variations, retry, explore, trees */
 
-  private setVariation(v: Variation | null, animate = true): void {
-    this.cancelPendingNavigation();
-    this.cancelBranchAnalysis();
-    this.clearVariationTimer();
-    this.store.set({ variation: v, retry: null, explore: null, promotion: null, guess: null });
-    if (v && animate && v.ucis.length > 0) {
-      this.variationTimer = window.setInterval(() => {
-        const cur = this.s.variation;
-        if (!cur || cur.idx >= cur.ucis.length) {
-          this.clearVariationTimer();
-          return;
-        }
-        this.store.set({ variation: { ...cur, idx: cur.idx + 1 } });
-      }, VARIATION_MS);
-    }
-  }
-
-  private buildVariation(
-    kind: Variation['kind'],
-    startFen: string,
-    ucis: string[],
-    label: string,
-    note: Span[],
-    arrows: Arrow[],
-  ): Variation | null {
-    const fens = [startFen];
-    const played: string[] = [];
-    const sans: string[] = [];
-    let chess = new Chess(startFen);
-    for (const u of ucis) {
-      const r = playUci(chess.fen(), u);
-      if (!r) break;
-      chess = r.chess;
-      fens.push(chess.fen());
-      played.push(u);
-      sans.push(r.move.san);
-    }
-    if (fens.length === 1 && ucis.length > 0) return null;
-    return { kind, fens, ucis: played, sans, idx: 0, label, note, arrows };
-  }
-
-  /** Space: play / hide the continuation after the move on the board. */
-  toggleShow(): void {
-    if (this.s.variation) {
-      this.setVariation(null);
-      return;
-    }
-    this.show();
-  }
-
-  show(): void {
-    const pos = effectivePlyPosition(this.s);
-    const next = effectivePlyPosition(this.s, this.s.ply + 1);
-    const line = next?.lines[0];
-    if (!pos || !next || !line) {
-      this.toast(tr('reviewAction.noContinuation'));
-      return;
-    }
-    const ucis = line.pv.slice(0, 6);
-    const note: Span[] = [t(tr('reviewAction.likelyContinuation'))];
-    line.pv_san.slice(0, 6).forEach((san, i) => {
-      note.push({ kind: 'move', san, uci: line.pv[i] ?? '' }, t(' '));
-    });
-    const v = this.buildVariation('show', pos.fen_after, ucis, tr('reviewAction.continuation'), note, []);
-    this.setVariation(v);
-    if (v) this.noteExaminedVariation(this.s.ply, 'show');
-  }
-
-  best(): void {
-    const p = effectivePlyAnalysis(this.s);
-    const pos = effectivePlyPosition(this.s);
-    if (!p || !pos || !p.best_uci) return;
-    if (p.best_uci === p.uci) {
-      this.toast(tr('reviewAction.playedBestMove'));
-      return;
-    }
-    const line = pos.lines[0];
-    const ucis = (line?.pv ?? (p.best_pv?.length ? p.best_pv : [p.best_uci])).slice(0, 3);
-    const sans = (line?.pv_san ?? []).slice(0, 3);
-    const white = line ? toWhitePov(line.score, p.color) : null;
-    const note: Span[] = [
-      t(tr('reviewAction.bestNote')),
-      { kind: 'move', san: sans[0] ?? p.best_uci, uci: p.best_uci },
-      ...(white ? [t(tr('reviewAction.bestScoreWouldBe')), { kind: 'eval' as const, text: formatScore(white) }, t('.')] : [t('.')]),
-    ];
-    const v = this.buildVariation('best', pos.fen_before, ucis, tr('reviewAction.bestMove'), note, [
-      { from: p.best_uci.slice(0, 2), to: p.best_uci.slice(2, 4), color: 'green' },
-    ]);
-    this.setVariation(v);
-    if (v) this.noteExaminedVariation(this.s.ply, 'best');
-  }
-
-  visual(button: VisualButton): void {
-    const pos = effectivePlyPosition(this.s);
-    if (!pos) return;
-    if (this.s.variation?.label === button.label) {
-      this.setVariation(null);
-      return;
-    }
-    const start = button.from_before ? pos.fen_before : pos.fen_after;
-    const v = this.buildVariation('visual', start, button.line, button.label, [t(`${button.label}.`)], button.arrows);
-    this.setVariation(v);
-    if (v) this.noteExaminedVariation(this.s.ply, `visual:${button.label}`);
-  }
-
-  /* -------------------------------------------------------------------- retry */
-
-  /** Enter a summary drill without briefly rendering or speaking the solution. */
-  practiceMove(ply: number): void {
-    const target = { ...this.s, ply };
-    if (!canRetry(target) || !effectivePlyPosition(target)) return;
-    this.stopAutoplay();
-    this.cancelPendingNavigation();
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      filter: null,
-      ply,
-      coachCollapsed: false,
-      deeperOpen: this.s.deeperPinned,
-      retry: this.newRetry(ply),
-    });
-  }
-
-  private newRetry(ply: number) {
-    return { ply, status: 'try' as const, attempts: 0, hintShown: false, lastWrong: null, solvedWith: null };
-  }
-
-  startRetry(): void {
-    if (!canRetry(this.s)) {
-      this.toast(tr('reviewAction.retryEligibleOnly'));
-      return;
-    }
-    this.cancelPendingNavigation();
-    this.cancelBranchAnalysis();
-    this.clearVariationTimer();
-    this.store.set({
-      variation: null,
-      explore: null,
-      promotion: null,
-      retry: this.newRetry(this.s.ply),
-    });
-  }
-
-  /** The user played `uci` (full UCI incl. promotion piece) in the retry drill. */
-  retryMove(uci: string): void {
-    const r = this.s.retry;
-    const p = r ? effectivePlyAnalysis(this.s, r.ply) : null;
-    const pos = r ? effectivePlyPosition(this.s, r.ply) : null;
-    if (!r || !p || !pos) return;
-    const verdict = evaluateRetry(uci, p.best_uci, pos.lines);
-    if (verdict === 'wrong') {
-      this.store.set({
-        promotion: null,
-        retry: { ...r, status: 'wrong', attempts: r.attempts + 1, lastWrong: uci },
-      });
-      return;
-    }
-    this.store.set({
-      promotion: null,
-      retry: { ...r, status: 'solved', solvedWith: uci },
-      retried: this.s.retried.includes(r.ply) ? this.s.retried : [...this.s.retried, r.ply],
-    });
-  }
-
-  retryHint(): void {
-    const r = this.s.retry;
-    if (r) this.store.set({ retry: { ...r, hintShown: true } });
-  }
-
-  retryReveal(): void {
-    const r = this.s.retry;
-    if (r) this.store.set({ retry: { ...r, status: 'revealed', hintShown: true } });
-  }
-
-  endRetry(): void {
-    this.store.set({ retry: null, promotion: null });
-  }
-
-  /* ------------------------------------------------------------------ explore */
-
-  startExplore(): void {
-    this.cancelPendingNavigation();
-    this.cancelBranchAnalysis();
-    this.clearVariationTimer();
-    this.stopAutoplay();
-    const fen = this.s.retry && this.s.retry.status !== 'solved'
-      ? (effectivePlyPosition(this.s, this.s.retry.ply)?.fen_before ?? fenAtPly(this.s, this.s.ply))
-      : fenAtPly(this.s, this.s.ply);
-    const p = effectivePlyAnalysis(this.s);
-    const last: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
-    const evaluation = this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null;
-    this.store.set({
-      variation: null,
-      retry: null,
-      promotion: null,
-      explore: {
-        fen,
-        lastMove: last,
-        history: [{ fen, lastMove: last, evaluation, feedback: null }],
-        from: this.s.ply,
-        evaluation,
-        feedback: null,
-      },
-    });
-    this.noteExaminedVariation(this.s.ply, 'explore');
-  }
-
-  private mainlineBranch(ex: ExploreState, uci: string): { feedback: BranchFeedback; evaluation: PositionEvaluation } | null {
-    const bundle = this.s.bundle;
-    if (!bundle || ex.history.length !== 1 || ex.from !== this.s.ply) return null;
-    const p = bundle.analysis.plies[ex.from];
-    const pos = bundle.positions[ex.from];
-    const note = bundle.coach[ex.from];
-    if (!p || !pos || !note || p.uci !== uci || pos.fen_before !== ex.fen) return null;
-    const line = ex.evaluation?.lines.find((candidate) => candidate.uci === uci);
-    const evaluation = positionEvaluationAt(bundle, pos.fen_after)
-      ?? (line && ex.evaluation ? positionEvaluationAfterLine(pos.fen_after, line, ex.evaluation.depth) : null);
-    if (!evaluation) return null;
-    return {
-      evaluation,
-      feedback: {
-        uci,
-        san: p.san,
-        fenBefore: pos.fen_before,
-        status: 'ready',
-        analysis: { ...p, think_ms: null, pressure: null },
-        note: { ...note, time: [] },
-        message: null,
-      },
-    };
-  }
-
-  exploreMove(uci: string): void {
-    this.cancelPendingNavigation();
-    if (!this.s.explore) this.startExplore();
-    const ex = this.s.explore;
-    if (!ex) return;
-    const r = playUci(ex.fen, uci);
-    if (!r) return;
-    this.cancelBranchAnalysis();
-    const fenBefore = ex.fen;
-    const lastMove: [string, string] = [uci.slice(0, 2), uci.slice(2, 4)];
-    const fen = r.chess.fen();
-    const mainline = this.mainlineBranch(ex, uci);
-    const cachedLine = ex.evaluation?.lines.find((line) => line.uci.toLowerCase() === uci.toLowerCase());
-    const evaluation = mainline?.evaluation
-      ?? (cachedLine && ex.evaluation ? positionEvaluationAfterLine(fen, cachedLine, ex.evaluation.depth) : null)
-      ?? this.branchCache.get(fen)
-      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null);
-    const feedback: BranchFeedback = mainline?.feedback ?? (evaluation
-      ? makeBranchFeedback({
-          game: this.s.bundle!.game,
-          ply: ex.from + ex.history.length,
-          uci,
-          san: r.move.san,
-          fenBefore,
-          before: ex.evaluation,
-          after: evaluation,
-        })
-      : {
-          uci,
-          san: r.move.san,
-          fenBefore,
-          status: 'analysing',
-          analysis: null,
-          note: null,
-          message: tr('reviewAction.analysingBranch', { depth: BRANCH_DEPTH }),
-        });
-    const history = [...ex.history, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
-    this.store.set({
-      promotion: null,
-      explore: { ...ex, fen, lastMove, history, evaluation: evaluation ?? null, feedback },
-    });
-    if (evaluation) this.branchCache.set(fen, evaluation);
-    else this.queueBranchAnalysis(fen);
-    // A cached or mainline evaluation gets provisional feedback immediately; the backend then
-    // replaces it with the exact mainline grade (brilliants included).
-    if (evaluation && !mainline) {
-      void this.refineBranchFeedback(fen, uci, r.move.san, fenBefore, ex.evaluation, evaluation, ex.from + ex.history.length);
-    }
-  }
-
-  exploreUndo(): void {
-    const ex = this.s.explore;
-    if (!ex || ex.history.length <= 1) return;
-    this.cancelBranchAnalysis();
-    const history = ex.history.slice(0, -1);
-    const top = history[history.length - 1]!;
-    this.store.set({
-      explore: {
-        ...ex,
-        history,
-        fen: top.fen,
-        lastMove: top.lastMove,
-        evaluation: top.evaluation,
-        feedback: top.feedback,
-      },
-    });
-  }
-
-  exitExplore(): void {
-    this.cancelBranchAnalysis();
-    this.store.set({ explore: null, promotion: null });
-  }
-
-  private cancelBranchAnalysis(): void {
-    this.branchGeneration++;
-    this.branchQueued = null;
-  }
-
-  /** One request in flight and only the latest FEN queued: branch play cannot create an engine backlog. */
-  private queueBranchAnalysis(fen: string): void {
-    this.branchQueued = { fen, generation: this.branchGeneration };
-    void this.pumpBranchAnalysis();
-  }
-
-  private async pumpBranchAnalysis(): Promise<void> {
-    if (this.branchInFlight) return;
-    const job = this.branchQueued;
-    if (!job) return;
-    this.branchQueued = null;
-    this.branchInFlight = true;
-    try {
-      const analyse = this.source.analysePosition;
-      if (!analyse) throw new Error(tr('reviewAction.noBackendPositionAnalysis'));
-      const evaluation = await analyse.call(this.source, job.fen, BRANCH_DEPTH);
-      this.branchCache.set(job.fen, evaluation);
-      if (job.generation === this.branchGeneration) this.completeBranchAnalysis(job.fen, evaluation);
-    } catch (e) {
-      if (job.generation === this.branchGeneration) this.failBranchAnalysis(job.fen, errorText(e));
-    } finally {
-      this.branchInFlight = false;
-      if (this.branchQueued) void this.pumpBranchAnalysis();
-    }
-  }
-
-  private completeBranchAnalysis(fen: string, evaluation: PositionEvaluation): void {
-    const ex = this.s.explore;
-    const last = ex?.history.at(-1);
-    const previous = ex?.history.at(-2);
-    if (!ex || !last || ex.fen !== fen || last.fen !== fen || !last.feedback || !this.s.bundle) return;
-    const feedback = makeBranchFeedback({
-      game: this.s.bundle.game,
-      ply: ex.from + ex.history.length - 1,
-      uci: last.feedback.uci,
-      san: last.feedback.san,
-      fenBefore: last.feedback.fenBefore,
-      before: previous?.evaluation ?? null,
-      after: evaluation,
-    });
-    this.store.set({
-      explore: {
-        ...ex,
-        evaluation,
-        feedback,
-        history: [...ex.history.slice(0, -1), { ...last, evaluation, feedback }],
-      },
-    });
-    void this.refineBranchFeedback(
-      fen,
-      last.feedback.uci,
-      last.feedback.san,
-      last.feedback.fenBefore,
-      previous?.evaluation ?? null,
-      evaluation,
-      ex.from + ex.history.length - 1,
-    );
-  }
-
-  /** Replace provisional branch feedback with the backend's mainline grade, if available. */
-  private async refineBranchFeedback(
-    fen: string,
-    uci: string,
-    san: string,
-    fenBefore: string,
-    before: PositionEvaluation | null,
-    after: PositionEvaluation,
-    ply: number,
-  ): Promise<void> {
-    const grade = this.source.gradeBranchMove;
-    const game = this.s.bundle?.game;
-    if (!grade || !game) return;
-    const token = this.loadToken;
-    try {
-      const result = await grade.call(this.source, {
-        game,
-        ply,
-        uci,
-        san,
-        fenBefore,
-        before,
-        after,
-      });
-      const ex = this.s.explore;
-      const last = ex?.history.at(-1);
-      // The same position can be on the board again in another game or after another move.
-      if (token !== this.loadToken || !ex || ex.fen !== fen || !last?.feedback
-        || last.feedback.uci !== uci || last.feedback.fenBefore !== fenBefore || ex.from + ex.history.length - 1 !== ply) return;
-      // The note speaks to the game's owner, who can have changed meanwhile.
-      if (this.s.bundle && this.s.bundle.game.user_color !== game.user_color) {
-        return this.refineBranchFeedback(fen, uci, san, fenBefore, before, after, ply);
-      }
-      const feedback: BranchFeedback = {
-        ...last.feedback,
-        status: 'ready',
-        analysis: result.analysis,
-        note: result.note,
-        message: null,
-      };
-      this.store.set({
-        explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
-      });
-    } catch {
-      // Keep the provisional local grade when the backend cannot grade this branch.
-    }
-  }
-
-  private failBranchAnalysis(fen: string, message: string): void {
-    const ex = this.s.explore;
-    const last = ex?.history.at(-1);
-    if (!ex || !last?.feedback || ex.fen !== fen || last.fen !== fen) return;
-    const feedback: BranchFeedback = {
-      ...last.feedback,
-      status: 'unavailable',
-      message: tr('reviewAction.branchUnavailable', { error: message }),
-    };
-    this.store.set({
-      explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
-    });
-  }
+  toggleShow(): void { this.explore.toggleShow(); }
+  show(): void { this.explore.show(); }
+  best(): void { this.explore.best(); }
+  visual(button: VisualButton): void { this.explore.visual(button); }
+  practiceMove(ply: number): void { this.explore.practiceMove(ply); }
+  startRetry(): void { this.explore.startRetry(); }
+  retryMove(uci: string): void { this.explore.retryMove(uci); }
+  retryHint(): void { this.explore.retryHint(); }
+  retryReveal(): void { this.explore.retryReveal(); }
+  endRetry(): void { this.explore.endRetry(); }
+  startExplore(): void { this.explore.startExplore(); }
+  exploreMove(uci: string): void { this.explore.exploreMove(uci); }
+  exploreUndo(): void { this.explore.exploreUndo(); }
+  exitExplore(): void { this.explore.exitExplore(); }
+  startSpoilerFree(side?: Color | 'both'): void { this.explore.startSpoilerFree(side); }
+  spoilerMove(uci: string): void { this.explore.spoilerMove(uci); }
+  revealSpoilerFree(): void { this.explore.revealSpoilerFree(); }
+  exitSpoilerFree(): void { this.explore.exitSpoilerFree(); }
+  attachBranchToBookmark(ply: number, branch: NamedBranch): ReviewBookmark[] { return this.explore.attachBranchToBookmark(ply, branch); }
+  loadSavedBranch(bookmark: ReviewBookmark, branch: NamedBranch, targetNodeId?: string): void { this.explore.loadSavedBranch(bookmark, branch, targetNodeId); }
 
   /* ---------------------------------------------------------------- promotion */
 
@@ -2077,1057 +1246,73 @@ export class Controller {
     this.store.set({ promotion: null });
   }
 
-  /* -------------------------------------------------------- compare candidates */
+  /* --------------------------------------------- compare, threat, why not, chat */
 
-  openCompare(): void {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    if (this.s.compare) {
-      this.closeCompare();
-      return;
-    }
-    this.stopAll();
-    const targetPly = this.s.ply >= 1 ? Math.min(this.s.ply, bundle.positions.length) : 1;
-    const effPos = effectivePlyPosition(this.s, targetPly);
-    const effAn = effectivePlyAnalysis(this.s, targetPly);
-    const preview = this.s.positionPreviews[this.s.ply] ?? this.s.cloudPreview[targetPly - 1] ?? this.s.cloudPreview[this.s.ply] ?? null;
-    const compareBundle = hasEngineAnalysis(bundle) || (!effPos && !effAn)
-      ? bundle
-      : {
-          ...bundle,
-          analysis: effAn
-            ? { ...bundle.analysis, plies: Object.assign([], bundle.analysis.plies, { [targetPly - 1]: effAn }) }
-            : bundle.analysis,
-          positions: effPos
-            ? Object.assign([], bundle.positions, { [targetPly - 1]: effPos })
-            : bundle.positions,
-        };
-    const compare = buildCompareState(compareBundle, this.s.ply, preview);
-    if (!compare) {
-      this.toast(tr('reviewAction.noCandidates'));
-      return;
-    }
-    this.store.set({ ...this.clearTransient(), screen: 'review', compare });
-    this.noteExaminedVariation(this.s.ply, 'compare');
-  }
-
-  closeCompare(): void {
-    if (this.s.compare) this.store.set({ compare: null });
-  }
-
-  selectCompareCandidate(id: string): void {
-    if (!this.s.compare) return;
-    this.store.set({ compare: selectCandidate(this.s.compare, id) });
-  }
-
-  stepCompareCandidate(id: string, delta: number): void {
-    if (!this.s.compare) return;
-    this.store.set({ compare: stepCandidate(this.s.compare, id, delta) });
-  }
-
-  jumpCompareCandidate(id: string, idx: number): void {
-    if (!this.s.compare) return;
-    this.store.set({ compare: jumpCandidate(this.s.compare, id, idx) });
-  }
-
-  exploreFromCompare(id: string): void {
-    const cmp = this.s.compare;
-    const cand = cmp?.candidates.find((c) => c.id === id);
-    if (!cmp || !cand) return;
-    const steps = Math.min(cand.idx, cand.ucis.length);
-    const rootFen = cand.fens[0]!;
-    this.store.set({ ...this.clearTransient(), screen: 'review' });
-    this.replayUcisInExplore(cmp.ply > 0 ? cmp.ply - 1 : 0, rootFen, cand.ucis.slice(0, steps));
-  }
-
-  /* ----------------------------------------------------------- opponent threat */
-
-  async openThreat(): Promise<void> {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    if (this.s.threat) {
-      this.closeThreat();
-      return;
-    }
-    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-    const pos = effectivePlyPosition(this.s, targetPly);
-    const an = effectivePlyAnalysis(this.s, targetPly);
-    if (!pos) {
-      this.toast(tr('reviewAction.noMoveForThreats'));
-      return;
-    }
-    this.stopAll();
-    this.noteExaminedVariation(targetPly, 'threat');
-    const token = ++this.threatToken;
-    const initial = {
-      ply: targetPly,
-      loading: true,
-      error: null,
-      report: null,
-      tab: 'threat' as ThreatTab,
-      idx: 0,
-      fens: [pos.fen_after],
-      ucis: [],
-      sans: [],
-      arrows: [],
-    };
-    this.store.set({ ...this.clearTransient(), screen: 'review', threat: initial });
-    this.threatToken = token;
-
-    try {
-      const report = this.source.reviewThreat
-        ? await this.source.reviewThreat({
-            gameId: bundle.game.id,
-            ply: targetPly,
-            fenBefore: pos.fen_before,
-            fenAfter: pos.fen_after,
-            playedUci: an?.uci ?? null,
-          })
-        : fallbackThreatReport(bundle, targetPly);
-      if (token !== this.threatToken || this.store.state.threat?.ply !== targetPly) return;
-      if (!report) {
-        this.store.set({ threat: { ...initial, loading: false, error: tr('reviewAction.threatUnavailable') } });
-        return;
-      }
-      const tab = defaultThreatTab(report);
-      this.store.set({ threat: applyThreatTab({ ...initial, loading: false, report }, tab) });
-    } catch (e) {
-      if (token !== this.threatToken || this.store.state.threat?.ply !== targetPly) return;
-      const fallback = fallbackThreatReport(bundle, targetPly);
-      if (fallback) {
-        const tab = defaultThreatTab(fallback);
-        this.store.set({ threat: applyThreatTab({ ...initial, loading: false, report: fallback }, tab) });
-      } else {
-        this.store.set({ threat: { ...initial, loading: false, error: errorText(e) } });
-      }
-    }
-  }
-
-  closeThreat(): void {
-    this.threatToken++;
-    if (this.s.threat) this.store.set({ threat: null });
-  }
-
-  selectThreatTab(tab: ThreatTab): void {
-    if (!this.s.threat) return;
-    this.store.set({ threat: applyThreatTab(this.s.threat, tab) });
-  }
-
-  stepThreat(delta: number): void {
-    if (!this.s.threat) return;
-    this.store.set({ threat: stepThreatState(this.s.threat, delta) });
-  }
-
-  jumpThreat(idx: number): void {
-    if (!this.s.threat) return;
-    this.store.set({ threat: jumpThreatState(this.s.threat, idx) });
-  }
-
-  /* ----------------------------------------------------------- "Ask why not…" */
-
-  /** Open (or close) the "why not" picker for the current move. Never edits the game. */
-  openWhyNot(): void {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    if (this.s.whyNot) {
-      this.closeWhyNot();
-      return;
-    }
-    const state = startWhyNot(bundle, this.s.ply);
-    if (!state) {
-      this.toast(tr('reviewAction.noMoveToAskAbout'));
-      return;
-    }
-    this.stopAll();
-    this.noteExaminedVariation(state.ply, 'whynot');
-    this.store.set({ ...this.clearTransient(), screen: 'review', whyNot: state });
-  }
-
-  closeWhyNot(): void {
-    this.whyNotToken++;
-    if (this.s.whyNot) this.store.set({ whyNot: null, promotion: null });
-  }
-
-  /** A move played on the board while picking. */
-  async whyNotMove(uci: string): Promise<void> {
-    this.store.set({ promotion: null });
-    await this.askWhyNot(uci);
-  }
-
-  /** Ask about a typed SAN or UCI move (or a board move). */
-  async askWhyNot(input: string): Promise<void> {
-    const current = this.s.whyNot;
-    const bundle = this.s.bundle;
-    if (!current || !bundle) return;
-    const chosen = chooseCandidate(current, input);
-    this.store.set({ whyNot: chosen });
-    if (chosen.phase !== 'loading' || !chosen.candidateUci) return;
-    const token = ++this.whyNotToken;
-    const candidateUci = chosen.candidateUci;
-    const stale = () => token !== this.whyNotToken || this.s.whyNot?.candidateUci !== candidateUci;
-    try {
-      const report = this.source.explainCandidateMove
-        ? await this.source.explainCandidateMove({
-            fen: chosen.fen,
-            playedUci: chosen.playedUci,
-            candidateUci,
-            gameId: bundle.game.id,
-            ply: chosen.ply,
-          })
-        : fallbackCandidateExplanation(bundle, chosen.ply, candidateUci);
-      if (stale() || !this.s.whyNot) return;
-      this.store.set({
-        whyNot: report
-          ? applyExplanation(this.s.whyNot, report)
-          : failWhyNot(this.s.whyNot, tr('reviewAction.whyNotNoEngine')),
-      });
-    } catch (e) {
-      if (stale() || !this.s.whyNot) return;
-      const fallback = fallbackCandidateExplanation(bundle, chosen.ply, candidateUci);
-      this.store.set({
-        whyNot: fallback ? applyExplanation(this.s.whyNot, fallback) : failWhyNot(this.s.whyNot, errorText(e)),
-      });
-    }
-  }
-
-  /** Ask about another move in the same position. */
-  whyNotAgain(): void {
-    this.whyNotToken++;
-    if (this.s.whyNot) this.store.set({ whyNot: resetWhyNot(this.s.whyNot) });
-  }
-
-  stepWhyNot(delta: number): void {
-    if (this.s.whyNot) this.store.set({ whyNot: stepWhyNotState(this.s.whyNot, delta) });
-  }
-
-  jumpWhyNot(idx: number): void {
-    if (this.s.whyNot) this.store.set({ whyNot: jumpWhyNotState(this.s.whyNot, idx) });
-  }
-
-  showWhyNotRefutation(): void {
-    if (this.s.whyNot) this.store.set({ whyNot: showRefutation(this.s.whyNot) });
-  }
-
-  /* ----------------------------------------------------------- "Ask Coach" (opt-in) */
-
-  toggleCoachChat(open?: boolean): void {
-    const chat = this.s.coachChat;
-    this.store.set({ coachChat: { ...chat, open: open ?? !chat.open } });
-  }
-
-  setCoachChatDraft(draft: string): void {
-    this.store.set({ coachChat: { ...this.s.coachChat, draft } });
-  }
-
-  clearCoachChat(): void {
-    this.coachChatToken++;
-    this.store.set({ coachChat: resetCoachChatMessages(this.s.coachChat) });
-  }
-
-  /** Put an offered question and its stored answer into the conversation. Contacts nothing. */
-  tellCoach(reply: BuiltInReply): void {
-    const view = reviewCoachView(this.s, false);
-    if (!view.about || !view.builtIn) return;
-    const { cls } = view.builtIn;
-    const best = view.about.ply ? effectivePlyAnalysis(this.s, view.about.ply)?.best_uci : undefined;
-    this.store.set({ coachChat: tellBuiltIn(this.s.coachChat, reply, spansToPlain(reply.answer, cls, this.s.settings), cls, view.about, best) });
-  }
-
-  /**
-   * Ask the configured model about the move or position on screen, or the whole game on its
-   * summary. The question, the history and which game/ply/FEN it is about go to the desktop shell,
-   * which gathers the verified facts itself.
-   */
-  async askCoach(question: string, model: string | null = null): Promise<void> {
-    const text = question.trim();
-    const chat = this.s.coachChat;
-    if (!text || chat.busy) return;
-    if (!this.source.coachChat || !coachAiConfigured(this.s.settings)) {
-      this.store.set({ coachChat: { ...chat, error: tr('reviewAction.coachAiOff') } });
-      return;
-    }
-    if (!coachMayAnswer(this.s)) return;
-    const { request, about } = coachTarget(this.s);
-    const history = chatHistory(currentTalk(this.s), about);
-    const token = ++this.coachChatToken;
-    this.store.set({ coachChat: pushUserTurn(chat, text, about) });
-    try {
-      const reply = await this.source.coachChat({ ...request, history, question: text, model }, (event) => {
-        if (token === this.coachChatToken) this.store.set({ coachChat: applyCoachProgress(this.s.coachChat, event) });
-      });
-      if (token !== this.coachChatToken) return;
-      this.store.set({ coachChat: pushAssistantTurn(this.s.coachChat, reply) });
-    } catch (e) {
-      if (token !== this.coachChatToken) return;
-      this.store.set({ coachChat: failCoachTurn(this.s.coachChat, errorText(e)) });
-    }
-  }
-
-  /** Go to what an answer was about: its move, or the game's summary. */
-  goToCoachTopic(about: CoachAbout): void {
-    if (about.key === 'game') this.backToSummary();
-    else if (about.ply) this.goto(about.ply);
-  }
-
-  /** Play a verified chip's line on the board, from the position it was checked in. */
-  playCoachLine(fen: string, ucis: string[], label: string): void {
-    if (!this.s.bundle || ucis.length === 0) return;
-    const fens = [fen];
-    const sans: string[] = [];
-    const played: string[] = [];
-    let current = fen;
-    for (const uci of ucis) {
-      const r = playUci(current, uci);
-      if (!r) break;
-      current = r.chess.fen();
-      fens.push(current);
-      sans.push(r.move.san);
-      played.push(uci);
-    }
-    if (played.length === 0) return;
-    this.stopAll();
-    // From the summary the board has no move yet: show the line where the game reached it.
-    const ply = this.s.screen === 'summary' ? plyFrom(this.s, fen) ?? this.s.ply : this.s.ply;
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      ply,
-      variation: {
-        kind: 'preview',
-        fens,
-        ucis: played,
-        sans,
-        idx: 1,
-        label,
-        note: [{ kind: 'text', text: tr('coachChat.lineNote', { line: sans.join(' ') }) }],
-        arrows: [],
-      },
-    });
-  }
+  openCompare(): void { this.tools.openCompare(); }
+  closeCompare(): void { this.tools.closeCompare(); }
+  selectCompareCandidate(id: string): void { this.tools.selectCompareCandidate(id); }
+  stepCompareCandidate(id: string, delta: number): void { this.tools.stepCompareCandidate(id, delta); }
+  jumpCompareCandidate(id: string, idx: number): void { this.tools.jumpCompareCandidate(id, idx); }
+  exploreFromCompare(id: string): void { this.tools.exploreFromCompare(id); }
+  openThreat(): Promise<void> { return this.tools.openThreat(); }
+  closeThreat(): void { this.tools.closeThreat(); }
+  selectThreatTab(tab: ThreatTab): void { this.tools.selectThreatTab(tab); }
+  stepThreat(delta: number): void { this.tools.stepThreat(delta); }
+  jumpThreat(idx: number): void { this.tools.jumpThreat(idx); }
+  openWhyNot(): void { this.tools.openWhyNot(); }
+  closeWhyNot(): void { this.tools.closeWhyNot(); }
+  whyNotMove(uci: string): Promise<void> { return this.tools.whyNotMove(uci); }
+  askWhyNot(input: string): Promise<void> { return this.tools.askWhyNot(input); }
+  whyNotAgain(): void { this.tools.whyNotAgain(); }
+  stepWhyNot(delta: number): void { this.tools.stepWhyNot(delta); }
+  jumpWhyNot(idx: number): void { this.tools.jumpWhyNot(idx); }
+  showWhyNotRefutation(): void { this.tools.showWhyNotRefutation(); }
+  toggleCoachChat(open?: boolean): void { this.tools.toggleCoachChat(open); }
+  setCoachChatDraft(draft: string): void { this.tools.setCoachChatDraft(draft); }
+  clearCoachChat(): void { this.tools.clearCoachChat(); }
+  tellCoach(reply: BuiltInReply): void { this.tools.tellCoach(reply); }
+  askCoach(question: string, model: string | null = null): Promise<void> { return this.tools.askCoach(question, model); }
+  goToCoachTopic(about: CoachAbout): void { this.tools.goToCoachTopic(about); }
+  playCoachLine(fen: string, ucis: string[], label: string): void { this.tools.playCoachLine(fen, ucis, label); }
 
   /* ----------------------------------------------------------- playout vs SF */
 
-  async startPlayout(opts: { rating?: number | null; userColor?: Color } = {}): Promise<void> {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    const fromPly = this.s.explore ? this.s.explore.from : this.s.ply;
-    const startFen = activeFen(this.s);
-    const chess = new Chess(startFen);
-    if (chess.isGameOver()) {
-      this.toast(tr('reviewAction.gameAlreadyOver'));
-      return;
-    }
-    this.stopAll();
-    const color = opts.userColor ?? (turnOf(startFen) === 'b' ? 'b' : 'w');
-    const rating = opts.rating === undefined ? 1200 : opts.rating;
-    const token = ++this.playoutToken;
-    // Only claim an origin when the play-out really starts from the source game's position at
-    // that ply; a branch or a compared candidate would otherwise link to the wrong move.
-    const sourceFen =
-      fromPly <= 0 ? bundle.game.initial_fen : bundle.game.moves[fromPly - 1]?.fen_after;
-    const origin =
-      sourceFen != null && positionKey(sourceFen) === positionKey(startFen)
-        ? {
-            game_id: bundle.game.id,
-            ply: fromPly,
-            label: `${bundle.game.white.name} vs ${bundle.game.black.name}`,
-            short_label:
-              bundle.game.user_color === 'w'
-                ? bundle.game.black.name
-                : bundle.game.user_color === 'b'
-                  ? bundle.game.white.name
-                  : null,
-          }
-        : null;
-    const session = new PracticeSession(this.source, { fen: startFen, userColor: color, rating, origin });
-    await session.start();
-    if (token !== this.playoutToken) return;
-    this.playoutSession = session;
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      playout: {
-        fromPly,
-        startFen,
-        userColor: color,
-        rating,
-        fen: session.fen,
-        moves: [],
-        lastMove: null,
-        hintArrow: null,
-        busy: session.awaitingOpponent,
-        finished: false,
-        result: session.result,
-        feedback: session.awaitingOpponent ? tr('reviewAction.waitingStockfish') : tr('reviewAction.playAgainstStockfish'),
-        comparison: null,
-        inspect: null,
-      },
-    });
-    this.playoutToken = token;
-    this.playoutSession = session;
-    if (session.awaitingOpponent) await this.respondPlayout(token);
-  }
+  startPlayout(opts: { rating?: number | null; userColor?: Color } = {}): Promise<void> { return this.playout.startPlayout(opts); }
+  playoutMove(uci: string): Promise<void> { return this.playout.playoutMove(uci); }
+  playoutTakeback(): void { this.playout.playoutTakeback(); }
+  playoutHint(): Promise<void> { return this.playout.playoutHint(); }
+  finishPlayout(): Promise<void> { return this.playout.finishPlayout(); }
+  inspectPlayout(side: 'original' | 'practice', offset: number): void { this.playout.inspectPlayout(side, offset); }
+  savePlayoutAsBranch(name: string): boolean { return this.playout.savePlayoutAsBranch(name); }
+  closePlayout(): void { this.playout.closePlayout(); }
 
-  private async respondPlayout(token: number): Promise<void> {
-    const session = this.playoutSession;
-    const po = this.s.playout;
-    if (!session || !po || token !== this.playoutToken) return;
-    try {
-      await session.respond();
-      if (token !== this.playoutToken || !this.s.playout) return;
-      const last = session.lastMove;
-      this.store.set({
-        playout: {
-          ...this.s.playout,
-          fen: session.fen,
-          moves: [...session.moves],
-          lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
-          hintArrow: null,
-          busy: false,
-          result: session.result,
-          feedback: session.feedback,
-        },
-      });
-      if (session.isGameOver) await this.finishPlayout();
-    } catch (e) {
-      if (token !== this.playoutToken || !this.s.playout) return;
-      this.store.set({
-        playout: { ...this.s.playout, busy: false, feedback: tr('reviewAction.engineReplyUnavailable', { error: errorText(e) }) },
-      });
-    }
-  }
+  /* ------------------------------------ journal, tablebase, find games, pin/pgn */
 
-  async playoutMove(uci: string): Promise<void> {
-    const session = this.playoutSession;
-    const po = this.s.playout;
-    if (!session || !po || po.busy || po.finished) return;
-    const token = this.playoutToken;
-    this.store.set({ promotion: null, playout: { ...po, busy: true, hintArrow: null } });
-    try {
-      await session.play(uci);
-      if (token !== this.playoutToken || !this.s.playout) return;
-      const last = session.lastMove;
-      this.store.set({
-        playout: {
-          ...this.s.playout,
-          fen: session.fen,
-          moves: [...session.moves],
-          lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
-          hintArrow: null,
-          busy: session.awaitingOpponent,
-          result: session.result,
-          feedback: session.awaitingOpponent ? tr('reviewAction.stockfishThinking') : session.feedback,
-        },
-      });
-      if (session.isGameOver) {
-        await this.finishPlayout();
-      } else if (session.awaitingOpponent) {
-        await this.respondPlayout(token);
-      }
-    } catch (e) {
-      if (token !== this.playoutToken || !this.s.playout) return;
-      this.store.set({
-        playout: { ...this.s.playout, busy: false, feedback: errorText(e) },
-      });
-    }
-  }
-
-  playoutTakeback(): void {
-    const session = this.playoutSession;
-    const po = this.s.playout;
-    if (!session || !po || po.busy || session.moves.length === 0) return;
-    session.takeback();
-    const last = session.lastMove;
-    this.store.set({
-      playout: {
-        ...po,
-        fen: session.fen,
-        moves: [...session.moves],
-        lastMove: last && last.length >= 4 ? [last.slice(0, 2), last.slice(2, 4)] : null,
-        hintArrow: null,
-        finished: false,
-        comparison: null,
-        inspect: null,
-        result: session.result,
-        feedback: session.feedback,
-      },
-    });
-  }
-
-  async playoutHint(): Promise<void> {
-    const session = this.playoutSession;
-    const po = this.s.playout;
-    if (!session || !po || po.busy || po.finished) return;
-    const token = this.playoutToken;
-    try {
-      await session.hint();
-      if (token !== this.playoutToken || !this.s.playout) return;
-      this.store.set({
-        playout: {
-          ...this.s.playout,
-          hintArrow: session.hintArrow ? { from: session.hintArrow.orig, to: session.hintArrow.dest, color: 'green' } : null,
-          feedback: session.feedback,
-        },
-      });
-    } catch (e) {
-      this.toast(tr('reviewAction.hintUnavailable', { error: errorText(e) }));
-    }
-  }
-
-  async finishPlayout(): Promise<void> {
-    const session = this.playoutSession;
-    const po = this.s.playout;
-    const bundle = this.s.bundle;
-    if (!session || !po || !bundle) return;
-    if (session.moves.length === 0) {
-      this.toast(tr('reviewAction.playAtLeastOneMove'));
-      return;
-    }
-    const token = this.playoutToken;
-    this.store.set({ playout: { ...po, busy: true, feedback: tr('reviewAction.comparingOriginal') } });
-    let miniReview = null;
-    try {
-      miniReview = await session.finish();
-    } catch {
-      // Comparison still shows move-by-move divergence even when grading is offline.
-    }
-    if (token !== this.playoutToken || !this.s.playout) return;
-    const comparison = buildPlayoutComparison(
-      bundle,
-      po.fromPly,
-      po.startFen,
-      po.userColor,
-      session.moves,
-      session.result,
-      miniReview,
-    );
-    this.store.set({
-      playout: {
-        ...this.s.playout,
-        busy: false,
-        finished: true,
-        comparison,
-        inspect: comparison.rows.length > 0 ? { side: 'practice', offset: comparison.rows.length - 1 } : null,
-        feedback: miniReview
-          ? tr('reviewAction.playoutComplete')
-          : tr('reviewAction.comparisonReady'),
-      },
-    });
-  }
-
-  inspectPlayout(side: 'original' | 'practice', offset: number): void {
-    const po = this.s.playout;
-    if (!po?.comparison) return;
-    this.store.set({ playout: { ...po, inspect: { side, offset } } });
-  }
-
-  savePlayoutAsBranch(name: string): boolean {
-    const po = this.s.playout;
-    const bundle = this.s.bundle;
-    if (!po || !bundle || po.moves.length === 0) return false;
-    const branch = createBranchFromUcis(
-      name.trim() || tr('reviewAction.playoutDefaultName', { ply: po.fromPly }),
-      po.startFen,
-      po.moves.map((m) => m.uci),
-    );
-    if (!branch) return false;
-    this.attachBranchToBookmark(po.fromPly, branch);
-    this.toast(tr('reviewAction.savedBranchToast', { name: branch.name }));
-    return true;
-  }
-
-  closePlayout(): void {
-    this.playoutToken++;
-    this.playoutSession = null;
-    if (this.s.playout) this.store.set({ playout: null, promotion: null });
-  }
-
-  /* ------------------------------------------------------- spoiler-free mode */
-
-  startSpoilerFree(side?: Color | 'both'): void {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    this.cancelPendingNavigation();
-    this.stopAll();
-    const defaultSide = side ?? bundle.game.user_color ?? 'both';
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      ply: 0,
-      filter: null,
-      guide: null,
-      deeperOpen: this.s.deeperPinned,
-      spoilerFree: { side: defaultSide, revealed: false, choices: {} },
-    });
-  }
-
-  spoilerMove(uci: string): void {
-    const bundle = this.s.bundle;
-    const sf = this.s.spoilerFree;
-    if (!bundle || !sf || sf.revealed) return;
-    const nextPly = this.s.ply + 1;
-    const choice = recordSpoilerChoice(bundle, nextPly, uci);
-    if (!choice) return;
-    this.store.set({
-      promotion: null,
-      ply: nextPly,
-      spoilerFree: {
-        ...sf,
-        choices: { ...sf.choices, [nextPly]: choice },
-      },
-    });
-  }
-
-  revealSpoilerFree(): void {
-    const sf = this.s.spoilerFree;
-    if (!sf) return;
-    this.store.set({ spoilerFree: { ...sf, revealed: true } });
-  }
-
-  exitSpoilerFree(): void {
-    if (this.s.spoilerFree) this.store.set({ spoilerFree: null, promotion: null });
-  }
-
-  /* --------------------------------------------------- saved variation trees */
-
-  attachBranchToBookmark(ply: number, branch: NamedBranch): ReviewBookmark[] {
-    const bundle = this.s.bundle;
-    if (!bundle) return [];
-    const items = readReviewBookmarks();
-    const gameLabel = `${bundle.game.white.name} – ${bundle.game.black.name}`;
-    const posLabel = ply === 0 ? tr('reviewAction.startPosition') : tr('reviewAction.plyLabel', { ply, san: bundle.game.moves[ply - 1]?.san ?? '' });
-    const existing = items.find((item) => item.gameId === bundle.game.id && item.ply === ply);
-    const nextItem: ReviewBookmark = existing
-      ? { ...existing, branches: [...(existing.branches ?? []), branch] }
-      : { gameId: bundle.game.id, ply, position: posLabel, game: gameLabel, note: '', branches: [branch] };
-    const updated = [nextItem, ...items.filter((item) => item !== existing)];
-    writeReviewBookmarks(updated);
-    return updated;
-  }
-
-  loadSavedBranch(bookmark: ReviewBookmark, branch: NamedBranch, targetNodeId?: string): void {
-    if (!this.s.bundle || this.s.bundle.game.id !== bookmark.gameId) return;
-    const path = flattenBranchPath(branch, targetNodeId);
-    this.cancelPendingNavigation();
-    this.stopAll();
-    this.store.set({ ...this.clearTransient(), screen: 'review', ply: clampPly(bookmark.ply, totalPlies(this.s)) });
-    this.replayUcisInExplore(bookmark.ply, branch.rootFen, path.map((n) => n.uci));
-  }
-
-  private replayUcisInExplore(fromPly: number, rootFen: string, ucis: readonly string[]): void {
-    const rootEval = this.branchCache.get(rootFen)
-      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, rootFen) : null);
-    const p = effectivePlyAnalysis(this.s, fromPly);
-    const rootLast: [string, string] | null = p ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
-    this.store.set({
-      explore: {
-        fen: rootFen,
-        lastMove: rootLast,
-        history: [{ fen: rootFen, lastMove: rootLast, evaluation: rootEval, feedback: null }],
-        from: fromPly,
-        evaluation: rootEval,
-        feedback: null,
-      },
-    });
-    for (const uci of ucis) {
-      this.exploreMove(uci);
-    }
-  }
-
-  /* --------------------------------------------------- tablebase & find games */
-
-  private syncActivePanels(): void {
-    if (!this.s.bundle || this.s.screen !== 'review') return;
-    const fen = activeFen(this.s);
-    if (this.s.tablebase.open && !this.s.tablebase.loading && this.s.tablebase.fen !== fen) {
-      void this.loadTablebaseForActiveFen();
-    }
-    if (this.s.positionMatches.open && !this.s.positionMatches.loading && this.s.positionMatches.fen !== fen) {
-      void this.loadPositionMatchesForActiveFen();
-    }
-    const j = this.s.decisionJournal;
-    if (j?.open) {
-      const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-      const currentPly = j.activeEntry?.ply ?? j.draft?.ply ?? null;
-      if (currentPly !== targetPly) {
-        const existing = j.entries.find((e) => e.gameId === this.s.gameId && e.ply === targetPly) ?? null;
-        this.store.set({
-          decisionJournal: {
-            ...j,
-            blind: existing ? false : true,
-            activeEntry: existing,
-            draft: existing ? null : createDraftForPly(this.s.bundle, targetPly),
-            error: null,
-          },
-        });
-      }
-    }
-  }
-
-  /* ---------------------------------------------- decision journal & calibration */
-
-  toggleDecisionJournal(tab?: 'entry' | 'calibration' | 'history'): void {
-    const bundle = this.s.bundle;
-    if (!bundle) return;
-    const cur = this.s.decisionJournal;
-    if (cur?.open && (!tab || cur.tab === tab)) {
-      this.closeDecisionJournal();
-      return;
-    }
-    this.stopAll();
-    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-    const entries = readDecisionEntries();
-    const existing = entries.find((e) => e.gameId === bundle.game.id && e.ply === targetPly) ?? null;
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      ply: targetPly,
-      decisionJournal: {
-        open: true,
-        tab: tab ?? 'entry',
-        blind: existing ? false : true,
-        draft: existing ? null : createDraftForPly(bundle, targetPly),
-        activeEntry: existing,
-        entries,
-        error: null,
-      },
-    });
-  }
-
-  closeDecisionJournal(): void {
-    if (this.s.decisionJournal) this.store.set({ decisionJournal: null, promotion: null });
-  }
-
-  setDecisionJournalTab(tab: 'entry' | 'calibration' | 'history'): void {
-    const j = this.s.decisionJournal;
-    if (!j) return;
-    this.store.set({
-      decisionJournal: { ...j, tab, entries: readDecisionEntries(), error: null },
-    });
-  }
-
-  startNewDecisionAssessment(): void {
-    const bundle = this.s.bundle;
-    const j = this.s.decisionJournal;
-    if (!bundle || !j) return;
-    const targetPly = this.s.ply >= 1 ? this.s.ply : 1;
-    this.store.set({
-      decisionJournal: {
-        ...j,
-        tab: 'entry',
-        blind: true,
-        activeEntry: null,
-        draft: createDraftForPly(bundle, targetPly),
-        error: null,
-      },
-    });
-  }
-
-  updateDecisionDraft(patch: Partial<Pick<DecisionDraft, 'userEval' | 'confidence' | 'reasoning' | 'tags'>>): void {
-    const j = this.s.decisionJournal;
-    if (!j?.draft) return;
-    this.store.set({
-      decisionJournal: {
-        ...j,
-        draft: { ...j.draft, ...patch },
-        error: null,
-      },
-    });
-  }
-
-  setDecisionEval(userEval: EvalAssessment): void {
-    this.updateDecisionDraft({ userEval });
-  }
-
-  setDecisionConfidence(confidence: ConfidenceLevel): void {
-    this.updateDecisionDraft({ confidence });
-  }
-
-  toggleDecisionTag(tag: string): void {
-    const j = this.s.decisionJournal;
-    if (!j?.draft) return;
-    const has = j.draft.tags.includes(tag);
-    const tags = has ? j.draft.tags.filter((t) => t !== tag) : [...j.draft.tags, tag];
-    this.updateDecisionDraft({ tags });
-  }
-
-  journalPickMove(uci: string): void {
-    const j = this.s.decisionJournal;
-    if (!j?.draft) return;
-    const parsed = parseCandidateMove(j.draft.fen, uci);
-    if (!parsed) return;
-    this.store.set({
-      promotion: null,
-      decisionJournal: {
-        ...j,
-        draft: { ...j.draft, candidateUci: parsed.uci, candidateSan: parsed.san },
-        error: null,
-      },
-    });
-  }
-
-  journalPickMoveInput(input: string): boolean {
-    const j = this.s.decisionJournal;
-    if (!j?.draft) return false;
-    const trimmed = input.trim();
-    if (!trimmed) {
-      this.store.set({
-        decisionJournal: { ...j, draft: { ...j.draft, candidateUci: '', candidateSan: '' }, error: null },
-      });
-      return true;
-    }
-    const parsed = parseCandidateMove(j.draft.fen, trimmed);
-    if (!parsed) {
-      this.store.set({
-        decisionJournal: { ...j, error: tr('reviewAction.illegalCandidateMove', { move: trimmed }) },
-      });
-      return false;
-    }
-    this.store.set({
-      decisionJournal: {
-        ...j,
-        draft: { ...j.draft, candidateUci: parsed.uci, candidateSan: parsed.san },
-        error: null,
-      },
-    });
-    return true;
-  }
-
-  submitDecisionJournal(): void {
-    const bundle = this.s.bundle;
-    const j = this.s.decisionJournal;
-    if (!bundle || !j?.draft) return;
-    if (!j.draft.candidateUci) {
-      this.store.set({
-        decisionJournal: {
-          ...j,
-          error: tr('reviewAction.journalPickCandidate'),
-        },
-      });
-      return;
-    }
-    const revealed = compareDecisionWithCoach(j.draft, bundle);
-    const entries = writeDecisionEntry(revealed);
-    this.store.set({
-      decisionJournal: {
-        ...j,
-        tab: 'entry',
-        blind: false,
-        draft: null,
-        activeEntry: revealed,
-        entries,
-        error: null,
-      },
-    });
-    this.toast(
-      revealed.matchedBest
-        ? tr('reviewAction.journalMatchedBest', { san: revealed.candidateSan })
-        : revealed.missedDefense
-          ? tr('reviewAction.journalMissedDefense', { san: revealed.engineBestSan ?? tr('reviewAction.journalMissedDefenseFallback') })
-          : tr('reviewAction.journalSaved'),
-    );
-  }
-
-  deleteDecisionJournalEntry(id: string): void {
-    const j = this.s.decisionJournal;
-    const entries = removeDecisionEntry(id);
-    if (!j) return;
-    const clearedActive = j.activeEntry?.id === id;
-    this.store.set({
-      decisionJournal: {
-        ...j,
-        entries,
-        activeEntry: clearedActive ? null : j.activeEntry,
-        draft: clearedActive && this.s.bundle ? createDraftForPly(this.s.bundle, this.s.ply >= 1 ? this.s.ply : 1) : j.draft,
-        blind: clearedActive ? true : j.blind,
-      },
-    });
-  }
-
-  toggleTablebase(): void {
-    const open = !this.s.tablebase.open;
-    this.store.set({ tablebase: { ...this.s.tablebase, open } });
-    if (open) void this.loadTablebaseForActiveFen();
-  }
-
-  async loadTablebaseForActiveFen(): Promise<void> {
-    if (!this.s.bundle) return;
-    const fen = activeFen(this.s);
-    const lookup = this.source.reviewTablebase;
-    if (!lookup) {
-      this.store.set({
-        tablebase: { open: true, loading: false, fen, report: null, error: tr('reviewAction.tablebaseUnavailable') },
-      });
-      return;
-    }
-    const token = ++this.tablebaseToken;
-    this.store.set({ tablebase: { ...this.s.tablebase, open: true, loading: true, fen, error: null } });
-    try {
-      const report = await lookup.call(this.source, fen, this.s.bundle.game.id);
-      if (token !== this.tablebaseToken) return;
-      this.store.set({ tablebase: { open: true, loading: false, fen, report, error: null } });
-    } catch (e) {
-      if (token !== this.tablebaseToken) return;
-      this.store.set({ tablebase: { open: true, loading: false, fen, report: null, error: errorText(e) } });
-    }
-  }
-
-  async setTablebaseNetwork(enabled: boolean): Promise<void> {
-    try {
-      await this.source.practiceSetTablebase(enabled);
-      await this.loadTablebaseForActiveFen();
-    } catch (e) {
-      this.toast(tr('reviewAction.couldNotUpdateTablebase', { error: errorText(e) }));
-    }
-  }
-
-  private clearPositionPoll(): void {
-    if (this.positionPollTimer != null) {
-      clearTimeout(this.positionPollTimer);
-      this.positionPollTimer = null;
-    }
-  }
-
-  toggleFindInGames(): void {
-    const open = !this.s.positionMatches.open;
-    this.clearPositionPoll();
-    if (!open) {
-      this.positionLookupToken++;
-      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
-    }
-    this.store.set({ positionMatches: { ...this.s.positionMatches, open } });
-    if (open) {
-      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
-      void this.loadPositionMatchesForActiveFen(true);
-    }
-  }
-
-  morePositionMatches(): void {
-    if (!this.s.positionMatches.open) return;
-    this.positionLookupLimit = nextPositionSearchLimit(this.positionLookupLimit);
-    void this.loadPositionMatchesForActiveFen(false);
-  }
-
-  async loadPositionMatchesForActiveFen(resetLimit = true): Promise<void> {
-    if (!this.s.bundle) return;
-    this.clearPositionPoll();
-    const fen = activeFen(this.s);
-    if (resetLimit && fen !== this.s.positionMatches.fen) {
-      this.positionLookupLimit = POSITION_SEARCH_STEP[0];
-    }
-    const lookup = this.source.reviewFindPosition;
-    if (!lookup) {
-      this.store.set({
-        positionMatches: { open: true, loading: false, fen, result: null, error: tr('reviewAction.positionLookupUnavailable') },
-      });
-      return;
-    }
-    const token = ++this.positionLookupToken;
-    const prevResult = fen === this.s.positionMatches.fen ? this.s.positionMatches.result : null;
-    this.store.set({
-      positionMatches: { open: true, loading: true, fen, result: prevResult, error: null },
-    });
-    try {
-      const result = await lookup.call(this.source, fen, this.s.gameId, this.positionLookupLimit);
-      if (token !== this.positionLookupToken || !this.s.positionMatches.open) return;
-      this.store.set({ positionMatches: { open: true, loading: false, fen, result, error: null } });
-      if (result.index_complete === false && this.s.screen === 'review') {
-        this.positionPollTimer = setTimeout(() => {
-          if (this.s.positionMatches.open && this.s.screen === 'review' && token === this.positionLookupToken) {
-            void this.loadPositionMatchesForActiveFen(false);
-          }
-        }, 1500);
-      }
-    } catch (e) {
-      if (token !== this.positionLookupToken || !this.s.positionMatches.open) return;
-      this.store.set({ positionMatches: { open: true, loading: false, fen, result: null, error: errorText(e) } });
-    }
-  }
-
-  /* --------------------------------------------------- grade explain & pin/pgn */
-
-  /** Open or close the coach's "More" section. Closing it also releases a pin. */
-  toggleDeeper(): void {
-    const open = !this.s.deeperOpen;
-    if (!open && this.s.deeperPinned) writeDeeperPinned(false);
-    this.store.set({ deeperOpen: open, deeperPinned: open && this.s.deeperPinned });
-    if (open) this.noteExaminedExplanation();
-  }
-
-  /** Pin the "More" section open between moves (pinning opens it), or release the pin. */
-  toggleDeeperPin(): void {
-    const pinned = !this.s.deeperPinned;
-    writeDeeperPinned(pinned);
-    this.store.set({ deeperPinned: pinned, deeperOpen: pinned || this.s.deeperOpen });
-    if (pinned) this.noteExaminedExplanation();
-  }
-
-  toggleGradeExplain(): void {
-    const open = !this.s.gradeExplainOpen;
-    this.store.set({ gradeExplainOpen: open });
-    if (open) this.noteExaminedExplanation();
-  }
-
-  pinCurrentBoard(): void {
-    if (!this.s.bundle) return;
-    const fen = activeFen(this.s);
-    const isBranch = Boolean(this.s.explore || this.s.compare || this.s.threat || this.s.whyNot || this.s.playout || this.s.variation);
-    let label = this.s.ply === 0 ? tr('reviewAction.startPosition') : tr('reviewAction.plyLabel', { ply: this.s.ply, san: this.s.bundle.game.moves[this.s.ply - 1]?.san ?? '' });
-    let lastMove: [string, string] | null = null;
-    if (this.s.explore) {
-      label = tr('reviewAction.branchFromPly', { ply: this.s.explore.from });
-      lastMove = this.s.explore.lastMove;
-    } else if (this.s.compare) {
-      const cand = this.s.compare.candidates.find((c) => c.id === this.s.compare?.activeId);
-      label = cand ? tr('reviewAction.candidateLabelPly', { label: cand.label, ply: this.s.compare.ply }) : label;
-      const uci = cand && cand.idx > 0 ? cand.ucis[cand.idx - 1] : undefined;
-      lastMove = uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : null;
-    } else {
-      const p = effectivePlyAnalysis(this.s);
-      lastMove = p?.uci && p.uci.length >= 4 ? [p.uci.slice(0, 2), p.uci.slice(2, 4)] : null;
-    }
-    this.store.set({
-      pinnedBoard: {
-        fen,
-        ply: this.s.ply,
-        label,
-        lastMove,
-        score: displayedScore(this.s),
-        fromBranch: isBranch,
-      },
-    });
-  }
-
-  unpinBoard(): void {
-    if (this.s.pinnedBoard) this.store.set({ pinnedBoard: null });
-  }
-
-  jumpToPinnedBoard(): void {
-    const pinned = this.s.pinnedBoard;
-    if (!pinned || !this.s.bundle) return;
-    if (!pinned.fromBranch) {
-      this.goto(pinned.ply);
-      return;
-    }
-    this.stopAll();
-    this.store.set({
-      ...this.clearTransient(),
-      screen: 'review',
-      ply: clampPly(pinned.ply, totalPlies(this.s)),
-      explore: {
-        fen: pinned.fen,
-        lastMove: pinned.lastMove,
-        history: [{ fen: pinned.fen, lastMove: pinned.lastMove, evaluation: this.branchCache.get(pinned.fen) ?? null, feedback: null }],
-        from: pinned.ply,
-        evaluation: this.branchCache.get(pinned.fen) ?? null,
-        feedback: null,
-      },
-    });
-  }
-
-  openExportPgn(open: boolean): void {
-    this.store.set({ exportOpen: open });
-  }
+  toggleDecisionJournal(tab?: 'entry' | 'calibration' | 'history'): void { this.panels.toggleDecisionJournal(tab); }
+  closeDecisionJournal(): void { this.panels.closeDecisionJournal(); }
+  setDecisionJournalTab(tab: 'entry' | 'calibration' | 'history'): void { this.panels.setDecisionJournalTab(tab); }
+  startNewDecisionAssessment(): void { this.panels.startNewDecisionAssessment(); }
+  updateDecisionDraft(patch: Partial<Pick<DecisionDraft, 'userEval' | 'confidence' | 'reasoning' | 'tags'>>): void { this.panels.updateDecisionDraft(patch); }
+  setDecisionEval(userEval: EvalAssessment): void { this.panels.setDecisionEval(userEval); }
+  setDecisionConfidence(confidence: ConfidenceLevel): void { this.panels.setDecisionConfidence(confidence); }
+  toggleDecisionTag(tag: string): void { this.panels.toggleDecisionTag(tag); }
+  journalPickMove(uci: string): void { this.panels.journalPickMove(uci); }
+  journalPickMoveInput(input: string): boolean { return this.panels.journalPickMoveInput(input); }
+  submitDecisionJournal(): void { this.panels.submitDecisionJournal(); }
+  deleteDecisionJournalEntry(id: string): void { this.panels.deleteDecisionJournalEntry(id); }
+  toggleTablebase(): void { this.panels.toggleTablebase(); }
+  loadTablebaseForActiveFen(): Promise<void> { return this.panels.loadTablebaseForActiveFen(); }
+  setTablebaseNetwork(enabled: boolean): Promise<void> { return this.panels.setTablebaseNetwork(enabled); }
+  toggleFindInGames(): void { this.panels.toggleFindInGames(); }
+  morePositionMatches(): void { this.panels.morePositionMatches(); }
+  loadPositionMatchesForActiveFen(resetLimit = true): Promise<void> { return this.panels.loadPositionMatchesForActiveFen(resetLimit); }
+  toggleDeeper(): void { this.panels.toggleDeeper(); }
+  toggleDeeperPin(): void { this.panels.toggleDeeperPin(); }
+  toggleGradeExplain(): void { this.panels.toggleGradeExplain(); }
+  pinCurrentBoard(): void { this.panels.pinCurrentBoard(); }
+  unpinBoard(): void { this.panels.unpinBoard(); }
+  jumpToPinnedBoard(): void { this.panels.jumpToPinnedBoard(); }
+  openExportPgn(open: boolean): void { this.panels.openExportPgn(open); }
 
   /* ----------------------------------------------------------------- settings */
 
@@ -3208,55 +1393,10 @@ export class Controller {
     const { bundle, gameId } = this.s;
     if (!bundle || !gameId) return;
     if (hasEngineAnalysis(bundle)) await this.refresh();
-    else await this.regradeCloudOpening(gameId);
+    else await this.cloud.regradeCloudOpening(gameId);
     if (this.s.gameId !== gameId) return;
     this.store.set({ coachChat: retoldTalk(this.s) });
-    await this.regradeExplored();
-  }
-
-  /** The notes on the opening the cloud covers, again, from the evaluations already here. */
-  private async regradeCloudOpening(id: string): Promise<void> {
-    const grade = this.source.gradeBranchMove?.bind(this.source);
-    const bundle = this.s.bundle;
-    if (!grade || !bundle) return;
-    for (const key of Object.keys(this.s.cloudGrades)) {
-      const ply = Number(key);
-      const known = this.s.cloudGrades[ply];
-      const move = bundle.game.moves[ply - 1];
-      const fenBefore = bundle.positions[ply - 1]?.fen_before;
-      const before = this.s.cloudPreview[ply - 1];
-      const after = this.s.cloudPreview[ply];
-      if (!known || !move || !fenBefore || !before || !after) continue;
-      const wordless = known.note && { ...known.note, why: [], better: [], missed: [], time: [], aside: [], replies: [], deeper: [], buttons: [] };
-      // One that is still being graded arrives in the new language by itself.
-      const note = known.confirmed
-        ? await grade({ game: bundle.game, ply, uci: move.uci, san: move.san, fenBefore, before, after }).then((result) => result.note, () => wordless)
-        : wordless;
-      if (this.s.gameId !== id || this.s.cloudGrades[ply] !== known) return;
-      this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { ...known, note } } });
-    }
-  }
-
-  /** Read the notes on the explored moves again. Their positions have been searched already. */
-  private async regradeExplored(): Promise<void> {
-    const start = this.s.explore;
-    const game = this.s.bundle?.game;
-    const grade = this.source.gradeBranchMove?.bind(this.source);
-    if (!start || !game || !grade) return;
-    for (const [i, step] of start.history.entries()) {
-      const { feedback, evaluation } = step;
-      if (!i || !evaluation || feedback?.status !== 'ready') continue;
-      const { uci, san, fenBefore } = feedback;
-      const note = await grade({ game, ply: start.from + i, uci, san, fenBefore, before: start.history[i - 1]!.evaluation, after: evaluation })
-        .then((result) => result.note, () => feedback.note && { ...feedback.note, why: [], better: [] });
-      const ex = this.s.explore;
-      // The reader may have gone on or back in the meantime.
-      if (!ex || ex.history[i] !== step) return;
-      const told = { ...step, feedback: { ...feedback, note } };
-      this.store.set({
-        explore: { ...ex, ...(ex.feedback === feedback ? { feedback: told.feedback } : {}), history: ex.history.map((h) => (h === step ? told : h)) },
-      });
-    }
+    await this.explore.regradeExplored();
   }
 
   /**
@@ -3358,7 +1498,7 @@ export class Controller {
       else if (s.guess) this.endGuess();
       else if (s.explore) this.exitExplore();
       else if (s.retry) this.endRetry();
-      else if (s.variation) this.setVariation(null);
+      else if (s.variation) this.explore.setVariation(null);
       else if (s.autoplay) this.stopAutoplay();
       return;
     }
