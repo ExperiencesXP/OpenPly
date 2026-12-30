@@ -1,0 +1,383 @@
+.ins-chips[data-scroll] {
+  max-height: 340px;
+  overflow-y: auto;
+}
+.ins-chips[data-scroll]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- focus next ---- */
+.ins-focus-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+.ins-focus {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
+  border-radius: 12px;
+  padding: var(--sp-3) var(--sp-4);
+  min-width: 0;
+}
+.ins-focus[data-status='emerging'] {
+  border-top-color: var(--warn);
+}
+.ins-focus-head {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+.ins-rank {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--primary-text);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+}
+.ins-focus-head h3 {
+  min-width: 0;
+  align-self: center;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.ins-focus-grid[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ins-focus-grid[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ins-n {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ins-focus-why {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+.ins-do {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.ins-do b {
+  display: block;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--primary-text);
+  margin-bottom: 2px;
+}
+.ins-do p {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  color: var(--text);
+}
+.ins-focus-act {
+  display: flex;
+  margin-top: auto;
+}
+.ins-focus-act:empty {
+  display: none;
+}
+
+/* ---- tags ---- */
+.ins-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ins-impact,
+.ins-status,
+.ins-kind,
+.ins-fam {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.ins-impact {
+  background: var(--accent-soft);
+  color: var(--primary-text);
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: var(--fs-xs);
+}
+.ins-fam {
+  color: var(--text-muted);
+  background: var(--surface-3);
+  text-transform: uppercase;
+}
+.ins-kind[data-kind='weakness'] {
+  color: var(--loss);
+  background: color-mix(in srgb, var(--loss) 14%, transparent);
+}
+.ins-kind[data-kind='strength'] {
+  color: var(--win);
+  background: color-mix(in srgb, var(--win) 14%, transparent);
+}
+.ins-kind[data-kind='observation'] {
+  color: var(--text-muted);
+  background: var(--surface-3);
+}
+.ins-status {
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.ins-status[data-status='established'] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--primary) 60%, transparent);
+}
+.ins-status[data-status='emerging'] {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.ins-status[data-status='resolved'] {
+  color: var(--arrow-blue);
+  border-color: color-mix(in srgb, var(--arrow-blue) 55%, transparent);
+}
+.ins-status[data-status='stale'] {
+  color: var(--text-faint);
+}
+
+/* ---- evidence ---- */
+.ins-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.ins-ev-main b {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+}
+.ci {
+  position: relative;
+  display: inline-block;
+  width: 104px;
+  height: 14px;
+  flex: none;
+}
+.ci::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--surface-3);
+}
+.ci i {
+  position: absolute;
+  display: block;
+}
+.ci-zero {
+  top: 1px;
+  bottom: 1px;
+  width: 1px;
+  background: var(--text-faint);
+}
+.ci-range {
+  top: 4px;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+.ci-dot {
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.ins-need {
+  color: var(--warn);
+  font-size: var(--fs-xs);
+}
+
+/* ---- game chips ---- */
+.ins-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.gchip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--dur-fast), border-color var(--dur-fast);
+}
+.gchip:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+.gchip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.gchip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--draw);
+}
+.gchip-dot[data-o='win'] {
+  background: var(--win);
+}
+.gchip-dot[data-o='loss'] {
+  background: var(--loss);
+}
+.gchip-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.gchip-name {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gchip-main small {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gchip-go {
+  color: var(--text-faint);
+  display: grid;
+  flex: none;
+  margin-left: auto;
+}
+.ins-focus .gchip {
+  width: 100%;
+}
+
+/* ---- findings ---- */
+.ins-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ins-filter .tgl small {
+  color: var(--text-faint);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+.ins-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ins-group + .ins-group {
+  margin-top: var(--sp-4);
+}
+.ins-group-h {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.ins-group-h small {
+  color: var(--text-faint);
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-sm);
+}
+.ins-claims {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+  margin-top: var(--sp-1);
+}
+.ins-claim {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  min-width: 0;
+  scroll-margin-top: var(--sp-4);
+}
+.ins-claim[data-kind='weakness'] {
+  border-left-color: var(--c-miss);
+}
+.ins-claim[data-kind='strength'] {
+  border-left-color: var(--win);
+}
+.ins-claim[data-status='stale'],
+.ins-claim[data-status='resolved'] {
+  background: var(--surface-2);
+}
+.ins-claim header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ins-claim h3 {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  line-height: 1.25;
+}
+.ins-claim-body {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+.ins-games .chip-btn {
+  margin-top: 2px;
+  height: 30px;
+}
+
+.ins-claim > .chip-btn {
+  align-self: flex-start;
+}
