@@ -285,6 +285,8 @@ mod tests {
     fn allowed_characters_match_app_open_schema_and_real_import_ids() {
         // Real imported game ids keep working.
         assert!(normalise("openply://game/chesscom:1234567890").is_ok());
+        assert!(normalise("openply://game/chesscom:daily-13172").is_ok());
+        assert!(normalise("openply://game/chesscom:live-13172").is_ok());
         assert!(normalise("openply://game/lichess:AbCd1234").is_ok());
         assert!(normalise("openply://game/pgn:0123456789abcdef01234567").is_ok());
         // Characters outside app-open.schema.json are rejected.

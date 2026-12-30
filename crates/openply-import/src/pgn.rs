@@ -15,7 +15,7 @@ use shakmaty::{CastlingMode, Chess, EnPassantMode, Position, fen::Fen};
 use time::{Date, Month};
 
 use openply_analysis::book::OpeningBook;
-use openply_core::ids::{CanonicalKey, GameIdentity, derive_identity, link_reference};
+use openply_core::ids::{CanonicalKey, GameIdentity, derive_openply_identity, link_reference};
 use openply_core::pgn_tags::parse_tag_pair;
 use openply_core::timecontrol::{parse_pgn_time_control, speed_for_platform, think_times};
 use openply_core::{
@@ -706,7 +706,7 @@ fn parse_block(
     // classification for chess.com, Lichess and pasted PGNs alike.
     game.opening = OpeningBook::bundled().classify(&game.initial_fen, &game.moves);
 
-    let identity = derive_identity(
+    let identity = derive_openply_identity(
         identity_link(&headers, platform).as_deref(),
         &canonical_key(&game, &date),
     );
@@ -1119,7 +1119,7 @@ pub(crate) fn reidentify(game: &mut Game, link: Option<&str>) {
         .map(str::to_string)
         .or_else(|| identity_link(&Headers::scan(&first_block(&game.pgn)), game.platform));
     let key = canonical_key(game, &header_date(&game.pgn));
-    apply_identity(game, derive_identity(link.as_deref(), &key));
+    apply_identity(game, derive_openply_identity(link.as_deref(), &key));
 }
 
 /// Per-move state while the movetext is applied.

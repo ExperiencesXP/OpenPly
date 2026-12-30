@@ -468,3 +468,53 @@ async fn links_with_a_uuid_do_not_give_games_a_common_id() {
         assert!(archive.get_game(&id).unwrap().is_some(), "{number}");
     }
 }
+
+#[tokio::test]
+async fn live_and_daily_games_with_the_same_number_stay_separate() {
+    let month = serde_json::json!({"games": [
+        {
+            "url": "https://www.chess.com/game/live/13172",
+            "uuid": "11111111-0000-11f2-8000-000000000001",
+            "rules": "chess", "time_class": "blitz", "rated": true, "end_time": 1_793_361_600,
+            "white": {"username": "Alice", "rating": 1500, "result": "win"},
+            "black": {"username": "Bob", "rating": 1480, "result": "resigned"},
+            "pgn": "[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n[TimeControl \"180+2\"]\n[Link \"https://www.chess.com/game/live/13172\"]\n\n1. e4 e5 1-0\n",
+        },
+        {
+            "url": "https://www.chess.com/game/daily/13172",
+            "uuid": "22222222-0000-11f2-8000-000000000002",
+            "rules": "chess", "time_class": "daily", "rated": true, "end_time": 1_793_365_200,
+            "white": {"username": "Alice", "rating": 1600, "result": "win"},
+            "black": {"username": "Carol", "rating": 1580, "result": "resigned"},
+            "pgn": "[White \"Alice\"]\n[Black \"Carol\"]\n[Result \"1-0\"]\n[TimeControl \"1/259200\"]\n[Link \"https://www.chess.com/game/daily/13172\"]\n\n1. d4 d5 1-0\n",
+        }
+    ]})
+    .to_string();
+    let server = Server::start(move |request: &Recorded| {
+        if request.target.ends_with("/games/archives") {
+            Response::json(
+                r#"{"archives":["https://api.chess.com/pub/player/alice/games/2026/12"]}"#,
+            )
+        } else {
+            Response::json(&month)
+        }
+    })
+    .await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let (outcome, batches) = fetch(&client, "alice", &SyncOptions::default()).await;
+    assert_eq!(outcome.expect("sync succeeds"), 2);
+    let archive = openply_core::archive::Archive::open_in_memory().unwrap();
+    for game in batches.iter().flatten() {
+        archive.upsert_game(game).unwrap();
+    }
+    let live = archive
+        .get_game(&openply_core::GameId("chesscom:13172".into()))
+        .unwrap()
+        .expect("live game stored");
+    let daily = archive
+        .get_game(&openply_core::GameId("chesscom:daily-13172".into()))
+        .unwrap()
+        .expect("daily game stored");
+    assert_eq!(live.black.name, "Bob");
+    assert_eq!(daily.black.name, "Carol");
+}

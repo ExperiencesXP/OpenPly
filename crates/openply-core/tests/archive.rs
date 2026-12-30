@@ -3467,3 +3467,317 @@ fn chesscom_games_filed_under_another_come_back_with_the_next_sync() {
         Some(checkpoint)
     );
 }
+
+#[test]
+fn chesscom_live_and_daily_with_same_number_stay_separate_and_keep_legacy_ids_working() {
+    use openply_core::archive::ImportMode;
+    use openply_core::timecontrol::parse_pgn_time_control;
+
+    let make_live = |number: &str, white: &str, uuid: &str| {
+        let mut g = game(&format!("chesscom:{number}"));
+        g.white.name = white.into();
+        g.black.name = "Bob".into();
+        g.external_id = Some(number.into());
+        g.url = Some(format!("https://www.chess.com/game/live/{number}"));
+        g.alternate_ids = vec![format!("chesscom:{uuid}")];
+        g
+    };
+    let make_daily = |id: &str, number: &str, white: &str, uuid: &str| {
+        let mut g = game(id);
+        g.white.name = white.into();
+        g.black.name = "Carol".into();
+        g.external_id = Some(number.into());
+        g.url = Some(format!("https://www.chess.com/game/daily/{number}"));
+        g.time_control = parse_pgn_time_control("1/259200");
+        g.time_control.speed = Some(Speed::Daily);
+        g.alternate_ids = vec![format!("chesscom:{uuid}")];
+        g
+    };
+
+    // 1. Fresh archive: live and daily with the same number stay separate in both insertion orders,
+    //    and deleting one does not block automatic re-import of the other.
+    for daily_first in [false, true] {
+        let (_dir, archive) = open_temp();
+        let live = make_live("13172", "Alice", "10000000-0000-11f2-8000-000000000001");
+        let daily = make_daily(
+            "chesscom:daily-13172",
+            "13172",
+            "Dana",
+            "20000000-0000-11f2-8000-000000000002",
+        );
+        if daily_first {
+            assert_eq!(
+                archive.upsert_game(&daily).unwrap().outcome,
+                UpsertOutcome::Inserted
+            );
+            // An older browser extension sending bare `chesscom:13172` still resolves when only daily exists.
+            assert_eq!(
+                archive.resolve_id("chesscom:13172").unwrap(),
+                Some(daily.id.clone())
+            );
+            assert_eq!(
+                archive.upsert_game(&live).unwrap().outcome,
+                UpsertOutcome::Inserted
+            );
+        } else {
+            assert_eq!(
+                archive.upsert_game(&live).unwrap().outcome,
+                UpsertOutcome::Inserted
+            );
+            // Only live exists: daily id must not resolve to the live game.
+            assert_eq!(archive.resolve_id("chesscom:daily-13172").unwrap(), None);
+            assert_eq!(
+                archive.upsert_game(&daily).unwrap().outcome,
+                UpsertOutcome::Inserted
+            );
+        }
+
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+        assert_eq!(
+            archive.get_game(&live.id).unwrap().unwrap().white.name,
+            "Alice"
+        );
+        assert_eq!(
+            archive.get_game(&daily.id).unwrap().unwrap().white.name,
+            "Dana"
+        );
+        // Independent analyses stay on their respective games.
+        archive
+            .put_analysis(&analysis(
+                live.id.as_str(),
+                AnalysisStatus::Complete,
+                16,
+                Some(90.0),
+                None,
+            ))
+            .unwrap();
+        archive
+            .put_analysis(&analysis(
+                daily.id.as_str(),
+                AnalysisStatus::Complete,
+                20,
+                Some(72.0),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(
+            archive.get_analysis(&live.id, None).unwrap().unwrap().depth,
+            16
+        );
+        assert_eq!(
+            archive
+                .get_analysis(&daily.id, None)
+                .unwrap()
+                .unwrap()
+                .depth,
+            20
+        );
+
+        // Deleting live does not remove daily or block automatic re-import of daily.
+        assert_eq!(
+            archive
+                .delete_games(std::slice::from_ref(&live.id))
+                .unwrap(),
+            1
+        );
+        assert!(archive.get_game(&daily.id).unwrap().is_some());
+        assert_eq!(
+            archive
+                .import_game(&live, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+
+        // Deleting daily does not block manual restore of live, and vice versa.
+        assert_eq!(
+            archive
+                .delete_games(std::slice::from_ref(&daily.id))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            archive
+                .import_game(&daily, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 0);
+    }
+
+    // 2. Legacy archive where daily 13172 was already stored as bare `chesscom:13172`:
+    //    existing id, analysis and tags stay intact; re-syncing daily merges in place;
+    //    new daily id resolves to it; importing live 13172 keeps both; deleting legacy daily
+    //    does not block automatic import of live 13172.
+    {
+        let (_dir, archive) = open_temp();
+        let legacy_daily = make_daily(
+            "chesscom:13172",
+            "13172",
+            "Dana",
+            "20000000-0000-11f2-8000-000000000002",
+        );
+        archive.upsert_game(&legacy_daily).unwrap();
+        archive
+            .put_analysis(&analysis(
+                "chesscom:13172",
+                AnalysisStatus::Complete,
+                18,
+                Some(88.0),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(
+            archive.resolve_id("chesscom:daily-13172").unwrap(),
+            Some(GameId("chesscom:13172".into()))
+        );
+
+        // Re-syncing daily with the new id merges into the existing legacy row.
+        let resync_daily = make_daily(
+            "chesscom:daily-13172",
+            "13172",
+            "Dana",
+            "20000000-0000-11f2-8000-000000000002",
+        );
+        let merged = archive
+            .import_game(&resync_daily, ImportMode::Automatic)
+            .unwrap();
+        assert_eq!(merged.game_id.as_str(), "chesscom:13172");
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 1);
+        assert_eq!(
+            archive
+                .get_analysis(&GameId("chesscom:13172".into()), None)
+                .unwrap()
+                .unwrap()
+                .depth,
+            18
+        );
+
+        // Importing live 13172 stores it alongside legacy daily 13172 under `chesscom:live-13172`.
+        let live = make_live("13172", "Alice", "10000000-0000-11f2-8000-000000000001");
+        let inserted = archive.import_game(&live, ImportMode::Automatic).unwrap();
+        assert_eq!(inserted.outcome, UpsertOutcome::Inserted);
+        assert_eq!(inserted.game_id.as_str(), "chesscom:live-13172");
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+        // Re-syncing live 13172 dedupes onto `chesscom:live-13172`.
+        let again = archive.import_game(&live, ImportMode::Automatic).unwrap();
+        assert_eq!(again.outcome, UpsertOutcome::Duplicate);
+        assert_eq!(again.game_id.as_str(), "chesscom:live-13172");
+
+        // Deleting legacy daily does not block automatic import of live on a fresh live sync.
+        assert_eq!(
+            archive
+                .delete_games(&[GameId("chesscom:13172".into())])
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            archive
+                .import_game(&resync_daily, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+        assert!(
+            archive
+                .get_game(&GameId("chesscom:live-13172".into()))
+                .unwrap()
+                .is_some()
+        );
+
+        // Manually restoring daily stores it as `chesscom:daily-13172`; when both `live-` and
+        // `daily-` exist without a bare row, bare `chesscom:13172` prefers the live game.
+        let restored = archive
+            .import_game(&resync_daily, ImportMode::Manual)
+            .unwrap();
+        assert_eq!(restored.outcome, UpsertOutcome::Inserted);
+        assert_eq!(restored.game_id.as_str(), "chesscom:daily-13172");
+        assert_eq!(
+            archive.resolve_id("chesscom:13172").unwrap(),
+            Some(GameId("chesscom:live-13172".into()))
+        );
+        assert_eq!(
+            archive.resolve_id("chesscom:daily-13172").unwrap(),
+            Some(GameId("chesscom:daily-13172".into()))
+        );
+    }
+
+    // 4. Pre-update deleted daily game tombstone (bare `chesscom:13172` plus daily's content hash
+    //    and uuid): manually importing live 13172 does not copy daily's aliases onto live and
+    //    keeps daily blocked from automatic re-import.
+    {
+        let (dir, archive) = open_temp();
+        let daily_uuid = "20000000-0000-11f2-8000-000000000011";
+        let daily = make_daily("chesscom:daily-13172", "13172", "Dana", daily_uuid);
+        let live = make_live("13172", "Alice", "10000000-0000-11f2-8000-000000000010");
+        drop(archive);
+
+        let conn = rusqlite::Connection::open(dir.path().join("archive.sqlite")).unwrap();
+        conn.execute(
+            "INSERT INTO deleted_game_ids (id, game_id) VALUES ('chesscom:13172', 'chesscom:13172')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deleted_game_ids (id, game_id) VALUES (?1, 'chesscom:13172')",
+            [format!("chesscom:{daily_uuid}")],
+        )
+        .unwrap();
+        for hash in openply_core::ids::content_ids_for_game(&daily) {
+            conn.execute(
+                "INSERT INTO deleted_game_ids (id, game_id) VALUES (?1, 'chesscom:13172')",
+                [hash],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let archive = Archive::open(&dir.path().join("archive.sqlite")).unwrap();
+        let res = archive.import_game(&live, ImportMode::Manual).unwrap();
+        assert_eq!(res.outcome, UpsertOutcome::Inserted);
+        assert_eq!(
+            archive
+                .resolve_id(&format!("chesscom:{daily_uuid}"))
+                .unwrap(),
+            None
+        );
+        // Daily still stays deleted on automatic sync via its content/uuid tombstones.
+        assert_eq!(
+            archive
+                .import_game(&daily, ImportMode::Automatic)
+                .unwrap()
+                .outcome,
+            UpsertOutcome::Duplicate
+        );
+    }
+
+    // 3. Pre-update collided archive: live `chesscom:13172` previously absorbed daily 13172's
+    //    uuid and content hash into its `alternate_ids`. Re-importing daily separates them
+    //    and reclaims daily's uuid for the daily row.
+    {
+        let (_dir, archive) = open_temp();
+        let daily_uuid = "20000000-0000-11f2-8000-000000000009";
+        let daily = make_daily("chesscom:daily-13172", "13172", "Dana", daily_uuid);
+        let mut collided_live = make_live("13172", "Alice", "10000000-0000-11f2-8000-000000000008");
+        collided_live
+            .alternate_ids
+            .push(format!("chesscom:{daily_uuid}"));
+        collided_live
+            .alternate_ids
+            .extend(openply_core::ids::content_ids_for_game(&daily));
+        archive.upsert_game(&collided_live).unwrap();
+
+        let res = archive.import_game(&daily, ImportMode::Automatic).unwrap();
+        assert_eq!(res.outcome, UpsertOutcome::Inserted);
+        assert_eq!(res.game_id.as_str(), "chesscom:daily-13172");
+        assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 2);
+        assert_eq!(
+            archive
+                .resolve_id(&format!("chesscom:{daily_uuid}"))
+                .unwrap(),
+            Some(GameId("chesscom:daily-13172".into()))
+        );
+    }
+}

@@ -23,7 +23,7 @@ mod training;
 pub use provenance::{LOCAL_ONLY_PGN_MARKER, mark_pgn_local_only, pgn_is_local_only};
 pub use training::{TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals};
 
-use crate::ids::content_ids_for_game;
+use crate::ids::{ChessComGameKind, chesscom_typed_id, chesscom_typed_link, content_ids_for_game};
 use crate::timecontrol::{clock_differences, speed_for_platform, think_times};
 use crate::{
     AccuracyReport, Color, CoreError, Game, GameAnalysis, GameEvals, GameId, GameOrigin,
@@ -813,6 +813,23 @@ impl Archive {
         let result = match existing {
             None => {
                 let mut stored = normalize_for_insert(game);
+                let incoming_kind = game_chesscom_kind(&stored);
+                // If an existing legacy row occupies primary `games.id = chesscom:<digits>` with
+                // the opposite kind (e.g. a legacy daily game when the live game with the same
+                // number arrives), store this game under its typed id so both stay in the archive.
+                if let Some((None, number)) = chesscom_typed_id(stored.id.as_str())
+                    && self.primary_exists(stored.id.as_str())?
+                {
+                    let number = number.to_string();
+                    let typed = match incoming_kind {
+                        Some(ChessComGameKind::Daily) => format!("chesscom:daily-{number}"),
+                        _ => format!("chesscom:live-{number}"),
+                    };
+                    stored.id = GameId(typed);
+                    stored.alternate_ids.retain(|id| {
+                        id != stored.id.as_str() && !is_bare_chesscom_number(id, &number)
+                    });
+                }
                 if let Some(deleted) = self.deleted_identity(game)? {
                     if mode == ImportMode::Automatic {
                         return Ok(UpsertResult {
@@ -821,33 +838,84 @@ impl Archive {
                         });
                     }
                     // Restore the old aliases too, so another source will recognise this copy.
-                    let mut aliases =
+                    // If a pre-update tombstone matched only on a bare `chesscom:<n>` while its
+                    // recorded `pgn:` content ids belong to another game (e.g. a deleted daily
+                    // game before daily ids were separated), do not copy those foreign aliases
+                    // onto this game and leave the other game's content/uuid tombstones intact.
+                    let bare_self = bare_chesscom_alias(stored.id.as_str());
+                    let stored_content = content_ids_for_game(&stored);
+                    let mut aliases_stmt =
                         tx.prepare("SELECT id FROM deleted_game_ids WHERE game_id = ?1")?;
-                    for alias in
-                        aliases.query_map([deleted.as_str()], |row| row.get::<_, String>(0))?
-                    {
-                        let alias = alias?;
-                        if alias != stored.id.as_str() && !stored.alternate_ids.contains(&alias) {
-                            stored.alternate_ids.push(alias);
+                    let deleted_aliases: Vec<String> = aliases_stmt
+                        .query_map([deleted.as_str()], |row| row.get::<_, String>(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    drop(aliases_stmt);
+                    let has_tombstone_content =
+                        deleted_aliases.iter().any(|id| id.starts_with("pgn:"));
+                    let matches_content_or_alt = deleted_aliases.iter().any(|id| {
+                        stored_content.iter().any(|c| c == id)
+                            || (id != stored.id.as_str()
+                                && stored.alternate_ids.iter().any(|a| a == id))
+                    });
+                    let foreign_bare_tombstone =
+                        matches!(chesscom_typed_id(stored.id.as_str()), Some((None, _)))
+                            && has_tombstone_content
+                            && !matches_content_or_alt;
+                    if foreign_bare_tombstone {
+                        tx.execute(
+                            "DELETE FROM deleted_game_ids WHERE id = ?1",
+                            [stored.id.as_str()],
+                        )?;
+                    } else {
+                        for alias in deleted_aliases {
+                            if alias != stored.id.as_str()
+                                && bare_self.as_deref() != Some(alias.as_str())
+                                && !stored.alternate_ids.contains(&alias)
+                            {
+                                stored.alternate_ids.push(alias);
+                            }
                         }
+                        tx.execute(
+                            "DELETE FROM deleted_game_ids WHERE game_id = ?1",
+                            [deleted.as_str()],
+                        )?;
                     }
-                    tx.execute(
-                        "DELETE FROM deleted_game_ids WHERE game_id = ?1",
-                        [deleted.as_str()],
-                    )?;
                 }
-                // Earlier versions could file this game under another one with the same moves.
+                // Earlier versions could file this game under another one with the same moves, or
+                // merge a Chess.com live and daily game sharing the same number. Reclaim aliases
+                // that belong to `stored` and not to the other row.
                 let own = server_game(stored.id.as_str());
                 let public = public_id(stored.id.as_str());
-                for known in std::iter::once(&stored.id.0).chain(&public) {
-                    if let Some(wrong) = self.resolve_id(known)?
-                        && let Some(mut other) = self.load_game(&wrong)?
-                    {
+                let mut touched = std::collections::HashSet::new();
+                for known in std::iter::once(&stored.id.0)
+                    .chain(&public)
+                    .chain(&stored.alternate_ids)
+                {
+                    let Some(wrong) = self.resolve_id_direct(known)? else {
+                        continue;
+                    };
+                    if wrong == stored.id || !touched.insert(wrong.0.clone()) {
+                        continue;
+                    }
+                    if let Some(mut other) = self.load_game(&wrong)? {
+                        let other_content = content_ids_for_game(&other);
+                        let before_len = other.alternate_ids.len();
                         other.alternate_ids.retain(|id| {
-                            id != stored.id.as_str() && (own.is_none() || server_game(id) != own)
+                            if id == stored.id.as_str() || (own.is_some() && server_game(id) == own)
+                            {
+                                return false;
+                            }
+                            if stored.alternate_ids.iter().any(|s| s == id)
+                                && !other_content.iter().any(|c| c == id)
+                            {
+                                return false;
+                            }
+                            true
                         });
-                        self.replace_row(&tx, &other)?;
-                        self.replace_alternates(&tx, &other)?;
+                        if other.alternate_ids.len() != before_len {
+                            self.replace_row(&tx, &other)?;
+                            self.replace_alternates(&tx, &other)?;
+                        }
                     }
                 }
                 self.insert_game(&tx, &stored)?;
@@ -1139,7 +1207,60 @@ impl Archive {
     }
 
     /// Resolve any known id (primary or alternate) to the stored primary id.
+    ///
+    /// Also bridges pre-separation bare `chesscom:<number>` ids and typed `chesscom:daily-<number>`
+    /// / `chesscom:live-<number>` ids so existing links, archives and older browser extensions keep
+    /// resolving without conflating a live game with a daily game of the same number.
     pub fn resolve_id(&self, any_id: &str) -> Result<Option<GameId>> {
+        if let Some(primary) = self.resolve_id_direct(any_id)? {
+            return Ok(Some(primary));
+        }
+        let Some((kind, number)) = chesscom_typed_id(any_id) else {
+            return Ok(None);
+        };
+        match kind {
+            Some(ChessComGameKind::Daily) => {
+                let bare = format!("chesscom:{number}");
+                if let Some(primary) = self.resolve_id_direct(&bare)?
+                    && self.chesscom_kind_of_primary(&primary)? == Some(ChessComGameKind::Daily)
+                {
+                    return Ok(Some(primary));
+                }
+                Ok(None)
+            }
+            Some(ChessComGameKind::Live) => {
+                let bare = format!("chesscom:{number}");
+                if let Some(primary) = self.resolve_id_direct(&bare)?
+                    && self.chesscom_kind_of_primary(&primary)? != Some(ChessComGameKind::Daily)
+                {
+                    return Ok(Some(primary));
+                }
+                Ok(None)
+            }
+            None => {
+                for typed in [
+                    format!("chesscom:live-{number}"),
+                    format!("chesscom:daily-{number}"),
+                ] {
+                    if let Some(primary) = self.resolve_id_direct(&typed)? {
+                        return Ok(Some(primary));
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn primary_exists(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT 1 FROM games WHERE id = ?1")?
+            .query_row([id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
+    fn resolve_id_direct(&self, any_id: &str) -> Result<Option<GameId>> {
         if let Some(id) = self
             .conn
             .prepare_cached("SELECT id FROM games WHERE id = ?1")?
@@ -1154,6 +1275,40 @@ impl Archive {
             .query_row([any_id], |row| row.get(0))
             .optional()?;
         Ok(alt.map(GameId))
+    }
+
+    fn chesscom_kind_of_primary(&self, primary: &GameId) -> Result<Option<ChessComGameKind>> {
+        if let Some((Some(kind), _)) = chesscom_typed_id(primary.as_str()) {
+            return Ok(Some(kind));
+        }
+        let row: Option<(Option<String>, Option<String>, Option<i64>)> = self
+            .conn
+            .prepare_cached("SELECT url, speed, daily_seconds FROM games WHERE id = ?1")?
+            .query_row([primary.as_str()], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?;
+        let Some((url, speed, daily_seconds)) = row else {
+            return Ok(None);
+        };
+        Ok(chesscom_kind_from_fields(
+            url.as_deref(),
+            speed.as_deref(),
+            daily_seconds,
+        ))
+    }
+
+    fn is_other_chesscom_kind(
+        &self,
+        incoming_kind: Option<ChessComGameKind>,
+        candidate: &GameId,
+    ) -> Result<bool> {
+        let Some(incoming_kind) = incoming_kind else {
+            return Ok(false);
+        };
+        Ok(self
+            .chesscom_kind_of_primary(candidate)?
+            .is_some_and(|stored_kind| stored_kind != incoming_kind))
     }
 
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<GameSummary>> {
@@ -1290,10 +1445,24 @@ impl Archive {
             let Some(primary) = self.resolve_id(id.as_str())? else {
                 continue;
             };
+            // A legacy daily game stored as bare `chesscom:<n>` records its typed daily id so
+            // deleting it does not block automatic import of a live game with the same number.
+            let deleted_primary = match chesscom_typed_id(primary.as_str()) {
+                Some((None, number))
+                    if self.chesscom_kind_of_primary(&primary)?
+                        == Some(ChessComGameKind::Daily) =>
+                {
+                    format!("chesscom:daily-{number}")
+                }
+                _ => primary.0.clone(),
+            };
             tx.execute(
                 "INSERT OR IGNORE INTO deleted_game_ids (id, game_id)
-                 SELECT ?1, ?1 UNION ALL SELECT alt_id, game_id FROM game_alt_ids WHERE game_id = ?1",
-                [primary.as_str()],
+                 SELECT ?1, ?2
+                 UNION ALL
+                 SELECT alt_id, game_id FROM game_alt_ids
+                 WHERE game_id = ?2 AND (?1 = ?2 OR alt_id != ?2)",
+                rusqlite::params![deleted_primary, primary.as_str()],
             )?;
             tx.execute(
                 "DELETE FROM review_progress WHERE game_id = ?1",
@@ -2421,7 +2590,18 @@ impl Archive {
             .conn
             .prepare_cached("SELECT game_id FROM deleted_game_ids WHERE id = ?1")?;
         let public = public_id(game.id.as_str());
-        for id in std::iter::once(&game.id.0)
+        let incoming_kind = game_chesscom_kind(game);
+        let typed = typed_chesscom_candidate(game.id.as_str(), incoming_kind);
+        // A bare `chesscom:<n>` daily incoming (e.g. OpenSkak envelope) checks its typed daily id
+        // and content/uuid aliases rather than bare `chesscom:<n>`, so deleting a live game never
+        // blocks a daily game with the same number.
+        let primary_probe = match (chesscom_typed_id(game.id.as_str()), incoming_kind) {
+            (Some((None, _)), Some(ChessComGameKind::Daily)) => None,
+            _ => Some(&game.id.0),
+        };
+        for id in primary_probe
+            .into_iter()
+            .chain(&typed)
             .chain(&public)
             .chain(&game.alternate_ids)
         {
@@ -2458,15 +2638,22 @@ impl Archive {
     }
 
     fn find_existing(&self, game: &Game) -> Result<Option<GameId>> {
-        // A game stored under its public Lichess id also answers to a player's longer link.
+        // A game stored under its public Lichess id also answers to a player's longer link; a
+        // Chess.com game also checks its typed `daily-` / `live-` id when arriving with a bare id.
         let public = public_id(game.id.as_str());
+        let incoming_kind = game_chesscom_kind(game);
+        let typed = typed_chesscom_candidate(game.id.as_str(), incoming_kind);
         for known in std::iter::once(&game.id.0)
+            .chain(&typed)
             .chain(&public)
             .chain(&game.alternate_ids)
         {
             let Some(id) = self.resolve_id(known)? else {
                 continue;
             };
+            if self.is_other_chesscom_kind(incoming_kind, &id)? {
+                continue;
+            }
             if id == game.id {
                 return Ok(Some(id));
             }
@@ -3159,16 +3346,46 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     )?)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ServerGame {
+    ChessCom {
+        kind: Option<ChessComGameKind>,
+        number: String,
+    },
+    Lichess(String),
+}
+
+impl ServerGame {
+    fn conflicts_with(&self, other: &ServerGame) -> bool {
+        match (self, other) {
+            (
+                ServerGame::ChessCom {
+                    kind: k1,
+                    number: n1,
+                },
+                ServerGame::ChessCom {
+                    kind: k2,
+                    number: n2,
+                },
+            ) => n1 != n2 || matches!((k1, k2), (Some(a), Some(b)) if a != b),
+            (ServerGame::Lichess(a), ServerGame::Lichess(b)) => a != b,
+            _ => true,
+        }
+    }
+}
+
 /// The platform and game number of a server id. Content ids and Chess.com uuids have none.
-fn server_game(id: &str) -> Option<(&str, String)> {
+fn server_game(id: &str) -> Option<ServerGame> {
+    if let Some((kind, number)) = chesscom_typed_id(id) {
+        return Some(ServerGame::ChessCom {
+            kind,
+            number: number.to_string(),
+        });
+    }
     let (platform, number) = id.split_once(':')?;
     match platform {
-        "chesscom" if number.bytes().all(|byte| byte.is_ascii_digit()) => {
-            Some((platform, number.to_string()))
-        }
         // A player's own link carries four more characters than the public id.
-        "lichess" => Some((
-            platform,
+        "lichess" if !number.is_empty() => Some(ServerGame::Lichess(
             number.chars().take(8).collect::<String>().to_lowercase(),
         )),
         _ => None,
@@ -3177,14 +3394,89 @@ fn server_game(id: &str) -> Option<(&str, String)> {
 
 /// The public form of a server id that is written differently, such as a player's own Lichess link.
 fn public_id(id: &str) -> Option<String> {
-    server_game(id)
-        .map(|(platform, number)| format!("{platform}:{number}"))
-        .filter(|public| public != id)
+    match server_game(id) {
+        Some(ServerGame::Lichess(number)) => {
+            let public = format!("lichess:{number}");
+            (public != id).then_some(public)
+        }
+        _ => None,
+    }
+}
+
+fn chesscom_kind_from_fields(
+    url: Option<&str>,
+    speed: Option<&str>,
+    daily_seconds: Option<i64>,
+) -> Option<ChessComGameKind> {
+    if let Some((kind, _)) = url.and_then(chesscom_typed_link) {
+        return Some(kind);
+    }
+    if daily_seconds.is_some() || matches!(speed, Some("daily" | "correspondence")) {
+        return Some(ChessComGameKind::Daily);
+    }
+    if matches!(
+        speed,
+        Some("ultrabullet" | "bullet" | "blitz" | "rapid" | "classical")
+    ) {
+        return Some(ChessComGameKind::Live);
+    }
+    None
+}
+
+fn game_chesscom_kind(game: &Game) -> Option<ChessComGameKind> {
+    for id in std::iter::once(game.id.as_str()).chain(game.alternate_ids.iter().map(String::as_str))
+    {
+        if let Some((Some(kind), _)) = chesscom_typed_id(id) {
+            return Some(kind);
+        }
+    }
+    if let Some((kind, _)) = game.url.as_deref().and_then(chesscom_typed_link) {
+        return Some(kind);
+    }
+    if game.platform == Platform::ChessCom || game.id.as_str().starts_with("chesscom:") {
+        if game.time_control.is_correspondence() {
+            return Some(ChessComGameKind::Daily);
+        }
+        if matches!(
+            game.time_control.speed,
+            Some(
+                Speed::UltraBullet | Speed::Bullet | Speed::Blitz | Speed::Rapid | Speed::Classical
+            )
+        ) {
+            return Some(ChessComGameKind::Live);
+        }
+    }
+    None
+}
+
+/// For a bare `chesscom:<n>` incoming game whose kind is known, its typed `chesscom:daily-<n>`
+/// or `chesscom:live-<n>` counterpart.
+fn typed_chesscom_candidate(id: &str, kind: Option<ChessComGameKind>) -> Option<String> {
+    let (None, number) = chesscom_typed_id(id)? else {
+        return None;
+    };
+    Some(match kind? {
+        ChessComGameKind::Daily => format!("chesscom:daily-{number}"),
+        ChessComGameKind::Live => format!("chesscom:live-{number}"),
+    })
+}
+
+/// If `id` is a typed `chesscom:daily-<n>` or `chesscom:live-<n>`, returns the bare `chesscom:<n>`
+/// that must not be stored as an alternate id on a typed row (to keep live and daily apart).
+fn bare_chesscom_alias(id: &str) -> Option<String> {
+    let (Some(_), number) = chesscom_typed_id(id)? else {
+        return None;
+    };
+    Some(format!("chesscom:{number}"))
+}
+
+fn is_bare_chesscom_number(id: &str, number: &str) -> bool {
+    matches!(chesscom_typed_id(id), Some((None, n)) if n == number)
 }
 
 /// Whether the servers' own ids say that `game` is not the game stored as `id` and `aliases`.
 fn is_other_server_game(game: &Game, id: &str, aliases: &[String]) -> bool {
-    fn first<'a>(id: &'a str, aliases: &'a [String]) -> Option<(&'a str, String)> {
+    fn first(id: &str, aliases: &[String]) -> Option<ServerGame> {
         std::iter::once(id)
             .chain(aliases.iter().map(String::as_str))
             .find_map(server_game)
@@ -3193,7 +3485,7 @@ fn is_other_server_game(game: &Game, id: &str, aliases: &[String]) -> bool {
         first(game.id.as_str(), &game.alternate_ids),
         first(id, aliases),
     ) {
-        (Some(incoming), Some(stored)) => incoming != stored,
+        (Some(incoming), Some(stored)) => incoming.conflicts_with(&stored),
         _ => false,
     }
 }
@@ -3202,6 +3494,7 @@ fn is_other_server_game(game: &Game, id: &str, aliases: &[String]) -> bool {
 /// of the same game dedupes even when the original arrived with a server id.
 fn normalize_for_insert(game: &Game) -> Game {
     let mut stored = game.clone();
+    let bare_self = bare_chesscom_alias(stored.id.as_str());
     let alternates = stored
         .alternate_ids
         .iter()
@@ -3210,13 +3503,14 @@ fn normalize_for_insert(game: &Game) -> Game {
         .chain(content_ids_for_game(game));
     stored.alternate_ids = unique(alternates)
         .into_iter()
-        .filter(|id| id != stored.id.as_str())
+        .filter(|id| id != stored.id.as_str() && bare_self.as_deref() != Some(id.as_str()))
         .collect();
     stored.tags = unique(stored.tags.iter().cloned());
     stored
 }
 
 fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
+    let bare_self = bare_chesscom_alias(stored.id.as_str());
     let mut alternates: Vec<String> = stored.alternate_ids.clone();
     alternates.extend(public_id(stored.id.as_str()));
     alternates.push(incoming.id.0.clone());
@@ -3225,7 +3519,7 @@ fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
     alternates.extend(content_ids_for_game(incoming));
     let merged = unique(alternates)
         .into_iter()
-        .filter(|id| id != stored.id.as_str())
+        .filter(|id| id != stored.id.as_str() && bare_self.as_deref() != Some(id.as_str()))
         .collect::<Vec<_>>();
     if merged == stored.alternate_ids {
         return false;
