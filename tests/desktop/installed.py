@@ -23,7 +23,11 @@ FIXTURE = Path("apps/openply/src-tauri/tests/fixtures/openply-0.2.0.sqlite.gz")
 
 
 def download(url, digest, path):
-    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", path, url], check=True)
+    subprocess.run(
+        ["curl", "-fsSL", "--connect-timeout", "30", "--max-time", "120", "--retry", "3", "-o", path, url],
+        check=True,
+        timeout=180,
+    )
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
             raise ValueError(f"Checksum mismatch for {url}")
@@ -55,7 +59,7 @@ def stockfish():
 
 
 def read(*cmd):
-    return subprocess.check_output(cmd, text=True).strip()
+    return subprocess.check_output(cmd, text=True, timeout=30).strip()
 
 
 def install(fmt, package, version):
@@ -66,8 +70,8 @@ def install(fmt, package, version):
         assert read("dpkg-deb", "-f", package, "Version") == expected
         if version != "0.2.0":
             previous = read("dpkg-query", "-W", "-f=${Version}", name)
-            subprocess.run(["dpkg", "--compare-versions", previous, "lt", expected], check=True)
-        subprocess.run(["sudo", "dpkg", "--refuse-downgrade", "-i", package], check=True)
+            subprocess.run(["dpkg", "--compare-versions", previous, "lt", expected], check=True, timeout=30)
+        subprocess.run(["sudo", "dpkg", "--refuse-downgrade", "-i", package], check=True, timeout=180)
         assert read("dpkg-query", "-W", "-f=${Version}", name) == expected
         exe = Path("/usr/bin/openply-app")
         remove = ["sudo", "dpkg", "-r", name]
@@ -122,12 +126,13 @@ def analysis(path):
 
 
 def ui(exe, scenario):
+    policy = r"SOFTWARE\Policies\Microsoft\Edge\WebView2"
+    policy_keys = ("AdditionalBrowserArguments", "UserDataFolder")
     if os.name == "nt":
         # Hosted Windows jobs are elevated. WebView2 ignores environment overrides
         # there (tauri-apps/wry#1782). Scope the machine policy to this exe on this VM.
         import winreg
 
-        policy = r"SOFTWARE\Policies\Microsoft\Edge\WebView2"
         options = {
             "AdditionalBrowserArguments": "--remote-debugging-port=9222 --disable-gpu",
             "UserDataFolder": str(Path(os.environ["OPENPLY_DATA_DIR"], "webview")),
@@ -141,9 +146,20 @@ def ui(exe, scenario):
         # A surviving app inherits this step's output and would hold the job until its limit.
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/IM", exe.name], timeout=30)
+            subprocess.run(["taskkill", "/F", "/IM", "stockfish.exe"], timeout=30)
         else:
             subprocess.run(["pkill", "-KILL", "-f", f"^{exe}|WebKitWebDriver"], timeout=30)
         raise
+    finally:
+        if os.name == "nt":
+            import winreg
+
+            for key in policy_keys:
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, policy + "\\" + key, 0, winreg.KEY_SET_VALUE) as handle:
+                        winreg.DeleteValue(handle, exe.name)
+                except OSError:
+                    pass
 
 
 def give_up():
