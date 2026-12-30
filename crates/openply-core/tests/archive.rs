@@ -3385,3 +3385,85 @@ fn invented_think_times_are_cleared_once_and_recorded_ones_stay() {
     let kept: Vec<_> = known.moves.iter().map(|record| record.think_ms).collect();
     assert_eq!(think(&known.id), kept);
 }
+
+#[test]
+fn chesscom_games_filed_under_another_come_back_with_the_next_sync() {
+    use openply_core::archive::AccountSyncCheckpoint;
+    use openply_core::archive::ImportMode;
+    use openply_core::{LinkedAccount, Platform};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let named = |id: &str, white: &str| {
+        let mut game = game(id);
+        game.white.name = white.into();
+        game
+    };
+    // As an earlier version left it: "1" is where the uuids of both games start.
+    let mut kept = named("chesscom:189000000009", "Anna");
+    let misfiled = named("chesscom:190000000001", "Berta");
+    kept.alternate_ids = vec![
+        "chesscom:1".into(),
+        "chesscom:1c000000-0000-11f2-8000-000000000001".into(),
+        misfiled.id.0.clone(),
+    ];
+    let mut deleted = named("chesscom:189000000001", "Clara");
+    deleted.alternate_ids = vec!["chesscom:21".into(), "chesscom:189000000002".into()];
+    let account = LinkedAccount {
+        platform: Platform::ChessCom,
+        username: "example".into(),
+        synced_until: None,
+        last_sync_at: None,
+        enabled: true,
+        is_owner: true,
+    };
+    let checkpoint = AccountSyncCheckpoint {
+        through_ms: 5,
+        ..AccountSyncCheckpoint::default()
+    };
+    {
+        let archive = Archive::open(&path).unwrap();
+        archive.upsert_game(&kept).unwrap();
+        archive.upsert_game(&deleted).unwrap();
+        archive
+            .delete_games(std::slice::from_ref(&deleted.id))
+            .unwrap();
+        archive
+            .save_account_sync(&account, false, None, &checkpoint)
+            .unwrap();
+    }
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("DELETE FROM settings WHERE key LIKE 'maintenance.%'", [])
+        .unwrap();
+
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(archive.account_sync_checkpoint(&account).unwrap(), None);
+    assert_eq!(archive.resolve_id("chesscom:1").unwrap(), None);
+    assert_eq!(archive.resolve_id(misfiled.id.as_str()).unwrap(), None);
+    let mut skipped = named("chesscom:189000000002", "Dora");
+    skipped.alternate_ids = vec!["chesscom:21c00000-0000-11f2-8000-000000000003".into()];
+    for game in [&misfiled, &skipped, &kept, &deleted] {
+        archive.import_game(game, ImportMode::Automatic).unwrap();
+    }
+    for back in [&kept, &misfiled, &skipped] {
+        let stored = archive.get_game(&back.id).unwrap().unwrap();
+        assert_eq!(
+            (&stored.id, &stored.white.name),
+            (&back.id, &back.white.name)
+        );
+    }
+    assert!(
+        archive.get_game(&deleted.id).unwrap().is_none(),
+        "deleted by the user, so it stays away"
+    );
+    // Once: the next sync goes on from where this one ended.
+    archive
+        .save_account_sync(&account, true, None, &checkpoint)
+        .unwrap();
+    drop(archive);
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(
+        archive.account_sync_checkpoint(&account).unwrap(),
+        Some(checkpoint)
+    );
+}

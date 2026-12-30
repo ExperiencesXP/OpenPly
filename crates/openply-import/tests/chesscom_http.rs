@@ -422,3 +422,49 @@ async fn an_account_without_games_is_not_an_unknown_user() {
         "{outcome:?}"
     );
 }
+
+/// Since December 2026 the PGN links to the uuid. Its first digits are no game number: taking them
+/// for one filed unrelated games under each other.
+#[tokio::test]
+async fn links_with_a_uuid_do_not_give_games_a_common_id() {
+    let entry = |number: &str, uuid: &str, white: &str| {
+        serde_json::json!({
+            "url": format!("https://www.chess.com/game/live/{number}"), "uuid": uuid,
+            "rules": "chess", "time_class": "blitz", "rated": true, "end_time": 1_793_361_600,
+            "white": {"username": white, "rating": 1200, "result": "win"},
+            "black": {"username": "Bob", "rating": 1200, "result": "resigned"},
+            "pgn": format!("[White \"{white}\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n[Link \"https://www.chess.com/game/live/{uuid}\"]\n\n1. e4 e5 1-0\n"),
+        })
+    };
+    let month = serde_json::json!({"games": [
+        entry("190000000001", "1c000000-0000-11f2-8000-000000000001", "Anna"),
+        entry("190000000003", "1d000000-0000-11f2-8000-000000000002", "Clara"),
+    ]})
+    .to_string();
+    let server = Server::start(move |request: &Recorded| {
+        if request.target.ends_with("/games/archives") {
+            Response::json(r#"{"archives":["https://api.chess.com/pub/player/x/games/2026/12"]}"#)
+        } else {
+            Response::json(&month)
+        }
+    })
+    .await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let (outcome, batches) = fetch(&client, "bob", &SyncOptions::default()).await;
+    assert_eq!(outcome.expect("sync succeeds"), 2);
+    let archive = openply_core::archive::Archive::open_in_memory().unwrap();
+    for game in batches.iter().flatten() {
+        assert!(
+            game.alternate_ids
+                .iter()
+                .all(|id| id.starts_with("pgn:") || id.len() == "chesscom:".len() + 36),
+            "{:?}",
+            game.alternate_ids
+        );
+        archive.upsert_game(game).unwrap();
+    }
+    for number in ["190000000001", "190000000003"] {
+        let id = openply_core::GameId(format!("chesscom:{number}"));
+        assert!(archive.get_game(&id).unwrap().is_some(), "{number}");
+    }
+}

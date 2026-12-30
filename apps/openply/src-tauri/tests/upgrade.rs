@@ -54,11 +54,12 @@ fn read_only(path: &Path) -> Connection {
 const QUEUE_SETTINGS: &str = "'link.analysis_queue', 'analysis.queue_resume'";
 
 fn contents(path: &Path) -> Contents {
-    contents_where(path, &format!("key != '{THINK_TIMES_CLEARED}'"))
+    contents_where(path, &format!("key NOT IN ({REPAIR_MARKERS})"))
 }
 
-/// Opening an archive notes here that the think times older versions made up are gone.
-const THINK_TIMES_CLEARED: &str = "maintenance.invented_think_times_cleared";
+/// Opening an archive notes here which one-time repairs it has had.
+const REPAIR_MARKERS: &str = "'maintenance.invented_think_times_cleared', \
+     'maintenance.misfiled_chesscom_games_separated'";
 
 /// The column the first start adds to a table 0.2.0 already had. [`contents`] leaves it out, so the
 /// columns 0.2.0 wrote are still compared one by one; [`upgrade_and_compare`] checks its values.
@@ -68,7 +69,7 @@ const NEW_COLUMN: (&str, &str) = ("puzzle_attempts", "rated");
 fn contents_started(path: &Path) -> Contents {
     contents_where(
         path,
-        &format!("key != '{THINK_TIMES_CLEARED}' AND key NOT IN ({QUEUE_SETTINGS})"),
+        &format!("key NOT IN ({REPAIR_MARKERS}) AND key NOT IN ({QUEUE_SETTINGS})"),
     )
 }
 

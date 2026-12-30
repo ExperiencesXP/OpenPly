@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
+  for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads
+  all your Chess.com games again and brings the missing ones back.
+
 ## [0.3.0-4] - 2026-12-30
 
 ### Added
