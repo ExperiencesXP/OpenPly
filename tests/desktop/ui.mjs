@@ -37,10 +37,32 @@ async function windows() {
   return {
     evaluate: (fn, arg) => page.evaluate(fn, arg),
     async close() {
-      await browser.close();
-      execFileSync('pwsh', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`]);
+      await browser.close().catch(() => {});
+      execFileSync('pwsh', ['-NoProfile', '-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`], { timeout: 30_000 });
       await until('app exit', () => app.exitCode !== null);
       assert.equal(app.exitCode, 0);
+      // WebView2 and engine children tear down asynchronously after openply-app.exe exits.
+      // Wait for them to release handles on OPENPLY_DATA_DIR\webview and port 9222 before restart or uninstall.
+      const lingering = () => execFileSync('pwsh', ['-NoProfile', '-Command',
+        '$dir = $env:OPENPLY_DATA_DIR; ' +
+        'Get-CimInstance Win32_Process | Where-Object { ' +
+        '($_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -and $_.CommandLine.IndexOf($dir, [StringComparison]::OrdinalIgnoreCase) -ge 0) -or ' +
+        '($_.Name -eq "stockfish.exe") } | ' +
+        'ForEach-Object { "$($_.ProcessId) $($_.Name)" }',
+      ], { encoding: 'utf8', timeout: 15_000 }).trim();
+      const deadline = Date.now() + 15_000;
+      let leftover = '';
+      while (Date.now() < deadline) {
+        try {
+          leftover = lingering();
+        } catch (error) {
+          console.warn(`${scenario}: could not check child teardown: ${error.message}`);
+          break;
+        }
+        if (!leftover) break;
+        await sleep(250);
+      }
+      if (leftover) console.warn(`${scenario}: lingering processes after app exit:\n${leftover}`);
     },
   };
 }
