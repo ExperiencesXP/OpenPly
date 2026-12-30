@@ -24,7 +24,6 @@ import type {
   ImportOutcome,
   LibraryRow,
   LinkBrowserId,
-  LinkBrowserStatus,
   LinkCheckReport,
   LinkHostReport,
   Platform,
@@ -32,15 +31,12 @@ import type {
   QueueSnapshot,
   RequestOutcome,
   ReviewSeed,
-  OwnerResult,
   OwnerSide,
   SealedLiveWarning,
   SyncOutcome,
   SyncProgress,
   Unsubscribe,
   ArchiveExplorer,
-  ArchiveMove,
-  ExplorerGame,
   ExplorerDatabase,
   RemoteExplorer,
   TablebaseResponse,
@@ -53,7 +49,6 @@ import type {
   ExplainCandidateInput,
   ReviewTablebaseReport,
   PositionLookupResult,
-  PositionMatch,
   ExportPgnOptions,
   AnnotatedPgnExport,
   LibraryPgnExportRequest,
@@ -68,11 +63,10 @@ import { markPgnLocalOnly, pgnIsLocalOnly, renderAnnotatedPgn } from '../logic/p
 import { downloadPgnFile } from '../ui/pgnEditDialog';
 import { fallbackThreatReport } from '../logic/threat';
 import { fallbackCandidateExplanation } from '../logic/whyNot';
-import { buildCoachNotes, buildSummaryLine, enrichBranchGrade, headlineWithClass } from './coachGen';
-import { makeBranchFeedback, positionEvaluationAt } from '../logic/branch';
+import { buildCoachNotes, buildSummaryLine } from './coachGen';
+import { positionEvaluationAt } from '../logic/branch';
 import { libraryTagKey, matchesOpening, type LibraryFilters } from '../logic/library';
-import { LINK_BROWSERS, isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
-import { accuracyReports } from './derive';
+import { isLinkBrowserId, validateChromiumExtensionId } from '../logic/linkBrowsers';
 import { findRepertoireDeviation } from '../logic/practiceRepertoire';
 import { PracticePreviewStore } from '../logic/practicePreview';
 import { FixtureSource } from './fixtureSource';
@@ -89,17 +83,12 @@ import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
 import { normaliseFen, pgnTags } from '../logic/analysisTree';
-import { openingAtPly, previewOpeningAt, previewOpeningHistory } from '../logic/opening';
+import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
   type AnalysisDepth,
   type Color,
-  type EvaluationSource,
   type Game,
   type GameAnalysis,
-  type GameResult,
-  type MoveClass,
-  type PlyAnalysis,
-  type PlyPosition,
   type BlunderCause,
   type PositionEvaluation,
   type PositionReply,
@@ -110,16 +99,65 @@ import {
   type Speed,
   type UpdateMode,
 } from './types';
+import {
+  buildImportedGame,
+  generatePgn,
+  headerMap,
+  importedPositions,
+  num,
+  parsePgnDate,
+  pgnDateTag,
+  platformFromHeaders,
+  positionKey,
+  previewPgnResult,
+  splitPgn,
+} from './previewPgn';
+import {
+  OPENINGS,
+  OPPONENTS,
+  PASS_DEPTHS,
+  PREVIEW_CLOUD_PLIES,
+  PREVIEW_MAX_THREADS,
+  TEMPLATES,
+  USER,
+  hash,
+  matchesOwnerResult,
+  mulberry32,
+  previewParam,
+  readStorageJson,
+  seedPreviewGames,
+  shallower,
+  writeStorageJson,
+  type Level,
+  type PreviewGame,
+} from './previewArchive';
+import {
+  buildArchiveExplorer,
+  buildPreviewReviewSeed,
+  findPositionMatches,
+  gradePreviewBranchMove,
+  previewRemoteExplorer,
+} from './previewReview';
+import {
+  PREVIEW_BACKUP_KEY,
+  PREVIEW_RESTORED_WEB_KEY,
+  PREVIEW_RESTORE_KEY,
+  PREVIEW_RESTORE_RESULT_KEY,
+  PREVIEW_UPDATER_BRANCHES,
+  buildPreviewLinkReport,
+  createInitialUpdaterState,
+  previewEngineStatus,
+  previewGradingStatus,
+  previewPortableSettings,
+  previewStartStatus,
+  previewStockfishReleases,
+  previewUpdaterCheck,
+  type PreviewBackup,
+  type PreviewPendingRestore,
+} from './previewShellFixtures';
 
 /** OpenPly's own Chromium extension (`extension/manifest.json`). */
 const PREVIEW_LINK_EXTENSION = 'bgoidknfdhghjoalddjpgemgnloibjde';
-const PREVIEW_LINK_LABELS: Record<LinkBrowserId, string> = {
-  firefox: 'Firefox',
-  chrome: 'Google Chrome',
-  edge: 'Microsoft Edge',
-  brave: 'Brave',
-  chromium: 'Chromium',
-};
 
 /**
  * The browser build's backend: the three real analysed fixtures plus a deterministic synthetic
@@ -141,173 +179,20 @@ Games against chess.com's bots are explicitly exempt from that rule.
 
 Enabling this is your own decision, not OpenPly's. You are responsible for how you use it, and a platform may close an account it finds breaking its own policy. OpenPly keeps the setting off until you confirm this warning.`;
 
-const TEMPLATES = ['game-1', 'game-2', 'game-3'] as const;
-/** Positions (from the start) the preview's stand-in for the Lichess cloud answers. */
-const PREVIEW_CLOUD_PLIES = 14;
-const USER = 'thibault';
 const SETTINGS_KEY = 'openply.preview.settings.v2';
 const ACCOUNTS_KEY = 'openply.preview.accounts.v1';
 const FAVS_KEY = 'openply.preview.favourites.v1';
 const LIBRARY_TAGS_KEY = 'openply.preview.library-tags.v1';
 const LIBRARY_COLLECTIONS_KEY = 'openply.preview.library-collections.v1';
-const PREVIEW_BACKUP_KEY = 'openply.preview.backup.v1';
-const PREVIEW_RESTORE_KEY = 'openply.preview.restore.v1';
-const PREVIEW_RESTORE_RESULT_KEY = 'openply.preview.restore-result.v1';
-const PREVIEW_RESTORED_WEB_KEY = 'openply.preview.restored-web.v1';
-
-/** Browser preview: the allow-listed part of a backup's preference block (no secrets or paths). */
-function previewPortableSettings(settings: ReviewSettings): Record<string, unknown> {
-  const excluded = new Set([
-    'engine_path', 'engine_compare_path', 'engine_syzygy_path', 'update_build_dir', 'update_allow_unprotected', 'coach_ai_ollama_url', 'coach_ai_base_url',
-    'coach_ai_api_key', 'update_github_token', 'lichess_explorer_token', 'lichess_sync_token', 'has_lichess_sync_token', 'secrets_in_keychain',
-  ]);
-  return Object.fromEntries(Object.entries(settings).filter(([key]) => !excluded.has(key)));
-}
-
-interface PreviewBackup {
-  include: boolean;
-  settings: Record<string, unknown>;
-  web: import('./webPrefs').WebPreferences;
-}
-
-interface PreviewPendingRestore {
-  backup: PreviewBackup;
-  usePreferences: boolean | null;
-}
-
-const OPPONENTS = [
-  'brile50', 'alainping', 'Revontuli82', 'subziiro98', 'knightfall77', 'e4e5fan', 'QueenGambitX', 'pawnstorm',
-  'rookendgame', 'blitzbaron', 'zugzwang_zed', 'FianchettoFox', 'lazy_bishop', 'mate_in_three', 'tempo_tim', 'IsolatedPawn',
-  'castle_kate', 'sicilian_sam', 'dragon_dan', 'london_larry',
-];
-
-const OPENINGS: { eco: string; name: string }[] = [
-  { eco: 'B01', name: 'Scandinavian Defense: Mieses-Kotroc Variation' },
-  { eco: 'B23', name: 'Sicilian Defense: Grand Prix Attack' },
-  { eco: 'B90', name: 'Sicilian Defense: Najdorf Variation' },
-  { eco: 'C50', name: 'Italian Game: Giuoco Piano' },
-  { eco: 'D02', name: 'Queen\u2019s Pawn Game: London System' },
-  { eco: 'C00', name: 'French Defense: Exchange Variation' },
-  { eco: 'E60', name: 'King\u2019s Indian Defense' },
-  { eco: 'A45', name: 'Indian Defense: Normal Variation' },
-  { eco: 'B12', name: 'Caro-Kann Defense: Advance Variation' },
-  { eco: 'C42', name: 'Russian Game: Classical Attack' },
-  { eco: 'A10', name: 'English Opening' },
-  { eco: 'D35', name: 'Queen\u2019s Gambit Declined: Exchange Variation' },
-];
-
-/** Same generator everywhere so screenshots are reproducible. */
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-interface PreviewGame {
-  id: string;
-  /** Fixture the review is built from; null for games imported in the browser (no engine). */
-  template: (typeof TEMPLATES)[number] | null;
-  platform: Platform;
-  white: { name: string; rating: number | null; title: string | null };
-  black: { name: string; rating: number | null; title: string | null };
-  result: GameResult;
-  startedAt: number;
-  opening: { eco: string; name: string } | null;
-  analysed: boolean;
-  favourite: boolean;
-  /** Per-game owner override ("white" | "black" | "neither" | "both"), null = auto. */
-  ownerOverride?: OwnerSide | null;
-  /** Imported games: the real PGN-derived record. */
-  imported?: Game;
-  /** Date tag as canonical `YYYY.MM.DD` (empty when unknown), for import dedupe. */
-  dateTag?: string;
-  /** Screenshot-derived games stay local-only, like in the desktop archive. */
-  localOnly?: boolean;
-  pgn?: string;
-  originalPgn?: string;
-}
-
-function matchesOwnerResult(row: LibraryRow, wanted: OwnerResult): boolean {
-  const side = row.owner_side;
-  if (wanted === 'both' || wanted === 'neither') return side === wanted;
-  if (wanted === 'mine') return side === 'white' || side === 'black' || side === 'both';
-  if (side !== 'white' && side !== 'black') return false;
-  if (wanted === 'draw') return row.result === '1/2-1/2';
-  if (wanted === 'win') return (side === 'white' && row.result === '1-0') || (side === 'black' && row.result === '0-1');
-  return (side === 'white' && row.result === '0-1') || (side === 'black' && row.result === '1-0');
-}
-
-function platformFromHeaders(h: Record<string, string>, hint: Platform | null | undefined): Platform {
-  const text = `${h['Link'] ?? ''} ${h['Site'] ?? ''}`.toLowerCase();
-  if (text.includes('chess.com')) return 'chesscom';
-  if (text.includes('lichess')) return 'lichess';
-  return hint ?? 'unknown';
-}
-
-type Level = 0 | 1 | 2;
-
-const DEGRADE: Record<MoveClass, MoveClass> = {
-  brilliant: 'great',
-  great: 'best',
-  best: 'excellent',
-  excellent: 'good',
-  good: 'excellent',
-  book: 'book',
-  inaccuracy: 'good',
-  mistake: 'inaccuracy',
-  miss: 'good',
-  blunder: 'mistake',
-  forced: 'forced',
-};
-
-const PASS_DEPTHS = [12, 18, 24];
-
-function hash(n: number): number {
-  let h = (n * 2654435761) >>> 0;
-  h ^= h >>> 13;
-  h = Math.imul(h, 0x5bd1e995) >>> 0;
-  return (h ^ (h >>> 15)) >>> 0;
-}
-
-/** A shallower pass of the same game: a share of the plies grade one step off, then converge. */
-function shallower(analysis: GameAnalysis, level: Level, salt: number): GameAnalysis {
-  if (level === 0) return analysis;
-  const share = level === 2 ? 26 : 10;
-  const plies: PlyAnalysis[] = analysis.plies.map((p) => {
-    if (hash(p.ply * 31 + salt) % 100 >= share) return p;
-    const cls = DEGRADE[p.class];
-    if (cls === p.class) return p;
-    return { ...p, class: cls, ep_loss: p.ep_loss * 0.55, move_accuracy: Math.min(100, p.move_accuracy + 9) };
-  });
-  const reports = accuracyReports(plies);
-  const method = analysis.accuracy.method;
-  return {
-    ...analysis,
-    // Like the real grader: shallower than depth 18 is partial, depth 18 and up is complete.
-    status: level === 2 ? 'partial' : 'complete',
-    depth: PASS_DEPTHS[2 - level] ?? 12,
-    plies,
-    accuracy: method === 'lichess' ? reports.lichess : reports.ep,
-    alt_accuracy: method === 'lichess' ? reports.ep : reports.lichess,
-  };
-}
 
 /** The game being analysed right now (the preview's single worker). */
 interface RunningJob extends QueueEntry {
   cancelled: boolean;
 }
 
-/** Most threads the preview's Threads setting accepts (a pretend 8-core machine). */
-const PREVIEW_MAX_THREADS = 7;
-
 export class PreviewSource extends FixtureSource implements AppSource {
-  private libraryTags = new Map(Object.entries(this.readJson<Record<string, string[]>>(LIBRARY_TAGS_KEY, {})));
-  private libraryCollections = new Map(Object.entries(this.readJson<Record<string, Partial<LibraryFilters>>>(LIBRARY_COLLECTIONS_KEY, {})));
+  private libraryTags = new Map(Object.entries(readStorageJson<Record<string, string[]>>(LIBRARY_TAGS_KEY, {})));
+  private libraryCollections = new Map(Object.entries(readStorageJson<Record<string, Partial<LibraryFilters>>>(LIBRARY_COLLECTIONS_KEY, {})));
   readonly kind = 'preview' as const;
 
   private games: PreviewGame[] = [];
@@ -332,45 +217,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private syncHandlers = new Set<(p: SyncProgress) => void>();
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
   private updaterHandlers = new Set<(s: UpdaterStatus) => void>();
-  private updaterState: UpdaterStatus = {
-    build: {
-      version: '0.1.0',
-      git_sha: '5b8b12a000000000000000000000000000000000',
-      git_short_sha: '5b8b12a',
-      git_branch: 'main',
-      git_commit_date: '2026-12-01T12:00:00Z',
-      git_dirty: false,
-      target_os: 'windows',
-      target_arch: 'x86_64',
-      install_kind: 'nsis',
-    },
-    repo: 'ExperiencesXP/OpenPly',
-    default_build_dir: '%APPDATA%\\OpenPly\\OpenPly\\data\\updater\\repo',
-    effective_build_dir: '%APPDATA%\\OpenPly\\OpenPly\\data\\updater\\repo',
-    last_check: null,
-    job: {
-      phase: 'idle',
-      mode: null,
-      target_label: null,
-      step: null,
-      downloaded_bytes: 0,
-      total_bytes: 0,
-      installer_path: null,
-      installer_kind: null,
-      logs: [],
-      error: null,
-    },
-    prerequisites: {
-      ready: true,
-      tools: [
-        { name: 'git', available: true, version: 'git version 2.47.0', path: 'git' },
-        { name: 'node', available: true, version: 'v24.0.0', path: 'node' },
-        { name: 'npm', available: true, version: '11.0.0', path: 'npm' },
-        { name: 'cargo', available: true, version: 'cargo 1.99.1', path: 'cargo' },
-      ],
-      missing: [],
-    },
-  };
+  private updaterState: UpdaterStatus = createInitialUpdaterState();
   private puzzleBackend = new PreviewPuzzleStore();
   private settingsCache: ReviewSettings | null = null;
   /** Preview Ply Link registrations: browser → the Chromium id it allows (null for Firefox). */
@@ -423,67 +270,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   private async seed(total: number): Promise<void> {
-    const rand = mulberry32(20261123);
     const templates = await Promise.all(TEMPLATES.map((id) => this.templateBundle(id)));
-    const now = Date.now();
-    const favs = new Set<string>(this.readJson<string[]>(FAVS_KEY, []));
-    const games: PreviewGame[] = [];
-    const count = total === 0 ? 0 : Math.max(3, total);
-    for (let i = 0; i < count; i++) {
-      const t = i % 3;
-      const tpl = templates[t] as ReviewBundle;
-      const userWhite = tpl.game.user_color === 'w';
-      const real = i < 3;
-      const opp = real
-        ? (userWhite ? tpl.game.black : tpl.game.white)
-        : { name: OPPONENTS[Math.floor(rand() * OPPONENTS.length)] as string, rating: null as number | null, title: null as string | null };
-      const base = real ? (userWhite ? tpl.game.white.rating : tpl.game.black.rating) ?? 1750 : 1650 + Math.floor(rand() * 260);
-      const oppRating = real ? opp.rating : base + Math.floor(rand() * 220) - 120;
-      const me = { name: USER, rating: base, title: null };
-      const them = { name: opp.name, rating: oppRating, title: i % 17 === 5 ? 'FM' : null };
-      const platform: Platform = i === 3 ? 'lichess' : i === 4 ? 'chesscom' : real ? 'lichess' : rand() < 0.62 ? 'lichess' : 'chesscom';
-      const opening = real ? null : (OPENINGS[Math.floor(rand() * OPENINGS.length)] as { eco: string; name: string });
-      const id = real ? TEMPLATES[t] as string : `${platform}:${(0x4a00000 + i * 7919).toString(16)}${i}`;
-      games.push({
-        id,
-        template: TEMPLATES[t] as (typeof TEMPLATES)[number],
-        platform,
-        white: i === 3 ? me : userWhite ? me : them,
-        black: i === 3 ? me : userWhite ? them : me,
-        result: tpl.game.result,
-        startedAt: real ? (tpl.game.started_at ?? now - (i + 1) * 3 * 86400_000) : now - Math.round((i * 0.7 + rand() * 0.6) * 86400_000) - 3_600_000,
-        opening,
-        analysed: real || rand() < 0.72,
-        favourite: favs.has(id),
-        });
-    }
+    const favs = new Set<string>(readStorageJson<string[]>(FAVS_KEY, []));
+    const { games, passesDone } = seedPreviewGames(templates, total, favs, Date.now());
     this.games = games;
-    // Real archives hold analyses of every depth: most at the maximum, some stopped at deep or fast.
-    games.forEach((g, i) => {
-      if (i < 3 || !g.analysed) return;
-      const h = hash(i * 7 + 3) % 100;
-      if (h >= 55) this.passesDone.set(g.id, h < 85 ? 2 : 1);
-    });
-  }
-
-  /* ---------------------------------------------------------------- persistence */
-
-  private readJson<T>(key: string, fallback: T): T {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw) as T;
-    } catch {
-      /* unavailable storage: keep the in-memory value */
-    }
-    return fallback;
-  }
-
-  private writeJson(key: string, value: unknown): void {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      /* storage unavailable (private mode): the value lives for this session only */
-    }
+    for (const [id, count] of passesDone) this.passesDone.set(id, count);
   }
 
   /* ---------------------------------------------------------------------- reads */
@@ -563,14 +354,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return this.matchingGames(query).length;
   }
 
-  private previewParam(name: string): string {
-    return typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get(name) ?? '';
-  }
-
   async listLibrary(q: GameQuery): Promise<LibraryRow[]> {
     await this.ready;
     await this.listAccounts();
-    const mode = this.previewParam('library');
+    const mode = previewParam('library');
     if (mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 1800));
     else await this.latency();
     if (mode === 'error') throw new Error('The game library could not be read (preview error state).');
@@ -766,92 +553,9 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const game: Game = g.imported
       ? { ...g.imported, favourite: g.favourite, user_color: this.colourOf(g, options?.ownerOverride), tags: [...this.tagsFor(g)] }
       : { ...this.gameFor(g, tpl!), user_color: this.colourOf(g, options?.ownerOverride) };
-    const openings = previewOpeningHistory(game);
-    const total_positions = game.moves.length + 1;
     const settings = await this.getSettings();
     const cloudBundles = settings.cloud_evals ? await Promise.all(TEMPLATES.map((t) => this.templateBundle(t))) : [];
-    const epd4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
-    const startFen = game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const liveSet = this.liveSeedPlies.get(id);
-    const positions: Record<number, PositionEvaluation> = {};
-    const sources: Record<number, EvaluationSource> = {};
-    let live_count = 0;
-
-    for (let i = 0; i < total_positions; i++) {
-      const fen = i === 0 ? startFen : game.moves[i - 1]!.fen_after;
-      if (liveSet?.has(i) && tpl) {
-        const hit = positionEvaluationAt(tpl, fen);
-        if (hit?.lines.length) {
-          positions[i] = { ...hit, fen };
-          sources[i] = 'desktop';
-          live_count++;
-          continue;
-        }
-      }
-      if (g.analysed && tpl) {
-        const hit = positionEvaluationAt(tpl, fen);
-        if (hit) {
-          positions[i] = { ...hit, fen };
-          sources[i] = 'desktop';
-          continue;
-        }
-      }
-      if (settings.cloud_evals) {
-        const key = epd4(fen);
-        for (const bundle of cloudBundles) {
-          const index = bundle.positions.findIndex((p) => epd4(p.fen_before) === key);
-          if (index < 0 || index >= PREVIEW_CLOUD_PLIES) continue;
-          const hit = positionEvaluationAt(bundle, bundle.positions[index]!.fen_before);
-          if (hit?.lines.length) {
-            positions[i] = { ...hit, fen };
-            sources[i] = 'lichess';
-            break;
-          }
-        }
-      }
-    }
-
-    const grades: Record<number, BranchGrade> = {};
-    const addressing = settings.coach_addressing ?? 'you';
-    let bookPlies = 0;
-    for (let i = 1; i < openings.length; i++) {
-      if (openings[i]) bookPlies = i;
-    }
-    for (let ply = 1; ply <= game.moves.length; ply++) {
-      const before = positions[ply - 1];
-      const after = positions[ply];
-      if (!before?.lines.length || !after?.lines.length) continue;
-      if (g.analysed && tpl && !g.imported && !liveSet?.size) {
-        const analysis = tpl.analysis.plies[ply - 1];
-        if (analysis) {
-          const isBook = analysis.class === 'book';
-          grades[ply] = {
-            analysis,
-            note: tpl.coach[ply - 1] ?? null,
-            opening: isBook ? openingAtPly(openings, ply).opening : null,
-            is_last_book: isBook && ply === bookPlies,
-          };
-          continue;
-        }
-      }
-      const move = game.moves[ply - 1]!;
-      const fenBefore = ply === 1 ? startFen : game.moves[ply - 2]!.fen_after;
-      grades[ply] = this.gradeBranchMoveWithContext(
-        {
-          game,
-          ply,
-          uci: move.uci,
-          san: move.san,
-          fenBefore,
-          before,
-          after,
-        },
-        openings,
-        addressing,
-      );
-    }
-
-    return { openings, positions, grades, sources, live_count, total_positions };
+    return buildPreviewReviewSeed(game, g, tpl, cloudBundles, this.liveSeedPlies.get(id), settings);
   }
 
   /**
@@ -882,90 +586,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async gradeBranchMove(input: BranchGradeInput): Promise<BranchGrade> {
     await this.ready;
     const addressing = (await this.getSettings()).coach_addressing ?? 'you';
-    return this.gradeBranchMoveWithContext(input, null, addressing);
-  }
-
-  private gradeBranchMoveWithContext(
-    input: BranchGradeInput,
-    precomputedHistory: ReturnType<typeof previewOpeningHistory> | null,
-    addressing: ReviewSettings['coach_addressing'],
-  ): BranchGrade {
-    const epd4 = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
-    const requestedPly = input.ply;
-    const validPly = requestedPly != null && Number.isInteger(requestedPly) && requestedPly >= 1 && requestedPly <= input.game.moves.length
-      ? requestedPly
-      : null;
-    const move = validPly != null ? input.game.moves[validPly - 1] : undefined;
-    const expectedBefore = validPly == null
-      ? undefined
-      : validPly === 1
-        ? (input.game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
-        : input.game.moves[validPly - 2]?.fen_after;
-    const onMainline = validPly != null && !!move && !!expectedBefore && move.uci === input.uci && epd4(input.fenBefore) === epd4(expectedBefore);
-    const ply = onMainline ? validPly : 1;
-    const history = onMainline ? (precomputedHistory ?? previewOpeningHistory(input.game)) : [];
-    let bookPlies = 0;
-    for (let i = 1; i < history.length; i++) {
-      if (history[i]) bookPlies = i;
-    }
-    const isBook = onMainline && ply >= 1 && ply <= bookPlies;
-    const opening = isBook ? openingAtPly(history, ply).opening : null;
-    const isLastBook = isBook && ply === bookPlies;
-    const feedback = makeBranchFeedback({ ...input, ply });
-    if (!feedback.analysis) {
-      throw new Error(feedback.message ?? 'Cannot grade branch move without evaluations on both sides.');
-    }
-    const think = onMainline ? (move?.think_ms ?? null) : null;
-    const resolvedAddressing = addressing ?? 'you';
-    const analysis: PlyAnalysis = {
-      ...feedback.analysis,
-      ply,
-      think_ms: think,
-      ...(isBook ? { class: 'book' as const, ep_loss: 0 } : {}),
-    };
-    let note = feedback.note;
-    if (isBook) {
-      const sanLine = (fen: string, pv: string[]): string[] => {
-        const sans: string[] = [];
-        try {
-          const chess = new Chess(fen);
-          for (const uci of pv) {
-            const m = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-            sans.push(m.san);
-          }
-        } catch {
-          // Stop on illegal PV move.
-        }
-        return sans;
-      };
-      const pos: PlyPosition = {
-        ply,
-        fen_before: input.fenBefore,
-        fen_after: input.after.fen,
-        depth: input.after.depth,
-        legal_moves: new Chess(input.fenBefore).moves().length,
-        sacrifice: false,
-        lines: (input.before?.lines ?? []).map((line) => ({
-          uci: line.uci,
-          score: line.score,
-          pv: line.pv,
-          pv_san: sanLine(input.fenBefore, line.pv),
-        })),
-      };
-      note = buildCoachNotes(input.game, { plies: [analysis] } as GameAnalysis, [pos], resolvedAddressing)[0] ?? note;
-    } else if (note) {
-      note = { ...note, headline: headlineWithClass(note.headline, analysis.class) };
-    }
-    return enrichBranchGrade(
-      {
-        analysis,
-        note,
-        opening,
-        is_last_book: isLastBook,
-      },
-      { ...input, ply },
-      resolvedAddressing,
-    );
+    return gradePreviewBranchMove(input, null, addressing);
   }
 
   /** Browser preview: reuse real fixture evaluations only; never invent a score for a new FEN. */
@@ -1019,7 +640,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async getEditablePgn(id: string): Promise<EditablePgn> {
     const game = await this.getGame(id);
     const row = this.find(id);
-    const pgn = row.pgn ?? this.generatePgn(game);
+    const pgn = row.pgn ?? generatePgn(game);
     return {
       pgn: this.shownPgn(row, pgn),
       original_pgn: row.originalPgn ? this.shownPgn(row, row.originalPgn) : null,
@@ -1029,7 +650,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async saveGamePgn(id: string, expectedPgn: string, pgn: string): Promise<PgnEditOutcome> {
     const current = await this.getGame(id);
     const row = this.find(id);
-    const previousRaw = row.pgn ?? this.generatePgn(current);
+    const previousRaw = row.pgn ?? generatePgn(current);
     const previous = this.shownPgn(row, previousRaw);
     if (previous !== expectedPgn) throw new Error('This game changed in the library. Reopen the PGN editor to load the latest version.');
     if (previous === pgn) {
@@ -1046,7 +667,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (!chess.history().length && !h['Result']) throw new Error('Enter the movetext for exactly one game.');
     const rawDate = h['UTCDate'] && h['UTCDate'] !== '????.??.??' ? h['UTCDate'] : h['Date'];
     const when = parsePgnDate(rawDate, h['UTCTime'], row.startedAt);
-    const updated = this.importedGame(id, h, h['White'] ?? '?', h['Black'] ?? '?', result, when, chess, row.platform);
+    const updated = buildImportedGame(id, h, h['White'] ?? '?', h['Black'] ?? '?', result, when, chess, row.platform);
     const positionsChanged = current.initial_fen !== updated.initial_fen ||
       current.moves.length !== updated.moves.length ||
       current.moves.some((move, i) => move.uci !== updated.moves[i]?.uci);
@@ -1083,25 +704,6 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return { analysis_invalidated: invalidated, original_pgn: row.originalPgn ? this.shownPgn(row, row.originalPgn) : null };
   }
 
-  private generatePgn(game: Game): string {
-    const chess = new Chess(game.initial_fen);
-    const headers: Record<string, string> = {
-      White: game.white.name, Black: game.black.name, Result: game.result, TimeControl: game.time_control.raw,
-    };
-    if (game.white.rating != null) headers['WhiteElo'] = String(game.white.rating);
-    if (game.black.rating != null) headers['BlackElo'] = String(game.black.rating);
-    if (game.white.title) headers['WhiteTitle'] = game.white.title;
-    if (game.black.title) headers['BlackTitle'] = game.black.title;
-    if (game.started_at != null) {
-      const date = new Date(game.started_at).toISOString();
-      headers['UTCDate'] = date.slice(0, 10).replaceAll('-', '.');
-      headers['UTCTime'] = date.slice(11, 19);
-    }
-    for (const [name, value] of Object.entries(headers)) chess.setHeader(name, value);
-    for (const move of game.moves) chess.move(move.san);
-    return chess.pgn({ maxWidth: 80 });
-  }
-
   override async getAnalysis(id: string): Promise<GameAnalysis> {
     return (await this.getBundle(id)).analysis;
   }
@@ -1113,7 +715,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async setLibraryFavourites(ids: readonly string[], favourite: boolean): Promise<void> {
     await this.ready;
     for (const game of ids.map((id) => this.find(id))) game.favourite = favourite;
-    this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+    writeStorageJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
   }
 
   async deleteLibraryGames(ids: readonly string[]): Promise<number> {
@@ -1125,8 +727,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       this.libraryTags.delete(id);
       this.passesDone.delete(id);
     }
-    this.writeJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
-    this.writeJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
+    writeStorageJson(FAVS_KEY, this.games.filter((g) => g.favourite).map((g) => g.id));
+    writeStorageJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
     return before - this.games.length;
   }
 
@@ -1160,7 +762,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       const exists = tags.some((existing) => libraryTagKey(existing) === key);
       if (exists !== add) this.libraryTags.set(game.id, add ? [...tags, name] : tags.filter((existing) => libraryTagKey(existing) !== key));
     }
-    this.writeJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
+    writeStorageJson(LIBRARY_TAGS_KEY, Object.fromEntries(this.libraryTags));
   }
 
   async listLibraryCollections(): Promise<Record<string, Partial<LibraryFilters>>> {
@@ -1172,14 +774,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (!key || [...key].length > 80 || /\p{Cc}/u.test(key)) throw new Error('Enter a collection name of 1–80 characters.');
     if (filters == null) this.libraryCollections.delete(key);
     else this.libraryCollections.set(key, { ...filters });
-    this.writeJson(LIBRARY_COLLECTIONS_KEY, Object.fromEntries(this.libraryCollections));
+    writeStorageJson(LIBRARY_COLLECTIONS_KEY, Object.fromEntries(this.libraryCollections));
   }
 
   /* ------------------------------------------------------------------ settings */
 
   override async getSettings(): Promise<ReviewSettings> {
     if (!this.settingsCache) {
-      const stored = this.readJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
+      const stored = readStorageJson<Partial<ReviewSettings>>(SETTINGS_KEY, {});
       const base = await super.getSettings();
       this.settingsCache = { ...base, sealed_live: false, engine_path: null, engine_depths: null, engine_threads: null, ...stored };
       this.settingsCache.missed_puzzle_delay = readMissDelay(stored.missed_puzzle_delay) ?? DEFAULT_MISS_DELAY;
@@ -1202,7 +804,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       sealed_live: wantsLive,
       engine_threads: threads == null ? null : Math.max(1, Math.min(PREVIEW_MAX_THREADS, Math.round(threads))),
     };
-    this.writeJson(SETTINGS_KEY, this.settingsCache);
+    writeStorageJson(SETTINGS_KEY, this.settingsCache);
     return { ...this.settingsCache };
   }
 
@@ -1263,7 +865,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         const platform = platformFromHeaders(h, platformHint);
         const id = `${platform}:import-${this.extraSeed++}`;
         outcome.game_id = id;
-        const game = this.importedGame(id, h, white, black, result, when, chess, platform);
+        const game = buildImportedGame(id, h, white, black, result, when, chess, platform);
         this.games.push({
           id,
           template: null,
@@ -1288,52 +890,14 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return outcome;
   }
 
-  private importedGame(id: string, h: Record<string, string>, white: string, black: string, result: GameResult, when: number, chess: Chess, platform: Platform): Game {
-    const history = chess.history({ verbose: true });
-    const moves = history.map((move, i) => ({
-      ply: i + 1, san: move.san, uci: `${move.from}${move.to}${move.promotion ?? ''}`,
-      fen_after: move.after, clock_ms: null, think_ms: null,
-    }));
-    const raw = h['TimeControl'] ?? '-';
-    const [base, inc] = raw.split('+').map((x) => Number(x));
-    return {
-      id,
-      platform,
-      external_id: null,
-      url: null,
-      white: { name: white, rating: num(h['WhiteElo']), title: h['WhiteTitle'] ?? null },
-      black: { name: black, rating: num(h['BlackElo']), title: h['BlackTitle'] ?? null },
-      user_color: null,
-      result,
-      termination: h['Termination'] ?? null,
-      time_control: {
-        raw,
-        initial_ms: (base || 0) * 1000,
-        increment_ms: (inc || 0) * 1000,
-        delay_ms: 0,
-        delay_kind: 'none',
-        periods: [],
-        daily_seconds_per_move: null,
-        speed: base ? (base < 180 ? 'bullet' : base < 480 ? 'blitz' : base < 1500 ? 'rapid' : 'classical') : null,
-        speed_origin: 'derived',
-      },
-      rated: null,
-      started_at: when,
-      initial_fen: history[0]?.before ?? chess.fen(),
-      moves,
-      opening: h['Opening'] ? { eco: h['ECO'] ?? null, name: h['Opening'], book_plies: null } : null,
-      favourite: false,
-    };
-  }
-
   private accounts: Account[] | null = null;
 
   async listAccounts(): Promise<Account[]> {
     if (!this.accounts) {
-      const fallback: Account[] = this.previewParam('accounts') === '0'
+      const fallback: Account[] = previewParam('accounts') === '0'
         ? []
         : [{ platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true, is_owner: true }];
-      this.accounts = this.readJson<Account[]>(ACCOUNTS_KEY, fallback).map((a) => ({ ...a, is_owner: a.is_owner ?? true }));
+      this.accounts = readStorageJson<Account[]>(ACCOUNTS_KEY, fallback).map((a) => ({ ...a, is_owner: a.is_owner ?? true }));
     }
     return this.accounts.map((a) => ({ ...a }));
   }
@@ -1346,7 +910,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (existing) return existing;
     const account: Account = { platform, username: name, synced_until: null, last_sync_at: null, enabled: true, is_owner: true };
     this.accounts = [...list, account];
-    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    writeStorageJson(ACCOUNTS_KEY, this.accounts);
     return account;
   }
 
@@ -1359,7 +923,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       return { ...a, is_owner: isOwner };
     });
     if (!found) throw new Error(`account not found: ${platform}:${username}`);
-    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    writeStorageJson(ACCOUNTS_KEY, this.accounts);
   }
 
   async setAccountAutoSync(platform: AccountPlatform, username: string, minutes: number | null): Promise<void> {
@@ -1372,13 +936,13 @@ export class PreviewSource extends FixtureSource implements AppSource {
       throw new Error(`invalid input: ${username} is not a linked account`);
     }
     this.accounts = list.map((a) => (a.platform === platform && a.username.toLowerCase() === name ? { ...a, auto_sync_minutes: minutes } : a));
-    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    writeStorageJson(ACCOUNTS_KEY, this.accounts);
   }
 
   async removeAccount(platform: string, username: string): Promise<void> {
     const list = await this.listAccounts();
     this.accounts = list.filter((a) => !(a.platform === platform && a.username.toLowerCase() === username.toLowerCase()));
-    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    writeStorageJson(ACCOUNTS_KEY, this.accounts);
   }
 
   async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {
@@ -1423,7 +987,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.accounts = exists
       ? list.map((a) => (a.platform === platform && a.username.toLowerCase() === name.toLowerCase() ? { ...a, last_sync_at: now, synced_until: now } : a))
       : [...list, { platform, username: name, synced_until: now, last_sync_at: now, enabled: true, is_owner: false }];
-    this.writeJson(ACCOUNTS_KEY, this.accounts);
+    writeStorageJson(ACCOUNTS_KEY, this.accounts);
     const duplicates = recent ? 1 : 3;
     this.emitSync({ platform, username: name, fetched: fresh + duplicates, inserted: fresh });
     return { platform, username: name, fetched: fresh + duplicates, inserted: fresh, updated: 0, duplicates, synced_until: now };
@@ -1539,74 +1103,13 @@ export class PreviewSource extends FixtureSource implements AppSource {
     await this.ready;
     await this.listAccounts();
     await this.latency();
-    const key = (value: string): string => value.trim().split(/\s+/).slice(0, 4).join(' ');
-    const target = key(fen);
-    const matches = (value: string): boolean => key(value) === target;
-    const ownGames: ExplorerGame[] = [];
-    const groups = new Map<string, ArchiveMove & { decided: number; points: number }>();
+    const entries: { game: Game; color: Color }[] = [];
     for (const preview of this.games) {
       const color = this.colourOf(preview);
       if (!color) continue;
-      const game = await this.getGame(preview.id);
-      let positionPly: number | null = matches(game.initial_fen) ? 0 : null;
-      let next = positionPly === 0 ? game.moves[0] : undefined;
-      if (positionPly === null) {
-        const index = game.moves.findIndex((move) => matches(move.fen_after));
-        if (index >= 0) {
-          positionPly = index + 1;
-          next = game.moves[index + 1];
-        }
-      }
-      if (positionPly === null) continue;
-      ownGames.push({
-        id: game.id,
-        opponent: color === 'w' ? game.black.name : game.white.name,
-        color,
-        result: game.result,
-        started_at: game.started_at,
-        ply: positionPly,
-      });
-      if (!next) continue;
-      const group = groups.get(next.uci) ?? {
-        san: next.san,
-        uci: next.uci,
-        games: 0,
-        wins: 0,
-        draws: 0,
-        losses: 0,
-        score: 0,
-        last_played: null,
-        game_ids: [],
-        decided: 0,
-        points: 0,
-      };
-      group.games += 1;
-      if (game.result === '1/2-1/2') {
-        group.draws += 1;
-        group.decided += 1;
-        group.points += 0.5;
-      } else if ((game.result === '1-0' && color === 'w') || (game.result === '0-1' && color === 'b')) {
-        group.wins += 1;
-        group.decided += 1;
-        group.points += 1;
-      } else if (game.result !== '*') {
-        group.losses += 1;
-        group.decided += 1;
-      }
-      group.last_played = Math.max(group.last_played ?? Number.MIN_SAFE_INTEGER, game.started_at ?? Number.MIN_SAFE_INTEGER);
-      group.game_ids.push(game.id);
-      groups.set(next.uci, group);
+      entries.push({ game: await this.getGame(preview.id), color });
     }
-    ownGames.sort((a, b) => (b.started_at ?? -1) - (a.started_at ?? -1));
-    const moves = [...groups.values()].map((group) => ({
-      ...group,
-      score: group.decided > 0 ? group.points / group.decided : 0,
-      last_played: group.last_played === Number.MIN_SAFE_INTEGER ? null : group.last_played,
-    }));
-    moves.sort((a, b) => b.games - a.games || (b.last_played ?? -1) - (a.last_played ?? -1) || a.san.localeCompare(b.san));
-    const lichess = this.explorerCache.get(`lichess|${fen}`);
-    return { fen, opening: previewOpeningAt(fen), own_games: ownGames, moves,
-      cached_lichess: lichess ? { ...lichess, cached: true } : null };
+    return buildArchiveExplorer(fen, entries, this.explorerCache.get(`lichess|${fen}`));
   }
 
   async openingExplorer(database: ExplorerDatabase, fen: string): Promise<RemoteExplorer> {
@@ -1619,33 +1122,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const cacheKey = `${database}|${fen}`;
     const cached = this.explorerCache.get(cacheKey);
     if (cached) return { ...cached, cached: true };
-    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
-    const sample = fen === start
-      ? [
-          { uci: 'e2e4', san: 'e4', average_rating: 2390, white: 431551, draws: 610338, black: 326236, opening: { eco: 'B00', name: "King's Pawn Game", book_plies: 1 } },
-          { uci: 'd2d4', san: 'd4', average_rating: 2405, white: 342556, draws: 488326, black: 239633, opening: { eco: 'A40', name: "Queen's Pawn Game", book_plies: 1 } },
-        ]
-      : fen === afterE4
-        ? [
-            { uci: 'c7c5', san: 'c5', average_rating: 2388, white: 191340, draws: 232002, black: 167112, opening: { eco: 'B20', name: 'Sicilian Defense', book_plies: 2 } },
-            { uci: 'e7e5', san: 'e5', average_rating: 2379, white: 170214, draws: 224411, black: 151204, opening: { eco: 'C20', name: "King's Pawn Game", book_plies: 2 } },
-          ]
-        : [];
-    const white = sample.reduce((sum, move) => sum + move.white, 0);
-    const draws = sample.reduce((sum, move) => sum + move.draws, 0);
-    const black = sample.reduce((sum, move) => sum + move.black, 0);
-    const response: RemoteExplorer = {
-      database,
-      fen,
-      opening: previewOpeningAt(fen),
-      white,
-      draws,
-      black,
-      moves: sample,
-      requires_token: false,
-      cached: false,
-    };
+    const response = previewRemoteExplorer(database, fen);
     this.explorerCache.set(cacheKey, response);
     return response;
   }
@@ -2007,71 +1484,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async engineStatus(): Promise<EngineStatus> {
-    const st = await this.getSettings();
-    const threads = st.engine_threads ?? 2;
-    const configured = st.engine_path?.trim() || null;
-    if (this.previewParam('engine') === 'missing' && !configured) {
-      return {
-        path: null,
-        name: null,
-        running: false,
-        candidates: [],
-        threads,
-        max_threads: PREVIEW_MAX_THREADS,
-        hash_mb: 512,
-        syzygy_supported: false,
-        syzygy_status: st.engine_syzygy_path?.trim() ? { state: 'missing' } : { state: 'unset' },
-        uci_options: [],
-        queued: this.waiting.length,
-        active: null,
-      };
-    }
-    const syzygy = st.engine_syzygy_path?.trim() || '';
-    const syzygy_status = !syzygy
-      ? { state: 'unset' as const }
-      : /empty/i.test(syzygy)
-        ? { state: 'empty' as const }
-        : /missing/i.test(syzygy)
-          ? { state: 'missing' as const }
-          : { state: 'ready' as const, wdl_files: 145, dtz_files: 145 };
-    return {
-      path: configured ?? 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
-      name: configured ? 'Stockfish (configured)' : 'Stockfish 19 (preview, not running)',
-      running: this.running != null,
-      candidates: [
-        { path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe', name: 'Stockfish 19' },
-        { path: 'C:\\Program Files\\Lichess\\stockfish.exe', name: 'Stockfish 18' },
-      ],
-      threads,
-      max_threads: PREVIEW_MAX_THREADS,
-      hash_mb: 512,
-      syzygy_supported: true,
-      syzygy_status,
-      uci_options: [
-        { kind: 'spin', name: 'SyzygyProbeDepth', default: 1, min: 1, max: 100, affects_eval: true },
-        { kind: 'spin', name: 'SyzygyProbeLimit', default: 7, min: 0, max: 7, affects_eval: true },
-        { kind: 'check', name: 'Syzygy50MoveRule', default: true, affects_eval: true },
-        { kind: 'spin', name: 'Move Overhead', default: 10, min: 0, max: 5000, affects_eval: false },
-      ],
-      queued: this.waiting.length,
-      active: this.running?.id ?? null,
-    };
+    return previewEngineStatus(await this.getSettings(), this.running?.id ?? null, this.waiting.length);
   }
 
   async stockfishReleases(): Promise<StockfishRelease[]> {
-    if (this.previewParam('engine') !== 'missing') return [];
-    const build = (version: string) => ({
-      version,
-      id: `stockfish-windows-x86-64-avx2-${version}`,
-      url: `https://github.com/official-stockfish/Stockfish/releases/download/sf_${version}/stockfish-windows-x86-64-avx2.zip`,
-      member: 'stockfish/stockfish-windows-x86-64-avx2.exe',
-      archive_sha256: '0'.repeat(64),
-      binary_sha256: '0'.repeat(64),
-    });
-    return [
-      { version: '17.1', pinned: true, builds: [build('17.1')], installed: null },
-      { version: '17', pinned: true, builds: [build('17')], installed: null },
-    ];
+    return previewStockfishReleases();
   }
 
   async installStockfish(
@@ -2083,35 +1500,24 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async startStatus(): Promise<ArchiveCopyFailure | null> {
-    const mode = this.previewParam('start');
-    if (mode !== 'disk_full' && mode !== 'not_writable' && mode !== 'open_error') return null;
-    return {
-      reason: mode === 'not_writable' ? 'not_writable' : 'disk_full',
-      folder: 'C:\\Users\\you\\AppData\\Roaming\\OpenPly',
-      needed_bytes: mode === 'not_writable' ? null : 28_000_000,
-      free_bytes: mode === 'not_writable' ? null : 12_000_000,
-      missing_bytes: mode === 'not_writable' ? null : 16_000_000,
-      detail: mode === 'not_writable'
-        ? 'EACCES: permission denied creating backup file (preview)'
-        : 'ENOSPC: no space left on device (preview)',
-    };
+    return previewStartStatus();
   }
 
   async startChoose(choice: StartChoice): Promise<ArchiveCopyFailure | null> {
-    if (this.previewParam('start') === 'open_error' && choice === 'try_again') {
+    if (previewParam('start') === 'open_error' && choice === 'try_again') {
       throw new Error('database disk image is malformed (preview)');
     }
     return null;
   }
 
   async archiveBackupStatus(): Promise<ArchiveBackupStatus> {
-    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
-    const last = this.readJson<ArchiveBackupStatus['last_restore']>(PREVIEW_RESTORE_RESULT_KEY, null);
+    const pending = readStorageJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    const last = readStorageJson<ArchiveBackupStatus['last_restore']>(PREVIEW_RESTORE_RESULT_KEY, null);
     const info: BackupInfo | null = pending
       ? { schema_version: 18, games: this.games.length, has_preferences: pending.backup.include }
       : null;
     const restore_preferences = pending?.backup.include ? pending.usePreferences : null;
-    if (this.previewParam('upgrade_notice') !== '1') {
+    if (previewParam('upgrade_notice') !== '1') {
       return { restore_pending: info, restore_preferences, last_restore: last, upgrade_copies: [], upgrade_notice: null };
     }
     const copy = {
@@ -2133,28 +1539,28 @@ export class PreviewSource extends FixtureSource implements AppSource {
       settings: include ? previewPortableSettings(settings) : {},
       web: include ? (options.webPreferences ?? {}) : {},
     };
-    this.writeJson(PREVIEW_BACKUP_KEY, backup);
+    writeStorageJson(PREVIEW_BACKUP_KEY, backup);
     return { path: 'C:\\Users\\you\\Documents\\OpenPly backup.sqlite', bytes: 18_400_000 };
   }
 
   async stageArchiveRestore(): Promise<BackupInfo | null> {
     await this.latency();
-    const saved = this.readJson<PreviewBackup | null>(PREVIEW_BACKUP_KEY, null);
+    const saved = readStorageJson<PreviewBackup | null>(PREVIEW_BACKUP_KEY, null);
     const settings = await this.getSettings();
     const backup: PreviewBackup = saved ?? {
       include: true,
       settings: previewPortableSettings(settings),
       web: {},
     };
-    this.writeJson(PREVIEW_RESTORE_KEY, { backup, usePreferences: null } satisfies PreviewPendingRestore);
+    writeStorageJson(PREVIEW_RESTORE_KEY, { backup, usePreferences: null } satisfies PreviewPendingRestore);
     const info: BackupInfo = { schema_version: 18, games: this.games.length, has_preferences: backup.include };
     return info;
   }
 
   async setArchiveRestorePreferences(usePreferences: boolean): Promise<void> {
-    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    const pending = readStorageJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
     if (!pending) return;
-    this.writeJson(PREVIEW_RESTORE_KEY, { ...pending, usePreferences } satisfies PreviewPendingRestore);
+    writeStorageJson(PREVIEW_RESTORE_KEY, { ...pending, usePreferences } satisfies PreviewPendingRestore);
   }
 
   async cancelArchiveRestore(): Promise<void> {
@@ -2166,7 +1572,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async takeRestoredWebPreferences(): Promise<import('./webPrefs').WebPreferences | null> {
-    const restored = this.readJson<import('./webPrefs').WebPreferences | null>(PREVIEW_RESTORED_WEB_KEY, null);
+    const restored = readStorageJson<import('./webPrefs').WebPreferences | null>(PREVIEW_RESTORED_WEB_KEY, null);
     try {
       localStorage.removeItem(PREVIEW_RESTORED_WEB_KEY);
     } catch {
@@ -2184,7 +1590,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async restartApp(): Promise<void> {
-    const pending = this.readJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
+    const pending = readStorageJson<PreviewPendingRestore | null>(PREVIEW_RESTORE_KEY, null);
     if (pending) {
       const use = pending.backup.include && pending.usePreferences === true;
       const settings = await this.getSettings();
@@ -2192,8 +1598,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
         ? { ...settings, ...pending.backup.settings } as ReviewSettings
         : settings;
       this.settingsCache = next;
-      this.writeJson(SETTINGS_KEY, next);
-      if (use) this.writeJson(PREVIEW_RESTORED_WEB_KEY, pending.backup.web);
+      writeStorageJson(SETTINGS_KEY, next);
+      if (use) writeStorageJson(PREVIEW_RESTORED_WEB_KEY, pending.backup.web);
       const result: ArchiveBackupStatus['last_restore'] = {
         ok: true,
         at_ms: Date.now(),
@@ -2203,7 +1609,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         preferences: pending.backup.include ? use : false,
         engine_choice_needed: false,
       };
-      this.writeJson(PREVIEW_RESTORE_RESULT_KEY, result);
+      writeStorageJson(PREVIEW_RESTORE_RESULT_KEY, result);
       try {
         localStorage.removeItem(PREVIEW_RESTORE_KEY);
       } catch {
@@ -2226,60 +1632,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
       if ('error' in checked) throw new Error('a Chromium extension id is exactly 32 letters from a to p, as chrome://extensions shows it');
       this.linkInstalled.set(browser, checked.id);
     }
-    return this.linkReport();
+    return buildPreviewLinkReport(this.linkInstalled, PREVIEW_LINK_EXTENSION);
   }
 
   async uninstallLinkHost(browser: LinkBrowserId = 'firefox'): Promise<LinkHostReport> {
     await this.latency();
     if (!isLinkBrowserId(browser)) throw new Error(`unknown browser ${JSON.stringify(browser)} for Ply Link`);
     this.linkInstalled.delete(browser);
-    return this.linkReport();
+    return buildPreviewLinkReport(this.linkInstalled, PREVIEW_LINK_EXTENSION);
   }
 
   async linkHostStatus(): Promise<LinkHostReport> {
     await this.latency();
-    return this.linkReport();
+    return buildPreviewLinkReport(this.linkInstalled, PREVIEW_LINK_EXTENSION);
   }
 
   async checkLinkHost(browser: LinkBrowserId): Promise<LinkCheckReport> {
     await this.latency();
     const ok = this.linkInstalled.has(browser);
     return { browser, ok, code: ok ? 'ok' : 'not_installed', detail: null };
-  }
-
-  /** The Windows layout the desktop shell reports, with Firefox, Chrome and Edge "detected". */
-  private linkReport(): LinkHostReport {
-    const base = 'C:\\Users\\you\\AppData\\Roaming\\OpenPly\\native-messaging';
-    const vendor: Record<LinkBrowserId, string> = {
-      firefox: 'Mozilla',
-      chrome: 'Google\\Chrome',
-      edge: 'Microsoft\\Edge',
-      brave: 'BraveSoftware\\Brave-Browser',
-      chromium: 'Chromium',
-    };
-    const browsers: LinkBrowserStatus[] = LINK_BROWSERS.map((browser) => {
-      const installed = this.linkInstalled.has(browser);
-      return {
-        browser,
-        label: PREVIEW_LINK_LABELS[browser],
-        format: browser === 'firefox' ? 'firefox' : 'chromium',
-        detected: browser === 'firefox' || browser === 'chrome' || browser === 'edge',
-        installed,
-        manifest_path: browser === 'firefox' ? `${base}\\openply_link.json` : `${base}\\${browser}\\openply_link.json`,
-        registry_key: installed ? `HKCU\\Software\\${vendor[browser]}\\NativeMessagingHosts\\openply_link` : null,
-        extension_id: this.linkInstalled.get(browser) ?? null,
-        problem: null,
-      };
-    });
-    const firefox = browsers[0]!;
-    return {
-      installed: firefox.installed,
-      host: 'openply_link',
-      manifest_path: firefox.manifest_path,
-      registry_key: firefox.registry_key,
-      browsers,
-      pinned_chromium_extension_id: PREVIEW_LINK_EXTENSION,
-    };
   }
 
   get linkHostInstalled(): boolean {
@@ -2434,80 +1805,11 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async reviewFindPosition(fen: string, currentGameId?: string | null, limit = 100): Promise<PositionLookupResult> {
     await this.ready;
     await this.latency();
-    const epd = (value: string) => {
-      const parts = value.trim().split(/\s+/);
-      if (parts.length < 4) return parts.slice(0, 4).join(' ');
-      let ep = parts[3]!;
-      if (ep !== '-') {
-        try {
-          const fullFen = parts.length === 4 ? `${parts.join(' ')} 0 1` : value.trim();
-          const board = new Chess(fullFen);
-          const hasLegalEp = board.moves({ verbose: true }).some((m) => m.isEnPassant());
-          if (!hasLegalEp) ep = '-';
-        } catch {
-          ep = '-';
-        }
-      }
-      return `${parts[0]} ${parts[1]} ${parts[2]} ${ep}`;
-    };
-    const targetEpd = epd(fen);
-    const matches: PositionMatch[] = [];
+    const games: Game[] = [];
     for (const preview of this.games) {
-      const game = await this.getGame(preview.id);
-      const isCurrent = currentGameId === game.id;
-      const opening = game.opening?.name?.trim() || null;
-      if (epd(game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') === targetEpd) {
-        const next = game.moves[0];
-        matches.push({
-          game_id: game.id,
-          ply: 0,
-          white: game.white.name,
-          black: game.black.name,
-          user_color: game.user_color,
-          result: game.result,
-          started_at: game.started_at,
-          opening,
-          played_san: next?.san ?? null,
-          played_uci: next?.uci ?? null,
-          is_current_game: isCurrent,
-        });
-      }
-      for (let i = 0; i < game.moves.length; i++) {
-        const mv = game.moves[i]!;
-        if (epd(mv.fen_after) === targetEpd) {
-          const next = game.moves[i + 1];
-          matches.push({
-            game_id: game.id,
-            ply: i + 1,
-            white: game.white.name,
-            black: game.black.name,
-            user_color: game.user_color,
-            result: game.result,
-            started_at: game.started_at,
-            opening,
-            played_san: next?.san ?? null,
-            played_uci: next?.uci ?? null,
-            is_current_game: isCurrent,
-          });
-        }
-      }
+      games.push(await this.getGame(preview.id));
     }
-    matches.sort((a, b) =>
-      Number(a.is_current_game) - Number(b.is_current_game) ||
-      (b.started_at ?? -Infinity) - (a.started_at ?? -Infinity) ||
-      a.game_id.localeCompare(b.game_id) ||
-      a.ply - b.ply,
-    );
-    const clamped = Math.max(1, Math.min(500, limit));
-    return {
-      fen,
-      normalized_epd: targetEpd,
-      total_matches: matches.length,
-      matches: matches.slice(0, clamped),
-      indexed_games: this.games.length,
-      total_games: this.games.length,
-      index_complete: true,
-    };
+    return findPositionMatches(fen, games, currentGameId, limit);
   }
 
   async exportAnnotatedPgn(options: ExportPgnOptions): Promise<AnnotatedPgnExport> {
@@ -2573,48 +1875,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async updaterListBranches(): Promise<RemoteBranch[]> {
-    return [
-      { name: 'main', sha: '5b8b12a000000000000000000000000000000000', short_sha: '5b8b12a' },
-      { name: 'dev', sha: '9f42c11000000000000000000000000000000000', short_sha: '9f42c11' },
-    ];
+    return PREVIEW_UPDATER_BRANCHES.map((branch) => ({ ...branch }));
   }
 
   async updaterCheck(mode?: UpdateMode, branch?: string): Promise<UpdateCheckResult> {
     const s = await this.getSettings();
-    const effectiveMode = mode ?? s.update_mode ?? 'releases';
-    const effectiveBranch = (branch ?? s.update_branch ?? 'main').trim() || 'main';
-    let result: UpdateCheckResult;
-    if (effectiveMode === 'releases') {
-      result = {
-        mode: 'releases',
-        channel: s.update_channel ?? 'stable',
-        checked_at_ms: Date.now(),
-        status: 'no_releases',
-        summary: 'No releases have been published yet. Switch to Branch mode to follow main or another branch.',
-        release: null,
-        branch_info: null,
-      };
-    } else {
-      const same = effectiveBranch === this.updaterState.build.git_branch;
-      result = {
-        mode: 'branch',
-        checked_at_ms: Date.now(),
-        status: same ? 'up_to_date' : 'update_available',
-        summary: same
-          ? `Up to date with ${effectiveBranch} (${this.updaterState.build.git_short_sha}).`
-          : `Ready to switch to ${effectiveBranch} (9f42c11).`,
-        release: null,
-        branch_info: {
-          branch: effectiveBranch,
-          remote_sha: same ? '5b8b12a000000000000000000000000000000000' : '9f42c11000000000000000000000000000000000',
-          remote_short_sha: same ? '5b8b12a' : '9f42c11',
-          commit_message: same ? 'Latest commit on main' : `Preview commit on ${effectiveBranch}`,
-          commit_date: '2026-12-01T12:00:00Z',
-          commit_author: 'ExperiencesXP',
-          commit_url: null,
-        },
-      };
-    }
+    const result = previewUpdaterCheck(this.updaterState, s, mode, branch);
     this.updaterState = { ...this.updaterState, last_check: result };
     this.emitUpdaterStatus();
     return result;
@@ -2686,23 +1952,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   /** The browser preview holds no archive graded under older rules unless `?grading_notice=1` is set. */
   async gradingStatus(): Promise<GradingStatus> {
-    if (this.previewParam('grading_notice') === '1') {
-      return {
-        current_version: '17',
-        stale_count: 3,
-        regradable_count: 3,
-        oldest_version: '16',
-        notes: [
-          {
-            version: '17',
-            title: 'Grading 17',
-            highlights: ['Sharper tactical move grading for Great, Brilliant and Miss moves.'],
-          },
-        ],
-        notice_seen: false,
-      };
-    }
-    return { current_version: 'preview', stale_count: 0, regradable_count: 0, oldest_version: null, notes: [], notice_seen: true };
+    return previewGradingStatus();
   }
 
   async regradeStaleGames(): Promise<RegradeReport> {
@@ -2730,61 +1980,4 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 }
 
-/* --------------------------------------------------------------------- helpers */
-
-export function splitPgn(text: string): string[] {
-  const normalised = text.replace(/\r\n?/g, '\n').trim();
-  if (!normalised) return [];
-  const parts = normalised.split(/\n\s*\n(?=\[Event )/);
-  return parts.map((p) => p.trim()).filter(Boolean);
-}
-
-function num(v: string | undefined): number | null {
-  const n = v ? Number(v) : NaN;
-  return Number.isFinite(n) ? n : null;
-}
-
-const CANONICAL_PGN_HEADERS: Record<string, string> = {
-  WHITE: 'White', BLACK: 'Black', RESULT: 'Result', EVENT: 'Event', SITE: 'Site',
-  LINK: 'Link', DATE: 'Date', UTCDATE: 'UTCDate', UTCTIME: 'UTCTime',
-  WHITEELO: 'WhiteElo', BLACKELO: 'BlackElo', WHITETITLE: 'WhiteTitle', BLACKTITLE: 'BlackTitle',
-  TIMECONTROL: 'TimeControl', TERMINATION: 'Termination', OPENING: 'Opening', ECO: 'ECO', FEN: 'FEN',
-};
-
-function headerMap(tags: Map<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of tags) out[CANONICAL_PGN_HEADERS[key] ?? key] = value;
-  return out;
-}
-
-function previewPgnResult(result: string | undefined): GameResult {
-  return result === '1-0' || result === '0-1' || result === '1/2-1/2' ? result : '*';
-}
-
-function parsePgnDate(date: string | undefined, time: string | undefined, fallback = Date.now()): number {
-  const m = /^(\d{4})\.(\d{2}|\?\?)\.(\d{2}|\?\?)$/.exec(date ?? '');
-  if (!m) return fallback;
-  const [hh, mm, ss] = (time ?? '00:00:00').split(':').map((x) => Number(x) || 0);
-  return Date.UTC(Number(m[1]), (Number(m[2]) || 1) - 1, Number(m[3]) || 1, hh, mm, ss);
-}
-
-/** Canonical `YYYY.MM.DD`, or empty when unknown or not a real calendar date. */
-function pgnDateTag(raw: string | undefined): string {
-  const m = /^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})$/.exec((raw ?? '').trim());
-  if (!m) return '';
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  const check = new Date(Date.UTC(y, mo - 1, d));
-  if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d) return '';
-  return `${String(y).padStart(4, '0')}.${String(mo).padStart(2, '0')}.${String(d).padStart(2, '0')}`;
-}
-
-function positionKey(fen: string): string {
-  const fields = fen.trim().split(/[\s_]+/).filter(Boolean);
-  return fields.length ? `${fields[0]} ${fields[1] ?? 'w'}` : '';
-}
-
-function importedPositions(game: Game): string[] {
-  return [game.initial_fen, ...game.moves.map((move) => move.fen_after)];
-}
+export { splitPgn };
