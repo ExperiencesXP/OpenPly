@@ -7,6 +7,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Analysis count in the sidebar:** The number on Library stays on one line inside its badge, also at "99+".
+
 ## [0.3.0-4] - 2026-12-30
 
 ### Added
