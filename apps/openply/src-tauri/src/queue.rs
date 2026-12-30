@@ -29,6 +29,7 @@ use openply_engine::EngineError;
 use openply_engine::analyze::{
     AnalysisOrderConfig, Pass, PassOrder, Progress, first_missing_pass, game_positions,
 };
+use openply_engine::options::eval_fingerprint_of;
 use openply_engine::process::SearchLimit;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -1597,8 +1598,8 @@ async fn run_job(
     let mut partial_throttle = PartialThrottle::default();
 
     let seed = {
-        // Resolve the active engine profile key first so we never silently mix stored evaluations
-        // from a different engine binary, Syzygy setup, or evaluation-affecting UCI option.
+        // Resolve the active engine profile key first so stored evaluations made with other engine
+        // options (Syzygy, evaluation-affecting UCI options) are not silently mixed in.
         let min_depth = if progressive {
             ladder
                 .first()
@@ -1631,9 +1632,12 @@ async fn run_job(
         };
         let stored = match read {
             Ok((stored, retained)) => {
+                // Only the options count. A newer engine version keeps the stored evaluations, so a
+                // regrade after an engine update does not search the whole library again.
                 let stored_matches = stored.as_ref().is_none_or(|evals| {
                     profile_key.as_deref().is_none_or(|current| {
-                        crate::local_cache::profile_cache_key(&evals.profile) == current
+                        eval_fingerprint_of(&evals.profile.weights_hash)
+                            == eval_fingerprint_of(current)
                     })
                 });
                 let stored = if stored_matches {
@@ -4582,10 +4586,10 @@ mod tests {
         assert!(backend2.queue().live_evals_for(&reloaded).is_none());
     }
 
-    #[tokio::test]
-    async fn changed_engine_options_profile_does_not_silently_reuse_stale_stored_evals() {
+    /// Analyses a game, then asks again with an engine whose profile key is `new_profile_key`.
+    /// Returns the seed sizes of the searches the second request started.
+    async fn seeds_after_engine_change(new_profile_key: String) -> Vec<usize> {
         let old_profile_key = crate::local_cache::profile_cache_key(&testing::profile());
-        let new_profile_key = format!("{old_profile_key}+opts:0123456789abcdef");
 
         // Run a first analysis and persist evals stamped with `testing::profile()`.
         let harness =
@@ -4596,7 +4600,7 @@ mod tests {
         assert_eq!(harness.log.games.lock().unwrap().len(), 1);
 
         // Start a second worker pointing at the SAME archive with a changed profile key
-        // (simulating Syzygy or evaluation-affecting UCI options changing).
+        // (another engine version or other engine options).
         let (runner2, log2) = FakeRunner::with_workers(None, 1, Some(new_profile_key));
         let sink2 = Arc::new(Sink::default());
         let (queue2, jobs2, state2) = AnalysisQueue::new(sink2.clone());
@@ -4614,17 +4618,28 @@ mod tests {
         queue2.request(&id, AnalysisDepth::Fast);
         wait_for(AnalysisPhase::Complete, &sink2).await;
 
-        assert_eq!(
-            log2.games.lock().unwrap().len(),
-            1,
-            "mismatched stored profile must trigger fresh analysis instead of silently skipping"
-        );
-        assert_eq!(
-            *log2.seeds.lock().unwrap(),
-            vec![0],
-            "stale stored evals from old engine options must not be mixed into the seed"
-        );
+        let seeds = log2.seeds.lock().unwrap().clone();
         drop(queue2);
         let _ = worker2.await;
+        seeds
+    }
+
+    #[tokio::test]
+    async fn changed_engine_options_do_not_silently_reuse_stored_evals() {
+        let key = crate::local_cache::profile_cache_key(&testing::profile());
+        assert_eq!(
+            seeds_after_engine_change(format!("{key}+opts:0123456789abcdef")).await,
+            vec![0],
+            "a fresh search without the evals from the old options"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_updated_engine_keeps_stored_evals() {
+        assert_eq!(
+            seeds_after_engine_change("stockfish:99:another-binary".into()).await,
+            Vec::<usize>::new(),
+            "nothing to search again"
+        );
     }
 }

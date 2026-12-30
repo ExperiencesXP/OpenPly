@@ -294,6 +294,8 @@ impl EngineState {
     }
 
     pub fn status(&self, threads: u16, hash_mb: u32) -> EngineStatus {
+        // Read the folder before taking the lock: it may be on a slow drive.
+        let syzygy_status = check_syzygy_folder(self.wanted_extra_options().0.as_deref());
         let inner = self.lock();
         let caps = inner
             .chosen
@@ -301,7 +303,6 @@ impl EngineState {
             .and_then(|path| inner.capabilities.get(path))
             .cloned()
             .unwrap_or_default();
-        let syzygy_status = check_syzygy_folder(inner.wanted_syzygy_path.as_deref());
         EngineStatus {
             path: inner
                 .chosen

@@ -541,6 +541,12 @@ pub fn combine_weights_hash(base_hash: &str, eval_fingerprint: Option<&str>) -> 
     }
 }
 
+/// The options part of a weights hash or profile key made by [`combine_weights_hash`]; empty when
+/// the engine ran with its defaults.
+pub fn eval_fingerprint_of(key: &str) -> &str {
+    key.rsplit_once("+opts:").map_or("", |(_, options)| options)
+}
+
 fn hex_prefix(bytes: &[u8], count: usize) -> String {
     let mut out = String::with_capacity(count * 2);
     for byte in bytes.iter().take(count) {
