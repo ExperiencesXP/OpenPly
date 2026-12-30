@@ -1,0 +1,178 @@
+/* ---- narrow frames (portrait, small windows) ---- */
+@container (max-width: 1100px) {
+  .ins-focus-grid {
+    gap: var(--sp-3);
+  }
+  .ins-focus {
+    padding-inline: var(--sp-4);
+  }
+}
+@container (max-width: 820px) {
+  .ins-two,
+  .sp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ins-focus-grid[data-count] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 640px) {
+  .ins-tools {
+    padding-inline: var(--sp-4);
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #insAnalysed {
+    margin-left: 0;
+  }
+  #insMeasured[open] {
+    order: 0;
+    flex-basis: auto;
+  }
+  .ins-filters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ins-filters .sel,
+  .ins-filters select {
+    width: 100%;
+  }
+  .ins-analysed {
+    justify-content: space-between;
+  }
+  .ins-accuracy-method {
+    width: 100%;
+  }
+  .ins-accuracy-method .seg {
+    flex: 1;
+  }
+  .ins-accuracy-method .seg button {
+    flex: 1;
+  }
+  .ins-brilliant-head {
+    flex-direction: column;
+  }
+  .ins-conversion .ins-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ins-legend {
+    flex-wrap: wrap;
+  }
+  .ins-legend .ins-chart-hint {
+    width: 100%;
+    margin-left: 0;
+  }
+  .ins-bar {
+    flex: 1 1 80px;
+    width: auto;
+    min-width: 60px;
+  }
+  .ins-head {
+    padding-inline: var(--sp-4);
+  }
+  .ins-body {
+    padding-inline: var(--sp-4);
+    gap: var(--sp-6);
+  }
+  .ins-focus,
+  .ins-claim {
+    padding-inline: var(--sp-4);
+  }
+  .ins-hero {
+    flex-direction: column;
+  }
+  .ins-claims {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ins-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ci {
+    width: 84px;
+  }
+
+  /* The openings table becomes a list of cards. */
+  .ins-table thead {
+    display: none;
+  }
+  .ins-table,
+  .ins-table tbody {
+    display: block;
+  }
+  .ins-table tbody tr.ins-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px var(--sp-3);
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--border);
+  }
+  .ins-table tbody tr.ins-row > th {
+    grid-column: 1 / -1;
+    padding: 0;
+    height: auto;
+    border: 0;
+  }
+  .ins-table tbody tr.ins-row > td {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: flex-start;
+    height: auto;
+    padding: 4px 0 0;
+    border: 0;
+    text-align: left;
+  }
+  .ins-table tbody tr.ins-row > td.num {
+    text-align: left;
+  }
+  .ins-table tbody tr.ins-row > td::before {
+    content: attr(data-l);
+    color: var(--text-faint);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+  }
+  .rec-text {
+    margin-left: 0;
+  }
+  .ins-table tbody tr.ins-row-more {
+    display: block;
+  }
+  .ins-table tbody tr.ins-row-more td {
+    display: block;
+  }
+  .sp-row,
+  .sp-list .ins-more > summary {
+    grid-template-columns: minmax(60px, 1fr) 34px auto 46px;
+    gap: var(--sp-2);
+  }
+  .sbar {
+    width: 84px;
+  }
+  .pr-plot {
+    height: 104px;
+  }
+}
+@container (max-width: 400px) {
+  .sbar {
+    width: 64px;
+  }
+  .sp-row,
+  .sp-list .ins-more > summary {
+    grid-template-columns: minmax(54px, 1fr) 30px auto 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ins-skel i {
+    animation: none;
+  }
+}
+
+/* Three filters cannot show their values side by side in the narrowest windows. */
+@container (max-width: 420px) {
+  .ins-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

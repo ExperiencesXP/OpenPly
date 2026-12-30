@@ -9,7 +9,7 @@ Start in `apps/openply`. Search for both spellings of a nearby operation, e.g. `
 
 ## Follow the call
 
-1. Check `src-tauri/src/lib.rs` for the module in `generate_handler!`. For a study save, follow `ipc::save_analysis_study` through the blocking wrapper to a testable `Backend` method in `commands.rs`. Library tag edits live in `library_organization.rs` and use its archive helper. Follow the owning module and register new wrappers.
+1. Check `src-tauri/src/lib.rs` for the module in `generate_handler!`. For a study save, follow `ipc::save_analysis_study` through the blocking wrapper to a testable `Backend` method in `commands/library.rs` (the command surface is rooted at `commands.rs` and split by topic under `commands/`). Library tag edits live in `library_organization.rs` and use its archive helper. Follow the owning module and register new wrappers.
 2. Compare the command's `rename_all` with the keys passed to `call` in `ui/src/data/tauriSource.ts`. For example, `editLibraryTag` invokes `edit_library_tag` with `{ ids, tag, add }`. Inspect serde attributes separately for nested records and event payloads. A TypeScript generic cannot check the JSON at runtime.
 3. In `ui/src/data`, place the method on the appropriate interface (`source.ts` for ReviewSource, `appTypes.ts` for AppSource). Match the Rust wire type in the existing model, including nullability. Check callers and test doubles before making a method required.
 4. Implement supported preview behavior in `previewSource.ts`. For desktop-only capabilities, check the optional method at the call site and test the unavailable state. Avoid reporting a successful save when nothing persisted.
