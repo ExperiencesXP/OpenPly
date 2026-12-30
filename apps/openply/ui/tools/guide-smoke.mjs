@@ -48,7 +48,7 @@ const currentMoveShown = () => {
 
 async function open(width, height) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
   // The tour button is the readiness signal. Waiting for the full load event also

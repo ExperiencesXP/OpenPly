@@ -71,6 +71,8 @@ interface Deps {
   go(route: Route): void;
   toast(message: string): void;
   onGameEdited(id: string): void;
+  onGamesDeleted?(): void;
+  onUnfilteredCount?(total: number): void;
   getAccuracyMethod(): 'lichess' | 'chess_com_style';
   getSettings(): ReviewSettings;
 }
@@ -237,6 +239,14 @@ export class LibraryView {
     card.querySelector<HTMLElement>('[data-engine-install]')!.innerHTML = html;
   }
 
+  checklistSlot(): HTMLElement {
+    return this.host.querySelector<HTMLElement>('#libChecklist')!;
+  }
+
+  firstGameId(): string | null {
+    return this.items[0]?.id ?? null;
+  }
+
   /* ------------------------------------------------------------------ build */
 
   private build(): void {
@@ -251,6 +261,7 @@ export class LibraryView {
         </div>
       </header>
       <p class="lib-sync-status muted" id="libSyncStatus" role="status"></p>
+      <section class="checklist" id="libChecklist" hidden></section>
       <section class="lib-engine-setup" ${label('libraryView.library.engineSetup', 'aria-label')} hidden>
         <div><b ${label('libraryView.library.setUpGameAnalysis')}></b><div class="muted" ${label('libraryView.library.runStockfishLocallyToReviewYour')}></div>
           <a href="#/settings?section=engine" ${label('libraryView.library.chooseAnEngineFileManually')}></a>
@@ -715,6 +726,7 @@ export class LibraryView {
         this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, favourite }) => ({
           id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
         }));
+        if (activeFilterCount(this.filters) === 0) this.deps.onUnfilteredCount?.(this.items.length);
       }
       this.paint();
       if (reset && fetched && !this.done) {
@@ -732,6 +744,7 @@ export class LibraryView {
       if (version !== this.version) return;
       this.total = total;
       this.countFailed = false;
+      if (activeFilterCount(this.filters) === 0) this.deps.onUnfilteredCount?.(total);
     } catch {
       if (version !== this.version) return;
       this.countFailed = true;
@@ -1313,6 +1326,7 @@ export class LibraryView {
       this.deps.toast(tr('libraryView.library.deleted', { value: formatLibraryCount(deleted) }));
       // Closes a deleted game that is open in the review and drops stale insights.
       for (const id of ids) this.deps.onGameEdited(id);
+      this.deps.onGamesDeleted?.();
       this.selected = new Set();
       this.anchor = null;
       this.reload();

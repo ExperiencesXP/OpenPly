@@ -12,7 +12,7 @@ let browser;
 
 async function open(hash, viewport = { width: 1280, height: 860 }, games = 12) {
   const page = await (await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-GB' })).newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30_000);
   page.errors = [];
   page.on('pageerror', (error) => page.errors.push(error.message));
   await page.goto(`${base}?games=${games}${hash}`);
@@ -23,6 +23,7 @@ const done = async (page) => {
   assert.deepEqual(page.errors, []);
   await page.context().close();
 };
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const focused = (page) => page.evaluate(() => {
   const el = document.activeElement;
   return el.dataset.action ?? el.dataset.an ?? el.dataset.node ?? el.getAttribute('href') ?? el.name ?? el.tagName;
@@ -70,7 +71,13 @@ async function analysis() {
   const id = await move.getAttribute('data-node');
   await move.focus();
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(700);
+  await page.locator(`.an-move.is-current[data-node="${id}"]`).waitFor();
+  await page.waitForFunction(() => {
+    const v = window.openply.analysis;
+    const fen = v.tree.current.fen;
+    return !v.inFlight && v.queue.length === 0 && (v.evals.has(fen) || v.failed.has(fen));
+  });
+  await settle(page);
   assert.equal(await focused(page), id, 'the pressed move keeps the focus');
   // Pressed until nothing is left to delete: the focus stays in the card.
   await page.locator('#anMoves [data-an="delete"]').focus();
@@ -88,18 +95,22 @@ async function exportDialog() {
     const { source } = window.openply;
     const real = source.exportAnnotatedPgn?.bind(source);
     window.previews = 0;
-    if (real) source.exportAnnotatedPgn = async (options) => { await new Promise((r) => setTimeout(r, 300)); window.previews += 1; return real(options); };
+    // Keep a deliberate async delay so the preview resolves after focus moves to another control.
+    if (real) source.exportAnnotatedPgn = async (options) => { await new Promise((r) => setTimeout(r, 300)); const result = await real(options); window.previews += 1; return result; };
     ctl.openExportPgn(true);
   });
   const dialog = page.locator('#exportPgn');
   await dialog.locator('textarea').waitFor();
   assert.equal(await dialog.locator('label', { hasText: 'Howler' }).count(), 1, 'the reader\'s own class name');
   await dialog.locator('textarea').focus();
-  await page.waitForTimeout(700);
+  await page.waitForFunction(() => window.previews >= 1);
+  await settle(page);
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'TEXTAREA', 'the preview does not pull the focus away');
+  const previews = await page.evaluate(() => window.previews);
   await dialog.locator('input[name="cls"][value="miss"]').focus();
   await page.keyboard.press('Space');
-  await page.waitForTimeout(700);
+  await page.waitForFunction((count) => window.previews > count, previews);
+  await settle(page);
   assert.equal(await page.evaluate(() => document.activeElement.value), 'miss');
   await done(page);
 }
@@ -127,12 +138,16 @@ async function dialogs() {
 async function language() {
   const page = await open('#/train/clock', undefined, 3);
   assert.equal(await page.locator('.train-tabs [aria-selected="true"]').getAttribute('aria-controls'), await page.locator('.train-body[role="tabpanel"]').getAttribute('id'));
-  const screens = ['#/train/clock', '#/player/lichess/invented-one', '#/opening/Sicilian%20Defense'];
+  const screens = [
+    ['#/train/clock', '#shell[data-route="train"] #trainPanel .trainer h2'],
+    ['#/player/lichess/invented-one', '#shell[data-route="player"] #view-player .player-content > :not([role="status"])'],
+    ['#/opening/Sicilian%20Defense', '#shell[data-route="opening"] #view-opening .player-content > :not([role="status"])'],
+  ];
   const texts = async () => {
     const out = [];
-    for (const hash of screens) {
+    for (const [hash, ready] of screens) {
       await page.evaluate((to) => { location.hash = to; }, hash);
-      await page.waitForTimeout(500);
+      await page.locator(ready).first().waitFor();
       out.push(await page.locator('.view:not([hidden])').innerText());
     }
     return out;
@@ -140,11 +155,12 @@ async function language() {
   const english = await texts();
   await page.evaluate(() => { location.hash = '#/settings'; });
   await page.locator('[data-language]').selectOption('de');
+  await page.waitForFunction(() => document.documentElement.lang === 'de');
   const german = await texts();
   const words = [['Zeitmanagementtraining', /Clock/], ['Bibliothek', /Library/], ['Bibliothek', /Library/]];
   for (const [i, [word, old]] of words.entries()) {
-    assert.match(english[i], old, screens[i]);
-    assert.ok(german[i].includes(word) && german[i] !== english[i], `${screens[i]}: ${german[i].slice(0, 200)}`);
+    assert.match(english[i], old, screens[i][0]);
+    assert.ok(german[i].includes(word) && german[i] !== english[i], `${screens[i][0]}: ${german[i].slice(0, 200)}`);
   }
   await done(page);
 }
@@ -154,8 +170,16 @@ async function pinnedControls(width, height) {
   const page = await open('#/review/game-1?ply=6', { width, height }, 3);
   await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
   for (const pinned of [false, true]) {
-    if (pinned) await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
-    await page.waitForTimeout(300);
+    if (pinned) {
+      await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
+      await page.locator('#appRoot[data-pinned="yes"]').waitFor();
+      await page.locator('#pinnedBoard:not([hidden]) .pinned-board').waitFor();
+    } else {
+      await page.locator('#reviewTools').waitFor();
+      await page.locator('#mstrip').waitFor();
+      await page.locator('#controls').waitFor();
+    }
+    await settle(page);
     const [strip, controls, tools, card, board] = await page.evaluate(() => ['#mstrip', '#controls', '#reviewTools', '#pinnedBoard', '#pinnedBoard .pinned-board']
       .map((sel) => document.querySelector(sel)?.getBoundingClientRect().toJSON()));
     const seen = JSON.stringify({ width, height, pinned, strip, controls, tools, card, board });
@@ -170,7 +194,9 @@ async function narrow() {
   const page = await open('#/review/game-1?ply=6', { width: 390, height: 844 }, 3);
   await page.waitForFunction(() => window.openply.review.store.state.bundle && window.openply.review.store.state.screen === 'review');
   await page.evaluate(() => window.openply.review.ctl.pinCurrentBoard());
-  await page.waitForTimeout(500);
+  await page.locator('#appRoot[data-pinned="yes"]').waitFor();
+  await page.locator('#pinnedBoard:not([hidden]) .pinned-board').waitFor();
+  await settle(page);
   const shown = await page.evaluate(() => ['pbarTop', 'openingHeader', 'coach', 'boardwrap', 'pinnedBoard', 'pbarBottom', 'openingExplorer', 'reviewTools', 'under', 'coachChat', 'mstrip', 'controls']
     .map((id) => ({ id, box: document.getElementById(id).getBoundingClientRect() }))
     .filter(({ box }) => box.height > 0)

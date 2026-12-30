@@ -211,11 +211,14 @@ describe('Library initial page loading order', () => {
   it('reuses a short first page without extra count or full-view requests', async () => {
     const listLibrary = vi.fn(async () => [{ id: 'game-1', title: 'A vs B', analysed: false, analysis_depth: null }]);
     const countLibrary = vi.fn(async () => 1);
+    const onUnfilteredCount = vi.fn();
     const view = makeView(listLibrary, countLibrary);
+    view.deps.onUnfilteredCount = onUnfilteredCount;
 
     await view.load(true);
     expect(view.total).toBe(1);
     expect(view.viewRows).toHaveLength(1);
+    expect(onUnfilteredCount).toHaveBeenCalledWith(1);
     expect(countLibrary).not.toHaveBeenCalled();
     expect(listLibrary).toHaveBeenCalledTimes(1);
   });

@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **First-start checklist:** New setups now show a short, dismissible checklist in Library — find the
+  engine, link an account or import a game, and open a first review. Steps tick themselves from the
+  real state, existing setups with those steps done do not see it, and turning first-time tips off or
+  on in Settings controls it too.
+
 ### Changed
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
