@@ -26,7 +26,8 @@ use openply_core::archive::Archive;
 
 use crate::error::AppError;
 use crate::settings::{
-    KEY_COACH_AI_API_KEY, KEY_LICHESS_EXPLORER_TOKEN, KEY_UPDATE_GITHUB_TOKEN, Settings,
+    KEY_COACH_AI_API_KEY, KEY_LICHESS_EXPLORER_TOKEN, KEY_LICHESS_SYNC_TOKEN,
+    KEY_UPDATE_GITHUB_TOKEN, Settings,
 };
 
 /// Keychain service name every secret is stored under.
@@ -39,11 +40,17 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DISABLE_ENV: &str = "OPENPLY_NO_KEYCHAIN";
 
 /// The settings that hold secrets.
-pub const SECRET_KEYS: [&str; 3] = [
+pub const SECRET_KEYS: [&str; 4] = [
     KEY_COACH_AI_API_KEY,
     KEY_UPDATE_GITHUB_TOKEN,
     KEY_LICHESS_EXPLORER_TOKEN,
+    KEY_LICHESS_SYNC_TOKEN,
 ];
+
+/// Secrets that are never stored in `openply.sqlite`, even when no system keychain is available.
+fn keychain_only(key: &str) -> bool {
+    key == KEY_LICHESS_SYNC_TOKEN
+}
 
 /// Whether this process keeps secrets in the system keychain (false: in the archive). Set once,
 /// by the app's vault ([`SecretVault::system`]).
@@ -184,6 +191,7 @@ fn field<'a>(settings: &'a Settings, key: &str) -> &'a Option<String> {
         KEY_COACH_AI_API_KEY => &settings.coach_ai_api_key,
         KEY_UPDATE_GITHUB_TOKEN => &settings.update_github_token,
         KEY_LICHESS_EXPLORER_TOKEN => &settings.lichess_explorer_token,
+        KEY_LICHESS_SYNC_TOKEN => &settings.lichess_sync_token,
         _ => unreachable!("{key} is not a secret setting"),
     }
 }
@@ -193,6 +201,7 @@ fn field_mut<'a>(settings: &'a mut Settings, key: &str) -> &'a mut Option<String
         KEY_COACH_AI_API_KEY => &mut settings.coach_ai_api_key,
         KEY_UPDATE_GITHUB_TOKEN => &mut settings.update_github_token,
         KEY_LICHESS_EXPLORER_TOKEN => &mut settings.lichess_explorer_token,
+        KEY_LICHESS_SYNC_TOKEN => &mut settings.lichess_sync_token,
         _ => unreachable!("{key} is not a secret setting"),
     }
 }
@@ -210,6 +219,7 @@ fn label(key: &str) -> &'static str {
     match key {
         KEY_COACH_AI_API_KEY => "the Coach AI API key",
         KEY_UPDATE_GITHUB_TOKEN => "the GitHub token",
+        KEY_LICHESS_SYNC_TOKEN => "the Lichess sync token",
         _ => "the Lichess explorer token",
     }
 }
@@ -322,16 +332,46 @@ impl SecretVault {
     }
 
     /// Fill in the secrets of settings just loaded from the archive. A secret still in the archive
-    /// moves into the keychain (and out of the archive); one that cannot move stays where it is.
+    /// moves into the keychain (and out of the archive); one that cannot move stays where it is,
+    /// except keychain-only secrets which are never loaded from or kept in the archive.
     pub fn hydrate(&self, archive: &Archive, settings: &mut Settings) {
+        let mut cleared_keys = Vec::new();
         let Some(store) = &self.store else {
+            for key in SECRET_KEYS {
+                if keychain_only(key) {
+                    if field(settings, key).is_some() {
+                        cleared_keys.push(key);
+                    }
+                    *field_mut(settings, key) = None;
+                }
+            }
+            if !cleared_keys.is_empty() {
+                let cleared: Vec<(&str, serde_json::Value)> = cleared_keys
+                    .iter()
+                    .map(|key| (*key, serde_json::Value::Null))
+                    .collect();
+                let _ = archive.set_settings(&cleared);
+            }
             return;
         };
-        let mut moved = Vec::new();
         for key in SECRET_KEYS {
+            if keychain_only(key) {
+                // Never migrate or trust a stray archive row for a keychain-only secret.
+                if field(settings, key).is_some() {
+                    cleared_keys.push(key);
+                    *field_mut(settings, key) = None;
+                }
+                match store.get(key) {
+                    Ok(value) => *field_mut(settings, key) = clean(&value),
+                    Err(error) => {
+                        tracing::warn!(%error, "could not read {} from the system keychain", label(key));
+                    }
+                }
+                continue;
+            }
             match clean(field(settings, key)) {
                 Some(value) => match save_secret(store.as_ref(), key, &value, settings) {
-                    Ok(()) => moved.push(key),
+                    Ok(()) => cleared_keys.push(key),
                     Err(error) => {
                         settings.archived_secrets.push(key);
                         tracing::warn!(
@@ -352,17 +392,17 @@ impl SecretVault {
                 },
             }
         }
-        if moved.is_empty() {
+        if cleared_keys.is_empty() {
             return;
         }
-        let cleared: Vec<(&str, serde_json::Value)> = moved
+        let cleared: Vec<(&str, serde_json::Value)> = cleared_keys
             .iter()
             .map(|key| (*key, serde_json::Value::Null))
             .collect();
         match archive.set_settings(&cleared) {
             Ok(()) => tracing::info!(
-                count = moved.len(),
-                "moved secrets from the archive into the system keychain"
+                count = cleared_keys.len(),
+                "cleared archive copies of keychain secrets"
             ),
             Err(error) => {
                 tracing::warn!(%error, "secrets are in the keychain but could not be cleared from the archive")
@@ -371,11 +411,23 @@ impl SecretVault {
     }
 
     /// Write the secrets that changed between `previous` and `next` to the keychain, and return the
-    /// settings to store in the archive: `next` itself without a keychain, else `next` with only
-    /// secrets that could not be migrated.
+    /// settings to store in the archive: `next` itself without a keychain (except keychain-only
+    /// secrets, which are refused when no keychain is available), else `next` with only secrets
+    /// that could not be migrated.
     pub fn persist(&self, previous: &Settings, next: &Settings) -> Result<Settings, AppError> {
         let mut for_archive = next.clone();
         let Some(store) = &self.store else {
+            for key in SECRET_KEYS {
+                if keychain_only(key) {
+                    if clean(field(next, key)).is_some() {
+                        return Err(AppError::Settings(format!(
+                            "could not save {}: no system keychain is available",
+                            label(key)
+                        )));
+                    }
+                    *field_mut(&mut for_archive, key) = None;
+                }
+            }
             return Ok(for_archive);
         };
         for key in SECRET_KEYS {
@@ -408,10 +460,16 @@ impl SecretVault {
     pub fn restore(&self, mut stored: Settings, written: &Settings) -> Settings {
         if self.store.is_some() {
             for key in SECRET_KEYS {
-                if field(&stored, key).is_some() {
+                if field(&stored, key).is_some() && !keychain_only(key) {
                     stored.archived_secrets.push(key);
                 }
                 *field_mut(&mut stored, key) = clean(field(written, key));
+            }
+        } else {
+            for key in SECRET_KEYS {
+                if keychain_only(key) {
+                    *field_mut(&mut stored, key) = None;
+                }
             }
         }
         stored
@@ -684,5 +742,88 @@ mod tests {
         vault.hydrate(&archive, &mut loaded);
         assert_eq!(loaded.update_github_token.as_deref(), Some("ghp_token"));
         assert!(!vault.uses_keychain());
+    }
+
+    #[test]
+    fn lichess_sync_token_is_stored_only_in_the_keychain_and_never_in_the_archive() {
+        let (_dir, archive) = archive();
+        let (vault, store) = memory();
+
+        let next = Settings {
+            lichess_sync_token: Some("lip_fake_sync_token".into()),
+            ..Settings::default()
+        };
+        let for_archive = vault.persist(&Settings::default(), &next).unwrap();
+        assert_eq!(for_archive.lichess_sync_token, None);
+        for_archive.save(&archive).unwrap();
+        assert_eq!(Settings::load(&archive).lichess_sync_token, None);
+        assert_eq!(
+            store.value(KEY_LICHESS_SYNC_TOKEN).as_deref(),
+            Some("lip_fake_sync_token")
+        );
+
+        let restored = vault.restore(Settings::load(&archive), &next);
+        assert_eq!(
+            restored.lichess_sync_token.as_deref(),
+            Some("lip_fake_sync_token")
+        );
+
+        // Removing the token deletes it from the keychain.
+        let cleared = Settings {
+            lichess_sync_token: None,
+            ..restored.clone()
+        };
+        vault.persist(&restored, &cleared).unwrap();
+        assert_eq!(store.value(KEY_LICHESS_SYNC_TOKEN), None);
+    }
+
+    #[test]
+    fn lichess_sync_token_is_refused_when_no_keychain_is_available() {
+        let (_dir, archive) = archive();
+        let vault = SecretVault::archive_only();
+        let next = Settings {
+            lichess_sync_token: Some("lip_no_keychain".into()),
+            ..Settings::default()
+        };
+        let err = vault.persist(&Settings::default(), &next).unwrap_err();
+        assert!(err.to_string().contains("no system keychain"), "{err}");
+        assert!(!err.to_string().contains("lip_no_keychain"), "{err}");
+
+        // Even a direct save or stray archive row is never kept or hydrated.
+        next.save(&archive).unwrap();
+        assert_eq!(Settings::load(&archive).lichess_sync_token, None);
+        archive
+            .set_setting(
+                KEY_LICHESS_SYNC_TOKEN,
+                &serde_json::json!("lip_stray_archive_row"),
+            )
+            .unwrap();
+        let mut loaded = Settings::load(&archive);
+        vault.hydrate(&archive, &mut loaded);
+        assert_eq!(loaded.lichess_sync_token, None);
+        assert_eq!(Settings::load(&archive).lichess_sync_token, None);
+
+        // Even with a keychain available, a stray SQLite row is discarded rather than overwriting it.
+        let (keychain_vault, store) = memory();
+        store
+            .set(KEY_LICHESS_SYNC_TOKEN, "lip_real_keychain")
+            .unwrap();
+        archive
+            .set_setting(
+                KEY_LICHESS_SYNC_TOKEN,
+                &serde_json::json!("lip_crafted_sqlite_row"),
+            )
+            .unwrap();
+        let mut hydrated = Settings::load(&archive);
+        keychain_vault.hydrate(&archive, &mut hydrated);
+        assert_eq!(
+            hydrated.lichess_sync_token.as_deref(),
+            Some("lip_real_keychain")
+        );
+        assert_eq!(
+            store.value(KEY_LICHESS_SYNC_TOKEN).as_deref(),
+            Some("lip_real_keychain")
+        );
+        assert_eq!(Settings::load(&archive).lichess_sync_token, None);
     }
 }

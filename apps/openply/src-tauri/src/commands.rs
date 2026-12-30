@@ -636,6 +636,26 @@ impl Backend {
         hash_mb: u32,
         events: Arc<dyn EventSink>,
     ) -> Result<Backend, AppError> {
+        Backend::open_with_vault(
+            path,
+            engine,
+            runner,
+            threads,
+            hash_mb,
+            events,
+            crate::secrets::SecretVault::for_app(),
+        )
+    }
+
+    pub fn open_with_vault(
+        path: &Path,
+        engine: Arc<EngineState>,
+        runner: Box<dyn Runner>,
+        threads: u16,
+        hash_mb: u32,
+        events: Arc<dyn EventSink>,
+        vault: crate::secrets::SecretVault,
+    ) -> Result<Backend, AppError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -652,7 +672,7 @@ impl Backend {
         // What the previous run left in the queue; re-queued once the queue exists.
         let mut resume = crate::link_queue::saved_resume_state(&archive);
         let archive = Arc::new(Mutex::new(archive));
-        let settings = Arc::new(SettingsCache::load(archive.clone()));
+        let settings = Arc::new(SettingsCache::load_with(archive.clone(), vault));
         match settings.get().queue_on_start {
             QueueOnStart::Keep => {}
             QueueOnStart::Resume => resume.paused = false,
@@ -1684,6 +1704,18 @@ impl Backend {
             }
             None => current.lichess_explorer_token.clone(),
         };
+        next.lichess_sync_token = match next.lichess_sync_token {
+            Some(token) => {
+                let token = token.trim().to_string();
+                if !token.bytes().all(|b| b.is_ascii_graphic()) {
+                    return Err(AppError::Settings(
+                        "the Lichess token cannot contain spaces or line breaks".to_string(),
+                    ));
+                }
+                (!token.is_empty()).then_some(token)
+            }
+            None => current.lichess_sync_token.clone(),
+        };
         next.update_mode = next.update_mode.or(current.update_mode);
         next.update_channel = next.update_channel.or(current.update_channel);
         next.update_branch = match next.update_branch {
@@ -2133,6 +2165,16 @@ impl Backend {
         platform: Platform,
         username: &str,
     ) -> Result<SyncOutcome, AppError> {
+        self.sync_account_with_lichess_base(platform, username, None)
+            .await
+    }
+
+    async fn sync_account_with_lichess_base(
+        self: &Arc<Self>,
+        platform: Platform,
+        username: &str,
+        lichess_base: Option<&str>,
+    ) -> Result<SyncOutcome, AppError> {
         let username = username.trim();
         if username.is_empty() {
             return Err(AppError::Invalid("a username is required".to_string()));
@@ -2178,9 +2220,17 @@ impl Backend {
                     })
             }
             Platform::Lichess => {
-                // Opt-in: ask Lichess for its own analysis so the import can seed the review.
-                let client = LichessClient::new()
-                    .with_evals(self.get_settings().cloud_import_evals_enabled());
+                // Opt-in: ask Lichess for its own analysis so the import can seed the review, and
+                // attach the optional Lichess sync token from the system keychain when saved.
+                let settings = self.get_settings();
+                let mut client = match lichess_base {
+                    Some(base) => LichessClient::with_base_url(base),
+                    None => LichessClient::new(),
+                }
+                .with_evals(settings.cloud_import_evals_enabled());
+                if let Some(token) = settings.lichess_sync_token {
+                    client = client.with_token(token);
+                }
                 client
                     .sync_finished_games(username, previous.as_ref(), now, &mut on_batch)
                     .await
@@ -7041,5 +7091,160 @@ pub(crate) mod tests {
         assert!(backend.prioritise_analysis(id, true, Some(3)));
         assert_eq!(backend.analysis_queue().let_through, [id]);
         assert_eq!(backend.queue().pending_focus_for_test(id), Some(3));
+    }
+
+    #[tokio::test]
+    async fn lichess_sync_uses_keychain_token_when_set_and_handles_removal_and_rejection() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        const FAKE_TOKEN: &str = "test-lichess-sync-token-42";
+        const BAD_TOKEN: &str = "test-lichess-revoked-token-99";
+        const GAME_LINE: &str = r#"{"id":"AbCdEfGh","rated":true,"variant":"standard","speed":"blitz","createdAt":1795458521054,"status":"resign","players":{"white":{"user":{"name":"alice"},"rating":1700},"black":{"user":{"name":"bob"},"rating":1680}},"pgn":"[Event \"Rated blitz game\"]\n[Site \"https://lichess.org/AbCdEfGh\"]\n[White \"alice\"]\n[Black \"bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n"}"#;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen_auth: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+        let seen_for_server = Arc::clone(&seen_auth);
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let seen = Arc::clone(&seen_for_server);
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 1024];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match socket.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&buf);
+                    let target = head
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("");
+                    let auth = head.lines().find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("authorization")
+                            .then(|| value.trim().to_string())
+                    });
+                    seen.lock().unwrap().push(auth.clone());
+
+                    let (status, body) = if auth.as_deref() == Some(&format!("Bearer {BAD_TOKEN}"))
+                    {
+                        ("401 Unauthorized", String::new())
+                    } else if target.contains("finished=false") {
+                        ("200 OK", String::new())
+                    } else {
+                        ("200 OK", format!("{GAME_LINE}\n"))
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/x-ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                    let _ = socket.flush().await;
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("openply.sqlite");
+        let store = Arc::new(crate::secrets::MemoryStore::default());
+        let backend = Arc::new(
+            Backend::open_with_vault(
+                &db,
+                Arc::new(EngineState::new()),
+                Box::new(IdleRunner),
+                1,
+                16,
+                Arc::new(Silent),
+                crate::secrets::SecretVault::with_store(Box::new(store.clone())),
+            )
+            .unwrap(),
+        );
+        let base = format!("http://{addr}");
+
+        // 1. Sync without a token works as before and sends no Authorization header.
+        let outcome = backend
+            .sync_account_with_lichess_base(Platform::Lichess, "alice", Some(&base))
+            .await
+            .unwrap();
+        assert_eq!(outcome.inserted, 1);
+        assert!(
+            seen_auth
+                .lock()
+                .unwrap()
+                .drain(..)
+                .all(|auth| auth.is_none())
+        );
+
+        // 2. Rejects whitespace in a pasted token without saving it.
+        let mut bad_format = backend.get_settings();
+        bad_format.lichess_sync_token = Some("lip_has space".into());
+        assert!(backend.set_settings(bad_format, None).is_err());
+        assert_eq!(store.value(crate::settings::KEY_LICHESS_SYNC_TOKEN), None);
+
+        // 3. Saving a token stores it only in the keychain and sends it on Lichess sync.
+        let mut settings = backend.get_settings();
+        settings.lichess_sync_token = Some(FAKE_TOKEN.into());
+        backend.set_settings(settings, None).unwrap();
+        assert_eq!(
+            store
+                .value(crate::settings::KEY_LICHESS_SYNC_TOKEN)
+                .as_deref(),
+            Some(FAKE_TOKEN)
+        );
+        assert!(
+            !String::from_utf8_lossy(&std::fs::read(&db).unwrap()).contains(FAKE_TOKEN),
+            "token must never be written into openply.sqlite"
+        );
+        backend
+            .sync_account_with_lichess_base(Platform::Lichess, "alice", Some(&base))
+            .await
+            .unwrap();
+        let headers: Vec<_> = seen_auth.lock().unwrap().drain(..).collect();
+        assert!(!headers.is_empty());
+        assert!(
+            headers
+                .iter()
+                .all(|auth| auth.as_deref() == Some(&format!("Bearer {FAKE_TOKEN}")))
+        );
+
+        // 4. An invalid or revoked token yields a clear error without leaking the token.
+        let mut revoked = backend.get_settings();
+        revoked.lichess_sync_token = Some(BAD_TOKEN.into());
+        backend.set_settings(revoked, None).unwrap();
+        let err = backend
+            .sync_account_with_lichess_base(Platform::Lichess, "alice", Some(&base))
+            .await
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("invalid or revoked"), "{msg}");
+        assert!(!msg.contains(BAD_TOKEN), "{msg}");
+        seen_auth.lock().unwrap().clear();
+
+        // 5. Removing the token deletes it from the keychain and resumes anonymous sync.
+        let mut cleared = backend.get_settings();
+        cleared.lichess_sync_token = Some(String::new());
+        backend.set_settings(cleared, None).unwrap();
+        assert_eq!(store.value(crate::settings::KEY_LICHESS_SYNC_TOKEN), None);
+        backend
+            .sync_account_with_lichess_base(Platform::Lichess, "alice", Some(&base))
+            .await
+            .unwrap();
+        assert!(
+            seen_auth
+                .lock()
+                .unwrap()
+                .drain(..)
+                .all(|auth| auth.is_none())
+        );
+
+        server.abort();
     }
 }

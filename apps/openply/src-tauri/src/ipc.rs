@@ -70,6 +70,7 @@ pub struct WebSettings {
     pub settings: Settings,
     pub has_update_github_token: bool,
     pub has_lichess_explorer_token: bool,
+    pub has_lichess_sync_token: bool,
     pub has_coach_ai_api_key: bool,
     /// Whether saved keys and tokens are in the system keychain (false: in the local archive).
     pub secrets_in_keychain: bool,
@@ -80,14 +81,17 @@ impl From<Settings> for WebSettings {
         let saved = |token: &Option<String>| token.as_deref().is_some_and(|t| !t.trim().is_empty());
         let has_update_github_token = saved(&settings.update_github_token);
         let has_lichess_explorer_token = saved(&settings.lichess_explorer_token);
+        let has_lichess_sync_token = saved(&settings.lichess_sync_token);
         let has_coach_ai_api_key = saved(&settings.coach_ai_api_key);
         settings.update_github_token = None;
         settings.lichess_explorer_token = None;
+        settings.lichess_sync_token = None;
         settings.coach_ai_api_key = None;
         WebSettings {
             settings,
             has_update_github_token,
             has_lichess_explorer_token,
+            has_lichess_sync_token,
             has_coach_ai_api_key,
             secrets_in_keychain: crate::secrets::in_keychain(),
         }
@@ -1898,6 +1902,7 @@ mod tests {
         let settings = Settings {
             update_github_token: Some("ghp_secret".into()),
             lichess_explorer_token: Some("lip_secret".into()),
+            lichess_sync_token: Some("lip_sync_secret".into()),
             coach_ai_api_key: Some("sk_secret".into()),
             ..Settings::default()
         };
@@ -1907,6 +1912,7 @@ mod tests {
         assert!(
             !text.contains("ghp_secret")
                 && !text.contains("lip_secret")
+                && !text.contains("lip_sync_secret")
                 && !text.contains("sk_secret"),
             "{text}"
         );
@@ -1914,7 +1920,9 @@ mod tests {
         assert!(json["coach_ai_api_key"].is_null());
         assert_eq!(json["has_update_github_token"], true);
         assert_eq!(json["has_lichess_explorer_token"], true);
+        assert_eq!(json["has_lichess_sync_token"], true);
         assert!(json["update_github_token"].is_null());
+        assert!(json["lichess_sync_token"].is_null());
         // The flattened shape keeps every ordinary field at the top level.
         assert_eq!(
             json["theme"],
@@ -1924,5 +1932,6 @@ mod tests {
         let none = serde_json::to_value(WebSettings::from(Settings::default())).unwrap();
         assert_eq!(none["has_update_github_token"], false);
         assert_eq!(none["has_lichess_explorer_token"], false);
+        assert_eq!(none["has_lichess_sync_token"], false);
     }
 }

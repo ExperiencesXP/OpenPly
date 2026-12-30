@@ -448,3 +448,122 @@ async fn a_game_lichess_no_longer_returns_is_given_up_after_two_weeks() {
         assert_eq!(!checkpoint.absent_since.is_empty(), kept, "day {days}");
     }
 }
+
+fn auth_header(request: &Recorded) -> Option<String> {
+    request.headers.iter().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("authorization")
+            .then(|| value.trim().to_string())
+    })
+}
+
+#[tokio::test]
+async fn sync_without_token_sends_no_authorization_header() {
+    let server = Server::start(|_: &Recorded| Response::ndjson(NDJSON)).await;
+    let client = LichessClient::with_base_url(&server.base);
+    assert!(!client.has_token());
+    let (outcome, _) = fetch(&client, "thibault", &SyncOptions::default()).await;
+    assert_eq!(outcome.expect("sync succeeds"), 3);
+    assert_eq!(auth_header(&server.requests()[0]), None);
+}
+
+#[tokio::test]
+async fn sync_with_token_sends_bearer_header_on_all_export_requests() {
+    const FAKE_TOKEN: &str = "test-lichess-token-0123456789";
+    let server = Server::start(|request: &Recorded| {
+        if auth_header(request).as_deref() != Some("Bearer test-lichess-token-0123456789") {
+            return Response::status(401);
+        }
+        if request.target.contains("finished=false") || request.method == "POST" {
+            return Response::ndjson("");
+        }
+        Response::ndjson(NDJSON)
+    })
+    .await;
+
+    let client = LichessClient::with_base_url(&server.base).with_token(FAKE_TOKEN);
+    assert!(client.has_token());
+    let previous = AccountSyncCheckpoint {
+        through_ms: NOW_MS - 1_000,
+        pending_game_ids: ["LateAbCd".into()].into(),
+        ..AccountSyncCheckpoint::default()
+    };
+    let mut imported = Vec::new();
+    client
+        .sync_finished_games("thibault", Some(&previous), NOW_MS, &mut |games| {
+            imported.extend(games);
+        })
+        .await
+        .expect("authenticated sync succeeds");
+    assert_eq!(imported.len(), 3);
+    assert_eq!(server.requests().len(), 3);
+    for request in server.requests() {
+        assert_eq!(
+            auth_header(&request).as_deref(),
+            Some("Bearer test-lichess-token-0123456789")
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_or_revoked_token_returns_clear_error_without_leaking_token() {
+    const FAKE_TOKEN: &str = "test-revoked-token-987654";
+    let server = Server::start(|_: &Recorded| Response::status(401)).await;
+    let client = LichessClient::with_base_url(&server.base).with_token(FAKE_TOKEN);
+    let (outcome, _) = fetch(&client, "thibault", &SyncOptions::default()).await;
+    match outcome {
+        Err(ImportError::InvalidToken) => {
+            let msg = ImportError::InvalidToken.to_string();
+            assert!(!msg.contains(FAKE_TOKEN), "{msg}");
+            assert!(
+                msg.contains("invalid") || msg.contains("revoked"),
+                "message should explain the rejection: {msg}"
+            );
+        }
+        other => panic!("expected InvalidToken, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn token_is_never_sent_across_a_redirect_to_another_host_or_port() {
+    const FAKE_TOKEN: &str = "test-redirect-secret-abcdef";
+    let sink = Server::start(|_: &Recorded| Response::ndjson(NDJSON)).await;
+    let redirect_target = format!("{}/api/games/user/thibault", sink.base);
+    let source = Server::start(move |_: &Recorded| {
+        Response::status(302).header("Location", &redirect_target)
+    })
+    .await;
+
+    let client = LichessClient::with_base_url(&source.base).with_token(FAKE_TOKEN);
+    let (outcome, _) = fetch(&client, "thibault", &SyncOptions::default()).await;
+    let err = outcome.expect_err("redirect to another origin must fail");
+    assert!(matches!(err, ImportError::Network(_)), "{err:?}");
+    assert!(!err.to_string().contains(FAKE_TOKEN), "{err}");
+    assert!(
+        sink.requests().is_empty(),
+        "second host must never receive a request or the token: {:?}",
+        sink.requests()
+    );
+}
+
+#[tokio::test]
+async fn token_is_refused_for_non_lichess_hosts_and_plain_http_lichess() {
+    const FAKE_TOKEN: &str = "test-untrusted-host-secret-xyz";
+    for bad_base in [
+        "https://evil.example",
+        "http://lichess.org",
+        "https://lichess.org:8443",
+        "https://api.lichess.org",
+        "https://lichess.org.evil.example",
+        "https://user:pass@lichess.org",
+    ] {
+        let client = LichessClient::with_base_url(bad_base).with_token(FAKE_TOKEN);
+        let (outcome, _) = fetch(&client, "thibault", &SyncOptions::default()).await;
+        let err = outcome.expect_err(&format!("must refuse {bad_base}"));
+        assert!(
+            matches!(err, ImportError::Network(_)),
+            "{bad_base}: {err:?}"
+        );
+        assert!(!err.to_string().contains(FAKE_TOKEN), "{bad_base}: {err}");
+    }
+}

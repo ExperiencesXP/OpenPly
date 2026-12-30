@@ -33,6 +33,10 @@ pub enum ImportError {
     RateLimited(String),
     #[error("user not found: {0}")]
     UserNotFound(String),
+    #[error(
+        "Lichess rejected the saved token; it may be invalid or revoked. Replace or remove it in Settings."
+    )]
+    InvalidToken,
     #[error("unexpected response: {0}")]
     Format(String),
 }
@@ -59,13 +63,17 @@ pub(crate) fn api_client() -> std::result::Result<reqwest::Client, String> {
     api_client_with(READ_TIMEOUT)
 }
 
-pub(crate) fn api_client_with(
-    read_timeout: Duration,
-) -> std::result::Result<reqwest::Client, String> {
+pub(crate) fn api_client_builder(read_timeout: Duration) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(read_timeout)
+}
+
+pub(crate) fn api_client_with(
+    read_timeout: Duration,
+) -> std::result::Result<reqwest::Client, String> {
+    api_client_builder(read_timeout)
         .build()
         .map_err(|error| error.to_string())
 }
