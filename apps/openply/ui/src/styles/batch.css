@@ -304,15 +304,19 @@
   display: grid;
   place-items: center;
   min-width: 18px;
-  height: 18px;
+  height: max(18px, 1.1em);
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--primary);
   color: var(--on-primary);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  /* The link breaks long labels anywhere; the few pixels beside the icon would split "99+". */
+  white-space: nowrap;
+  /* A wide badge moves left instead of past the edge of the rail. */
+  transform: translateX(min(0px, calc(var(--nav-w) / 2 - 8px - 100%)));
   box-shadow: 0 0 0 2px var(--surface);
   animation: nav-pulse 1.8s ease-in-out infinite;
   pointer-events: none;

@@ -1065,6 +1065,40 @@ async function runStatesSuite(browser, base, theme) {
 
 /* ------------------------------------------------------------------ Suite 4: Locales (es/de), Viewports (1280/390/360), 200% Text */
 
+/** The analysis count on Library: one line inside its pill, clear of the label and the window edges. */
+function queueBadge(page) {
+  return page.evaluate(() => {
+    const shell = window.openply;
+    const badge = document.querySelector('#navQueue');
+    const box = (el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const { left, right, top, bottom, height } = range.getBoundingClientRect();
+      // One line of glyphs fills the em square, not the taller box the font reserves around it.
+      const spare = Math.max(0, height - parseFloat(getComputedStyle(el).fontSize)) / 2;
+      return { left, right, top: top + spare, bottom: bottom - spare, height };
+    };
+    const problems = [];
+    for (const [count, text] of [[5, '5'], [42, '42'], [100, '99+']]) {
+      Object.defineProperty(shell.queue, 'count', { configurable: true, get: () => count });
+      shell.updateQueueBadge();
+      const pill = badge.getBoundingClientRect();
+      const inner = box(badge);
+      const label = box(badge.parentElement.querySelector('span'));
+      const nav = badge.closest('.nav').getBoundingClientRect();
+      const fontSize = parseFloat(getComputedStyle(badge).fontSize);
+      if (badge.textContent !== text) problems.push(`queue badge says "${badge.textContent}", not "${text}"`);
+      if (inner.height > fontSize * 1.8) problems.push(`queue badge "${text}" wraps (${inner.height}px high)`);
+      if (inner.left < pill.left || inner.right > pill.right || inner.top < pill.top - 1 || inner.bottom > pill.bottom + 1) problems.push(`queue badge "${text}" runs out of its pill`);
+      if (pill.bottom > label.top) problems.push(`queue badge "${text}" covers the label`);
+      if (pill.left < nav.left || pill.right > nav.right) problems.push(`queue badge "${text}" is cut off`);
+    }
+    delete shell.queue.count;
+    shell.updateQueueBadge();
+    return problems;
+  });
+}
+
 async function runResponsiveAndLocaleSuite(browser, base, theme) {
   const results = [];
   const REP_SCREENS = [
@@ -1090,6 +1124,7 @@ async function runResponsiveAndLocaleSuite(browser, base, theme) {
       for (const [width, height] of [[1280, 860], [390, 750], [360, 560]]) {
         await page.setViewportSize({ width, height });
         await settle(page, 100);
+        recordResult(results, `queue badge [${locale} ${width}x${height}] (${theme})`, [], await queueBadge(page));
         // Audit representative screens at each viewport (full set on 1280 & 390, core compact set on 360).
         const screens = width === 360 ? REP_SCREENS.filter((s) => ['library', 'review', 'train/puzzles', 'settings'].includes(s.name)) : REP_SCREENS;
         for (const s of screens) {
@@ -1115,6 +1150,7 @@ async function runResponsiveAndLocaleSuite(browser, base, theme) {
       viewport: { width, height },
     });
     try {
+      recordResult(results, `queue badge [en ${width}x${height}] (${theme})`, [], await queueBadge(page));
       const basePx = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
@@ -1122,6 +1158,7 @@ async function runResponsiveAndLocaleSuite(browser, base, theme) {
       await settle(page, 100);
       const scaledPx = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
       const scaleRatio = basePx > 0 ? scaledPx / basePx : 0;
+      recordResult(results, `queue badge [200% text ${width}x${height}] (${theme})`, [], await queueBadge(page));
 
       const screens = width === 1280
         ? REP_SCREENS
