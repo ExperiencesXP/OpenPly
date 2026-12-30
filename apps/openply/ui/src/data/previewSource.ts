@@ -1330,9 +1330,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
 
   async listAccounts(): Promise<Account[]> {
     if (!this.accounts) {
-      this.accounts = this.readJson<Account[]>(ACCOUNTS_KEY, [
-        { platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true, is_owner: true },
-      ]).map((a) => ({ ...a, is_owner: a.is_owner ?? true }));
+      const fallback: Account[] = this.previewParam('accounts') === '0'
+        ? []
+        : [{ platform: 'lichess', username: USER, synced_until: Date.now() - 2 * 86400_000, last_sync_at: Date.now() - 3 * 3600_000, enabled: true, is_owner: true }];
+      this.accounts = this.readJson<Account[]>(ACCOUNTS_KEY, fallback).map((a) => ({ ...a, is_owner: a.is_owner ?? true }));
     }
     return this.accounts.map((a) => ({ ...a }));
   }
@@ -2006,8 +2007,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async engineStatus(): Promise<EngineStatus> {
-    const threads = (await this.getSettings()).engine_threads ?? 2;
-    if (this.previewParam('engine') === 'missing') {
+    const st = await this.getSettings();
+    const threads = st.engine_threads ?? 2;
+    const configured = st.engine_path?.trim() || null;
+    if (this.previewParam('engine') === 'missing' && !configured) {
       return {
         path: null,
         name: null,
@@ -2021,8 +2024,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       };
     }
     return {
-      path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
-      name: 'Stockfish 19 (preview, not running)',
+      path: configured ?? 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
+      name: configured ? 'Stockfish (configured)' : 'Stockfish 19 (preview, not running)',
       running: this.running != null,
       candidates: [
         { path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe', name: 'Stockfish 19' },

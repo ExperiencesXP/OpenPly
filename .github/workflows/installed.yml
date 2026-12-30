@@ -102,12 +102,18 @@ jobs:
           path: packages
       - name: Install and upgrade ${{ matrix.format }}
         if: runner.os == 'Windows'
+        timeout-minutes: 6
         run: |
           npm --prefix apps/openply/ui ci --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # To a file: a process that outlives the test would keep a pipe, and this step, open.
           cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} upgrade > upgrade.log 2>&1"
           $code = $LASTEXITCODE
+          $left = Get-Process | Where-Object Name -Match 'openply|webview2|stockfish|msiexec|setup|uninst|^Un_' |
+            Format-Table Id, Name, StartTime | Out-String
+          if ($left.Trim()) {
+            Add-Content upgrade.log "`nRemaining processes after upgrade:`n$left"
+          }
           Get-Content upgrade.log
           exit $code
       # Keep proof of the upgrade even if the runner disappears during analysis or uninstall.
@@ -120,15 +126,28 @@ jobs:
           retention-days: 7
       - name: Analyse, restart and remove ${{ matrix.format }}
         if: runner.os == 'Windows'
+        timeout-minutes: 8
         run: |
           cmd /c "python -u tests/desktop/installed.py ${{ matrix.format }} finish > installed.log 2>&1"
           $code = $LASTEXITCODE
+          $left = Get-Process | Where-Object Name -Match 'openply|webview2|stockfish|msiexec|setup|uninst|^Un_' |
+            Format-Table Id, Name, StartTime | Out-String
+          if ($left.Trim()) {
+            Add-Content installed.log "`nRemaining processes after finish:`n$left"
+          }
           Get-Content installed.log
-          Get-Process | Where-Object Name -Match 'openply|webview2|setup|uninst|^Un_' |
-            Format-Table Id, Name, StartTime
           exit $code
+      # Keep the finish log and process snapshot even if a later post-job cleanup step freezes.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Windows' && (success() || failure())
+        with:
+          name: installed-${{ matrix.format }}
+          path: installed.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Install, upgrade and remove deb
         if: runner.os == 'Linux'
+        timeout-minutes: 10
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"

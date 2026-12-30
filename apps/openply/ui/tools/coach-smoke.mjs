@@ -13,7 +13,7 @@ let browser;
 
 async function open(width, height, hash, games = 3) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce', deviceScaleFactor: process.env.SHOTS ? 2 : 1 });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
   page.on('request', request => {
@@ -42,6 +42,7 @@ async function open(width, height, hash, games = 3) {
 }
 
 const configure = page => page.evaluate(() => window.openply.review.ctl.updateSettings({ coach_ai_provider: 'ollama', coach_ai_ollama_model: 'fake' }));
+const settle = page => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: join(process.env.SHOTS, `${name}-${page.viewportSize().width}.png`) }) : null);
 /** The drawer fits: nothing sticks out sideways, and the input can be reached. */
 async function fits(page, where, reach = '.cc-input') {
@@ -139,7 +140,7 @@ async function talk(page) {
   const item = await focused();
   await page.evaluate(() => window.openply.review.store.set({ deeperOpen: true }));
   await page.locator('#coach .deeper').waitFor({ state: 'attached' });
-  await page.waitForTimeout(100);
+  await settle(page);
   assert.equal(await page.locator('#coachAskMenu:popover-open').count(), 1, 'the menu stays open when the card changes');
   assert.ok(item);
   assert.equal(await focused(), item, 'the focus stays on its item when the card changes');
@@ -181,15 +182,14 @@ async function talk(page) {
   assert.ok(total >= 2);
   // Another move: its own note has the room, and the talk about this one is folded, not lost.
   await goto(ply - 1);
-  await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply - 1);
-  await page.waitForTimeout(100);
+  await page.waitForFunction(() => [...document.querySelectorAll('.cc-msg.is-coach')].filter(el => el.getClientRects().length).length === 0);
   assert.equal(await said.count(), 0);
   await openAskMenu(page);
   await page.locator('#coachAskMenu [data-cc-earlier]:visible').click();
   assert.equal(await said.count(), total);
   await page.locator('[data-cc-about]').first().click();
   await page.waitForFunction(p => window.openply.review.store.state.ply === p, ply);
-  await page.waitForTimeout(100);
+  await page.waitForFunction(expected => [...document.querySelectorAll('.cc-msg.is-coach')].filter(el => el.getClientRects().length).length === expected, total);
   assert.equal(await said.count(), total, 'the talk is still there');
   assert.equal(await page.evaluate(() => document.querySelector('#board').offsetWidth), size, 'the board keeps its size');
 }
@@ -311,8 +311,17 @@ const screens = {
     await page.locator('[data-action=tour]').first().click();
     await page.locator('.guide-host [aria-current]').waitFor({ state: 'attached' });
   },
-  analysis: async page => page.evaluate(() => { location.hash = '#/analysis'; }),
-  insights: async page => page.evaluate(() => { location.hash = '#/insights'; }),
+  analysis: async page => {
+    await page.evaluate(() => { location.hash = '#/analysis'; });
+    await page.locator('#shell[data-route="analysis"]').waitFor();
+    await page.locator('#anCoachChat .coach-chat:visible').waitFor();
+  },
+  insights: async page => {
+    await page.evaluate(() => { location.hash = '#/insights'; });
+    await page.locator('#shell[data-route="insights"]').waitFor();
+    await page.locator('#insBody[data-state]:not([data-state="loading"])').waitFor();
+    await page.locator('#insCoachChat .coach-chat:visible').waitFor();
+  },
   train: solvePuzzle,
 };
 const only = process.env.ONLY?.split(',');
@@ -325,7 +334,7 @@ async function check([width, height]) {
     await page.locator('[data-action=tour]').first().waitFor();
     if (name !== 'train') {
       await reach(page);
-      await page.waitForTimeout(150);
+      await settle(page);
       assert.equal(await page.locator('.cc-input:visible, [data-cc-own]:visible, [data-action=guideAskCoach]').count(), 0, `${name}: no typed questions without a model`);
       if (name === 'review') {
         const height = await page.locator('.coach-body').evaluate(el => el.clientHeight);

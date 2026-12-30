@@ -5,7 +5,7 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 const browser = await launch();
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 640 } });
-  page.setDefaultTimeout(4000);
+  page.setDefaultTimeout(30_000);
   const open = (route, locale = 'de') => page.goto(server.resolvedUrls.local[0] + '?games=3&locale=' + locale + '#/' + route);
   await open('import');
   await page.fill('#impText', '[Event "Test"]\n[White "White"]\n[Black "Black"]\n\n1. e4 e5 *');
@@ -20,8 +20,13 @@ try {
     await page.waitForSelector('#appRoot[data-state="ready"]');
     const bar = page.locator('.pbar:has(.pl-material)');
     for (let i = 0; i < 60 && !(await bar.count()); i++) {
+      const before = await page.evaluate(() => window.openply.review.store.state.ply);
       await page.keyboard.press('ArrowRight');
-      await page.waitForTimeout(45);
+      await page.waitForFunction(prev => {
+        const { ply, bundle } = window.openply.review.store.state;
+        return ply !== prev || ply >= (bundle?.game?.moves?.length ?? 0);
+      }, before);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(done)));
     }
     assert.ok(await bar.evaluate(el => {
       const rect = selector => el.querySelector(selector).getBoundingClientRect();

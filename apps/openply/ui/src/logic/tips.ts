@@ -27,13 +27,22 @@ function useful(id: TipId, settings: TipSettings): boolean {
   return true;
 }
 
-export function nextTip(route: RouteName, seen: ReadonlySet<string>, settings: TipSettings, slow: boolean): TipId | null {
+/** Tips the first-start checklist already covers, so both do not prompt the user at once. */
+const CHECKLIST_OVERLAP: ReadonlySet<TipId> = new Set(['welcome', 'library', 'import']);
+
+export function nextTip(
+  route: RouteName,
+  seen: ReadonlySet<string>,
+  settings: TipSettings,
+  slow: boolean,
+  checklistActive = false,
+): TipId | null {
   const wanted: TipId[] = [
     ...(slow && (route === 'library' || route === 'review') ? ['speed' as const] : []),
     'welcome',
     ...(SCREEN_TIPS[route] ?? []),
   ];
-  return wanted.find((id) => !seen.has(id) && useful(id, settings)) ?? null;
+  return wanted.find((id) => !seen.has(id) && !(checklistActive && CHECKLIST_OVERLAP.has(id)) && useful(id, settings)) ?? null;
 }
 
 /** Half of the computer's processor threads (`max` is all but one), or null when that is no gain over the default 2. */

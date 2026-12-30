@@ -26,6 +26,15 @@ describe('first-time tips', () => {
     expect(nextTip('review', new Set(['welcome', 'review']), on, false)).toBeNull();
   });
 
+  it('avoids duplicating welcome, library and import tips while the first-start checklist is active', () => {
+    expect(nextTip('library', new Set(), st, false, true)).toBeNull();
+    expect(nextTip('import', new Set(), st, false, true)).toBeNull();
+    // Other screen tips and the online-options notice still show when relevant.
+    expect(nextTip('analysis', new Set(), st, false, true)).toBe('analysis');
+    expect(nextTip('analysis', new Set(['analysis']), st, false, true)).toBe('online');
+    expect(nextTip('library', new Set(), st, true, true)).toBe('speed');
+  });
+
   it('suggests half of the processor, and nothing on small machines', () => {
     expect(fasterThreads(15)).toBe(8);
     expect(fasterThreads(7)).toBe(4);

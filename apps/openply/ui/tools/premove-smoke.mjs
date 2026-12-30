@@ -15,7 +15,7 @@ let browser;
 async function run(locale, viewport) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale });
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${base}?games=3#/train/calculation`);

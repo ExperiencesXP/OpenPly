@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **First-start checklist:** New setups now show a short, dismissible checklist in Library — find the
+  engine, link an account or import a game, and open a first review. Steps tick themselves from the
+  real state, existing setups with those steps done do not see it, and turning first-time tips off or
+  on in Settings controls it too.
+
 ### Fixed
 - **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
   for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads
