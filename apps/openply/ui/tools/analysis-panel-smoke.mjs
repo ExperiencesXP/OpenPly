@@ -19,24 +19,44 @@ const GAME = `[Event "Live Chess"]
 
 ${LINE.replace('*', '0-1')}`;
 
+const settle = async (page) => {
+  await page.waitForFunction(() => document.getAnimations({ subtree: true }).every((a) => {
+    const iterations = a.effect?.getTiming?.().iterations;
+    return iterations === Infinity || a.playState !== 'running';
+  }));
+  await page.evaluate(async () => {
+    await document.fonts?.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+};
+
 async function pasteGame(base) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   await page.goto(`${base}?games=3#/analysis`);
   await page.locator('.an-board cg-board').waitFor();
   const own = await page.evaluate(() => [...window.openply.accounts.names()][0]);
   const paste = async (text) => {
-    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+    await page.evaluate((value) => {
+      window.__pasteDone = false;
+      document.addEventListener('paste', () => requestAnimationFrame(() => requestAnimationFrame(() => { window.__pasteDone = true; })), { once: true });
+      return navigator.clipboard.writeText(value);
+    }, text);
     await page.keyboard.press('Control+V');
+    await page.waitForFunction(() => window.__pasteDone === true);
   };
   const bar = page.locator('#anGame');
   const inLibrary = async () => {
     await page.evaluate(() => { location.hash = '#/library'; });
-    await page.locator('.lib-row').first().waitFor();
-    await page.waitForTimeout(500);
+    await page.locator('#view-library:not([hidden]) .lib-row').first().waitFor();
+    await page.waitForFunction(() => {
+      const overlay = document.querySelector('#libOverlay');
+      const count = document.querySelector('#libCount')?.textContent ?? '';
+      return !overlay?.classList.contains('is-on') && document.querySelectorAll('#view-library .lib-row').length > 0 && /\d/.test(count);
+    });
     const count = await page.locator('.lib-row', { hasText: 'Quiet_Otter' }).count();
     await page.evaluate(() => { location.hash = '#/analysis'; });
     await bar.waitFor();
@@ -44,7 +64,6 @@ async function pasteGame(base) {
   };
 
   await paste('Lunch at noon, 1. soup 2. salad');
-  await page.waitForTimeout(200);
   assert.equal(await page.locator('.an-move').count(), 0, 'Other text leaves the board alone');
   assert.equal(await page.locator('.toast.is-on, .toast.show').count(), 0);
 
@@ -69,7 +88,8 @@ async function pasteGame(base) {
       await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
       for (const width of [1280, 900]) {
         await page.setViewportSize({ width, height: 800 });
-        await page.waitForTimeout(300);
+        await page.waitForFunction((w) => window.innerWidth === w && window.innerHeight === 800, width);
+        await settle(page);
         await page.screenshot({ path: `${process.env.SHOTS}/paste-${width}-${theme}.png` });
       }
     }
@@ -112,7 +132,7 @@ async function arrowStyles(base) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   const paths = (board) => page.locator(`${board} .op-board-arrows path`).evaluateAll((els) => els.map((el) => el.getAttribute('d')));
   const rightDrag = async (board, from, to) => {
     const box = await page.locator(`${board} cg-board`).boundingBox();
@@ -126,7 +146,8 @@ async function arrowStyles(base) {
     if (!process.env.SHOTS) return;
     for (const theme of ['light', 'dark']) {
       await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
-      await page.waitForTimeout(250);
+      await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+      await settle(page);
       await page.screenshot({ path: `${process.env.SHOTS}/arrows-${name}-${theme}.png` });
     }
   };
@@ -186,7 +207,7 @@ async function saveBoardGame(base) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(30_000);
   await page.goto(`${base}?games=0#/analysis`);
   await page.locator('#anBoard cg-board').waitFor();
   const own = await page.evaluate(() => [...window.openply.accounts.names()][0]);
@@ -195,10 +216,11 @@ async function saveBoardGame(base) {
     return [box.x + (file + 0.5) * box.width / 8, box.y + (row + 0.5) * box.height / 8];
   };
   const play = async (from, to) => {
+    const beforeFen = await page.locator('#anFen').inputValue();
     await page.mouse.click(...await at(from));
-    await page.waitForTimeout(60);
+    await page.locator('#anBoard cg-board square.selected').waitFor();
     await page.mouse.click(...await at(to));
-    await page.waitForTimeout(140);
+    await page.waitForFunction((prev) => document.querySelector('#anFen')?.value !== prev, beforeFen);
   };
   const open = page.locator('dialog.an-save-dialog[open]');
   const saveTool = page.locator('[data-an="saveBoardGame"]');
@@ -293,7 +315,11 @@ async function saveBoardGame(base) {
   const fen = '7k/8/6K1/5Q2/8/8/8/8 w - - 0 1';
   await page.locator('#anFen').fill(fen);
   await page.locator('#anFen').press('Tab');
-  await page.waitForTimeout(250);
+  await page.waitForFunction((want) =>
+    document.querySelector('#anFen')?.value === want &&
+    document.activeElement?.id !== 'anFen' &&
+    document.querySelectorAll('#anBoard cg-board piece').length === 3, fen);
+  await settle(page);
   await play([5, 3], [5, 0]);
   assert.equal(await page.locator('.an-move').count(), 1);
   await saveTool.click();
@@ -339,7 +365,8 @@ async function saveBoardGame(base) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
       for (const theme of ['light', 'dark']) {
         await page.evaluate((value) => { document.documentElement.dataset.theme = value; }, theme);
-        await page.waitForTimeout(150);
+        await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
+        await settle(page);
         await page.screenshot({ path: `${process.env.SHOTS}/save-game-${width}-${theme}.png` });
       }
     }
@@ -356,7 +383,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(30_000);
     await page.goto(`${server.resolvedUrls.local[0]}?games=3#/analysis`);
     await page.locator('[data-an="load"]').first().click();
     await page.locator('#anLoadText').fill(LINE);
@@ -365,7 +392,11 @@ try {
     await page.evaluate(() => document.activeElement.blur());
     await page.keyboard.press('Home');
     assert.equal(await page.locator('.an-move.is-current').count(), 0);
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() =>
+      document.querySelectorAll('.an-lines li').length > 0 &&
+      document.querySelectorAll('.analysis [data-held], .analysis [inert]').length === 0 &&
+      (document.querySelector('#anEvalbar span')?.textContent?.trim().length ?? 0) > 0);
+    await settle(page);
     await page.evaluate(() => {
       const side = document.querySelector('.an-side');
       // Low in the panel, where a jump of any card above, or of the panel itself, shows.
@@ -382,10 +413,21 @@ try {
       new MutationObserver(check).observe(side, { subtree: true, childList: true, attributes: true, characterData: true });
     });
     for (let i = 0; i < 12; i++) {
+      const before = await page.evaluate(() => document.querySelector('.an-move.is-current')?.getAttribute('data-node') ?? null);
       await page.keyboard.press('ArrowRight');
+      await page.waitForFunction((prev) => {
+        const now = document.querySelector('.an-move.is-current')?.getAttribute('data-node') ?? null;
+        return now !== null && now !== prev;
+      }, before);
+      // Intentional timed cadence: step faster (60ms) than the 400ms [data-held] opacity fade delay
+      // in analysis.css, then pause past it (500ms) every third move so cards both hold and settle.
       await page.waitForTimeout(i % 3 ? 60 : 500);
     }
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() =>
+      /Bxf3/.test(document.querySelector('.an-move.is-current')?.textContent ?? '') &&
+      document.querySelectorAll('.an-lines li').length > 0 &&
+      document.querySelectorAll('.analysis [data-held], .analysis [inert]').length === 0);
+    await settle(page);
     const moved = await page.evaluate(() => [...window.moved]);
     assert.equal(moved.length, 0, `The panel moved ${moved.length} times at ${width}x${height}, first:\n${moved[0]}`);
     assert.ok(await page.locator('.an-lines li').count());

@@ -10,7 +10,7 @@ let browser;
 try {
   browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30_000);
   await page.goto(`${base}?games=3&engine=missing#/settings?section=engine`);
   await page.waitForFunction(() => window.openply?.source && document.documentElement.dataset.ready === 'true');
 
@@ -72,19 +72,28 @@ try {
 
   // Looking for git makes a Mac offer to install developer tools: only building from a branch may.
   const fresh = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
-  fresh.setDefaultTimeout(10000);
+  fresh.setDefaultTimeout(30_000);
   await fresh.goto(`${base}?games=3#/library`);
   await fresh.waitForFunction(() => window.openply?.source && document.documentElement.dataset.ready === 'true');
   await fresh.evaluate(() => {
     const source = window.openply.source;
     window.toolChecks = 0;
+    window.updaterStatusDone = 0;
+    const realStatus = source.updaterStatus?.bind(source);
+    if (realStatus) {
+      source.updaterStatus = async () => {
+        try { return await realStatus(); }
+        finally { window.updaterStatusDone += 1; }
+      };
+    }
     const real = source.updaterCheckPrerequisites.bind(source);
     source.updaterCheckPrerequisites = async () => { window.toolChecks += 1; return real(); };
     location.hash = '#/settings?section=updates';
   });
   const branchMode = fresh.locator('#set-updates [data-action="setUpdateMode"][data-value="branch"]').first();
   await branchMode.waitFor({ state: 'attached' });
-  await fresh.waitForTimeout(300);
+  await fresh.waitForFunction(() => window.updaterStatusDone >= 1);
+  await fresh.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await fresh.evaluate(() => window.toolChecks), 0, 'opening Settings looks for no build tools');
   await branchMode.evaluate(button => button.click());
   await fresh.waitForFunction(() => window.toolChecks === 1);
