@@ -691,6 +691,10 @@ R6 Appendix A is the starting point for the design lane.
 - **Landscape**: board column (players and clocks above and below, eval bar flush right, graph +
   clock strip under it) | rail 320–440 px (coach card at the top, move list filling the middle,
   controls pinned at the bottom).
+- **Move list column**: when a rail of at least 320 px and a list of at least 300 px both fit beside
+  the full-size board, the move list gets its own full-height column (300–380 px) on the far right
+  and the coach card takes its place in the rail. The board never shrinks for it. With a pinned board, or
+  without the room, the list stays in the rail.
 - **Portrait**: header (accuracy as a chip) → opponent and clock → **coach card**, capped at about
   26 % of the height with internal scroll, never overlaying the board → board with the eval bar on
   the left → own player and clock → thin graph → horizontal move strip → controls with `Next`

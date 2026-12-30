@@ -5,7 +5,7 @@ import { launch, saveFailure } from './smoke-browser.mjs';
 import { preview } from 'vite';
 
 // 560 px is the desktop app's least window height (tauri.conf.json).
-const SIZES = [[1024, 560], [1024, 640], [1180, 780], [900, 1500], [390, 750], [360, 560]];
+const SIZES = [[1024, 560], [1024, 640], [1180, 780], [1280, 800], [900, 1500], [390, 750], [360, 560]];
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
@@ -19,7 +19,9 @@ const focused = () => {
   let bottom = innerHeight;
   let left = 0;
   let right = innerWidth;
-  for (let p = el.parentElement; p; p = p.parentElement) {
+  // An absolutely placed panel is only clipped from its containing block up.
+  const up = p => (getComputedStyle(p).position === 'absolute' ? p.offsetParent : p.parentElement);
+  for (let p = up(el); p; p = up(p)) {
     if (getComputedStyle(p).overflowY === 'visible') continue; // Never visible on one axis only.
     const clip = p.getBoundingClientRect();
     top = Math.max(top, clip.top);
@@ -128,6 +130,24 @@ async function layout([width, height]) {
     await settle(page);
     assert.equal(await moves.locator('button').last().getAttribute('aria-current'), 'true');
     assert.ok(await page.evaluate(currentMoveShown), `${name}: the chosen move is out of view`);
+  }
+
+  // The move list's own column keeps its full height, and an open tool never pushes the controls out.
+  if (await page.locator('.app[data-moves-col=yes]').count()) {
+    const full = await page.locator('#moves').boundingBox();
+    assert.ok(full.height > height - 100, `${name}: the move list column is ${full.height}px high`);
+    const compare = page.locator('#reviewTools button').first();
+    await compare.click();
+    await page.locator('#reviewDrawer > *').first().waitFor();
+    await settle(page);
+    assert.deepEqual(await page.locator('#moves').boundingBox(), full, `${name}: a tool moved the move list`);
+    for (const button of await page.locator('.controls button:visible').all()) {
+      const box = await button.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= height + 0.5, `${name}: a tool pushed a control out`);
+    }
+    await compare.click();
+  } else {
+    assert.ok(width !== 1280, `${name}: the move list has no column of its own`);
   }
 
   // Closing from the keyboard hands focus to a visible control.

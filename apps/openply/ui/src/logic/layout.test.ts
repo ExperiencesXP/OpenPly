@@ -38,6 +38,23 @@ describe('computeLayout', () => {
     // No spare width: the rail keeps its own size.
     expect(computeLayout(760, 860).rail).toBe(320);
   });
+  it('gives the move list its own column when both columns fit, without making the board smaller', () => {
+    for (const [w, h] of [[1844, 1040], [1364, 900], [1204, 800]] as const) {
+      const l = computeLayout(w, h);
+      expect(l.moves).toBeGreaterThanOrEqual(300);
+      expect(l.moves).toBeLessThanOrEqual(380);
+      expect(l.rail).toBeGreaterThanOrEqual(320);
+      expect(l.rail).toBeLessThanOrEqual(440);
+      // Still as large as the height allows.
+      expect(l.board).toBe(computeLayout(3000, h).board);
+      expect(l.board + l.evalBar + 8 + l.rail + l.moves + PAD * 4).toBeLessThanOrEqual(w);
+    }
+    // No room, a pinned board, a portrait monitor or a phone: the list stays where it was.
+    expect(computeLayout(1104, 780).moves).toBe(0);
+    expect(computeLayout(1844, 1040, true).moves).toBe(0);
+    expect(computeLayout(1004, 1920).moves).toBe(0);
+    expect(computeLayout(390, 844).moves).toBe(0);
+  });
   it('portrait 390x844: coach card is at most ~26% of the height and the board fits the width', () => {
     const l = computeLayout(390, 844);
     expect(l.mode).toBe('stack');

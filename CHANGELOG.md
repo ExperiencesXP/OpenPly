@@ -27,6 +27,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on in Settings controls it too.
 
 ### Changed
+- **Game Review layout:** On wide windows the move list now has its own full-height column on the far
+  right, so many more moves show at once and the coach, explorer and compare panels get the room it used
+  to take. The board keeps its size. Smaller windows, portrait monitors and a pinned board keep the
+  previous layout, and a narrow list no longer lets times run into the next move.
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
