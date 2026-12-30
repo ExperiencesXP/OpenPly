@@ -9,7 +9,7 @@ apps/openply/src-tauri/
   capabilities/default.json least-privilege event listen/unlisten permissions for the main window
   src/lib.rs                the Tauri builder: plugins, state, worker, discovery, deep links
   src/ipc.rs                #[tauri::command] wrappers (snake_case arguments)
-  src/commands.rs           Backend: every command as a plain, testable method
+  src/commands.rs           Backend: command surface root (split by topic under src/commands/)
   src/queue.rs              the analysis worker: passes, grading, storage, analysis-progress
   src/engine.rs             discovery state + the one engine process (EngineRunner)
   src/bundle.rs             get_bundle in the UI's ReviewBundle shape
