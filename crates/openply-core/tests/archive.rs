@@ -3781,3 +3781,228 @@ fn chesscom_live_and_daily_with_same_number_stay_separate_and_keep_legacy_ids_wo
         );
     }
 }
+
+#[test]
+fn indexed_listing_and_counts_match_unindexed_visitor_and_upgrade_old_search_index() {
+    let (dir, archive) = open_temp();
+    let path = dir.path().join("archive.sqlite");
+    archive
+        .upsert_account(&LinkedAccount {
+            platform: Platform::ChessCom,
+            username: "Alice".into(),
+            synced_until: None,
+            last_sync_at: None,
+            enabled: true,
+            is_owner: true,
+        })
+        .unwrap();
+
+    // Mix of timestamps, tied timestamps, NULL timestamps, tags (including mixed case),
+    // ratings (including NULL), openings, and analyses.
+    struct Spec {
+        id: &'static str,
+        started_at: Option<i64>,
+        white_rating: Option<u16>,
+        black_rating: Option<u16>,
+        tags: &'static [&'static str],
+        accuracy: Option<f64>,
+    }
+    let specs = [
+        Spec {
+            id: "chesscom:a",
+            started_at: Some(T0 + 3 * DAY),
+            white_rating: Some(1500),
+            black_rating: Some(1600),
+            tags: &[],
+            accuracy: Some(91.0),
+        },
+        Spec {
+            id: "chesscom:b",
+            started_at: Some(T0 + 3 * DAY),
+            white_rating: Some(1500),
+            black_rating: Some(1400),
+            tags: &["practice"],
+            accuracy: None,
+        },
+        Spec {
+            id: "chesscom:c",
+            started_at: Some(T0 + DAY),
+            white_rating: Some(1500),
+            black_rating: Some(1900),
+            tags: &["Practice", "PRACTICE"],
+            accuracy: Some(75.0),
+        },
+        Spec {
+            id: "chesscom:d",
+            started_at: Some(T0 + 2 * DAY),
+            white_rating: Some(1700),
+            black_rating: None,
+            tags: &["tactics"],
+            accuracy: Some(84.0),
+        },
+        Spec {
+            id: "chesscom:e",
+            started_at: None,
+            white_rating: Some(1500),
+            black_rating: Some(1550),
+            tags: &[],
+            accuracy: None,
+        },
+        Spec {
+            id: "chesscom:f",
+            started_at: None,
+            white_rating: None,
+            black_rating: Some(1800),
+            tags: &["tactics"],
+            accuracy: None,
+        },
+    ];
+    for spec in specs {
+        let mut g = game(spec.id);
+        g.started_at = spec.started_at;
+        g.white.name = "Alice".into();
+        g.white.rating = spec.white_rating;
+        g.black.name = "Bob".into();
+        g.black.rating = spec.black_rating;
+        g.tags = spec.tags.iter().map(|t| (*t).to_string()).collect();
+        archive.upsert_game(&g).unwrap();
+        if let Some(acc) = spec.accuracy {
+            archive
+                .put_analysis(&analysis(
+                    spec.id,
+                    AnalysisStatus::Complete,
+                    18,
+                    Some(acc),
+                    Some(70.0),
+                ))
+                .unwrap();
+        }
+    }
+
+    let queries = [
+        GameQuery {
+            limit: Some(3),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            limit: Some(3),
+            offset: Some(3),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            exclude_tag: Some("practice".into()),
+            sort: Some(GameSort::NewestFirst),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            exclude_tag: Some("practice".into()),
+            sort: Some(GameSort::OldestFirst),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            exclude_tag: Some("practice".into()),
+            sort: Some(GameSort::RatingFirst),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            exclude_tag: Some("practice".into()),
+            sort: Some(GameSort::AccuracyFirst),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            exclude_tag: Some("practice".into()),
+            opponent_rating_min: Some(1500),
+            opponent_rating_max: Some(1900),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+        GameQuery {
+            tag: Some("tactics".into()),
+            limit: Some(10),
+            offset: Some(0),
+            ..GameQuery::default()
+        },
+    ];
+
+    let indexed_results: Vec<_> = queries
+        .iter()
+        .map(|q| {
+            (
+                archive.list_games(q).unwrap(),
+                archive.count_games(q).unwrap(),
+            )
+        })
+        .collect();
+    // Tie-breaking & NULL-last sanity checks.
+    assert_eq!(
+        indexed_results[2]
+            .0
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>(),
+        ["chesscom:a", "chesscom:d", "chesscom:e", "chesscom:f"]
+    );
+    assert_eq!(indexed_results[2].1, 4);
+    assert_eq!(
+        indexed_results[3]
+            .0
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>(),
+        ["chesscom:d", "chesscom:a", "chesscom:e", "chesscom:f"]
+    );
+    drop(archive);
+
+    // Drop the new indexes and put back the old 0.3.0-4 idx_games_search layout.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(
+        "DROP INDEX idx_games_search;
+         DROP INDEX idx_games_oldest;
+         DROP INDEX idx_tags_lower_tag;
+         CREATE INDEX idx_games_search ON games(started_at, opening_eco, white_rating, id);",
+    )
+    .unwrap();
+    let visitor = Archive::open_visitor(&path).unwrap();
+    for (query, (expected_rows, expected_count)) in queries.iter().zip(&indexed_results) {
+        assert_eq!(visitor.list_games(query).unwrap(), *expected_rows);
+        assert_eq!(visitor.count_games(query).unwrap(), *expected_count);
+    }
+    drop(visitor);
+
+    // Reopening upgrades the legacy idx_games_search and creates the missing indexes.
+    let upgraded = Archive::open(&path).unwrap();
+    let sql: String = raw
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_games_search'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        sql.contains("started_at DESC, id ASC"),
+        "expected upgraded idx_games_search, got: {sql}"
+    );
+    let extra_indexes: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'index' AND name IN ('idx_games_oldest', 'idx_tags_lower_tag')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(extra_indexes, 2);
+    for (query, (expected_rows, expected_count)) in queries.iter().zip(&indexed_results) {
+        assert_eq!(upgraded.list_games(query).unwrap(), *expected_rows);
+        assert_eq!(upgraded.count_games(query).unwrap(), *expected_count);
+    }
+}

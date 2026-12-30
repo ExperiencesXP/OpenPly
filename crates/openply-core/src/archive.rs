@@ -655,15 +655,18 @@ const OWNER_SIDE_SQL: &str = "CASE \
     WHEN g.owner_override IN ('white', 'black', 'both', 'neither') THEN g.owner_override \
     WHEN g.platform = 'practice' AND g.user_color = 'w' THEN 'white' \
     WHEN g.platform = 'practice' AND g.user_color = 'b' THEN 'black' \
-    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
-                    AND lower(aw.username) = g.white_l) \
-     AND EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
-                    AND lower(ab.username) = g.black_l) THEN 'both' \
-    WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
-                    AND lower(aw.username) = g.white_l) THEN 'white' \
-    WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
-                    AND lower(ab.username) = g.black_l) THEN 'black' \
-    ELSE 'neither' END";
+    ELSE CASE \
+        WHEN EXISTS (SELECT 1 FROM accounts aw WHERE aw.platform = g.platform AND aw.is_owner = 1 \
+                        AND lower(aw.username) = g.white_l) \
+        THEN CASE \
+            WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                            AND lower(ab.username) = g.black_l) \
+            THEN 'both' ELSE 'white' END \
+        WHEN EXISTS (SELECT 1 FROM accounts ab WHERE ab.platform = g.platform AND ab.is_owner = 1 \
+                        AND lower(ab.username) = g.black_l) \
+        THEN 'black' \
+        ELSE 'neither' END \
+    END";
 
 /// Which stored analysis is a game's best: complete before partial, then deepest, then by
 /// profile id so the game list and [`Archive::get_analysis`] always agree on the row (the list's
@@ -1338,16 +1341,9 @@ impl Archive {
         Ok(listed)
     }
 
-    /// `revisions` is the extra columns to select: they sit behind each row's JSON, so a list that
-    /// does not need them must not pay for walking past it.
-    fn for_each_listed(
-        &self,
-        query: &GameQuery,
-        revisions: &str,
-        mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
-    ) -> Result<()> {
-        let (filter, mut params) = filter_clause(query);
-        let order = order_clause(query.sort.unwrap_or(GameSort::NewestFirst));
+    fn list_query_sql(&self, query: &GameQuery, revisions: &str) -> Result<(String, Vec<Value>)> {
+        let sort = query.sort.unwrap_or(GameSort::NewestFirst);
+        let order = order_clause(sort);
         // A read-only connection cannot create the summary indexes, and SQLite refuses a hint that
         // names a missing one. The same query then reads the rows themselves.
         let hint = |index: &str| -> Result<String> {
@@ -1359,28 +1355,83 @@ impl Archive {
         };
         let origin_index = hint("idx_games_origin")?;
         let summary_index = hint("idx_analyses_summary")?;
-        let sql = format!(
-            "SELECT {SUMMARY_COLUMNS},
-                    (SELECT {ORIGIN_SQL} FROM games og {origin_index}
-                     WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
-                    {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
-                    an.depth{revisions}
-             FROM games g
-             LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
-                 SELECT a2.profile_id FROM analyses a2
-                 WHERE a2.game_id = g.id
-                 ORDER BY {BEST_ANALYSIS_ORDER_A2}
-                 LIMIT 1
-             )
-             LEFT JOIN review_progress rp ON rp.game_id = g.id
-             WHERE {filter}
-             ORDER BY {order}
-             LIMIT ? OFFSET ?"
-        );
+        // For paged queries whose sort does not read `analyses`, select the page's rowids first
+        // from `games` (using the compact covering index in sort order when possible) before
+        // fetching full rows and joining `analyses`/`review_progress`/`origin`. Full-view loads
+        // (`limit: None` or huge limits like `loadView`) stay on the direct query to avoid
+        // materializing and sorting every row twice.
+        let use_page_cte =
+            sort != GameSort::AccuracyFirst && query.limit.is_some_and(|n| n <= 10_000);
+        let (sql, mut params) = if use_page_cte {
+            let (filter, params) = filter_clause_inner(query, false);
+            let review_join = if query.review_status.is_some() {
+                "LEFT JOIN review_progress rp ON rp.game_id = g.id"
+            } else {
+                ""
+            };
+            let sql = format!(
+                "WITH page AS MATERIALIZED (
+                     SELECT g.rowid AS rid
+                     FROM games g
+                     {review_join}
+                     WHERE {filter}
+                     ORDER BY {order}
+                     LIMIT ? OFFSET ?
+                 )
+                 SELECT {SUMMARY_COLUMNS},
+                        (SELECT {ORIGIN_SQL} FROM games og {origin_index}
+                         WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
+                        {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                        an.depth{revisions}
+                 FROM page
+                 JOIN games g ON g.rowid = page.rid
+                 LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
+                     SELECT a2.profile_id FROM analyses a2
+                     WHERE a2.game_id = g.id
+                     ORDER BY {BEST_ANALYSIS_ORDER_A2}
+                     LIMIT 1
+                 )
+                 LEFT JOIN review_progress rp ON rp.game_id = g.id
+                 ORDER BY {order}"
+            );
+            (sql, params)
+        } else {
+            let (filter, params) = filter_clause(query);
+            let sql = format!(
+                "SELECT {SUMMARY_COLUMNS},
+                        (SELECT {ORIGIN_SQL} FROM games og {origin_index}
+                         WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
+                        {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
+                        an.depth{revisions}
+                 FROM games g
+                 LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
+                     SELECT a2.profile_id FROM analyses a2
+                     WHERE a2.game_id = g.id
+                     ORDER BY {BEST_ANALYSIS_ORDER_A2}
+                     LIMIT 1
+                 )
+                 LEFT JOIN review_progress rp ON rp.game_id = g.id
+                 WHERE {filter}
+                 ORDER BY {order}
+                 LIMIT ? OFFSET ?"
+            );
+            (sql, params)
+        };
 
         params.push(Value::Integer(query.limit.map(i64::from).unwrap_or(-1)));
         params.push(Value::Integer(i64::from(query.offset.unwrap_or(0))));
+        Ok((sql, params))
+    }
 
+    /// `revisions` is the extra columns to select: they sit behind each row's JSON, so a list that
+    /// does not need them must not pay for walking past it.
+    fn for_each_listed(
+        &self,
+        query: &GameQuery,
+        revisions: &str,
+        mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let (sql, params) = self.list_query_sql(query, revisions)?;
         let mut statement = self.conn.prepare(&sql)?;
         let mut rows = statement.query(params_from_iter(params.iter()))?;
         while let Some(row) = rows.next()? {
@@ -1404,11 +1455,35 @@ impl Archive {
         Ok(ids.collect::<rusqlite::Result<_>>()?)
     }
 
+    fn count_query_sql(&self, query: &GameQuery) -> (String, Vec<Value>) {
+        // Fast path for the default unfiltered Library view (only excluding one tag, e.g. practice):
+        // subtract the small tagged set from the total count instead of probing `tags` for every game.
+        if let Some(tag) = only_excluded_tag(query) {
+            return (
+                "SELECT (SELECT COUNT(*) FROM games) - (
+                     SELECT COUNT(DISTINCT t.game_id)
+                     FROM tags t
+                     JOIN games g ON g.id = t.game_id
+                     WHERE lower(t.tag) = lower(?1)
+                 )"
+                .to_string(),
+                vec![Value::Text(tag.to_string())],
+            );
+        }
+        let (filter, values) = filter_clause_inner(query, false);
+        let review_join = if query.review_status.is_some() {
+            "LEFT JOIN review_progress rp ON rp.game_id = g.id"
+        } else {
+            ""
+        };
+        (
+            format!("SELECT COUNT(*) FROM games g {review_join} WHERE {filter}"),
+            values,
+        )
+    }
+
     pub fn count_games(&self, query: &GameQuery) -> Result<u64> {
-        let (filter, values) = filter_clause(query);
-        let sql = format!(
-            "SELECT COUNT(*) FROM games g LEFT JOIN review_progress rp ON rp.game_id = g.id WHERE {filter}"
-        );
+        let (sql, values) = self.count_query_sql(query);
         let count: i64 = self
             .conn
             .query_row(&sql, params_from_iter(values.iter()), |row| row.get(0))?;
@@ -3124,14 +3199,44 @@ fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
             "CREATE INDEX IF NOT EXISTS idx_games_origin ON games(id, {origin})
              WHERE {origin} IS NOT NULL;"
         ))?;
-        // Everything the Library's searches look at, so only games that match are read.
+        // Everything the Library's searches and newest-first list look at, ordered newest-first so
+        // paged lists stop after `LIMIT` rows without sorting or reading the `games` table.
         // Changing `OPENING_FOLDS` needs a new index name, or this one no longer fits the query.
         let opening = folded_opening_sql().replace("g.", "");
-        conn.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS idx_games_search ON games(
-                 started_at, opening_eco, {opening}, white_rating, black_rating,
-                 white_l, black_l, platform, user_color, owner_override, id);"
-        ))?;
+        let search_sql = format!(
+            "CREATE INDEX idx_games_search ON games(\n\
+                 started_at DESC, id ASC, opening_eco, {opening}, white_rating, black_rating,\n\
+                 white_l, black_l, platform, user_color, owner_override,\n\
+                 speed, result, favourite)"
+        );
+        let search_matches = |conn: &Connection| -> Result<bool> {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_games_search'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(existing.as_deref() == Some(search_sql.as_str()))
+        };
+        if !search_matches(conn)? {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if !search_matches(&tx)? {
+                tx.execute_batch(&format!(
+                    "DROP INDEX IF EXISTS idx_games_search;\n{search_sql};"
+                ))?;
+            }
+            tx.commit()?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_games_oldest ON games(
+                 (started_at IS NULL), started_at ASC, id ASC);",
+        )?;
+    }
+    if table_exists(conn, "tags")? {
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_tags_lower_tag ON tags(lower(tag), game_id);",
+        )?;
     }
     Ok(())
 }
@@ -3851,30 +3956,61 @@ fn own_value_sql(template: &str) -> String {
 
 /// ORDER BY for a [`GameSort`]. Rows the sort cannot rank (no analysis, no rating, no date) go
 /// last, then descend, then the id, so successive pages never repeat or drop a game.
+/// In SQLite, `NULL` sorts smallest, so `DESC` places `NULL` last without a leading `IS NULL` term,
+/// allowing `NewestFirst` to scan `idx_games_search` directly in order.
 fn order_clause(sort: GameSort) -> String {
-    let newest = "(g.started_at IS NULL), g.started_at DESC, g.id ASC";
+    let newest = "g.started_at DESC, g.id ASC";
     match sort {
         GameSort::NewestFirst => newest.to_string(),
         GameSort::OldestFirst => "(g.started_at IS NULL), g.started_at ASC, g.id ASC".to_string(),
         GameSort::AccuracyFirst => {
             let accuracy = own_value_sql(OWN_ACCURACY_SQL);
-            format!(
-                "({accuracy} IS NULL), {accuracy} DESC, \
-                 (g.started_at IS NULL), g.started_at DESC, g.id ASC"
-            )
+            format!("{accuracy} DESC, g.started_at DESC, g.id ASC")
         }
         GameSort::RatingFirst => {
             let rating = own_value_sql(OWN_RATING_SQL);
-            format!(
-                "({rating} IS NULL), {rating} DESC, \
-                 (g.started_at IS NULL), g.started_at DESC, g.id ASC"
-            )
+            format!("{rating} DESC, g.started_at DESC, g.id ASC")
         }
     }
 }
 
+/// Returns the excluded tag when `query` has no filter other than `exclude_tag`.
+fn only_excluded_tag(query: &GameQuery) -> Option<&str> {
+    let tag = query.exclude_tag.as_deref()?;
+    let has_other_filter = query.platform.is_some()
+        || query.speed.is_some()
+        || query.user_color.is_some()
+        || query.result.is_some()
+        || query.owner_result.is_some()
+        || query
+            .player
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty())
+        || query.opening_eco.as_deref().is_some_and(|e| !e.is_empty())
+        || !opening_words(query.opening.as_deref().unwrap_or_default()).is_empty()
+        || query.opponent_rating_min.is_some()
+        || query.opponent_rating_max.is_some()
+        || query.tag.as_deref().is_some_and(|t| !t.is_empty())
+        || query.required_tags.iter().any(|t| !t.is_empty())
+        || query.favourite_only
+        || query.analysed_only
+        || query.unanalysed_only
+        || query.review_status.is_some()
+        || query.started_after.is_some()
+        || query.started_before.is_some();
+    (!has_other_filter).then_some(tag)
+}
+
 /// WHERE clause plus bound values for every [`GameQuery`] filter.
 fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
+    filter_clause_inner(query, true)
+}
+
+/// When `wrap_search` is true, search clauses run in a `rowid IN (...)` subquery so outer queries
+/// that also read non-indexed columns from `games` still evaluate search conditions on
+/// `idx_games_search` alone. When false (for `count_games` and the `page` CTE), `g` only needs
+/// indexed columns so clauses apply directly and can scan `idx_games_search` in order.
+fn filter_clause_inner(query: &GameQuery, wrap_search: bool) -> (String, Vec<Value>) {
     let mut clauses: Vec<String> = Vec::new();
     let mut values: Vec<Value> = Vec::new();
 
@@ -3938,15 +4074,12 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         .chain(&query.required_tags)
         .filter(|tag| !tag.is_empty())
     {
-        clauses.push(
-            "EXISTS (SELECT 1 FROM tags t WHERE t.game_id = g.id AND lower(t.tag) = lower(?))"
-                .into(),
-        );
+        clauses.push("g.id IN (SELECT t.game_id FROM tags t WHERE lower(t.tag) = lower(?))".into());
         values.push(Value::Text(tag.clone()));
     }
     if let Some(tag) = &query.exclude_tag {
         clauses.push(
-            "NOT EXISTS (SELECT 1 FROM tags t WHERE t.game_id = g.id AND lower(t.tag) = lower(?))"
+            "g.id NOT IN (SELECT t.game_id FROM tags t WHERE lower(t.tag) = lower(?) AND t.game_id IS NOT NULL)"
                 .into(),
         );
         values.push(Value::Text(tag.to_string()));
@@ -3975,7 +4108,7 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
     }
     let (mut search, mut search_values) = search_clauses(query);
     // The dates go wherever the search is, or alone to the date index.
-    let (dates, date_values) = if search.is_empty() {
+    let (dates, date_values) = if !wrap_search || search.is_empty() {
         (&mut clauses, &mut values)
     } else {
         (&mut search, &mut search_values)
@@ -3996,11 +4129,15 @@ fn filter_clause(query: &GameQuery) -> (String, Vec<Value>) {
         date_values.extend([before.max(day), day, before].map(Value::Integer));
     }
     if !search.is_empty() {
-        // Found in idx_games_search alone, so only the rows of matching games are read.
-        clauses.push(format!(
-            "g.rowid IN (SELECT g.rowid FROM games g WHERE {})",
-            search.join(" AND ")
-        ));
+        if wrap_search {
+            // Found in idx_games_search alone, so only the rows of matching games are read.
+            clauses.push(format!(
+                "g.rowid IN (SELECT g.rowid FROM games g WHERE {})",
+                search.join(" AND ")
+            ));
+        } else {
+            clauses.append(&mut search);
+        }
         values.append(&mut search_values);
     }
 
@@ -4077,10 +4214,10 @@ fn search_clauses(query: &GameQuery) -> (Vec<String>, Vec<Value>) {
             format!("{column} BETWEEN {min} AND {max}")
         };
         let (white, black) = (within("g.white_rating"), within("g.black_rating"));
-        // The first half needs no owner lookup and settles most games.
+        // If both sides are within range (or neither is), owner derivation is skipped altogether.
         clauses.push(format!(
-            "({white} OR {black}) AND CASE {OWNER_SIDE_SQL} \
-             WHEN 'white' THEN {black} WHEN 'black' THEN {white} ELSE 1 END"
+            "(({white} AND {black}) OR (({white} OR {black}) AND CASE {OWNER_SIDE_SQL} \
+             WHEN 'white' THEN {black} WHEN 'black' THEN {white} ELSE 1 END))"
         ));
     }
     (clauses, values)
@@ -4250,5 +4387,144 @@ mod settings_tests {
         let archive = Archive::open(&path).unwrap();
         assert_eq!(archive.get_setting("theme").unwrap(), Some(json!("dark")));
         assert_eq!(archive.get_setting("voice").unwrap(), None);
+    }
+
+    fn query_plan(conn: &Connection, sql: &str, params: &[Value]) -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map(params_from_iter(params.iter()), |row| {
+            row.get::<_, String>(3)
+        })
+        .unwrap()
+        .map(std::result::Result::unwrap)
+        .collect()
+    }
+
+    #[test]
+    fn paged_newest_oldest_and_search_queries_use_covering_indexes_without_sorting_games() {
+        let archive = Archive::open_in_memory().unwrap();
+        let default_library = GameQuery {
+            exclude_tag: Some("practice".into()),
+            sort: Some(GameSort::NewestFirst),
+            limit: Some(100),
+            offset: Some(0),
+            ..GameQuery::default()
+        };
+        let (sql, params) = archive.list_query_sql(&default_library, "").unwrap();
+        let plan = query_plan(&archive.conn, &sql, &params);
+        let page_end = plan
+            .iter()
+            .position(|step| step == "SCAN page")
+            .expect("page CTE materialized");
+        let page_plan = &plan[..page_end];
+        assert!(
+            page_plan
+                .iter()
+                .any(|step| step.contains("COVERING INDEX idx_games_search")),
+            "expected idx_games_search in page plan: {page_plan:?}"
+        );
+        assert!(
+            !page_plan
+                .iter()
+                .any(|step| step.contains("USE TEMP B-TREE FOR ORDER BY")),
+            "paged newest-first must not sort all games: {page_plan:?}"
+        );
+
+        let oldest = GameQuery {
+            sort: Some(GameSort::OldestFirst),
+            ..default_library.clone()
+        };
+        let (sql, params) = archive.list_query_sql(&oldest, "").unwrap();
+        let plan = query_plan(&archive.conn, &sql, &params);
+        let page_end = plan
+            .iter()
+            .position(|step| step == "SCAN page")
+            .expect("page CTE materialized");
+        let page_plan = &plan[..page_end];
+        assert!(
+            page_plan
+                .iter()
+                .any(|step| step.contains("COVERING INDEX idx_games_oldest")),
+            "expected idx_games_oldest in oldest page plan: {page_plan:?}"
+        );
+        assert!(
+            !page_plan
+                .iter()
+                .any(|step| step.contains("USE TEMP B-TREE FOR ORDER BY")),
+            "paged oldest-first must not sort all games: {page_plan:?}"
+        );
+
+        let broad_rating = GameQuery {
+            opponent_rating_min: Some(1100),
+            opponent_rating_max: Some(2300),
+            ..default_library.clone()
+        };
+        let (sql, params) = archive.list_query_sql(&broad_rating, "").unwrap();
+        let plan = query_plan(&archive.conn, &sql, &params);
+        let page_end = plan
+            .iter()
+            .position(|step| step == "SCAN page")
+            .expect("page CTE materialized");
+        let page_plan = &plan[..page_end];
+        assert!(
+            page_plan
+                .iter()
+                .any(|step| step.contains("COVERING INDEX idx_games_search")),
+            "expected idx_games_search for broad rating page: {page_plan:?}"
+        );
+        assert!(
+            !page_plan
+                .iter()
+                .any(|step| step.contains("USE TEMP B-TREE FOR ORDER BY")),
+            "broad rating page must stream in index order: {page_plan:?}"
+        );
+
+        let (count_sql, count_params) = archive.count_query_sql(&default_library);
+        let count_plan = query_plan(&archive.conn, &count_sql, &count_params);
+        assert!(
+            count_plan
+                .iter()
+                .any(|step| step.contains("idx_tags_lower_tag")),
+            "default library count should subtract tagged rows via idx_tags_lower_tag: {count_plan:?}"
+        );
+        assert!(
+            !count_plan
+                .iter()
+                .any(|step| step.contains("review_progress")),
+            "count without review_status must not join review_progress: {count_plan:?}"
+        );
+
+        let (rating_count_sql, rating_count_params) = archive.count_query_sql(&broad_rating);
+        let rating_count_plan = query_plan(&archive.conn, &rating_count_sql, &rating_count_params);
+        assert!(
+            rating_count_plan
+                .iter()
+                .any(|step| step.contains("COVERING INDEX idx_games_search")),
+            "broad rating count should stay on idx_games_search: {rating_count_plan:?}"
+        );
+        assert!(
+            !rating_count_plan
+                .iter()
+                .any(|step| step.contains("INTEGER PRIMARY KEY")),
+            "broad rating count must not look up games table rows: {rating_count_plan:?}"
+        );
+    }
+
+    #[test]
+    fn reopening_archive_does_not_rebuild_search_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let archive = Archive::open(&path).unwrap();
+        let schema_v1: i64 = archive
+            .conn
+            .query_row("PRAGMA schema_version", [], |row| row.get(0))
+            .unwrap();
+        drop(archive);
+
+        let reopened = Archive::open(&path).unwrap();
+        let schema_v2: i64 = reopened
+            .conn
+            .query_row("PRAGMA schema_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(schema_v1, schema_v2, "reopening must not alter schema");
     }
 }

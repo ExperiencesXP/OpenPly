@@ -13,6 +13,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   real state, existing setups with those steps done do not see it, and turning first-time tips off or
   on in Settings controls it too.
 
+### Changed
+- **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
+  the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
+  after the page appears.
+
 ### Fixed
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
   separately, and OpenPly now stores daily games under their own id so both are kept when a daily
