@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-4] - 2026-12-30
+
 ### Added
 - **Search the Library** by opening name or ECO code, by date and by opponent rating, under More filters.
 - **Save a game from the analysis board:** The Moves card has a "Save to library" button that asks for the players,
@@ -27,7 +29,6 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   what may be new. Turn them off or on again, or repeat the tour, under Settings → Tips and tour.
 - **Faster analysis:** When analysis takes a while, a tip offers three switches: use more of the computer, a
   quicker analysis, and looking up known positions on Lichess. They stay off until you turn them on.
-
 - **Premove in calculation drills:** An optional switch above the board. Play the whole line on the board, your
   moves and the replies you expect, and score it when you are done. Off by default, so the pieces stay locked.
 - **Downloads of `openply-mcp`:** The optional program that lets an AI agent annotate your finished games is now
