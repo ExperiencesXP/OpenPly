@@ -32,6 +32,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after the page appears.
 
 ### Fixed
+- **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
+  separately, and OpenPly now stores daily games under their own id so both are kept when a daily
+  game and a live game share a number. Existing saved games, analyses, deletions, links and older
+  browser extension ids continue to work.
 - **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
   for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads
   all your Chess.com games again and brings the missing ones back.

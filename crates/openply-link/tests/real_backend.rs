@@ -197,3 +197,71 @@ fn the_real_backend_pushes_and_reads_back_a_game() {
         .expect("archive.has.result");
     assert_eq!(present["payload"]["games"][0]["present"], true, "{present}");
 }
+
+#[test]
+fn the_real_backend_keeps_chesscom_live_and_daily_with_same_number_apart() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let config = dir.path().join("engines.json");
+    std::fs::write(&config, r#"{"profiles":[]}"#).expect("write config");
+    let backend = Arc::new(LiveBackend::open(dir.path(), &config).expect("open backend"));
+
+    let mut session = Session::start(backend);
+    session.send(json!({"type":"hello","protocolVersion":2}));
+    let _ = session.next(Duration::from_secs(5)).expect("hello");
+
+    // Add daily 13172 first via archive.add (same shape the extension sends).
+    session.send(json!({
+        "type": "archive.add",
+        "requestId": "add-daily",
+        "games": [{
+            "headers": {
+                "Event": "Daily Chess", "Site": "Chess.com", "Date": "2026.12.01",
+                "White": "alice", "Black": "carol", "Result": "1-0",
+                "TimeControl": "1/259200", "Link": "https://www.chess.com/game/daily/13172"
+            },
+            "moves": ["d2d4", "d7d5"]
+        }]
+    }));
+    let ack = session.next(Duration::from_secs(10)).expect("daily ack");
+    assert_eq!(ack["payload"]["results"][0]["status"], "inserted", "{ack}");
+    assert_eq!(
+        ack["payload"]["results"][0]["gameId"],
+        "chesscom:daily-13172"
+    );
+
+    // An older extension asking for bare `chesscom:13172` still sees it archived.
+    session.send(json!({
+        "type": "game.status",
+        "requestId": "status-legacy",
+        "gameIds": ["chesscom:13172", "chesscom:daily-13172"]
+    }));
+    let status = session.next(Duration::from_secs(10)).expect("status");
+    assert_eq!(status["payload"]["games"][0]["state"], "archived");
+    assert_eq!(status["payload"]["games"][1]["state"], "archived");
+
+    // Now add live 13172 too: both are stored and stay distinct.
+    session.send(json!({
+        "type": "archive.add",
+        "requestId": "add-live",
+        "games": [{
+            "headers": {
+                "Event": "Live Chess", "Site": "Chess.com", "Date": "2026.12.02",
+                "White": "alice", "Black": "bob", "Result": "0-1",
+                "TimeControl": "180+2", "Link": "https://www.chess.com/game/live/13172"
+            },
+            "moves": ["e2e4", "e7e5"]
+        }]
+    }));
+    let ack = session.next(Duration::from_secs(10)).expect("live ack");
+    assert_eq!(ack["payload"]["results"][0]["status"], "inserted", "{ack}");
+    assert_eq!(ack["payload"]["results"][0]["gameId"], "chesscom:13172");
+
+    session.send(json!({
+        "type": "archive.has",
+        "requestId": "has-both",
+        "gameIds": ["chesscom:13172", "chesscom:daily-13172"]
+    }));
+    let has = session.next(Duration::from_secs(10)).expect("has");
+    assert_eq!(has["payload"]["games"][0]["present"], true);
+    assert_eq!(has["payload"]["games"][1]["present"], true);
+}

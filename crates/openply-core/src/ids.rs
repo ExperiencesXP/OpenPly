@@ -33,10 +33,17 @@ pub struct GameIdentity {
     pub alternate_ids: Vec<String>,
 }
 
+/// Whether a Chess.com game URL or typed id names a live or daily game (separate numeric id spaces).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChessComGameKind {
+    Live,
+    Daily,
+}
+
 /// The whole segment: since December 2026 Chess.com also writes `/game/live/<uuid>`, and the digits
 /// such a uuid starts with are no game number.
 static CHESSCOM_GAME_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)/game/(?:live|daily)/(\d+)(?:/|$)").expect("valid regex"));
+    LazyLock::new(|| Regex::new(r"(?i)/game/(live|daily)/(\d+)(?:/|$)").expect("valid regex"));
 static NUMERIC_SEGMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"/(\d{4,})/?$").expect("valid regex"));
 static LICHESS_GAME_PATH: LazyLock<Regex> =
@@ -86,7 +93,7 @@ pub fn link_reference(url: &str) -> Option<(Source, String)> {
 
     if is_host("chess.com") {
         if let Some(caps) = CHESSCOM_GAME_PATH.captures(&path) {
-            return Some((Source::ChessCom, caps[1].to_string()));
+            return Some((Source::ChessCom, caps[2].to_string()));
         }
         if let Some(caps) = NUMERIC_SEGMENT.captures(&path) {
             return Some((Source::ChessCom, caps[1].to_string()));
@@ -102,6 +109,57 @@ pub fn link_reference(url: &str) -> Option<(Source, String)> {
     }
 
     None
+}
+
+/// Extracts `(kind, digits)` from a Chess.com `/game/live/<digits>` or `/game/daily/<digits>` URL.
+pub fn chesscom_typed_link(url: &str) -> Option<(ChessComGameKind, String)> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (host, path) = split_url(trimmed)?;
+    if host != "chess.com" && !host.ends_with(".chess.com") {
+        return None;
+    }
+    let caps = CHESSCOM_GAME_PATH.captures(&path)?;
+    let kind = if caps[1].eq_ignore_ascii_case("daily") {
+        ChessComGameKind::Daily
+    } else {
+        ChessComGameKind::Live
+    };
+    Some((kind, caps[2].to_string()))
+}
+
+/// Parses a numeric Chess.com game id into `(explicit_kind, digits)`:
+/// - `chesscom:daily-<digits>` -> `Some((Some(Daily), digits))`
+/// - `chesscom:live-<digits>` -> `Some((Some(Live), digits))`
+/// - `chesscom:<digits>` -> `Some((None, digits))`
+///
+/// UUIDs and non-Chess.com ids return `None`.
+pub fn chesscom_typed_id(id: &str) -> Option<(Option<ChessComGameKind>, &str)> {
+    let rest = id.strip_prefix("chesscom:")?;
+    let (kind, digits) = if let Some(digits) = rest.strip_prefix("daily-") {
+        (Some(ChessComGameKind::Daily), digits)
+    } else if let Some(digits) = rest.strip_prefix("live-") {
+        (Some(ChessComGameKind::Live), digits)
+    } else {
+        (None, rest)
+    };
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some((kind, digits))
+}
+
+/// Identity for OpenPly imports: matches [`derive_identity`], except Chess.com `/game/daily/<digits>`
+/// URLs use `chesscom:daily-<digits>` so daily and live games with the same number stay distinct.
+pub fn derive_openply_identity(link: Option<&str>, key: &CanonicalKey) -> GameIdentity {
+    if let Some((ChessComGameKind::Daily, number)) = link.and_then(chesscom_typed_link) {
+        return GameIdentity {
+            id: format!("chesscom:daily-{number}"),
+            source: Source::ChessCom,
+            external_id: Some(number),
+            alternate_ids: vec![content_game_id(key)],
+        };
+    }
+    derive_identity(link, key)
 }
 
 /// Full identity: server id when known, else content id; alternate ids include the content id
@@ -400,6 +458,33 @@ mod tests {
         assert_eq!(plain.id, content_game_id(&key()));
         assert_eq!(plain.source, Source::Pgn);
         assert!(plain.alternate_ids.is_empty());
+    }
+
+    #[test]
+    fn openply_identity_separates_chesscom_daily_and_live_with_same_number() {
+        let live = derive_openply_identity(Some("https://www.chess.com/game/live/13172"), &key());
+        let daily = derive_openply_identity(Some("https://www.chess.com/game/daily/13172"), &key());
+        assert_eq!(live.id, "chesscom:13172");
+        assert_eq!(live.external_id.as_deref(), Some("13172"));
+        assert_eq!(daily.id, "chesscom:daily-13172");
+        assert_eq!(daily.external_id.as_deref(), Some("13172"));
+        assert_eq!(daily.alternate_ids, vec![content_game_id(&key())]);
+        assert_ne!(live.id, daily.id);
+
+        assert_eq!(
+            chesscom_typed_id("chesscom:daily-13172"),
+            Some((Some(ChessComGameKind::Daily), "13172"))
+        );
+        assert_eq!(
+            chesscom_typed_id("chesscom:live-13172"),
+            Some((Some(ChessComGameKind::Live), "13172"))
+        );
+        assert_eq!(chesscom_typed_id("chesscom:13172"), Some((None, "13172")));
+        assert_eq!(
+            chesscom_typed_id("chesscom:1c000000-0000-11f2-8000-000000000001"),
+            None
+        );
+        assert_eq!(chesscom_typed_id("chesscom:"), None);
     }
 
     #[test]
