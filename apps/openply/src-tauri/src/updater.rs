@@ -738,9 +738,32 @@ pub(super) async fn clear_older_staged_files(staged_dir: &Path, keep: &Path) {
     }
 }
 
+/// Hashes the file in pieces: an installer never has to fit in memory.
+pub(super) fn file_sha256_sync(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 256 * 1024];
+    loop {
+        let read = match file.read(&mut buffer) {
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
 pub(super) async fn file_sha256(path: &Path) -> std::io::Result<String> {
-    let bytes = tokio::fs::read(path).await?;
-    Ok(hex(&Sha256::digest(&bytes)))
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || file_sha256_sync(&path))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 #[cfg(test)]
@@ -749,6 +772,22 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
+
+    #[tokio::test]
+    async fn hashing_in_pieces_covers_every_byte_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("installer.bin");
+        for size in [0, 1, 256 * 1024 - 1, 256 * 1024, 700_001] {
+            let bytes: Vec<u8> = (0..size).map(|i: usize| (i % 251) as u8).collect();
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(
+                file_sha256(&path).await.unwrap(),
+                hex(&Sha256::digest(&bytes)),
+                "{size} bytes"
+            );
+        }
+        assert!(file_sha256(&dir.path().join("missing")).await.is_err());
+    }
 
     pub(super) struct TestUpdaterSink(pub(super) tokio::sync::mpsc::UnboundedSender<UpdaterStatus>);
 

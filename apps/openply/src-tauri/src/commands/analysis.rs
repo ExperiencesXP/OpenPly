@@ -133,6 +133,11 @@ impl Backend {
         self.queue.cancel(id)
     }
 
+    /// Stop many queued or running games with one queue event. Returns how many were stopped.
+    pub fn cancel_analysis_batch(&self, ids: &[GameId]) -> usize {
+        self.queue.cancel_batch(ids)
+    }
+
     /// Stop the running game and clear the queue. Returns how many games were stopped.
     pub fn cancel_all_analysis(&self) -> usize {
         self.queue.cancel_all()
