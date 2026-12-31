@@ -29,18 +29,24 @@ export function insightsUnit(unit: string, count: number): string {
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const wordReaders = new Map<string, Reader>();
+
 /** The words of one group (`colour`, `speed`), recognised in English and written in the interface language. */
 function words(group: string): Reader {
+  const cached = wordReaders.get(group);
+  if (cached) return cached;
   const prefix = `insightsLabel.${group}.`;
   const keys = (Object.keys(catalogs.en) as MessageKey[]).filter((key) => key.startsWith(prefix));
   const byText = new Map(keys.map((key) => [String(catalogs.en[key]).toLowerCase(), key]));
-  return {
+  const reader: Reader = {
     pattern: `(?:${[...byText.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})`,
     read: (text) => {
       const key = byText.get(text.toLowerCase());
       return key ? t(key) : null;
     },
   };
+  wordReaders.set(group, reader);
+  return reader;
 }
 
 /** Where games were played (`Lichess`, `over the board`). */

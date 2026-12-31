@@ -18,16 +18,25 @@ export const PIECE_VALUES: Record<PieceSymbol, number> = {
   k: 0,
 };
 
-/** Play a UCI move on a copy of the position. Returns null when it is illegal. */
-export function playUci(fen: string, uci: string): { chess: Chess; move: Move } | null {
+/** Play a UCI move directly on an existing `Chess` instance. Returns null when illegal. */
+export function moveUci(chess: Chess, uci: string): Move | null {
   try {
-    const chess = new Chess(fen);
-    const move = chess.move({
+    return chess.move({
       from: uci.slice(0, 2),
       to: uci.slice(2, 4),
       promotion: uci.length > 4 ? uci.slice(4, 5) : undefined,
     });
-    return { chess, move };
+  } catch {
+    return null;
+  }
+}
+
+/** Play a UCI move on a copy of the position. Returns null when it is illegal. */
+export function playUci(fen: string, uci: string): { chess: Chess; move: Move } | null {
+  try {
+    const chess = new Chess(fen);
+    const move = moveUci(chess, uci);
+    return move ? { chess, move } : null;
   } catch {
     return null;
   }
@@ -37,6 +46,21 @@ export function playUci(fen: string, uci: string): { chess: Chess; move: Move } 
 // squares for recent positions so stepping back or refreshing a board is cheap.
 const MAX_POSITIONS = 256;
 const legalSquares = new Map<string, [Square, Square][]>();
+const legalCounts = new Map<string, number>();
+
+/** Number of legal moves in `fen` (0 on invalid FEN), cached for recent positions. */
+export function legalMoveCount(fen: string): number {
+  const hit = legalCounts.get(fen);
+  if (hit !== undefined) return hit;
+  try {
+    const count = new Chess(fen).moves().length;
+    if (legalCounts.size >= MAX_POSITIONS) legalCounts.delete(legalCounts.keys().next().value!);
+    legalCounts.set(fen, count);
+    return count;
+  } catch {
+    return 0;
+  }
+}
 
 /** Legal destination squares per origin square, in chessground's `Dests` shape. */
 export function legalDests(chess: Chess): Map<Square, Square[]> {

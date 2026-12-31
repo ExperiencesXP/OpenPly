@@ -3,7 +3,7 @@ import { t as tr } from '../i18n';
 import { Chess } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure, Score, Speed } from '../data/types';
-import { clocksAtPly, describeTimeControl, evenPaceBudget, formatClock, formatThink, hasClockData } from './clock';
+import { describeTimeControl, evenPaceBudget, formatClock, formatThink, hasClockData } from './clock';
 import { scoreToEp, toWhitePov } from './evalmath';
 import { fromWhitePov, heuristicWhiteScore, scoreToClampedCp, uciToMove } from './drillCommon';
 import { classPoints, tiesForBest } from './grading';
@@ -649,21 +649,29 @@ export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): Clo
   const drills: ClockDrill[] = [];
   const chess = new Chess(game.initial_fen);
   const tcDesc = describeTimeControl(game.time_control) || game.time_control.raw;
+  const initClock = game.time_control.initial_ms > 0 ? game.time_control.initial_ms : null;
+  let wClock: number | null = initClock;
+  let bClock: number | null = initClock;
 
   for (let i = 0; i < game.moves.length; i++) {
     const move = game.moves[i]!;
     const prevMove = i > 0 ? game.moves[i - 1] : null;
     const fenBefore = chess.fen();
     const plyAnalysis = analysis.plies[i];
+    const wBefore = wClock;
+    const bBefore = bClock;
+    if (move.clock_ms != null) {
+      if (move.ply % 2 === 1) wClock = move.clock_ms;
+      else bClock = move.clock_ms;
+    }
 
     const applied = uciToMove(chess, move.uci);
     if (!applied) break;
     if (!plyAnalysis) continue;
     if (game.user_color && plyAnalysis.color !== game.user_color) continue;
 
-    const clocksBefore = clocksAtPly(game, move.ply - 1);
-    const userClockBefore = plyAnalysis.color === 'w' ? clocksBefore.w : clocksBefore.b;
-    const oppClockBefore = plyAnalysis.color === 'w' ? clocksBefore.b : clocksBefore.w;
+    const userClockBefore = plyAnalysis.color === 'w' ? wBefore : bBefore;
+    const oppClockBefore = plyAnalysis.color === 'w' ? bBefore : wBefore;
     if (userClockBefore == null || userClockBefore <= 0) continue;
 
     const derivedThink =
@@ -679,7 +687,7 @@ export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): Clo
       pressureForClock(userClockBefore, game.time_control.initial_ms, game.time_control.increment_ms);
 
     const bestUci = plyAnalysis.best_uci ?? plyAnalysis.best_pv[0] ?? move.uci;
-    const bestSan = sanForUci(fenBefore, bestUci);
+    const bestSan = bestUci === move.uci ? move.san : sanForUci(fenBefore, bestUci);
 
     const isTimeTrouble =
       pressure === 'forced' ||

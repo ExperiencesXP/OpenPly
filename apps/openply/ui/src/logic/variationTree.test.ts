@@ -43,4 +43,28 @@ describe('variationTree', () => {
     const pruned = deleteNode(merged, c5Id);
     expect(pruned.moves[0]!.children).toHaveLength(1);
   });
+
+  it('backtracks cleanly in flattenBranchPath and preserves immutability in mergeExploreIntoBranch', () => {
+    let branch = createBranchFromUcis('Lines', START_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6'])!;
+    branch = addMoveToBranch(branch, branch.moves[0]!.id, 'c7c5')!;
+    const c5 = branch.moves[0]!.children[1]!;
+    branch = addMoveToBranch(branch, c5.id, 'g1f3')!;
+    const nf3Side = branch.moves[0]!.children[1]!.children[0]!;
+
+    // Must backtrack past the 1...e5 2.Nf3 Nc6 branch without leaking its nodes into the path.
+    expect(flattenBranchPath(branch, nf3Side.id).map((n) => n.san)).toEqual(['e4', 'c5', 'Nf3']);
+    expect(flattenBranchPath(branch, 'missing-id')).toEqual([]);
+
+    const beforeSnapshot = JSON.stringify(branch);
+    const merged = mergeExploreIntoBranch(branch, [
+      { fen: START_FEN, lastMove: null, feedback: null },
+      { fen: branch.moves[0]!.fen, lastMove: ['e2', 'e4'], feedback: { uci: 'e2e4', san: 'e4', fenBefore: START_FEN } },
+      { fen: '', lastMove: ['e7', 'e6'], feedback: { uci: 'e7e6', san: 'e6', fenBefore: branch.moves[0]!.fen } },
+      { fen: '', lastMove: ['d2', 'd4'], feedback: { uci: 'd2d4', san: 'd4', fenBefore: '' } },
+    ]);
+    // Original branch stays untouched; merged branch gains 1...e6 2.d4.
+    expect(JSON.stringify(branch)).toBe(beforeSnapshot);
+    expect(merged.moves[0]!.children.map((n) => n.san)).toEqual(['e5', 'c5', 'e6']);
+    expect(merged.moves[0]!.children[2]!.children[0]!.san).toBe('d4');
+  });
 });

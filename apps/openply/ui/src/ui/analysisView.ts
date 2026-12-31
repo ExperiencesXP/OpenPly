@@ -5,7 +5,8 @@ import { localizeError } from '../i18n/errors';
 import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../data/analysisPrefs';
-import { playUci } from '../data/chessutil';
+import { Chess } from 'chess.js';
+import { moveUci, playUci } from '../data/chessutil';
 import type { CoachNote, Color, PlyAnalysis, PositionEvaluation, PositionReply, ReviewSettings, Score } from '../data/types';
 import { AnalysisOpeningTracker } from '../logic/analysisOpening';
 import { OpeningTranslator, translationTarget } from '../logic/openingTranslator';
@@ -93,12 +94,17 @@ function tablebaseEvaluation(report: ReviewTablebaseReport): PositionEvaluation 
 
 function sanLine(fen: string, pv: readonly string[], max = 10): string[] {
   const out: string[] = [];
-  let at = fen;
-  for (const uci of pv.slice(0, max)) {
-    const played = playUci(at, uci);
-    if (!played) break;
-    out.push(played.move.san);
-    at = played.chess.fen();
+  let chess: Chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return out;
+  }
+  const limit = Math.min(pv.length, max);
+  for (let i = 0; i < limit; i++) {
+    const move = moveUci(chess, pv[i]!);
+    if (!move) break;
+    out.push(move.san);
   }
   return out;
 }
@@ -161,6 +167,16 @@ export class AnalysisView {
   private chatPainted: { key: string; state: CoachConversation['state'] } | null = null;
   /** The board each card last had a result for. Only that board's next result may be waited for. */
   private readonly painted: Partial<Record<'anEngineCard' | 'anCoach' | 'anTablebase' | 'anEvalbar', AnalysisTree>> = {};
+  private readonly evalRevs = new Map<string, number>();
+  private evalSeq = 0;
+  private evalsResetRev = 0;
+  private commentRev = 0;
+  private stabilityRev = 0;
+  private movesTreeKey = '';
+  private movesCurrentId = '';
+  private movesBtnById = new Map<string, HTMLButtonElement>();
+  private nodesByFen = new Map<string, AnalysisNode[]>();
+  private lastEngineHtml = '';
 
   constructor(
     private readonly host: HTMLElement,
@@ -189,6 +205,7 @@ export class AnalysisView {
   /** Say everything again in the page's language, from the searches the board already has. */
   private async retellCoach(): Promise<void> {
     this.grades.clear();
+    this.movesTreeKey = '';
     this.talks.clear();
     this.talkSearched.clear();
     this.talkKey = '';
@@ -334,6 +351,7 @@ export class AnalysisView {
       toast: (message) => this.deps.toast(message),
       onMarkers: (markers) => {
         this.stabilityMarks = markers;
+        this.stabilityRev++;
         this.renderMoves();
       },
       onNavigate: (id) => {
@@ -392,7 +410,11 @@ export class AnalysisView {
     this.host.addEventListener('change', (e) => this.onChange(e));
     this.host.addEventListener('input', (e) => {
       const field = e.target as HTMLTextAreaElement;
-      if (field.id === 'anStudyComment') this.tree.current.comment = field.value;
+      if (field.id === 'anStudyComment') {
+        const had = Boolean(this.tree.current.comment);
+        this.tree.current.comment = field.value;
+        if (had !== Boolean(field.value)) this.commentRev++;
+      }
     });
     document.addEventListener('keydown', (e) => {
       if (this.active && !e.defaultPrevented) this.onKey(e);
@@ -485,10 +507,14 @@ export class AnalysisView {
   private reset(tree: AnalysisTree, localOnly = false): void {
     if (this.localOnly !== localOnly) {
       this.evals.clear();
+      this.evalRevs.clear();
+      this.evalsResetRev++;
       this.failed.clear();
       // A screenshot study's conversation must not travel as history with a later question.
       if (this.localOnly) this.chat.reset();
     }
+    this.movesTreeKey = '';
+    this.lastEngineHtml = '';
     this.localOnly = localOnly;
     this.tree = tree;
     this.openingTracker.reset(tree);
@@ -1225,9 +1251,9 @@ export class AnalysisView {
         if (this.localOnly && result.source !== 'local') return;
         const previous = this.evals.get(job.fen);
         if (!previous || result.source === 'tablebase' || result.evaluation.depth >= previous.evaluation.depth) {
-          this.evals.set(job.fen, result);
+          this.setEval(job.fen, result);
+          if (this.built && this.reviewMode) this.patchMovesForFen(job.fen);
         }
-        this.grades.clear();
       } else {
         this.failed.add(job.fen);
       }
@@ -1287,7 +1313,15 @@ export class AnalysisView {
       await this.deps.source.practiceSetTablebase(true);
       this.tablebase.clear();
       this.failed.clear();
-      this.evals.forEach((v, k) => { if (v.source !== 'local') this.evals.delete(k); });
+      this.evals.forEach((v, k) => {
+        if (v.source !== 'local') {
+          this.evals.delete(k);
+          this.evalRevs.delete(k);
+        }
+      });
+      this.grades.clear();
+      this.evalsResetRev++;
+      this.movesTreeKey = '';
       this.render();
     } catch (e) {
       this.deps.toast(tr('boardView.analysis.couldNotEnableTablebaseLookups', { value: localizeError(e) }));
@@ -1312,12 +1346,19 @@ export class AnalysisView {
     return held;
   }
 
+  private setEval(fen: string, result: NodeEval): void {
+    this.evals.set(fen, result);
+    this.evalRevs.set(fen, ++this.evalSeq);
+  }
+
   private grade(node: AnalysisNode): Grade | null {
     if (!node.parent) return null;
     const before = this.evals.get(node.parent.fen);
     const after = this.evals.get(node.fen);
     if (!before || !after) return null;
-    const key = `${before.source}${before.evaluation.depth}|${after.source}${after.evaluation.depth}`;
+    const beforeRev = this.evalRevs.get(node.parent.fen) ?? 0;
+    const afterRev = this.evalRevs.get(node.fen) ?? 0;
+    const key = `${documentLanguage()}|${before.source}${before.evaluation.depth}:${beforeRev}|${after.source}${after.evaluation.depth}:${afterRev}`;
     const hit = this.grades.get(node.id);
     if (hit?.key === key) return hit;
     const feedback = makeBranchFeedback({
@@ -1349,14 +1390,13 @@ export class AnalysisView {
     if (ev) {
       const previous = this.evals.get(ev.fen);
       if (!previous || (previous.source !== 'tablebase' && previous.evaluation.depth <= ev.depth)) {
-        this.evals.set(ev.fen, { evaluation: ev, source: 'local' });
-        this.grades.clear();
+        this.setEval(ev.fen, { evaluation: ev, source: 'local' });
       }
       this.board.arrows(ev.lines.slice(0, 2).map((line) => line.uci));
       this.renderEvalBar(this.displayedEval(ev.fen));
       if (this.reviewMode) {
         this.renderCoach();
-        this.renderMoves();
+        this.patchMovesForFen(ev.fen);
       }
     }
     this.renderEngine();
@@ -1425,7 +1465,10 @@ export class AnalysisView {
     const busy = this.inFlight === node.fen;
     if (this.hold('anEngineCard', !ev && this.settling(node.fen))) {
       const status = el.querySelector('.an-engine-status');
-      if (status) status.textContent = tr('boardView.analysis.evaluating');
+      if (status) {
+        status.textContent = tr('boardView.analysis.evaluating');
+        this.lastEngineHtml = '';
+      }
       return;
     }
     if (ev) this.painted.anEngineCard = this.tree;
@@ -1452,7 +1495,10 @@ export class AnalysisView {
             ? tr('boardView.analysis.turnOnTheEngineOrCloud')
             : '';
     const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
-    replaceHtml(el, `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`);
+    const html = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`;
+    if (html === this.lastEngineHtml) return;
+    this.lastEngineHtml = html;
+    replaceHtml(el, html);
   }
 
   private tablebaseLabel(fen: string): string {
@@ -1504,18 +1550,93 @@ export class AnalysisView {
     return '';
   }
 
+  private moveButtonParts(n: AnalysisNode, s: ReviewSettings): { label: string; inner: string } {
+    const m = this.tree.moveNumber(n);
+    const grade = this.reviewMode ? this.grade(n) : null;
+    const badge = grade ? classBadge(grade.analysis.class, 14, classLabel(s, grade.analysis.class)) : '';
+    const label = `${m.number}${m.white ? '.' : '...'} ${n.san}${grade ? `, ${classLabel(s, grade.analysis.class)}` : ''}${n.comment ? tr('boardView.analysis.withComment') : ''}`;
+    const inner = `${badge}${escapeHtml(n.san)}${n.comment ? '<span aria-hidden="true"> ·</span>' : ''}${this.stabilityMark(n)}`;
+    return { label, inner };
+  }
+
+  /** Update only the move button(s) whose grade depends on `fen`, avoiding a full tree rebuild. */
+  private patchMovesForFen(fen: string): void {
+    if (!this.movesTreeKey) {
+      this.renderMoves();
+      return;
+    }
+    const affected = this.nodesByFen.get(fen);
+    if (!affected?.length) return;
+    const s = this.settings();
+    for (const node of affected) {
+      const btn = this.movesBtnById.get(node.id);
+      if (!btn) continue;
+      const { label, inner } = this.moveButtonParts(node, s);
+      if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+      if (btn.innerHTML !== inner) btn.innerHTML = inner;
+    }
+  }
+
   private renderMoves(): void {
     const el = this.$('anMoves');
     const tree = this.tree;
     const s = this.settings();
     const current = tree.current;
+    const treeKey = `${documentLanguage()}|${tree.root.id}|${tree.revision}|${this.commentRev}|${this.reviewMode}|${this.stabilityRev}|${this.evalsResetRev}|${JSON.stringify(s.class_labels)}`;
+    const inSide = !!(current.parent && current.parent.children[0] !== current);
+
+    if (treeKey === this.movesTreeKey) {
+      if (current.id !== this.movesCurrentId) {
+        const prevBtn = this.movesBtnById.get(this.movesCurrentId);
+        if (prevBtn) {
+          prevBtn.classList.remove('is-current');
+          prevBtn.removeAttribute('aria-current');
+        }
+        const nextBtn = this.movesBtnById.get(current.id);
+        if (nextBtn) {
+          nextBtn.classList.add('is-current');
+          nextBtn.setAttribute('aria-current', 'true');
+        }
+        this.movesCurrentId = current.id;
+        const promote = el.querySelector<HTMLButtonElement>('[data-an="promote"]');
+        const del = el.querySelector<HTMLButtonElement>('[data-an="delete"]');
+        const disabledFocused = (promote && document.activeElement === promote && !inSide)
+          || (del && document.activeElement === del && !current.parent);
+        if (promote) promote.disabled = !inSide;
+        if (del) del.disabled = !current.parent;
+        if (disabledFocused) {
+          if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+          el.focus({ preventScroll: true });
+        }
+        if (nextBtn) {
+          const list = el.querySelector<HTMLElement>('.an-movetext');
+          if (list) {
+            const move = nextBtn.getBoundingClientRect();
+            const box = list.getBoundingClientRect();
+            if (move.top < box.top) list.scrollTop -= box.top - move.top;
+            else if (move.bottom > box.bottom) list.scrollTop += move.bottom - box.bottom;
+          }
+        }
+      }
+      return;
+    }
+
+    const byFen = new Map<string, AnalysisNode[]>();
+    const indexNode = (fen: string, node: AnalysisNode): void => {
+      let bucket = byFen.get(fen);
+      if (!bucket) {
+        bucket = [];
+        byFen.set(fen, bucket);
+      }
+      bucket.push(node);
+    };
     const cell = (n: AnalysisNode, forceNumber: boolean): string => {
+      indexNode(n.fen, n);
+      if (n.parent && n.parent.fen !== n.fen) indexNode(n.parent.fen, n);
       const m = tree.moveNumber(n);
       const num = m.white ? `<span class="an-n">${m.number}.</span>` : forceNumber ? `<span class="an-n">${m.number}…</span>` : '';
-      const grade = this.reviewMode ? this.grade(n) : null;
-      const badge = grade ? classBadge(grade.analysis.class, 14, classLabel(s, grade.analysis.class)) : '';
-      const label = `${m.number}${m.white ? '.' : '...'} ${n.san}${grade ? `, ${classLabel(s, grade.analysis.class)}` : ''}`;
-      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label + (n.comment ? tr('boardView.analysis.withComment') : ''))}"${n === current ? ' aria-current="true"' : ''}>${badge}${escapeHtml(n.san)}${n.comment ? '<span aria-hidden="true"> ·</span>' : ''}${this.stabilityMark(n)}</button>`;
+      const { label, inner } = this.moveButtonParts(n, s);
+      return `${num}<button class="an-move${n === current ? ' is-current' : ''}" data-node="${n.id}" aria-label="${escapeHtml(label)}"${n === current ? ' aria-current="true"' : ''}>${inner}</button>`;
     };
     const line = (parent: AnalysisNode, forceNumber: boolean, depth: number): string => {
       const out: string[] = [];
@@ -1537,15 +1658,21 @@ export class AnalysisView {
     const body = `<div class="an-movetext"${tree.root.children.length ? '' : ' tabindex="0"'}>${tree.root.children.length
       ? line(tree.root, true, 0)
       : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`}</div>`;
-    const inSide = current.parent && current.parent.children[0] !== current;
     // Always there, so that the first move or a side line does not push the cards below down.
     const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button><button class="chip-btn" data-an="saveBoardGame" title="${escapeHtml(tr('boardView.analysis.saveGame.titleHint'))}">${icons.download(14)}<span>${tr('settings.saveToLibrary')}</span></button></div>`;
     const scroll = el.querySelector('.an-movetext')?.scrollTop ?? 0;
     replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`);
+    this.movesTreeKey = treeKey;
+    this.movesCurrentId = current.id;
+    this.nodesByFen = byFen;
+    this.movesBtnById = new Map();
+    for (const btn of el.querySelectorAll<HTMLButtonElement>('.an-move[data-node]')) {
+      this.movesBtnById.set(btn.dataset['node']!, btn);
+    }
     // Only the list scrolls: scrollIntoView would move the whole panel along with it.
     const list = el.querySelector<HTMLElement>('.an-movetext')!;
     list.scrollTop = scroll;
-    const move = list.querySelector('.is-current')?.getBoundingClientRect();
+    const move = this.movesBtnById.get(current.id)?.getBoundingClientRect();
     if (!move) return;
     const box = list.getBoundingClientRect();
     if (move.top < box.top) list.scrollTop -= box.top - move.top;
