@@ -14,9 +14,10 @@ import {
   type CalculationSourceKind,
 } from '../../../logic/calculationDrills';
 import type { TrainSectionDeps } from '../registry';
+import { hasOpenDialog, isTypingTarget } from '../../shortcuts';
 import { esc, scoreTone } from '../shared';
-import { PuzzleBoard } from '../puzzles/board';
 import { CalculationBoard, type CalculationBoardArrow } from './board';
+import type { QueuedPremove } from './premove';
 
 type SourceFilter = 'all' | CalculationSourceKind;
 type CategoryFilter = 'all' | CalculationCategory;
@@ -71,9 +72,11 @@ export class CalculationView {
   /** What went wrong with the saved results, shown next to the totals. */
   private statsProblem = '';
   private board: CalculationBoard | null = null;
-  /** Optional aid: the line is played on the board, for both sides, and written down as it goes. */
+  /** Optional aid: the board stays locked while both sides queue chess.com-style premoves. */
   private premove = readPremove();
-  private premoveBoard: PuzzleBoard | null = null;
+  /** True while holding the peek button or key to inspect the original locked position. */
+  private peeking = false;
+  private announceTimer: number | null = null;
   private disposed = false;
   /** Aborted on dispose: the host is shared with the other Train sections, so no handler may outlive this view. */
   private readonly listeners = new AbortController();
@@ -87,6 +90,15 @@ export class CalculationView {
     host.addEventListener('input', (event) => { if (!this.disposed) this.onInput(event); }, { signal });
     host.addEventListener('change', (event) => { if (!this.disposed) this.onChange(event); }, { signal });
     host.addEventListener('keydown', (event) => { if (!this.disposed) this.onKeyDown(event as KeyboardEvent); }, { signal });
+    host.addEventListener('keyup', (event) => { if (!this.disposed) this.onKeyUp(event as KeyboardEvent); }, { signal });
+    host.addEventListener('pointerdown', (event) => { if (!this.disposed) this.onPointerDown(event as PointerEvent); }, { signal });
+    host.addEventListener('lostpointercapture', (event) => { if (!this.disposed) this.onPointerEnd(event); }, { signal });
+    host.addEventListener('focusout', (event) => { if (!this.disposed) this.onFocusOut(event); }, { signal });
+    window.addEventListener('pointerup', () => { if (!this.disposed && this.peeking) this.setPeeking(false); }, { signal });
+    window.addEventListener('pointercancel', () => { if (!this.disposed && this.peeking) this.setPeeking(false); }, { signal });
+    window.addEventListener('keydown', (event) => { if (!this.disposed) this.onWindowKeyDown(event as KeyboardEvent); }, { signal });
+    window.addEventListener('keyup', (event) => { if (!this.disposed) this.onWindowKeyUp(event as KeyboardEvent); }, { signal });
+    window.addEventListener('blur', () => { if (!this.disposed) this.setPeeking(false); }, { signal });
   }
 
   async start(): Promise<void> {
@@ -126,6 +138,10 @@ export class CalculationView {
   dispose(): void {
     this.disposed = true;
     this.listeners.abort();
+    if (this.announceTimer !== null) {
+      window.clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
     this.stopAutoplay();
     this.dropBoards();
   }
@@ -133,8 +149,6 @@ export class CalculationView {
   private dropBoards(): void {
     this.board?.dispose();
     this.board = null;
-    this.premoveBoard?.destroy();
-    this.premoveBoard = null;
   }
 
   private filteredDrills(): CalculationDrill[] {
@@ -155,6 +169,7 @@ export class CalculationView {
     this.stopAutoplay();
     this.activeDrillId = id;
     this.rawInput = '';
+    this.peeking = false;
     this.scoreVersion++;
     this.scoring = false;
     this.report = null;
@@ -219,6 +234,7 @@ export class CalculationView {
 
     const version = ++this.scoreVersion;
     const current = () => !this.disposed && version === this.scoreVersion && drill === this.activeDrill();
+    this.peeking = false;
     this.scoring = true;
     this.stopAutoplay();
     this.render();
@@ -421,6 +437,7 @@ export class CalculationView {
         </div>
 
         ${workspaceHtml}
+        <p class="sr-only" data-role="premove-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
     `;
     offsets.forEach((top, index) => {
@@ -431,7 +448,11 @@ export class CalculationView {
     if (drill) {
       const boardHost = this.host.querySelector<HTMLElement>('.calc-board');
       if (boardHost && this.premove && !this.report) {
-        this.premoveBoard = new PuzzleBoard(boardHost, (uci) => this.onPremove(uci), () => false);
+        this.board = new CalculationBoard(boardHost, {
+          premove: true,
+          onPremove: (uci) => this.onPremove(uci),
+          onCancelPremoves: () => this.cancelAllPremoves(),
+        });
         this.paintPremoves(drill);
       } else if (boardHost) {
         this.board = new CalculationBoard(boardHost);
@@ -447,30 +468,110 @@ export class CalculationView {
     }
   }
 
-  /** The part of the written line that can be played, and where it leads. */
-  private playedLine(drill: CalculationDrill): { sans: string[]; fen: string; uci: string | null } {
+  /** The legal prefix of the written line: queued premoves and where they lead. */
+  private playedLine(drill: CalculationDrill): { premoves: QueuedPremove[]; sans: string[]; fen: string } {
     const legal = validateVariation(drill.fen, this.rawInput).plies.filter((ply) => ply.legal);
+    const premoves: QueuedPremove[] = legal.map((ply, idx) => ({
+      step: idx + 1,
+      from: ply.uci!.slice(0, 2),
+      to: ply.uci!.slice(2, 4),
+      uci: ply.uci!,
+      san: ply.san!,
+    }));
     const last = legal.at(-1);
-    return { sans: legal.map((ply) => ply.san!), fen: last?.fenAfter ?? drill.fen, uci: last?.uci ?? null };
+    return { premoves, sans: legal.map((ply) => ply.san!), fen: last?.fenAfter ?? drill.fen };
   }
 
   private paintPremoves(drill: CalculationDrill): void {
-    const { fen, uci } = this.playedLine(drill);
-    this.premoveBoard?.setPosition({
-      fen,
-      orientation: drill.sideToMove === 'w' ? 'white' : 'black',
+    if (!this.premove || this.report || !this.board) return;
+    const { premoves, fen } = this.playedLine(drill);
+    if (premoves.length === 0) this.peeking = false;
+    this.board.updatePremove({
+      startFen: drill.fen,
+      plannedFen: fen,
+      orientation: drill.sideToMove,
       active: !this.scoring,
-      lastMove: uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null,
+      premoves,
+      peeking: this.peeking && premoves.length > 0,
     });
+    const peekBtn = this.host.querySelector<HTMLButtonElement>('[data-action="peek"]');
+    if (peekBtn) {
+      peekBtn.disabled = this.scoring || premoves.length === 0;
+      peekBtn.setAttribute('aria-pressed', String(this.peeking && premoves.length > 0));
+    }
+  }
+
+  private announce(message: string): void {
+    const status = this.host.querySelector<HTMLElement>('[data-role="premove-status"]');
+    if (!status) return;
+    if (this.announceTimer !== null) {
+      window.clearTimeout(this.announceTimer);
+      this.announceTimer = null;
+    }
+    // Defer the re-write onto a fresh frame/tick when repeating the exact same phrase so
+    // browsers do not coalesce the clear-and-set before committing to the accessibility tree.
+    if (status.textContent === message) {
+      status.textContent = '';
+      this.announceTimer = window.setTimeout(() => {
+        this.announceTimer = null;
+        if (!this.disposed) status.textContent = message;
+      }, 30);
+      return;
+    }
+    status.textContent = message;
+  }
+
+  private setPeeking(next: boolean): void {
+    if (!this.premove || this.report || this.scoring) next = false;
+    const drill = this.activeDrill();
+    if (!drill) return;
+    if (next && this.playedLine(drill).premoves.length === 0) next = false;
+    if (this.peeking === next) return;
+    this.peeking = next;
+    this.paintPremoves(drill);
   }
 
   private onPremove(uci: string): void {
     const drill = this.activeDrill();
     if (!drill || this.scoring || this.disposed) return;
-    // Anything after a move that cannot be played goes: the line continues from the board.
+    this.peeking = false;
+    // Anything after an illegal typed token goes: the line continues from the board.
     const { sans } = this.playedLine(drill);
     const next = validateVariation(drill.fen, [...sans, uci].join(' ')).plies.at(-1);
-    this.writeLine(drill, next?.san ? [...sans, next.san] : sans);
+    if (!next?.san) {
+      this.paintPremoves(drill);
+      return;
+    }
+    const moves = [...sans, next.san];
+    this.writeLine(drill, moves);
+    this.announce(tr('training.calculation.premoveQueued', { step: moves.length, move: next.san }));
+  }
+
+  private takeBackPremove(): void {
+    const drill = this.activeDrill();
+    if (!drill || this.scoring || this.report || this.disposed) return;
+    const tokens = parseVariationTokens(this.rawInput);
+    if (tokens.length === 0) return;
+    const { premoves } = this.playedLine(drill);
+    const removed = tokens[tokens.length - 1]!;
+    const wasQueuedPremove = tokens.length <= premoves.length;
+    this.peeking = false;
+    this.writeLine(drill, tokens.slice(0, -1));
+    if (wasQueuedPremove) {
+      this.announce(tr('training.calculation.premoveTakenBack', { move: removed }));
+    }
+  }
+
+  private cancelAllPremoves(allowTextOnly = false): void {
+    const drill = this.activeDrill();
+    if (!drill || this.scoring || this.report || this.disposed) return;
+    const { premoves } = this.playedLine(drill);
+    if (premoves.length === 0 && (!allowTextOnly || !this.rawInput)) return;
+    this.peeking = false;
+    this.writeLine(drill, []);
+    if (premoves.length > 0) {
+      this.announce(tr('training.calculation.premovesCancelled'));
+    }
   }
 
   private writeLine(drill: CalculationDrill, moves: string[]): void {
@@ -484,6 +585,7 @@ export class CalculationView {
     const view = this.currentBoardView(drill);
     const locked = !this.report;
     const tokens = parseVariationTokens(this.rawInput);
+    const premoveCount = this.premove && locked ? this.playedLine(drill).premoves.length : 0;
     const maxReplay = this.activeTrackLength();
 
     const replayBarHtml = this.report
@@ -520,9 +622,10 @@ export class CalculationView {
                     .join('')
                 : `<span class="calc-engine-note">${tr('training.calculation.includeBothYourMovesAndThe')}</span>`}
           </div>
-          <div class="calc-input-actions">
+          <div class="calc-input-actions" data-premove="${this.premove}">
             <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? tr('training.calculation.scoringWithEngine') : tr('training.calculation.scoreVariation')}</button>
             ${this.premove ? `<button type="button" class="btn chip-btn" data-action="take-back" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${tr('training.calculation.takeBack')}</button>` : ''}
+            ${this.premove ? `<button type="button" class="btn chip-btn calc-peek" data-action="peek" aria-pressed="${this.peeking}" title="${esc(tr('training.calculation.peekOriginalHelp'))}" ${this.scoring || premoveCount === 0 ? 'disabled' : ''}>${tr('training.calculation.peekOriginal')}</button>` : ''}
             <button type="button" class="btn chip-btn" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
           </div>
         </div>`;
@@ -531,13 +634,13 @@ export class CalculationView {
       <div class="trainer-layout">
         <div class="trainer-board-col">
           <div class="calc-board-banner">
-            <span class="calc-lock-badge" data-locked="${locked && !this.premove}">
+            <span class="calc-lock-badge" data-locked="${locked}">
               ${locked ? tr(this.premove ? 'training.calculation.premoveBadge' : 'training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
             </span>
             ${locked ? `<button type="button" class="chip-btn calc-premove" data-action="premove" aria-pressed="${this.premove}" title="${esc(tr('training.calculation.premoveHelp'))}" ${this.scoring ? 'disabled' : ''}>${tr('training.calculation.premove')}</button>` : ''}
             <span class="calc-turn-pill">${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
-          <div class="calc-board" data-locked="${locked && !this.premove}"></div>
+          <div class="calc-board" data-locked="${locked}" data-premove="${locked && this.premove}"></div>
         </div>
 
         <aside class="trainer-panel">
@@ -683,6 +786,7 @@ export class CalculationView {
     switch (action) {
       case 'source':
         this.sourceFilter = (button.dataset['value'] as SourceFilter) ?? 'all';
+        this.peeking = false;
         this.scoreVersion++;
         this.scoring = false;
         this.report = null;
@@ -693,6 +797,7 @@ export class CalculationView {
         return;
       case 'category':
         this.categoryFilter = (button.dataset['value'] as CategoryFilter) ?? 'all';
+        this.peeking = false;
         this.scoreVersion++;
         this.scoring = false;
         this.report = null;
@@ -708,20 +813,22 @@ export class CalculationView {
         await this.submitVariation();
         return;
       case 'premove':
+        this.peeking = false;
         this.premove = !this.premove;
         try { localStorage.setItem(PREMOVE_KEY, this.premove ? 'on' : 'off'); } catch { /* It holds for this session. */ }
         this.render();
         this.host.querySelector<HTMLElement>('[data-action="premove"]')?.focus({ preventScroll: true });
         return;
       case 'take-back':
-        if (drill && !this.scoring) this.writeLine(drill, parseVariationTokens(this.rawInput).slice(0, -1));
+        this.takeBackPremove();
         return;
       case 'clear':
-        this.rawInput = '';
-        this.render();
+        if (this.premove) this.cancelAllPremoves(true);
+        else if (drill && !this.scoring) this.writeLine(drill, []);
         return;
       case 'retry':
         this.stopAutoplay();
+        this.peeking = false;
         this.scoreVersion++;
         this.scoring = false;
         this.report = null;
@@ -827,11 +934,81 @@ export class CalculationView {
   }
 
   private onKeyDown(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement;
-    if (target.dataset['role'] === 'variation-input' && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    const target = event.target as HTMLElement | null;
+    if (target?.dataset?.['role'] === 'variation-input' && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       void this.submitVariation();
+      return;
     }
+    if (target?.closest?.('[data-action="peek"]') && (event.key === ' ' || event.key === 'Enter')) {
+      event.preventDefault();
+      if (!event.repeat) this.setPeeking(true);
+    }
+  }
+
+  private onKeyUp(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.('[data-action="peek"]') && (event.key === ' ' || event.key === 'Enter')) {
+      this.setPeeking(false);
+    }
+  }
+
+  private onPointerDown(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    const button = (event.target as HTMLElement | null)?.closest?.<HTMLButtonElement>('[data-action="peek"]');
+    if (!button || button.disabled) return;
+    try { button.setPointerCapture(event.pointerId); } catch { /* Synthetic events have no active pointer. */ }
+    this.setPeeking(true);
+  }
+
+  private onPointerEnd(event: Event): void {
+    if (!this.peeking) return;
+    const button = (event.target as HTMLElement | null)?.closest?.('[data-action="peek"]');
+    if (button) this.setPeeking(false);
+  }
+
+  private onFocusOut(event: Event): void {
+    if (!this.peeking) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.('[data-action="peek"]')) this.setPeeking(false);
+  }
+
+  private onWindowKeyDown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || !this.premove || this.report || this.scoring) return;
+    if (isTypingTarget(event.target)) return;
+    if (this.board?.hasPendingPromotion()) return;
+    if (typeof document !== 'undefined' && (
+      hasOpenDialog(document)
+      || document.querySelector(':popover-open, details[open] > .tm-menu, details[open] [role="menu"]')
+    )) return;
+
+    const key = event.key;
+    if ((key === 'Backspace' && !event.ctrlKey && !event.metaKey && !event.altKey)
+      || ((key === 'z' || key === 'Z') && !event.altKey && !event.shiftKey)) {
+      if (parseVariationTokens(this.rawInput).length === 0) return;
+      event.preventDefault();
+      this.takeBackPremove();
+      return;
+    }
+    if (key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      if (this.peeking) {
+        event.preventDefault();
+        this.setPeeking(false);
+        return;
+      }
+      const drill = this.activeDrill();
+      if (!drill || this.playedLine(drill).premoves.length === 0) return;
+      event.preventDefault();
+      this.cancelAllPremoves();
+      return;
+    }
+    if ((key === 'v' || key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      if (!event.repeat) this.setPeeking(true);
+    }
+  }
+
+  private onWindowKeyUp(event: KeyboardEvent): void {
+    if (event.key === 'v' || event.key === 'V') this.setPeeking(false);
   }
 }
 
