@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { formatPercentValue, t as tr } from '../i18n';
 import { ARROW_STYLES, BOARD_THEMES, PIECE_SETS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type ArrowStyle, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
@@ -98,14 +98,14 @@ function soundRows(st: ReviewSettings, group: string): string {
   const id = `soundVolume_${group}`;
   return `${toggle(st, 'move_sounds', tr('settings.moveSounds'), tr('settings.moveSoundsHelp'))}
     <div class="set-row is-stack"><div class="set-text"><label class="set-label" for="${id}">${escapeHtml(tr('settings.soundVolume'))}</label><span class="set-hint">${escapeHtml(tr('settings.soundVolumeHelp'))}</span></div>
-      <div class="voice-range"><input id="${id}" class="voice-slider" type="range" data-sound-volume min="0" max="100" step="5" value="${volume}" aria-valuetext="${volume}%"><output for="${id}">${volume}%</output></div></div>`;
+      <div class="voice-range"><input id="${id}" class="voice-slider" type="range" data-sound-volume min="0" max="100" step="5" value="${volume}" aria-valuetext="${formatPercentValue(volume)}"><output for="${id}">${formatPercentValue(volume)}</output></div></div>`;
 }
 
 /** The volume's readout follows the thumb; nothing is saved until it is let go. */
 export function handleVolumeInput(t: HTMLInputElement): boolean {
   if (t.dataset?.['soundVolume'] === undefined) return false;
-  t.setAttribute('aria-valuetext', `${t.value}%`);
-  if (t.nextElementSibling) t.nextElementSibling.textContent = `${t.value}%`;
+  t.setAttribute('aria-valuetext', formatPercentValue(Number(t.value)));
+  if (t.nextElementSibling) t.nextElementSibling.textContent = formatPercentValue(Number(t.value));
   return true;
 }
 

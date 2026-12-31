@@ -523,7 +523,7 @@ export interface ReviewSettings {
   has_coach_ai_api_key?: boolean;
   /**
    * Desktop shell only, read-only: whether saved keys and tokens are in the system keychain.
-   * `false` means they are in the local archive (no keychain answered).
+   * `false` means they are in the local archive (no keychain answered). Unknown counts as `false`.
    */
   secrets_in_keychain?: boolean;
   coach_ai_key_mismatch?: boolean;

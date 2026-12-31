@@ -1,6 +1,6 @@
 import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
-import { t as tr } from '../i18n';
+import { formatDecimal, formatPercentValue, t as tr } from '../i18n';
 import type { AnalysisProgress, AppSource, LibraryRow } from '../data/appTypes';
 import { PLATFORM_LABEL } from '../data/appTypes';
 import type { AnalysisDepth, ReviewSettings } from '../data/types';
@@ -922,7 +922,7 @@ export class LibraryView {
       case 'partial':
         return `<span class="st st-part" title="${tr('libraryView.library.aPassIsStoredTheNext')}"><i></i>${a.depth ? tr('libraryView.library.depthRefining', { value: a.depth }) : tr('libraryView.library.refining')}</span>`;
       case 'running':
-        return `<span class="st st-run" title="${tr('libraryView.library.theEngineIsAnalysingThisGame')}"><i class="an-spin"></i><span>${a.percent}% · d${a.depth || '\u2026'}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', tr('libraryView.library.stopTheAnalysis'), icons.close(12))}`;
+        return `<span class="st st-run" title="${tr('libraryView.library.theEngineIsAnalysingThisGame')}"><i class="an-spin"></i><span>${formatPercentValue(a.percent)} · d${a.depth || '\u2026'}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', tr('libraryView.library.stopTheAnalysis'), icons.close(12))}`;
       case 'queued':
         return `<span class="st st-queue"><i></i>${tr('settings.queued')}</span>${act('cancelRow', tr('libraryView.library.removeFromTheQueue'), icons.close(12))}`;
       case 'failed':
@@ -962,7 +962,7 @@ export class LibraryView {
     const speed = speedLabel(row.speed);
     const platform = PLATFORM_LABEL[row.platform] ?? row.platform;
     const date = formatPlayed(row.started_at);
-    const acc = row.accuracy != null ? row.accuracy.toFixed(1) : '';
+    const acc = row.accuracy != null ? formatDecimal(row.accuracy, 1) : '';
     const badge = resultBadge(row.result, f.ownerSide);
     const out = badge.outcome;
     const opp = f.opponent;
@@ -971,7 +971,8 @@ export class LibraryView {
     const colourDot = f.side ? `<i class="pl-colour ${f.side === 'w' ? 'is-white' : 'is-black'}" title="${tr('libraryView.library.youPlayed', { value: f.side === 'w' ? tr('summary.white') : tr('summary.black') })}"></i>` : '';
     const names2 = f.me
       ? `<span class="lr-me">${colourDot}${escapeHtml(meName)}${f.me.rating != null ? ` ${f.me.rating}` : ''}</span>`
-      : `<span class="lr-me">${escapeHtml(row.title)}</span>`;
+      // Without an own side the names are all on the first line, so this one has the ratings, or nothing.
+      : row.white?.rating != null && row.black?.rating != null ? `<span class="lr-me">${row.white.rating} – ${row.black.rating}</span>` : '';
     const title = f.me
       ? `${opp.title ? `<span class="pl-title">${escapeHtml(opp.title)}</span>` : ''}${opp.name ? playerLink(row.platform, opp.name) : tr('libraryView.library.unknownOpponent')}${rating(opp.rating)}`
       : row.white?.name && row.black?.name
@@ -1469,7 +1470,9 @@ export class LibraryView {
     </span>`;
     const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${rows.length === 0 ? 'disabled' : ''} aria-label="${tr('libraryView.library.selectEveryGameInThisView')}" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> ${tr('libraryView.library.selected')}` : tr('libraryView.library.selectAll', { value: rows.length > 0 ? ` <em>${formatCount(rows.length)}</em>` : '' })}</span></label>${count > 0 ? `<button class="link lb-clear" data-action="clearSelection">${tr('settings.clear')}</button>` : `<span class="lb-hint">${tr('libraryView.library.tickGamesToAnalyseDeepenTag')}</span>`}
       ${organizationActions}
-      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), analyseCount, analyseOff, noSel ? tr('libraryView.library.tickTheGamesYouWantAnalysed') : analyseOff ? tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen }) : tr('libraryView.library.queueSelectedGamesToDepth', { value: analyseCount, value2: chosen }), !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span>`, unanalysedCount, allOff, allOff ? tr('libraryView.library.everyGameInThisViewIs') : tr('libraryView.library.queueTheGamesInThisView', { value: unanalysedCount, value2: chosen }), noSel && !allOff)}${btn('batchDeepen', `${tr('libraryView.library.deepenSelected')} <span class="lb-long">${tr('libraryView.library.toMaximum')}</span>`, deepenCount, deepenOff, noSel ? tr('libraryView.library.tickAnalysedGamesToDeepenThem') : deepenOff ? tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max }) : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: deepenCount, value2: max }))}</span>`;
+      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), analyseCount, analyseOff, noSel ? tr('libraryView.library.tickTheGamesYouWantAnalysed') : analyseOff ? tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen }) : tr('libraryView.library.queueSelectedGamesToDepth', { value: analyseCount, value2: chosen }), !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `<span>${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span></span>`, unanalysedCount, allOff, allOff ? tr('libraryView.library.everyGameInThisViewIs') : tr('libraryView.library.queueTheGamesInThisView', { value: unanalysedCount, value2: chosen }), noSel && !allOff)}${btn('batchDeepen', `<span>${tr('libraryView.library.deepenSelected')} <span class="lb-long">${tr('libraryView.library.toMaximum')}</span></span>`, deepenCount, deepenOff, noSel ? tr('libraryView.library.tickAnalysedGamesToDeepenThem') : deepenOff ? tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max }) : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: deepenCount, value2: max }))}</span>`;
+    // Nothing to select, nothing to offer.
+    this.els.batch.hidden = this.done && rows.length === 0 && count === 0;
     if (html === this.batchHtml) {
       const box = this.els.batch.querySelector<HTMLInputElement>('.lb-check');
       if (box) box.indeterminate = count > 0 && !all;
@@ -1532,7 +1535,7 @@ export class LibraryView {
       <div class="lq-body">
         <div class="lq-line"><b class="lq-head">${escapeHtml(headline)}</b>${who ? `<span class="lq-who">${escapeHtml(who)}</span>` : ''}${v.detail && working ? `<span class="lq-detail">${escapeHtml(v.detail)}</span>` : ''}</div>
         <div class="lq-bar" role="progressbar" aria-label="${tr('engine.queue.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
-        <div class="lq-foot"><span class="lq-pct">${pct}%</span><span class="lq-eta">${escapeHtml(eta)}</span></div>
+        <div class="lq-foot"><span class="lq-pct">${formatPercentValue(pct)}</span><span class="lq-eta">${escapeHtml(eta)}</span></div>
       </div>
       <div class="lq-actions"><button class="chip-btn" data-action="queuePause" aria-label="${v.paused ? tr('libraryView.library.resumeTheAnalysisQueue') : tr('libraryView.library.pauseTheAnalysisQueue')}" title="${v.paused ? tr('libraryView.library.resumeTheAnalysisQueue') : tr('libraryView.library.pauseTheAnalysisQueue')}">${v.paused ? icons.play(12) : icons.pause(12)}<span>${v.paused ? tr('engine.resume') : tr('engine.pause')}</span></button><button class="chip-btn" data-action="queueCancel" aria-label="${tr('libraryView.library.cancelAllQueuedAnalysis')}" title="${tr('libraryView.library.stopTheRunningGameAndClear')}">${icons.close(12)}<span>${tr('libraryView.library.cancelAll')}</span></button></div>`;
     el.hidden = false;

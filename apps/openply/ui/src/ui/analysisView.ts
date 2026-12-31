@@ -592,6 +592,11 @@ export class AnalysisView {
     this.host.querySelector('.an-tools [data-an="load"]')!.setAttribute('aria-expanded', String(open));
   }
 
+  private closeLoadPanel(): void {
+    this.showLoadPanel(false);
+    this.host.querySelector<HTMLElement>('.an-tools [data-an="load"]')!.focus();
+  }
+
   /** Whether the board holds moves, comments or a name that the user added and did not save. */
   private hasEdits(): boolean {
     const saved = this.studies.find((item) => item.id === this.studyId);
@@ -626,7 +631,13 @@ export class AnalysisView {
     // The button goes away once the game is saved.
     if (game.state !== 'unsaved' && document.activeElement?.matches('[data-an="saveGame"]')) this.focusTitle();
     this.renderPasted();
+    this.renderMoves();
     this.$('anGameStatus').textContent = this.pastedState();
+  }
+
+  /** The bar above the board then offers to save the game as pasted, so the other button needs its own name. */
+  private pasteUnsaved(): boolean {
+    return this.pasted?.state === 'unsaved' || this.pasted?.state === 'saving';
   }
 
   private pastedWho(): string {
@@ -890,13 +901,12 @@ export class AnalysisView {
         );
         return;
       case 'load': {
-        const open = Boolean(this.$('anLoad').hidden);
-        this.showLoadPanel(open);
-        if (open) {
+        if (this.$('anLoad').hidden) {
+          this.showLoadPanel(true);
           this.$('anLoadError').textContent = '';
           this.$('anLoadText').focus();
         } else {
-          this.host.querySelector<HTMLElement>('.an-tools [data-an="load"]')!.focus();
+          this.closeLoadPanel();
         }
         return;
       }
@@ -982,6 +992,11 @@ export class AnalysisView {
 
   private onKey(e: KeyboardEvent): void {
     const target = e.target as HTMLElement;
+    if (e.key === 'Escape' && !this.$('anLoad').hidden && (target === document.body || target.closest('#anLoad, .an-tools [data-an="load"]'))) {
+      e.preventDefault();
+      this.closeLoadPanel();
+      return;
+    }
     const tag = target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
     if (target.closest('dialog, .eng-pop')) return;
@@ -1197,7 +1212,8 @@ export class AnalysisView {
   }
 
   /** The move list gets its own column when the window has room and the setting allows it. */
-  private fitColumns(): void {
+  fitColumns(): void {
+    if (!this.built) return;
     const root = this.$('analysisRoot');
     if (!root.clientWidth) return;
     const two = this.settings().analysis_layout !== 'classic' && analysisColumns(root.clientWidth, window.innerWidth, window.innerHeight);
@@ -1582,7 +1598,7 @@ export class AnalysisView {
     const tree = this.tree;
     const s = this.settings();
     const current = tree.current;
-    const treeKey = `${documentLanguage()}|${tree.root.id}|${tree.revision}|${this.commentRev}|${this.reviewMode}|${this.stabilityRev}|${this.evalsResetRev}|${JSON.stringify(s.class_labels)}`;
+    const treeKey = `${documentLanguage()}|${tree.root.id}|${tree.revision}|${this.commentRev}|${this.reviewMode}|${this.stabilityRev}|${this.evalsResetRev}|${this.pasteUnsaved()}|${JSON.stringify(s.class_labels)}`;
     const inSide = !!(current.parent && current.parent.children[0] !== current);
 
     if (treeKey === this.movesTreeKey) {
@@ -1659,7 +1675,7 @@ export class AnalysisView {
       ? line(tree.root, true, 0)
       : `<p class="an-muted">${tr('boardView.analysis.movePiecesOnTheBoardTo')}</p>`}</div>`;
     // Always there, so that the first move or a side line does not push the cards below down.
-    const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button><button class="chip-btn" data-an="saveBoardGame" title="${escapeHtml(tr('boardView.analysis.saveGame.titleHint'))}">${icons.download(14)}<span>${tr('settings.saveToLibrary')}</span></button></div>`;
+    const tools = `<div class="an-move-tools"><button class="chip-btn" data-an="promote"${inSide ? '' : ' disabled'}>${icons.gitBranch(14)}<span>${tr('boardView.analysis.makeMainLine')}</span></button><button class="chip-btn" data-an="delete"${current.parent ? '' : ' disabled'}>${icons.trash(14)}<span>${tr('boardView.analysis.deleteFromHere')}</span></button><button class="chip-btn" data-an="saveBoardGame" title="${escapeHtml(tr('boardView.analysis.saveGame.titleHint'))}">${icons.download(14)}<span>${tr(this.pasteUnsaved() ? 'boardView.analysis.saveGame.withDetails' : 'settings.saveToLibrary')}</span></button></div>`;
     const scroll = el.querySelector('.an-movetext')?.scrollTop ?? 0;
     replaceHtml(el, `<header class="an-card-head"><h2>${tr('boardView.analysis.moves')}</h2></header>${body}${tools}`);
     this.movesTreeKey = treeKey;

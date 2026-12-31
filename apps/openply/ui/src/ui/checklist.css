@@ -105,3 +105,23 @@
     padding: var(--sp-3);
   }
 }
+/* Small and short: buttons stand beside their step and explain it, so that all three steps fit. */
+@media (max-width: 720px) and (max-height: 640px) {
+  .checklist {
+    max-height: 60%;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .checklist-steps {
+    gap: var(--sp-1);
+  }
+  .checklist-step {
+    flex-wrap: nowrap;
+    padding-block: var(--sp-1);
+  }
+  .checklist-body {
+    flex-basis: 0;
+  }
+  .checklist-step:has(.chip-btn) .checklist-hint {
+    display: none;
+  }
+}

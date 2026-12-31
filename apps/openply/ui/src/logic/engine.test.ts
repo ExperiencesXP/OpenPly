@@ -36,6 +36,9 @@ describe('engine health', () => {
     expect(engineHealth(status())).toBe('ready');
     expect(engineHealth(status({ running: true }))).toBe('busy');
     expect(engineHealth(status({ active: 'chesscom:1' }))).toBe('busy');
+    // The process stays up while a paused queue searches nothing.
+    expect(engineHealth(status({ running: true, active: 'chesscom:1' }), true)).toBe('ready');
+    expect(engineHealth(null, true)).toBe('missing');
   });
 
   it('takes the file name from either slash style', () => {

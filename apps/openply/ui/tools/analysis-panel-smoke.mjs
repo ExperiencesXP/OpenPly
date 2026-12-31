@@ -60,6 +60,11 @@ async function movesColumn(base) {
   assert.equal(classicBoard.width, board.width, 'The board keeps its size');
   await layout('wide');
   await column('yes');
+  // Changed while the board is open, it applies at once.
+  for (const [value, want] of [['classic', 'no'], ['wide', 'yes']]) {
+    await page.evaluate((v) => window.openply.review.ctl.updateSettings({ analysis_layout: v }), value);
+    await column(want);
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
   await column('no');
   await page.close();
@@ -98,6 +103,13 @@ async function pasteGame(base) {
     return count;
   };
 
+  // Escape closes the paste panel and gives the focus back to its button.
+  await page.locator('.an-tools [data-an="load"]').click();
+  await page.locator('#anLoadText').press('Escape');
+  assert.equal(await page.locator('#anLoad').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.matches('.an-tools [data-an="load"]')), true);
+  await page.evaluate(() => document.activeElement.blur());
+
   await paste('Lunch at noon, 1. soup 2. salad');
   assert.equal(await page.locator('.an-move').count(), 0, 'Other text leaves the board alone');
   assert.equal(await page.locator('.toast.is-on, .toast.show').count(), 0);
@@ -113,6 +125,8 @@ async function pasteGame(base) {
   await bar.waitFor();
   assert.match(await bar.innerText(), /Quiet_Otter \(1204\) – .+ \(1251\) · 0-1/);
   assert.match(await bar.innerText(), /Not saved to your library/);
+  const saveBoard = page.locator('[data-an="saveBoardGame"]');
+  assert.equal((await saveBoard.innerText()).trim(), 'Save with details', 'Only one button is called Save to library');
   assert.match(await page.locator('#anGameStatus').textContent(), /Quiet_Otter.*Not saved/);
   assert.equal(await page.locator('.an-move').count(), 16);
   assert.equal(await page.locator('.an-move.is-current').count(), 0, 'The game opens at its first position');
@@ -150,6 +164,7 @@ async function pasteGame(base) {
   await page.locator('#anGameState', { hasText: 'Saved to your library' }).waitFor();
   assert.equal(await page.locator('[data-an="saveGame"]').isVisible(), false);
   assert.equal(await inLibrary(), 1, 'Save adds the game');
+  assert.equal((await saveBoard.innerText()).trim(), 'Save to library');
 
   await paste(GAME.replace('OWN', own));
   await page.locator('#mdOk').click();

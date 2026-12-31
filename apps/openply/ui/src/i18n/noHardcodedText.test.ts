@@ -27,7 +27,7 @@ const ALLOWED_LITERALS = new Set<string>([
   'https://api.example.com/v1',
   'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
   'C:\\\\Chess\\\\stockfish\\\\stockfish.exe',
-  'C:\\Chess\\lc0\\lc0.exe',
+  'C:\\\\Chess\\\\lc0\\\\lc0.exe',
   'lichess:abcdefgh',
   'main',
   '[Event &quot;Repertoire&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *',

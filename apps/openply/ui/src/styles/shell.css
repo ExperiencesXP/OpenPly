@@ -305,7 +305,7 @@
 .btn-primary.is-warn {
   background: var(--arrow-orange);
   color: #1f1d1a;
-  box-shadow: 0 3px 0 #b87618;
+  border-bottom-color: #b87618;
 }
 .btn-primary.is-warn:hover {
   background: #f5b14e;
@@ -313,7 +313,7 @@
 .btn-primary.is-warn:disabled {
   background: var(--surface-3);
   color: var(--text-faint);
-  box-shadow: none;
+  border-bottom-color: var(--border);
 }
 .btn-primary:disabled {
   cursor: default;
@@ -705,6 +705,7 @@ button.fchip:hover {
 }
 .modal-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-5) var(--sp-5);
@@ -1068,6 +1069,7 @@ button.fchip:hover {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  width: max-content;
   max-width: calc(100vw - 16px);
   padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
   transform: translateX(-50%);

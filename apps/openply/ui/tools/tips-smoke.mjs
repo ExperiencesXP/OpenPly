@@ -243,6 +243,7 @@ async function checklistFlow(locale, viewport) {
   await page.evaluate(() => { location.hash = '#/library'; });
   await page.locator('#shell[data-route="library"]').waitFor();
   assert.equal(await box.isHidden(), true, `${name}: completed checklist stays hidden`);
+  assert.equal(await page.locator('[data-tip="act"]').count(), 0, `${name}: the tour the checklist had is not offered again`);
   assert.deepEqual(page.errors, []);
   await context.close();
 }

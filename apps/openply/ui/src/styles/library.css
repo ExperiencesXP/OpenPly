@@ -244,6 +244,9 @@
 .lib-row:hover {
   background: var(--surface-2);
 }
+.lib-batch[hidden] {
+  display: none;
+}
 /* The game link covers the row body, under the row's other links and buttons. The checkbox gutter
    stays out: a near miss there must not open the game. `.lr-who` stays unpositioned so this
    resolves against the row. */

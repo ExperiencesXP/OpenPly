@@ -603,7 +603,9 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur), transform var(--dur) var(--ease);
-  z-index: 60;
+  /* Above a dialog's backdrop, which can be what the message is about. */
+  z-index: 110;
+  width: max-content;
   max-width: calc(100vw - 32px);
   text-align: center;
 }

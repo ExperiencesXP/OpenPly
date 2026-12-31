@@ -1,4 +1,4 @@
-import { t as tr } from '../../../i18n';
+import { formatDecimal, formatPercentValue, t as tr } from '../../../i18n';
 import type { WoodpeckerCycle, WoodpeckerSet } from '../../../data/puzzleTypes';
 
 export function clock(ms: number): string {
@@ -13,7 +13,7 @@ export function target(set: WoodpeckerSet): string {
 }
 
 export function accuracy(cycle: WoodpeckerCycle): string {
-  return cycle.completed ? `${Math.round(100 * cycle.solved / cycle.completed)}%` : '—';
+  return cycle.completed ? formatPercentValue(Math.round(100 * cycle.solved / cycle.completed)) : '—';
 }
 
 /** Speed uses puzzles per minute so a longer bar means better for both measures. */
@@ -27,6 +27,6 @@ export function chart(set: WoodpeckerSet): string {
     <div><span>${tr('training.woodpecker.cycleLabel')}</span><span>${tr('summary.accuracy')}</span><span>${tr('training.woodpecker.perMinute')}</span></div>
     ${complete.map((c) => `<div><span>${c.cycle} · ${clock(c.elapsed_ms)}</span>
       <span>${accuracy(c)}${bar(c.solved * 100 / c.completed)}</span>
-      <span class="drill-speed">${speed(c).toFixed(1)}${bar(speed(c) * 100 / fastest)}</span></div>`).join('')}
+      <span class="drill-speed">${formatDecimal(speed(c), 1)}${bar(speed(c) * 100 / fastest)}</span></div>`).join('')}
   </section>`;
 }
