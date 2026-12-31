@@ -15,7 +15,23 @@ let browser;
 
 async function squareCenter(page, square, orientation) {
   await page.locator('.calc-board').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  const box = await page.locator('.calc-board cg-board').boundingBox();
+  // A new drill redraws the board: measure once the current element keeps its place for two frames.
+  const box = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const measure = () => {
+      const r = document.querySelector('.calc-board cg-board')?.getBoundingClientRect();
+      return r?.width ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+    };
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const before = measure();
+      await frame();
+      await frame();
+      const after = measure();
+      if (before && JSON.stringify(before) === JSON.stringify(after)) return after;
+    }
+    return null;
+  });
+  assert.ok(box, 'the board settles');
   const file = square.charCodeAt(0) - 97;
   const rank = Number(square[1]) - 1;
   const col = orientation === 'w' ? file : 7 - file;
