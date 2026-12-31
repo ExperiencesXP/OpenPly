@@ -27,6 +27,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on in Settings controls it too.
 
 ### Changed
+- **Puzzle solution playback:** "Show solution" in Puzzles, Today and Woodpecker now plays the solution
+  on the board move by move from the starting position, highlights each move as it plays, stops immediately
+  on any step or navigation action, and skips automatic playback under reduced motion.
 - **Game Review layout:** On wide windows the move list now has its own full-height column on the far
   right, so many more moves show at once and the coach, explorer and compare panels get the room it used
   to take. The board keeps its size. Smaller windows, portrait monitors and a pinned board keep the

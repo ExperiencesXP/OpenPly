@@ -60,7 +60,7 @@
   text-transform: uppercase;
 }
 .puzzle-panel h2 { margin: 10px 0; font-size: var(--fs-xl); line-height: 1.35; }
-.puzzle-panel h3 { font-size: var(--fs-sm); color: var(--text-muted); }
+.puzzle-panel h3, .puzzle-line h3 { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
 .puzzle-panel p { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.55; }
 .rush-score strong { color: var(--text); font-size: var(--fs-3xl); line-height: 1; font-variant-numeric: tabular-nums; }
 .rush-score span { color: var(--text-faint); font-size: var(--fs-2xs); }

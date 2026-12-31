@@ -10,11 +10,12 @@ import { ratedIn, ratedLabel, ratedSwitch, toggleRated, type SwitchedMode } from
 import { ratedPool, rushPool, themePool } from '../../../logic/puzzlePool';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
 import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
-import { solvePanel, themeLabel } from './solvePanel';
+import { solveCoachBody, solvePanel, themeLabel } from './solvePanel';
 import { escapeHtml } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
 import { PuzzleBoard } from './board';
 import { startPoll, type Poller } from './poll';
+import { playSolution, updateSolutionLine, type SolutionPlayback } from './solutionPlayback';
 import { openConfirmModal } from '../../modal';
 
 type Mode = 'rated' | 'rush' | 'themes' | 'daily' | 'mistakes' | 'stats' | 'database';
@@ -81,6 +82,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let reviewPly: number | null = null;
   let transition: number | undefined;
   let replying = false;
+  let playback: SolutionPlayback | null = null;
   const settings = () => deps.getSettings?.() ?? DEFAULT_SETTINGS;
   const switchedMode = (): SwitchedMode | null =>
     mode === 'rush' || mode === 'themes' || mode === 'daily' || mode === 'mistakes' ? mode : null;
@@ -106,10 +108,26 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     else void onSolveMove(uci);
   }, () => settings().show_class_on_board);
 
+  function cancelPlayback(): void {
+    playback?.stop();
+    playback = null;
+  }
+
   function cancelTransition(): void {
     window.clearTimeout(transition);
     transition = undefined;
     replying = false;
+    cancelPlayback();
+  }
+
+  function stepPlayback(ply: number): void {
+    if (disposed || !solve || solve.status !== 'revealed') return;
+    reviewPly = ply;
+    if (!playback?.playing) playback = null;
+    board.update(solve, checking || busy || replying, ply);
+    const coachEl = side.querySelector<HTMLElement>('.puzzle-coach');
+    if (coachEl) coachEl.innerHTML = solveCoachBody(solve, settings(), ply, replying, mode === 'mistakes' && solve.puzzle.origin ? 'drill' : '');
+    updateSolutionLine(side, ply, solve.played.length);
   }
 
   function pauseBoard(ms: number, done = paint): void {
@@ -423,6 +441,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   async function chooseTheme(theme: string): Promise<void> {
     const ticket = ++version;
+    cancelTransition();
     selectedTheme = theme;
     busy = true;
     paint();
@@ -442,6 +461,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
 
   async function generateMistakes(): Promise<void> {
     const ticket = ++version;
+    cancelTransition();
     busy = true;
     paint();
     try {
@@ -464,6 +484,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   }
 
   function startRush(): void {
+    cancelTransition();
     try {
       rush = PuzzleRushSession.start({ puzzles: pool, seed: Date.now(), now: Date.now(), minutes: rushMinutes });
       rushRated = ratedIn('rush');
@@ -604,7 +625,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     return reviewPly ?? state.played.length - Number(replying);
   }
 
-  function paint(): void {
+  function paint(announce?: string): void {
     if (disposed) return;
     app.dataset['mode'] = mode;
     host.querySelectorAll<HTMLButtonElement>('button[data-mode]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset['mode'] === mode)));
@@ -626,8 +647,12 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     }
     noticeEl.textContent = notice;
     noticeEl.classList.toggle('is-error', Boolean(notice && !notice.startsWith('Built')));
-    const summary = side.querySelector('.puzzle-coach')?.textContent?.trim() ?? '';
-    if (announcement.textContent !== summary) announcement.textContent = summary;
+    if (announce !== undefined) {
+      if (announcement.textContent !== announce) announcement.textContent = announce;
+    } else if (!playback?.playing) {
+      const summary = side.querySelector('.puzzle-coach')?.textContent?.trim() ?? '';
+      if (announcement.textContent !== summary) announcement.textContent = summary;
+    }
     if (solve && transition !== undefined && !replying) board.setPosition({ fen: solve.rawFen, orientation: solve.orientation });
     else if (solve) board.update(solve, checking || busy || replying, displayedPly(solve));
     else if (rushSnapshot?.current) {
@@ -666,7 +691,15 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     notice = '';
     switch (action) {
       case 'hint': solve = puzzleHint(solve); break;
-      case 'solution': solve = showPuzzleSolution(solve); void recordAttempt(false); break;
+      case 'solution': {
+        solve = showPuzzleSolution(solve);
+        void recordAttempt(false);
+        const run = playSolution(solve.played.length, stepPlayback);
+        playback = run.playing ? run : null;
+        reviewPly = run.ply;
+        paint(`${tr('training.puzzles.solution')}: ${solve.played.map((m) => m.san).join(' ')}. ${solve.message}`);
+        return;
+      }
       case 'retry': solve = retryPuzzle(solve); break;
       case 'continue': solve = retryDecision(solve); break;
       case 'step': reviewPly = Math.max(0, Math.min(solve.played.length, ply)); break;
@@ -706,13 +739,14 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       case 'rush-start': startRush(); break;
       case 'rush-skip': if (transition === undefined) skipRush(); break;
       case 'rush-minutes': rushMinutes = target.dataset['minutes'] === 'survival' ? null : Number(target.dataset['minutes']) as 3 | 5; paint(); break;
-      case 'review-game': deps.go({ name: 'review', gameId: target.dataset['gameId'] as string }); break;
+      case 'review-game': cancelTransition(); deps.go({ name: 'review', gameId: target.dataset['gameId'] as string }); break;
     }
   }
 
   function onKey(event: KeyboardEvent): void {
     if (checking || busy || !solve) return;
-    if ((event.target as HTMLElement).matches('input, textarea, select') || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.matches?.('input, textarea, select') || target?.isContentEditable || target?.closest?.('[role="dialog"], dialog[open]') || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
     const shortcuts: Record<string, string> = { h: 'hint', s: 'solution', r: 'retry', n: 'next' };
     const action = shortcuts[event.key.toLowerCase()];

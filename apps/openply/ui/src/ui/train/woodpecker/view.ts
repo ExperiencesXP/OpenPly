@@ -1,4 +1,5 @@
 import { themeLabel } from '../puzzles/solvePanel';
+import { playSolution, solutionLineMarkup, solutionPosition, updateSolutionLine, type SolutionPlayback } from '../puzzles/solutionPlayback';
 import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests } from '../../../data/chessutil';
@@ -58,7 +59,7 @@ export function mountWoodpecker(host: HTMLElement, deps: TrainSectionDeps): () =
 class WoodpeckerView {
   private sets: WoodpeckerSet[] = [];
   private set?: WoodpeckerSet;
-  private puzzle!: PuzzleSolveState;
+  private puzzle?: PuzzleSolveState;
   private board?: PracticeBoard;
   private timer?: ReturnType<typeof setInterval>;
   private started = 0;
@@ -67,6 +68,8 @@ class WoodpeckerView {
   private disposed = false;
   private unsaved?: WoodpeckerProgress;
   private lastSave?: Promise<unknown>;
+  private playback: SolutionPlayback | null = null;
+  private solutionPly: number | null = null;
   private readonly listeners = new AbortController();
 
   constructor(private readonly host: HTMLElement, private readonly deps: TrainSectionDeps) {
@@ -82,23 +85,65 @@ class WoodpeckerView {
         });
       }, { signal });
       document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
-        const openMenu = this.host.querySelector?.<HTMLDetailsElement>('details.train-item-more[open]');
-        if (!openMenu) return;
-        openMenu.open = false;
-        openMenu.querySelector<HTMLElement>('summary')?.focus();
+        if (event.key === 'Escape') {
+          const openMenu = this.host.querySelector?.<HTMLDetailsElement>('details.train-item-more[open]');
+          if (!openMenu) return;
+          openMenu.open = false;
+          openMenu.querySelector<HTMLElement>('summary')?.focus();
+          return;
+        }
+        if (this.disposed || !this.set || this.puzzle?.status !== 'revealed') return;
+        const target = event.target as HTMLElement | null;
+        if (target?.matches?.('input, textarea, select') || target?.isContentEditable || target?.closest?.('[role="dialog"], dialog[open]') || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.defaultPrevented || event.repeat || event.isComposing) return;
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const current = this.solutionPly ?? this.puzzle.played.length;
+        this.stepTo(current + (event.key === 'ArrowLeft' ? -1 : 1));
+        event.preventDefault();
       }, { signal });
     }
   }
 
   dispose(): void {
     this.disposed = true;
+    this.stopPlayback();
     this.listeners.abort();
     if (this.timer !== undefined && this.set) void this.save(this.stop(null));
     this.board?.dispose();
   }
 
+  private stopPlayback(): void {
+    this.playback?.stop();
+    this.playback = null;
+  }
+
+  private paintSolutionStep(ply: number): void {
+    const state = this.puzzle;
+    if (this.disposed || !state || state.status !== 'revealed') return;
+    const clamped = Math.max(0, Math.min(state.played.length, ply));
+    this.solutionPly = clamped;
+    const pos = solutionPosition(state, clamped);
+    this.board?.update({
+      fen: pos.fen,
+      orientation: state.orientation === 'white' ? 'w' : 'b',
+      interactive: false,
+      dests: new Map(),
+      hintArrow: null,
+      lastMove: pos.lastMove,
+    });
+    updateSolutionLine(this.host.querySelector('.training-solution'), clamped, state.played.length);
+  }
+
+  private stepTo(ply: number): void {
+    if (this.disposed || !this.puzzle || this.puzzle.status !== 'revealed' || !Number.isInteger(ply)) return;
+    this.stopPlayback();
+    this.paintSolutionStep(ply);
+  }
+
   async load(): Promise<void> {
+    this.stopPlayback();
+    this.solutionPly = null;
+    this.puzzle = undefined;
     const requested = takeWoodpeckerRequest();
     const source = this.deps.source;
     if (!source.woodpeckerSets || !source.createWoodpecker || !source.saveWoodpecker) {
@@ -120,6 +165,9 @@ class WoodpeckerView {
   }
 
   private home(): void {
+    this.stopPlayback();
+    this.solutionPly = null;
+    this.puzzle = undefined;
     this.deps.coach?.hide();
     this.board?.dispose();
     this.board = undefined;
@@ -188,7 +236,12 @@ class WoodpeckerView {
 
   private onClick = (event: Event): void => {
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
-    if (!button || this.busy) return;
+    if (!button) return;
+    if (button.dataset['action'] === 'step') {
+      this.stepTo(Number(button.dataset['ply']));
+      return;
+    }
+    if (this.busy) return;
     switch (button.dataset['action']) {
       case 'reload': void this.load(); break;
       case 'resume': this.start(this.sets.find((s) => s.id === Number(button.dataset['id']))!); break;
@@ -200,7 +253,7 @@ class WoodpeckerView {
         button.closest?.('details')?.removeAttribute('open');
         void this.deleteSet(Number(button.dataset['id']));
         break;
-      case 'reveal': this.finish(false); break;
+      case 'reveal': if (this.puzzle?.status === 'active') this.finish(false); break;
       case 'next': if (this.set) this.start(this.set); break;
       case 'pause': if (this.set) void this.save(this.stop(null)); break;
       case 'back': this.home(); break;
@@ -306,6 +359,8 @@ class WoodpeckerView {
   }
 
   private start(set: WoodpeckerSet): void {
+    this.stopPlayback();
+    this.solutionPly = null;
     this.deps.coach?.hide();
     this.board?.dispose();
     this.set = set;
@@ -316,7 +371,7 @@ class WoodpeckerView {
       <header class="practice-goal-banner drill-banner"></header>
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.woodpecker.woodpeckerPuzzle')}"></div>
         <aside class="practice-coach"><p class="practice-kicker">${tr('training.woodpecker.setMore', { value: set.id, value2: target(set) })}</p>
-          <p role="status" class="drill-line"></p><div class="drill-actions">
+          <p role="status" class="drill-line"></p><div class="training-solution"></div><div class="drill-actions">
           <button class="chip-btn" data-action="reveal">${tr('coach.showSolution')}</button>
           <button class="chip-btn" data-action="pause">${tr('training.woodpecker.saveAmpPause')}</button></div>
           <div data-history>${chart(set)}</div></aside></div></section>`;
@@ -360,20 +415,25 @@ class WoodpeckerView {
     const set = this.set!;
     const active = set.cycles.at(-1)!;
     return { set_id: set.id, cycle: active.cycle, slot: active.completed,
-      step: this.puzzle.index, solved, elapsed_ms: set.pending_ms + this.tick() };
+      step: this.puzzle!.index, solved, elapsed_ms: set.pending_ms + this.tick() };
   }
 
   private paintBoard(): void {
     const state = this.puzzle;
+    if (!state) return;
     const active = state.status === 'active' && !this.busy;
-    this.board?.update({ fen: state.fen, orientation: state.orientation === 'white' ? 'w' : 'b',
-      interactive: active, dests: active ? legalDests(new Chess(state.fen)) : new Map(),
-      hintArrow: null, lastMove: state.lastMove ? state.lastMove.from + state.lastMove.to : null });
-    this.host.querySelector<HTMLElement>('[role="status"]')!.textContent = state.message;
+    const pos = state.status === 'revealed'
+      ? solutionPosition(state, this.solutionPly ?? state.played.length)
+      : { fen: state.fen, lastMove: state.lastMove ? state.lastMove.from + state.lastMove.to : null };
+    this.board?.update({ fen: pos.fen, orientation: state.orientation === 'white' ? 'w' : 'b',
+      interactive: active, dests: active ? legalDests(new Chess(pos.fen)) : new Map(),
+      hintArrow: null, lastMove: pos.lastMove });
+    const status = this.host.querySelector<HTMLElement>('[role="status"]');
+    if (status && status.textContent !== state.message) status.textContent = state.message;
   }
 
   private move(uci: string): void {
-    if (this.disposed || this.busy || this.timer === undefined) return;
+    if (this.disposed || this.busy || this.timer === undefined || !this.puzzle) return;
     this.puzzle = playPuzzleMove(this.puzzle, uci);
     if (this.puzzle.status !== 'active') {
       this.finish(this.puzzle.status === 'solved');
@@ -401,11 +461,22 @@ class WoodpeckerView {
   }
 
   private finish(solved: boolean): void {
+    if (!this.puzzle) return;
+    this.stopPlayback();
+    this.solutionPly = null;
     const progress = this.stop(solved);
     if (!solved) {
       const failed = this.puzzle.status === 'failed';
       this.puzzle = showPuzzleSolution(this.puzzle);
       this.puzzle.message = tr('training.woodpecker.solution', { value: failed ? tr('training.woodpecker.missed') : tr('training.woodpecker.revealed'), value2: this.puzzle.played.map((m) => m.san).join(' ') });
+      const run = playSolution(this.puzzle.played.length, (ply) => {
+        if (!this.playback?.playing) this.playback = null;
+        this.paintSolutionStep(ply);
+      });
+      this.playback = run.playing ? run : null;
+      this.solutionPly = run.ply;
+      const solutionEl = this.host.querySelector<HTMLElement>('.training-solution');
+      if (solutionEl) solutionEl.innerHTML = solutionLineMarkup(this.puzzle, run.ply, 'data-action');
     }
     const { puzzle, startFen, setupMove } = this.puzzle;
     this.deps.coach?.show({

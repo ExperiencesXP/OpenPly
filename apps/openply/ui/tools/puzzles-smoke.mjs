@@ -71,9 +71,17 @@ try {
   await click('retry');
   assert.equal(await badge.count(), 0);
   await click('solution');
+  // Playback starts from startFen and shows intermediate moves before the final ply (5).
+  await app.locator('.puzzle-steps [data-ply="1"][aria-current="true"]').waitFor();
+  await checkBadge('best', 5, 7);
+  await app.locator('.puzzle-steps [data-ply="2"][aria-current="true"]').waitFor();
+  assert.equal(await badge.count(), 0);
+  // Stepping during playback cancels it immediately and jumps to the chosen ply.
   await app.locator('[aria-label="Start of line"]').click();
   assert.match(await coach.innerText(), /Starting position/);
+  assert.equal(await app.locator('.puzzle-steps [aria-current="true"]').count(), 0);
   await page.keyboard.press('ArrowRight');
+  await app.locator('.puzzle-steps [data-ply="1"][aria-current="true"]').waitFor();
   await checkBadge('best', 5, 7);
 
   for (const [width, height] of [[1000, 900], [768, 1024], [390, 844], [320, 640]]) {
@@ -105,11 +113,18 @@ try {
   assert.equal(await rating(), before, 'an unrated miss leaves the rating alone');
   assert.deepEqual((await attempts())[0], ['themes', false]);
   await app.locator('.puzzle-delay-link').waitFor();
-  // The 1465 mateIn1 is nearest the 1482 rating; its solver move c5e3 shows at d6 on a black board.
+  // The 1465 mateIn1 is nearest the 1482 rating; its solver move c5e3 plays onto d6 on a black board.
+  await app.locator('.puzzle-steps [data-ply="1"][aria-current="true"]').waitFor();
   await checkBadge('best', 4, 6);
   await click('themes');
   await app.locator('[data-theme="fork"]').click();
   await coach.waitFor();
+  // Clicking Next during playback cancels it immediately without waiting for the line to finish.
+  await click('solution');
+  await app.locator('.puzzle-steps [data-ply="1"][aria-current="true"]').waitFor();
+  await click('next');
+  await input.waitFor();
+  assert.equal(await app.locator('.puzzle-steps [data-ply]').count(), 0);
   await mode('daily');
   await click('hint');
   await mode('rush');
