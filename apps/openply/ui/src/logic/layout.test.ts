@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAD, TALL_PANEL_MIN, computeLayout, useRail } from './layout';
+import { PAD, TALL_PANEL_MIN, analysisColumns, computeLayout, useRail } from './layout';
 
 describe('useRail (spec 6: width test, not aspect ratio)', () => {
   it('uses the rail when (width - 320) >= 420 and height >= 480', () => {
@@ -16,6 +16,17 @@ describe('useRail (spec 6: width test, not aspect ratio)', () => {
   });
   it('stacks a phone portrait window', () => {
     expect(useRail(390, 844)).toBe(false);
+  });
+});
+
+describe('analysisColumns', () => {
+  it('needs room for both columns beside the full-size board', () => {
+    expect(analysisColumns(1844, 1920, 1040)).toBe(true);
+    expect(analysisColumns(1748, 1824, 949)).toBe(true);
+    // 1440x900 and smaller would shrink the board; portrait stacks the panel under it.
+    expect(analysisColumns(1364, 1440, 900)).toBe(false);
+    expect(analysisColumns(1204, 1280, 800)).toBe(false);
+    expect(analysisColumns(2084, 2160, 3840)).toBe(false);
   });
 });
 
@@ -37,6 +48,26 @@ describe('computeLayout', () => {
     expect(l.board + l.evalBar + 8 + l.rail + PAD * 3).toBeLessThanOrEqual(1204);
     // No spare width: the rail keeps its own size.
     expect(computeLayout(760, 860).rail).toBe(320);
+  });
+  it('gives the move list its own column when both columns fit, without making the board smaller', () => {
+    for (const [w, h] of [[1844, 1040], [1364, 900], [1204, 800]] as const) {
+      const l = computeLayout(w, h);
+      expect(l.moves).toBeGreaterThanOrEqual(300);
+      expect(l.moves).toBeLessThanOrEqual(380);
+      expect(l.rail).toBeGreaterThanOrEqual(320);
+      expect(l.rail).toBeLessThanOrEqual(440);
+      // Still as large as the height allows.
+      expect(l.board).toBe(computeLayout(3000, h).board);
+      expect(l.board + l.evalBar + 8 + l.rail + l.moves + PAD * 4).toBeLessThanOrEqual(w);
+    }
+    // The classic layout: one rail, as wide as before.
+    const classic = computeLayout(1844, 1040, false, false);
+    expect(classic).toMatchObject({ moves: 0, rail: 440, board: computeLayout(1844, 1040).board });
+    // No room, a pinned board, a portrait monitor or a phone: the list stays where it was.
+    expect(computeLayout(1104, 780).moves).toBe(0);
+    expect(computeLayout(1844, 1040, true).moves).toBe(0);
+    expect(computeLayout(1004, 1920).moves).toBe(0);
+    expect(computeLayout(390, 844).moves).toBe(0);
   });
   it('portrait 390x844: coach card is at most ~26% of the height and the board fits the width', () => {
     const l = computeLayout(390, 844);

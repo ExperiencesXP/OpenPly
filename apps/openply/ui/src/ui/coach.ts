@@ -29,7 +29,7 @@ import { formatRoute } from '../logic/router';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
 import { renderGradeExplainCard } from './reviewPanels';
-import { previewSourceLabel, cloudGradeAt, trickyAt, reviewTargets } from '../state/selectors';
+import { previewSourceLabel, cloudGradeAt, gradeExplainShown, trickyAt, reviewTargets } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
 import { habitLine } from '../logic/personal';
@@ -561,7 +561,7 @@ function renderNote(
   const bundle = s.bundle!;
   const local = !cloud;
   // The badge is the shortest way to "Why this grade?" (it toggles the same card).
-  const badge = `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}" aria-label="${tr('coach.classExplanationLabel', { value: escapeHtml(classLabel(s.settings, p.class)) })}" title="${tr('coach.explainGrade')}">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button>`;
+  const badge = `<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="${gradeExplainShown(s)}" aria-label="${tr('coach.classExplanationLabel', { value: escapeHtml(classLabel(s.settings, p.class)) })}" title="${tr('coach.explainGrade')}">${classBadge(p.class, 24, classLabel(s.settings, p.class))}</button>`;
   const head = `${badge}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
   const combinedAsk = renderCombinedAskMenu(talk);
@@ -663,13 +663,13 @@ function renderNote(
   }
   const gradeChange = s.gradeChanges[p.ply];
   disclosures.push(
-    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${s.gradeExplainOpen}">${tr('coach.whyThisGrade', { value: p.boundary ? tr('coach.borderline') : '', value2: gradeChange ? tr('coach.updatedAtD', { toDepth: gradeChange.toDepth }) : '', value3: s.gradeExplainOpen ? icons.chevronUp(14) : icons.chevronDown(14) })}</button>`,
+    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${gradeExplainShown(s)}">${tr('coach.whyThisGrade', { value: p.boundary ? tr('coach.borderline') : '', value2: gradeChange ? tr('coach.updatedAtD', { toDepth: gradeChange.toDepth }) : '', value3: gradeExplainShown(s) ? icons.chevronUp(14) : icons.chevronDown(14) })}</button>`,
   );
   parts.push(`<div class="coach-disclosures">${disclosures.join('')}</div>`);
   if (note.deeper.length && s.deeperOpen) {
     parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
   }
-  if (s.gradeExplainOpen) {
+  if (gradeExplainShown(s)) {
     parts.push(renderGradeExplainCard(s));
   }
 
@@ -752,7 +752,7 @@ function renderNote(
     parts.join(''),
     { main, askMenu, moreMenu: moreParts.join('') },
     chip,
-    `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${s.gradeExplainOpen}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`,
+    `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${gradeExplainShown(s)}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`,
     principle,
   );
 }

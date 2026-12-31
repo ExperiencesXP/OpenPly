@@ -348,6 +348,9 @@ export interface PositionReply {
 export type ArrowMode = 'both' | 'coach' | 'best' | 'off';
 /** How arrows and marked squares are drawn on every board. The first one is the default. */
 export const ARROW_STYLES = ['openply', 'lichess'] as const;
+/** Wide: the move list has its own column when it fits. Classic: it always sits under the coach. */
+export const COLUMN_LAYOUTS = ['wide', 'classic'] as const;
+export type ColumnLayout = (typeof COLUMN_LAYOUTS)[number];
 export type ArrowStyle = (typeof ARROW_STYLES)[number];
 /** The square colours and the pieces of every board. The first ones are the defaults. */
 export const BOARD_THEMES = ['green', 'brown', 'blue', 'grey', 'purple'] as const;
@@ -398,6 +401,9 @@ export interface ReviewSettings {
   pause_on_move_types?: readonly PauseType[];
   show_time_per_move: boolean;
   eval_bar_location: EvalBarLocation;
+  /** Where the move list sits in Game Review and on the Analysis board; absent means wide. */
+  review_layout?: ColumnLayout;
+  analysis_layout?: ColumnLayout;
   coach_avatar: boolean;
   /** How the coach refers to the two players ("you", "colors", "names"). */
   coach_addressing?: CoachAddressing;
@@ -577,6 +583,8 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   pause_on_move_types: DEFAULT_PAUSE_TYPES,
   show_time_per_move: true,
   eval_bar_location: 'auto',
+  review_layout: 'wide',
+  analysis_layout: 'wide',
   coach_avatar: true,
   coach_addressing: 'you',
   coach_persona: 'classic',

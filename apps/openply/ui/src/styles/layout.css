@@ -271,8 +271,12 @@
    so a change inside the rail doesn't invalidate styles for every move and badge. */
 .app .rail:has(.coach-chat.is-expanded:not([hidden])) > :is(
   #openingHeader, #openingExplorer, .session-host, .guide-host, .review-tools-bar,
-  .coach, .review-drawer, .summary, .moves, .mstrip
+  .coach, .review-drawer, .summary, .mstrip
 ) {
+  display: none;
+}
+/* A list in its own column is not in the chat's way. */
+.app:not([data-moves-col='yes']) .rail:has(.coach-chat.is-expanded:not([hidden])) > .moves {
   display: none;
 }
 .app .rail:has(.coach-chat.is-expanded:not([hidden])) > .coach-chat-host {
@@ -293,6 +297,51 @@
 }
 .app[data-screen='review'] .summary {
   display: none;
+}
+
+/* ================= Rail, move list in its own column (wide windows) =================
+   logic/layout.ts decides when both fit without a smaller board. The list stays inside the rail in
+   the page, so keyboard and reading order do not change; the rail leaves its place free on the
+   right and never scrolls or hides it with its own panels. */
+.app[data-moves-col='yes'] {
+  --side-w: calc(var(--rail) + var(--sp-4) + var(--moves-w));
+}
+.app[data-moves-col='yes'] .stage {
+  position: relative;
+}
+/* An open drawer or explorer can be taller than a short window: the rail scrolls under the
+   controls. The 3 px on each side keep focus rings clear of the scroll edge. */
+.app[data-moves-col='yes'][data-screen='review'] .rail {
+  width: calc(var(--rail) + 6px);
+  padding-inline: 3px;
+  margin-left: -3px;
+  margin-right: calc(var(--moves-w) + var(--sp-4) - 3px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-bottom: 110px;
+}
+.app[data-moves-col='yes'][data-screen='review'] .rail > .controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+.app[data-moves-col='yes'][data-screen='review'] .rail > #moves {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  /* The columns are centred together, so the list ends where the group ends. */
+  right: calc((100% - var(--board) - var(--eb-w) - 8px - var(--sp-4) - var(--side-w)) / 2);
+  width: var(--moves-w);
+}
+/* The coach takes the height the list used to have. */
+.app[data-moves-col='yes'][data-screen='review'] .rail > #coach {
+  flex: 1 1 var(--coach-h);
+  height: auto;
+  max-height: none;
+}
+.app[data-moves-col='yes'][data-screen='summary'] .rail {
+  width: var(--side-w);
 }
 
 /* ================= Rail, tall (portrait monitors) =================

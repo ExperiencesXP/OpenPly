@@ -468,6 +468,28 @@
   font: var(--fs-xs) / 1.2 var(--font-mono);
 }
 
+/*
+ * Wide windows (logic/layout.ts, analysisColumns): the moves get their own full-height column on the
+ * right. They stay inside the panel in the page, so the keyboard and reading order do not change.
+ */
+.analysis[data-moves-col='yes'] .an-body {
+  --an-moves-w: clamp(300px, 20cqw, 400px);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 23cqw, 420px) var(--an-moves-w);
+}
+.analysis[data-moves-col='yes'] .an-moves {
+  position: absolute;
+  top: var(--sp-4);
+  bottom: var(--sp-4);
+  right: var(--sp-5);
+  width: var(--an-moves-w);
+}
+.analysis[data-moves-col='yes'] .an-movetext {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
 /* Narrow or portrait: board on top, sized to the width, the panel below; the view scrolls. */
 @container analysis (max-width: 860px) {
   .an-body {
@@ -517,7 +539,11 @@
   display: none;
 }
 /* Name the panels explicitly. A bare :not() after :has() invalidates the entire subtree. */
-.an-side:has(.coach-chat.is-expanded:not([hidden])) > :is(.an-card, .an-opening-host, .an-explorer, .an-fen) {
+.an-side:has(.coach-chat.is-expanded:not([hidden])) > :is(.an-card:not(.an-moves), .an-opening-host, .an-explorer, .an-fen) {
+  display: none;
+}
+/* Moves in their own column are not in the chat's way. */
+.analysis:not([data-moves-col='yes']) .an-side:has(.coach-chat.is-expanded:not([hidden])) > .an-moves {
   display: none;
 }
 .an-side:has(.coach-chat.is-expanded:not([hidden])) > .an-coach-chat {
