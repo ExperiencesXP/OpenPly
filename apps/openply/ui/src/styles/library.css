@@ -607,6 +607,25 @@
 }
 .is-compact .lr-status {
   grid-area: st;
+  /* The row's height is fixed: a second line would run into the next game. */
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.is-compact .lr-status > * {
+  flex: none;
+}
+.is-compact .lr-status > .rv-st-in-review {
+  /* Shortens before the depth beside it does. */
+  display: block;
+  flex: 0 100000 auto;
+  min-width: 28px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.is-compact .lr-status > .st {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 .lr-meta {
   grid-area: meta;

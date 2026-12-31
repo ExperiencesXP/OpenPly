@@ -1278,6 +1278,42 @@ async function runSmallWindowChecks(browser, base, theme, results) {
     await open(page, '#/settings', '#setTitle');
     await settle(page);
     await check('bottom bar with a review open 360x560', bottomBar(page));
+    // A pasted game without an own side, in every state a row can show.
+    await open(page, '#/import', '#impText');
+    await page.locator('#impText').fill('[Event "Club"]\n[White "Alpha"]\n[Black "Beta"]\n[Date "2030.01.02"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0');
+    await page.locator('#impGo').click();
+    await page.locator('#impResult:not(:empty)').waitFor({ timeout: READY_TIMEOUT });
+    await open(page, '#/library', '.lr-player-link[title*="Alpha"]');
+    await settle(page);
+    await check('library rows 360x560', page.evaluate(() => {
+      const library = window.openply.library;
+      const base = library.items[0];
+      const problems = [];
+      const look = (state) => {
+        const row = document.querySelector('.lib-row[data-index="0"]');
+        const { top, bottom } = row.getBoundingClientRect();
+        for (const el of row.querySelectorAll('.lr-res, .lr-who, .lr-meta, .lr-status, .lr-status > *, .lr-actions')) {
+          const r = el.getBoundingClientRect();
+          if (r.top < top || r.bottom > bottom) problems.push(`${state}: .${el.className.split(' ')[0]} leaves the row`);
+        }
+        const status = row.querySelector('.lr-status').getBoundingClientRect();
+        for (const el of row.querySelectorAll('.lr-status > *')) {
+          if (el.getBoundingClientRect().right > status.right + 1) problems.push(`${state}: "${el.textContent.trim() || el.title}" leaves the status line`);
+        }
+      };
+      look('pasted');
+      for (const review of [{}, { review_status: 'in_review', review_examined_count: 12, review_total_count: 24 }, { review_status: 'reviewed' }]) {
+        for (const depth of [{}, { analysed: true, analysis_depth: 12 }, { analysed: true, analysis_depth: 24 }]) {
+          library.items[0] = { ...base, ...review, ...depth };
+          library.sigs.clear();
+          library.paintRows();
+          look(JSON.stringify({ ...review, ...depth }));
+        }
+      }
+      library.items[0] = base;
+      library.refreshVisible();
+      return [...new Set(problems)];
+    }));
     await setText(page, '200%');
     await open(page, '#/library', '.lib-row');
     await settle(page);
