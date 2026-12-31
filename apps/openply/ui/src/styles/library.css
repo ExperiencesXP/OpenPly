@@ -565,6 +565,11 @@
 /* ---- Compact rows (narrow container) ---- */
 .is-compact .lib-list {
   --lib-head: 0px;
+  min-height: 9rem;
+}
+/* Large text in a small window: the page scrolls to the games instead of leaving them no room. */
+.view.is-compact {
+  overflow-y: auto;
 }
 .is-compact .lib-row {
   grid-template-columns: max(62px, 3.25rem) minmax(0, 1fr) auto 40px;

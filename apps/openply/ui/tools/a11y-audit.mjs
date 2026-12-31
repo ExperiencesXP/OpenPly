@@ -1278,6 +1278,22 @@ async function runSmallWindowChecks(browser, base, theme, results) {
     await open(page, '#/settings', '#setTitle');
     await settle(page);
     await check('bottom bar with a review open 360x560', bottomBar(page));
+    await setText(page, '200%');
+    await open(page, '#/library', '.lib-row');
+    await settle(page);
+    await check('library rows 360x560 200% text', page.evaluate(() => {
+      const list = document.querySelector('.lib-list');
+      list.scrollIntoView({ block: 'end' });
+      const { top, bottom } = list.getBoundingClientRect();
+      const result = document.querySelector('.lib-row[data-index="0"] .lr-res');
+      const row = result.closest('.lib-row').getBoundingClientRect();
+      const label = result.getBoundingClientRect();
+      const problems = [];
+      if (Math.min(bottom, document.querySelector('#nav').getBoundingClientRect().top) - Math.max(top, 0) < 150) problems.push('the games cannot be reached');
+      if (label.top < row.top || label.bottom > row.bottom) problems.push('the result label is cut off');
+      return problems;
+    }));
+    await setText(page, '100%');
     await page.setViewportSize({ width: 1100, height: 700 });
     await open(page, '#/train/puzzles', '.puzzle-controls button');
     await settle(page);
