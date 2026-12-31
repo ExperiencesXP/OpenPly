@@ -2250,6 +2250,67 @@ fn only_games_classified_by_another_opening_book_are_listed_for_reclassification
 }
 
 #[test]
+fn the_opening_book_check_uses_its_index_and_lists_games_in_stored_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let archive = Archive::open(&path).unwrap();
+    let versions = [
+        Some("book-3"),
+        None,
+        Some("book-1"),
+        Some("book-2"),
+        Some("bücher"),
+        Some(""),
+    ];
+    for (index, version) in versions.into_iter().enumerate() {
+        let mut game = game(&format!("chesscom:{}", 9 - index));
+        game.opening = version.map(|version| {
+            Opening::new(None, "King's Pawn Game".into(), Some(1)).with_book_version(version)
+        });
+        archive.upsert_game(&game).unwrap();
+    }
+    let listed = |archive: &Archive, book: &str| -> Vec<String> {
+        let ids = archive.games_with_other_opening_book(book).unwrap();
+        ids.into_iter().map(|id| id.0).collect()
+    };
+    let others = |own: usize| -> Vec<String> {
+        let rest = (0..versions.len()).filter(|index| *index != own);
+        rest.map(|index| format!("chesscom:{}", 9 - index))
+            .collect()
+    };
+    assert_eq!(listed(&archive, "book-2"), others(3));
+    assert_eq!(listed(&archive, "bücher"), others(4));
+    assert_eq!(listed(&archive, "book-4").len(), versions.len());
+
+    // An archive from an older version has no such index: same answer, and opening it adds one.
+    drop(archive);
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch("DROP INDEX idx_games_opening_book")
+        .unwrap();
+    let visitor = Archive::open_visitor(&path).unwrap();
+    assert_eq!(listed(&visitor, "book-2"), others(3));
+    drop(visitor);
+    let archive = Archive::open(&path).unwrap();
+    assert_eq!(listed(&archive, "book-2"), others(3));
+
+    let value = "CASE WHEN json_valid(game_json) THEN json_extract(game_json, '$.opening.book_version') END";
+    let plan: Vec<String> = raw
+        .prepare(&format!(
+            "EXPLAIN QUERY PLAN SELECT id FROM games
+             WHERE {value} IS NULL OR {value} < ?1 OR {value} > ?1 ORDER BY +rowid"
+        ))
+        .unwrap()
+        .query_map(["book-2"], |row| row.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let searches = plan
+        .iter()
+        .filter(|step| step.contains("idx_games_opening_book"));
+    assert_eq!(searches.count(), 3, "{plan:?}");
+}
+
+#[test]
 fn undated_games_sort_last_and_are_excluded_from_range_filters() {
     let (_dir, archive) = open_temp();
 

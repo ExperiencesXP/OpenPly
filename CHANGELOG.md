@@ -45,6 +45,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
+- **Faster start with many games and puzzles:** The app starts much sooner when it holds puzzles from your own games,
+  and due puzzles and Insights load faster on large archives.
 
 ### Fixed
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games

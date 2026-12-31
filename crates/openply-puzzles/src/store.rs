@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params_from_iter};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -228,7 +228,7 @@ impl PuzzleStore {
     pub fn list(&self, query: &PuzzleQuery) -> Result<Vec<Puzzle>> {
         let conn = self.conn()?;
         let mut sql = "SELECT p.json FROM puzzles p".to_string();
-        if query.due_before.is_some() {
+        if query.due_before.is_some() && !query.include_unseen {
             sql.push_str(" LEFT JOIN puzzle_review r ON r.puzzle_id = p.id");
         }
         sql.push_str(" WHERE 1 = 1");
@@ -269,7 +269,12 @@ impl PuzzleStore {
         }
         if let Some(due) = query.due_before {
             if query.include_unseen {
-                sql.push_str(" AND (r.due_at <= ? OR (r.puzzle_id IS NULL AND p.source = 'game'))");
+                // Two indexed lookups: an `OR` over the join would read every downloaded puzzle.
+                sql.push_str(
+                    " AND p.id IN (SELECT puzzle_id FROM puzzle_review WHERE due_at <= ?
+                       UNION ALL SELECT g.id FROM puzzles g WHERE g.source = 'game'
+                       AND NOT EXISTS (SELECT 1 FROM puzzle_review WHERE puzzle_id = g.id))",
+                );
             } else {
                 sql.push_str(" AND r.due_at <= ?");
             }
@@ -598,13 +603,14 @@ fn ensure_speed_rank(conn: &Connection) -> Result<()> {
             [],
         )?;
     }
-    let mut statement = conn.prepare("SELECT id, json FROM puzzles WHERE source = 'game'")?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    for (id, json) in rows {
+    // Every open checks the ranks, but writes only the wrong ones, and those in one transaction.
+    let mut statement =
+        conn.prepare("SELECT id, json, speed_rank FROM puzzles WHERE source = 'game'")?;
+    let mut rows = statement.query([])?;
+    let mut wrong = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let json: String = row.get(1)?;
         // A corrupt row keeps its stored rank; it must not stop the whole store from opening.
         let puzzle: Puzzle = match serde_json::from_str(&json) {
             Ok(puzzle) => puzzle,
@@ -613,11 +619,22 @@ fn ensure_speed_rank(conn: &Connection) -> Result<()> {
                 continue;
             }
         };
-        conn.execute(
-            "UPDATE puzzles SET speed_rank = ?2 WHERE id = ?1",
-            (&id, puzzle.speed_rank()),
-        )?;
+        if row.get::<_, i32>(2)? != puzzle.speed_rank() {
+            wrong.push((id, puzzle.speed_rank()));
+        }
     }
+    drop(rows);
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    {
+        let mut update = tx.prepare("UPDATE puzzles SET speed_rank = ?2 WHERE id = ?1")?;
+        for row in &wrong {
+            update.execute((&row.0, row.1))?;
+        }
+    }
+    tx.commit()?;
     Ok(())
 }
 

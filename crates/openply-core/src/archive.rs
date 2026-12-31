@@ -90,6 +90,8 @@ pub(super) const RULES_VERSION_SQL: &str = "CASE WHEN json_valid(an.json) \
     THEN COALESCE(json_extract(an.json, '$.grading.rules_version'), '') END";
 pub(super) const ORIGIN_SQL: &str =
     "CASE WHEN json_valid(og.game_json) THEN json_extract(og.game_json, '$.origin') END";
+pub(super) const BOOK_VERSION_SQL: &str =
+    "CASE WHEN json_valid(game_json) THEN json_extract(game_json, '$.opening.book_version') END";
 
 impl Archive {
     /// Open (creating and migrating if needed) the archive at `path`. Enables WAL and a busy

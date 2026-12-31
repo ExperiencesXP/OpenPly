@@ -5,6 +5,7 @@
 //! `openply_coach::motifs::detect` / `detect_threats` over the replayed game when stored analyses
 //! carry empty motif tags (e.g. games graded by `openply-analysis` before coach pass).
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
 use openply_coach::motifs::{self, MOTIF_IDS};
@@ -274,19 +275,76 @@ fn extract_from_board(
     }
 }
 
+/// One event, borrowed: an archive has hundreds of thousands, and only a few become examples.
+struct Event<'a> {
+    game: &'a GameFacts,
+    ply: u16,
+    san: &'a str,
+    outcome: MotifOutcome,
+    ep_loss: f64,
+}
+
+/// The best events so far, best first and at most one per game to keep examples varied.
 #[derive(Default)]
-struct Accum {
+struct Examples<'a>(Vec<Event<'a>>);
+
+impl<'a> Examples<'a> {
+    fn offer(&mut self, event: Event<'a>, by_loss: bool) {
+        let order = |a: &Event<'_>, b: &Event<'_>| {
+            let cmp = if by_loss {
+                b.ep_loss.total_cmp(&a.ep_loss)
+            } else {
+                Ordering::Equal
+            };
+            cmp.then(
+                b.game
+                    .started_at
+                    .unwrap_or(i64::MIN)
+                    .cmp(&a.game.started_at.unwrap_or(i64::MIN)),
+            )
+            .then(a.game.id.cmp(&b.game.id))
+            .then(a.ply.cmp(&b.ply))
+        };
+        // Of equal events the first one offered wins.
+        let at = self.0.partition_point(|kept| order(kept, &event).is_le());
+        if at == MAX_EXAMPLES_PER_OUTCOME {
+            return;
+        }
+        if let Some(same) = self.0.iter().position(|kept| kept.game.id == event.game.id) {
+            if same < at {
+                return;
+            }
+            self.0.remove(same);
+        }
+        self.0.insert(at, event);
+        self.0.truncate(MAX_EXAMPLES_PER_OUTCOME);
+    }
+
+    fn into_examples(self) -> impl Iterator<Item = MotifExample> {
+        self.0.into_iter().map(|event| MotifExample {
+            game_id: event.game.id.clone(),
+            ply: event.ply,
+            san: event.san.to_string(),
+            outcome: event.outcome,
+            ep_loss: event.ep_loss,
+            started_at: event.game.started_at,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Accum<'a> {
     found: u32,
     missed: u32,
     allowed: u32,
-    found_examples: Vec<MotifExample>,
-    missed_examples: Vec<MotifExample>,
-    allowed_examples: Vec<MotifExample>,
+    found_examples: Examples<'a>,
+    missed_examples: Examples<'a>,
+    allowed_examples: Examples<'a>,
 }
 
 /// Aggregate tactical motif events across all analysed games in the filtered selection.
 pub fn aggregate(games: &[GameFacts]) -> Vec<TacticsMotifRow> {
-    let mut map: BTreeMap<&'static str, Accum> = BTreeMap::new();
+    let mut map: BTreeMap<&'static str, Accum<'_>> = BTreeMap::new();
     for g in games {
         let Some(a) = &g.analysis else { continue };
         if !a.motif_events.is_empty() {
@@ -310,39 +368,15 @@ pub fn aggregate(games: &[GameFacts]) -> Vec<TacticsMotifRow> {
     let mut rows: Vec<TacticsMotifRow> = MOTIF_IDS
         .iter()
         .filter_map(|&id| {
-            let mut acc = map.remove(id)?;
+            let acc = map.remove(id)?;
             let total = acc.found + acc.missed + acc.allowed;
             if total == 0 {
                 return None;
             }
-            let sort_examples = |v: &mut Vec<MotifExample>, by_loss: bool| {
-                v.sort_by(|a, b| {
-                    let cmp = if by_loss {
-                        b.ep_loss.total_cmp(&a.ep_loss)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    };
-                    cmp.then(
-                        b.started_at
-                            .unwrap_or(i64::MIN)
-                            .cmp(&a.started_at.unwrap_or(i64::MIN)),
-                    )
-                    .then(a.game_id.cmp(&b.game_id))
-                    .then(a.ply.cmp(&b.ply))
-                });
-                // At most one example per game per outcome bucket to keep examples varied.
-                let mut seen_games = HashSet::new();
-                v.retain(|e| seen_games.insert(e.game_id.clone()));
-                v.truncate(MAX_EXAMPLES_PER_OUTCOME);
-            };
-            sort_examples(&mut acc.missed_examples, true);
-            sort_examples(&mut acc.allowed_examples, true);
-            sort_examples(&mut acc.found_examples, false);
-
             let mut examples = Vec::new();
-            examples.extend(acc.missed_examples);
-            examples.extend(acc.allowed_examples);
-            examples.extend(acc.found_examples);
+            examples.extend(acc.missed_examples.into_examples());
+            examples.extend(acc.allowed_examples.into_examples());
+            examples.extend(acc.found_examples.into_examples());
 
             let opp_total = acc.found + acc.missed;
             let find_rate = (opp_total > 0).then(|| f64::from(acc.found) / f64::from(opp_total));
@@ -379,39 +413,38 @@ pub fn aggregate(games: &[GameFacts]) -> Vec<TacticsMotifRow> {
     rows
 }
 
-fn record(
-    map: &mut BTreeMap<&'static str, Accum>,
-    game: &GameFacts,
+fn record<'a>(
+    map: &mut BTreeMap<&'static str, Accum<'a>>,
+    game: &'a GameFacts,
     motif_id: &str,
     outcome: MotifOutcome,
     ply: u16,
-    san: &str,
+    san: &'a str,
     ep_loss: f64,
 ) {
     let Some(&canonical) = MOTIF_IDS.iter().find(|&&m| m == motif_id) else {
         return;
     };
     let acc = map.entry(canonical).or_default();
-    let example = MotifExample {
-        game_id: game.id.clone(),
+    let event = Event {
+        game,
         ply,
-        san: san.to_string(),
+        san,
         outcome,
         ep_loss,
-        started_at: game.started_at,
     };
     match outcome {
         MotifOutcome::Found => {
             acc.found += 1;
-            acc.found_examples.push(example);
+            acc.found_examples.offer(event, false);
         }
         MotifOutcome::Missed => {
             acc.missed += 1;
-            acc.missed_examples.push(example);
+            acc.missed_examples.offer(event, true);
         }
         MotifOutcome::Allowed => {
             acc.allowed += 1;
-            acc.allowed_examples.push(example);
+            acc.allowed_examples.offer(event, true);
         }
     }
 }
@@ -459,5 +492,69 @@ mod tests {
             classify_owner_ply_motif("fork", MoveClass::Mistake, 0.45, 0.15, None),
             MotifOutcome::Allowed
         );
+    }
+
+    #[test]
+    fn examples_are_the_best_event_of_each_of_the_best_games() {
+        let games: Vec<GameFacts> = ["a", "b", "c", "d"]
+            .into_iter()
+            .zip([Some(5), Some(9), None, Some(5)])
+            .map(|(id, started_at)| GameFacts {
+                id: id.into(),
+                started_at,
+                speed: None,
+                correspondence: false,
+                platform: openply_core::Platform::ChessCom,
+                color: Color::White,
+                outcome: None,
+                lost_on_time: false,
+                user_rating: None,
+                opponent_rating: None,
+                opponent: String::new(),
+                eco: None,
+                opening_name: None,
+                budget_ms: 0,
+                analysis: None,
+                principles: Vec::new(),
+            })
+            .collect();
+        let losses = [0.0, 0.1, 0.1, 0.3];
+        // A few hundred mixed event sequences, against sorting all events.
+        for by_loss in [true, false] {
+            for seed in 0..500_usize {
+                let events: Vec<(usize, u16, String, f64)> = (0..seed % 9)
+                    .map(|n| {
+                        let mixed = (seed * 31 + n * 17) * 2_654_435_761 >> 7;
+                        let loss = losses[mixed / 16 % 4];
+                        (mixed % 4, (mixed / 64 % 3) as u16, format!("{n}"), loss)
+                    })
+                    .collect();
+                let mut examples = Examples::default();
+                for (game, ply, san, ep_loss) in &events {
+                    let event = Event {
+                        game: &games[*game],
+                        ply: *ply,
+                        san,
+                        outcome: MotifOutcome::Found,
+                        ep_loss: *ep_loss,
+                    };
+                    examples.offer(event, by_loss);
+                }
+                let got: Vec<_> = examples.into_examples().map(|e| e.san).collect();
+
+                let mut sorted = events;
+                sorted.sort_by(|a, b| {
+                    let loss = b.3.total_cmp(&a.3);
+                    let loss = if by_loss { loss } else { Ordering::Equal };
+                    loss.then(games[b.0].started_at.cmp(&games[a.0].started_at))
+                        .then(a.0.cmp(&b.0))
+                        .then(a.1.cmp(&b.1))
+                });
+                let mut seen = HashSet::new();
+                sorted.retain(|event| seen.insert(event.0));
+                let expected: Vec<_> = sorted.into_iter().take(2).map(|event| event.2).collect();
+                assert_eq!(got, expected, "seed {seed}");
+            }
+        }
     }
 }
