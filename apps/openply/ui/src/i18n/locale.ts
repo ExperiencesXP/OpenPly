@@ -16,6 +16,12 @@ export const DEFAULT_LOCALE = 'en-GB';
 let current = initialLocale();
 const listeners = new Set<(locale: string) => void>();
 const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules | Intl.RelativeTimeFormat>();
+let languageLoader: ((lang: Language) => Promise<boolean> | boolean) | null = null;
+
+/** Internal hook registered by `messages.ts` so switching to a lazy language loads its chunk and re-notifies. */
+export function registerLanguageLoader(loader: (lang: Language) => Promise<boolean> | boolean): void {
+  languageLoader = loader;
+}
 
 function supported(tag: string): string | null {
   try {
@@ -158,9 +164,21 @@ export function documentLanguage(): Language {
   return choice === 'auto' ? languageFor(current) : choice;
 }
 
-function notify(): void {
+function emit(): void {
   if (typeof document !== 'undefined') document.documentElement.lang = documentLanguage();
   for (const listener of listeners) listener(current);
+}
+
+function notify(): void {
+  const target = documentLanguage();
+  const pending = languageLoader?.(target);
+  if (pending && typeof pending === 'object') {
+    void pending.then(() => {
+      if (documentLanguage() === target) emit();
+    });
+    return;
+  }
+  emit();
 }
 
 export function setLanguage(value: string): void {

@@ -3,8 +3,7 @@ import { playSolution, solutionLineMarkup, solutionPosition, updateSolutionLine,
 import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
 import { legalDests } from '../../../data/chessutil';
-import { MAX_WOODPECKER_NAME_LEN } from '../../../data/previewPuzzles';
-import type { WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet } from '../../../data/puzzleTypes';
+import { MAX_WOODPECKER_NAME_LEN, type WoodpeckerOptions, type WoodpeckerProgress, type WoodpeckerSet } from '../../../data/puzzleTypes';
 import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { takeWoodpeckerRequest } from '../../../logic/trainingToday';
 import { escapeHtml, icons } from '../../icons';

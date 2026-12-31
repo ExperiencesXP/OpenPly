@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { playUci } from '../data/chessutil';
+import { legalMoveCount, moveUci } from '../data/chessutil';
 import { buildCoachNotes } from '../data/coachGen';
 import { documentLanguage } from '../i18n/locale';
 import type {
@@ -65,13 +65,17 @@ export function positionEvaluationAfterLine(
 }
 
 function sanLine(fen: string, pv: string[]): string[] {
-  let chess = new Chess(fen);
+  let chess: Chess;
+  try {
+    chess = new Chess(fen);
+  } catch {
+    return [];
+  }
   const sans: string[] = [];
   for (const uci of pv) {
-    const played = playUci(chess.fen(), uci);
-    if (!played) break;
-    sans.push(played.move.san);
-    chess = played.chess;
+    const move = moveUci(chess, uci);
+    if (!move) break;
+    sans.push(move.san);
   }
   return sans;
 }
@@ -82,7 +86,7 @@ function plyPosition(fenBefore: string, after: PositionEvaluation, before: Posit
     fen_before: fenBefore,
     fen_after: after.fen,
     depth: after.depth,
-    legal_moves: new Chess(fenBefore).moves().length,
+    legal_moves: legalMoveCount(fenBefore),
     sacrifice: false,
     lines: before.lines.map((line) => ({
       uci: line.uci,

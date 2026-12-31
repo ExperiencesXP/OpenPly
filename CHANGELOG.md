@@ -27,6 +27,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on in Settings controls it too.
 
 ### Changed
+- **Premove aid in calculation drills:** Turning Premove on now keeps the drill board locked while you queue
+  chess.com-style premoves for both sides (no move sounds, no last-move highlight, no engine reply). Every
+  queued premove's origin and target squares stay highlighted in a distinct premove colour with ordered step
+  numbers on the target squares, right-click on the board or Escape cancels all premoves, Backspace/Z takes
+  back the last one, and holding Original (or V) peeks at the starting position without losing your plan.
 - **Puzzle solution playback:** "Show solution" in Puzzles, Today and Woodpecker now plays the solution
   on the board move by move from the starting position, highlights each move as it plays, stops immediately
   on any step or navigation action, and skips automatic playback under reduced motion.
@@ -40,6 +45,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
+- **UI responsiveness and startup size:** Stepping through large analysis trees, live engine updates, spoiler-free
+  replay, long coach conversations, and Library selections now update incrementally instead of rebuilding the whole
+  panel, and unused interface languages load only when selected.
 
 ### Fixed
 - **Many small display fixes:** German and Spanish now show accuracy and percentages in their own notation,

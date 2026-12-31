@@ -126,7 +126,7 @@ async function pasteGame(base) {
   assert.match(await bar.innerText(), /Quiet_Otter \(1204\) – .+ \(1251\) · 0-1/);
   assert.match(await bar.innerText(), /Not saved to your library/);
   const saveBoard = page.locator('[data-an="saveBoardGame"]');
-  assert.equal(await saveBoard.count(), 0, 'One button saves the game as pasted');
+  assert.equal((await saveBoard.innerText()).trim(), 'Save with details', 'Only one button is called Save to library');
   assert.match(await page.locator('#anGameStatus').textContent(), /Quiet_Otter.*Not saved/);
   assert.equal(await page.locator('.an-move').count(), 16);
   assert.equal(await page.locator('.an-move.is-current').count(), 0, 'The game opens at its first position');
@@ -156,7 +156,6 @@ async function pasteGame(base) {
   await page.locator('.an-pv-move').first().click();
   await page.locator('#anStudyComment').fill('My idea');
   await page.evaluate(() => document.activeElement.blur());
-  assert.equal(await saveBoard.count(), 1, 'With moves added, saving the board is something else');
   await paste(GAME);
   await page.locator('#mdCancel').click();
   assert.equal(await page.locator('#anStudyComment').inputValue(), 'My idea');
@@ -165,6 +164,7 @@ async function pasteGame(base) {
   await page.locator('#anGameState', { hasText: 'Saved to your library' }).waitFor();
   assert.equal(await page.locator('[data-an="saveGame"]').isVisible(), false);
   assert.equal(await inLibrary(), 1, 'Save adds the game');
+  assert.equal((await saveBoard.innerText()).trim(), 'Save to library');
 
   await paste(GAME.replace('OWN', own));
   await page.locator('#mdOk').click();

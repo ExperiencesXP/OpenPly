@@ -48,13 +48,45 @@ export class AnalysisTree {
   /** The full move number and side to move of the root, for numbering. */
   private rootMove: number;
   private rootBlack: boolean;
+  private readonly byId = new Map<string, AnalysisNode>();
+  private structureRev = 0;
 
   constructor(fen: string = START_FEN) {
     this.root = makeRoot(normaliseFen(fen) ?? START_FEN);
     this.current = this.root;
+    this.byId.set(this.root.id, this.root);
     const parts = this.root.fen.split(' ');
     this.rootBlack = parts[1] === 'b';
     this.rootMove = Math.max(1, Number(parts[5]) || 1);
+  }
+
+  /** Monotonic revision incremented whenever nodes are added, reordered, or removed. */
+  get revision(): number {
+    return this.structureRev;
+  }
+
+  /** Append a pre-validated move from the current position (or step into an existing identical child). */
+  appendMove(uci: string, san: string, fenAfter: string): AnalysisNode {
+    const existing = this.current.children.find((c) => c.uci === uci);
+    if (existing) {
+      this.current = existing;
+      return existing;
+    }
+    const node: AnalysisNode = {
+      id: nextId(),
+      ply: this.current.ply + 1,
+      uci,
+      san,
+      fen: fenAfter,
+      comment: '',
+      parent: this.current,
+      children: [],
+    };
+    this.current.children.push(node);
+    this.byId.set(node.id, node);
+    this.structureRev++;
+    this.current = node;
+    return node;
   }
 
   /** Play `uci` from the current position. Returns the new (or existing) node, or null if illegal. */
@@ -66,19 +98,11 @@ export class AnalysisTree {
     }
     const played = playUci(this.current.fen, uci);
     if (!played) return null;
-    const node: AnalysisNode = {
-      id: nextId(),
-      ply: this.current.ply + 1,
-      uci: `${played.move.from}${played.move.to}${played.move.promotion ?? ''}`,
-      san: played.move.san,
-      fen: played.chess.fen(),
-      comment: '',
-      parent: this.current,
-      children: [],
-    };
-    this.current.children.push(node);
-    this.current = node;
-    return node;
+    return this.appendMove(
+      `${played.move.from}${played.move.to}${played.move.promotion ?? ''}`,
+      played.move.san,
+      played.chess.fen(),
+    );
   }
 
   /** Play a SAN move (PGN import, explorer rows). */
@@ -86,22 +110,14 @@ export class AnalysisTree {
     try {
       const chess = new Chess(this.current.fen);
       const move = chess.move(san);
-      return this.play(`${move.from}${move.to}${move.promotion ?? ''}`);
+      return this.appendMove(`${move.from}${move.to}${move.promotion ?? ''}`, move.san, chess.fen());
     } catch {
       return null;
     }
   }
 
   find(id: string): AnalysisNode | null {
-    const walk = (n: AnalysisNode): AnalysisNode | null => {
-      if (n.id === id) return n;
-      for (const c of n.children) {
-        const hit = walk(c);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    return walk(this.root);
+    return this.byId.get(id) ?? null;
   }
 
   goTo(id: string): boolean {
@@ -148,14 +164,17 @@ export class AnalysisTree {
 
   /** Make the side line containing `id` the main line at every fork above it. */
   promote(id: string): void {
+    let changed = false;
     for (let n = this.find(id); n?.parent; n = n.parent) {
       const siblings = n.parent.children;
       const i = siblings.indexOf(n);
       if (i > 0) {
         siblings.splice(i, 1);
         siblings.unshift(n);
+        changed = true;
       }
     }
+    if (changed) this.structureRev++;
   }
 
   /** Delete the node and everything after it; the current position moves to its parent if needed. */
@@ -164,6 +183,12 @@ export class AnalysisTree {
     if (!node?.parent) return;
     const inside = this.path().includes(node);
     node.parent.children = node.parent.children.filter((c) => c !== node);
+    const drop = (n: AnalysisNode): void => {
+      this.byId.delete(n.id);
+      for (const c of n.children) drop(c);
+    };
+    drop(node);
+    this.structureRev++;
     if (inside) this.current = node.parent;
   }
 
@@ -243,9 +268,18 @@ export function treeFromText(text: string): AnalysisTree | null {
   if (!root) return null;
 
   const tree = new AnalysisTree(root);
+  const chess = new Chess(root);
   const contexts: { resume: AnalysisNode; position: AnalysisNode; comment: string }[] = [];
   let end = 0;
   let finished = false;
+  const playNext = (san: string): AnalysisNode | null => {
+    try {
+      const move = chess.move(san);
+      return tree.appendMove(`${move.from}${move.to}${move.promotion ?? ''}`, move.san, chess.fen());
+    } catch {
+      return null;
+    }
+  };
   for (const match of rest.matchAll(PGN_TOKEN)) {
     const token = match[0];
     end = match.index + token.length;
@@ -261,19 +295,21 @@ export function treeFromText(text: string): AnalysisTree | null {
       if (!tree.current.parent || context?.position === tree.current) return null;
       contexts.push({ resume: tree.current, position: tree.current.parent, comment: '' });
       tree.current = tree.current.parent;
+      chess.load(tree.current.fen);
     } else if (token === ')') {
       if (!context || context.position === tree.current) return null;
       contexts.pop();
       tree.current = context.resume;
+      chess.load(tree.current.fen);
     } else if (PGN_RESULT.test(token)) {
       if (context) return null;
       finished = true;
     } else if (!/^(?:\d+\.|\.{3}|\$|[!?]|e\.p\.)/.test(token)) {
       if (context?.position === tree.current) {
-        const node = tree.playSan(token);
+        const node = playNext(token);
         if (!node) return null;
         if (context.comment) node.comment = [context.comment, node.comment].filter(Boolean).join('\n');
-      } else if (!tree.playSan(token)) {
+      } else if (!playNext(token)) {
         return null;
       }
     }

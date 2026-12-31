@@ -3,7 +3,8 @@ import { DEFAULT_SETTINGS } from '../data/types';
 import { classLabel, spansToHtml, spansToPlain } from '../ui/format';
 import { appearanceSection } from '../ui/settings';
 import { renderFilters } from '../ui/insightsRender';
-import { catalogs, en, registerCatalog, t, tn, type MessageKey } from './messages';
+import { catalogs, en, loadLanguage, registerCatalog, t, tn, type MessageKey } from './messages';
+import { platformLabel } from './findings';
 import { DEFAULT_LOCALE, documentLanguage, getLocale, languageFor, languages, setLanguage, setLocale } from './locale';
 
 afterEach(() => {
@@ -79,5 +80,19 @@ describe('bundled catalogs', () => {
     const stored = [{ kind: 'text' as const, text: en['coach.copy.mateNext'] }];
     expect(spansToPlain(stored, 'blunder', custom)).toBe('Hay mate en la siguiente jugada.');
     expect(spansToHtml([{ kind: 'text', text: 'Original <note>' }], 'good', custom)).toBe('Original &lt;note&gt;');
+  });
+
+  it('keeps cached platformLabel and plural rules in sync across language switches', async () => {
+    expect(await loadLanguage('de')).toBe(false);
+    setLanguage('en');
+    expect(platformLabel('over the board')).toBe('over the board');
+    expect(tn('count.games', 1)).toBe('1 game');
+    setLanguage('de');
+    expect(platformLabel('over the board')).not.toBe('over the board');
+    expect(tn('count.games', 1)).toBe('1 Partie');
+    expect(tn('count.games', 2)).toBe('2 Partien');
+    setLanguage('es');
+    expect(tn('count.games', 1)).toBe('1 partida');
+    expect(tn('count.games', 2)).toBe('2 partidas');
   });
 });

@@ -24,6 +24,7 @@ const KEY_NAMES: Record<string, MessageKey> = {
   'Home': 'shortcuts.key.home',
   'End': 'shortcuts.key.end',
   'Ctrl': 'shortcuts.key.ctrl',
+  'Backspace': 'shortcuts.key.backspace',
 };
 // Longer names come first, so "Right-click drag" is not read as "Right-click".
 const KEY_NAME = new RegExp(Object.keys(KEY_NAMES).join('|'), 'g');
@@ -165,6 +166,9 @@ const trainGroups: Record<string, ShortcutGroup> = {
   ]),
   calculation: trainGroup('calculation', 'training.calculation.calculation', [
     { keys: ['Ctrl/⌘ Enter'], label: 'shortcuts.calculation.submitVariation' },
+    { keys: ['Backspace', 'Z', 'Ctrl/⌘ Z'], label: 'shortcuts.calculation.takeBackPremove' },
+    { keys: ['Esc', 'Right-click'], label: 'shortcuts.calculation.clearPremoves' },
+    { keys: ['V'], label: 'shortcuts.calculation.peekOriginal' },
   ]),
 };
 

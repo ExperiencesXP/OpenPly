@@ -1033,19 +1033,19 @@ export class LibraryView {
 
   private queueDetails(start: number, end: number): void {
     const mid = (start + end) / 2;
-    const want: string[] = [];
+    const seen = new Set<string>();
+    const want: { id: string; dist: number }[] = [];
     for (let i = start; i < end; i++) {
       const row = this.items[i];
       if (!row) continue;
-      if (this.needsDetail(row) && !this.inflight.has(row.id) && !want.includes(row.id)) want.push(row.id);
+      if (this.needsDetail(row) && !this.inflight.has(row.id) && !seen.has(row.id)) {
+        seen.add(row.id);
+        want.push({ id: row.id, dist: Math.abs(i - mid) });
+      }
     }
-    want.sort((a, b) => Math.abs(this.indexOf(a) - mid) - Math.abs(this.indexOf(b) - mid));
-    this.wanted = want;
+    want.sort((a, b) => a.dist - b.dist);
+    this.wanted = want.map((x) => x.id);
     this.pump();
-  }
-
-  private indexOf(id: string): number {
-    return this.items.findIndex((r) => r.id === id);
   }
 
   private needsDetail(row: LibraryRow): boolean {
@@ -1263,9 +1263,13 @@ export class LibraryView {
   }
 
   private setSelection(next: Set<string>): void {
+    const prev = this.selected;
     this.selected = next;
-    this.sigs.clear();
-    this.paint();
+    for (const id of this.nodes.keys()) {
+      if (prev.has(id) !== next.has(id)) this.sigs.delete(id);
+    }
+    this.renderBatch();
+    this.paintRows();
   }
 
   /* ---------------------------------------------------------------- batch actions */
@@ -1429,31 +1433,46 @@ export class LibraryView {
 
   private renderBatch(): void {
     const s = this.deps.getSettings();
-    const facts = this.facts();
-    const view = this.viewIds();
-    const count = this.selected.size;
-    const all = view.length > 0 && view.every((id) => this.selected.has(id));
+    const rows = this.viewRows.length ? this.viewRows : this.items;
     const chosen = targetDepth(s.analysis_depth, s.engine_depths);
     const max = targetDepth('maximum', s.engine_depths);
+    const selected = this.selected;
+    const count = selected.size;
+    let analyseCount = 0;
+    let deepenCount = 0;
+    let unanalysedCount = 0;
+    let selectedInView = 0;
+    let selectedFavourites = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]!;
+      if (!row.analysed) unanalysedCount++;
+      if (count > 0 && selected.has(row.id)) {
+        selectedInView++;
+        if (row.favourite) selectedFavourites++;
+        if (!row.analysed || (row.analysis_depth != null && row.analysis_depth < chosen)) analyseCount++;
+        if (row.analysed && row.analysis_depth != null && row.analysis_depth < max) deepenCount++;
+      }
+    }
+    const all = rows.length > 0 && selectedInView === rows.length;
     const btn = (action: string, label: string, n: number, disabled: boolean, title: string, primary = false) =>
       `<button class="chip-btn lb-btn" data-action="${action}" ${primary && !disabled ? 'data-primary' : ''} ${disabled ? 'disabled' : ''} title="${escapeHtml(title)}">${label}${n > 0 ? ` <b>${formatCount(n)}</b>` : ''}</button>`;
     const noSel = count === 0;
-    const analyseOff = this.busy || facts.analyse.length === 0;
-    const allOff = this.busy || facts.unanalysed.length === 0;
-    const deepenOff = this.busy || facts.deepen.length === 0;
+    const analyseOff = this.busy || analyseCount === 0;
+    const allOff = this.busy || unanalysedCount === 0;
+    const deepenOff = this.busy || deepenCount === 0;
     const source = this.deps.source;
-    const favouritesLabel = this.allSelectedFavourites() ? tr('libraryView.library.unfavourite') : tr('libraryView.library.favourite');
+    const favouritesLabel = count > 0 && selectedFavourites === count ? tr('libraryView.library.unfavourite') : tr('libraryView.library.favourite');
     const organizationActions = noSel ? '' : `<span class="lb-actions lb-organize">
       ${source.editLibraryTag ? btn('batchTags', tr('libraryView.library.tag'), 0, this.busy, tr('libraryView.library.addOrRemoveTagsOnSelected')) : ''}
       ${source.setLibraryFavourites ? btn('batchFavourites', favouritesLabel, 0, this.busy, tr('libraryView.library.selectedGames', { value: favouritesLabel })) : ''}
       ${btn('batchExport', tr('libraryView.library.exportPGN'), 0, this.busy, tr('libraryView.library.downloadSelectedGamesAsPGN'))}
       ${source.deleteLibraryGames ? btn('batchDelete', tr('libraryView.library.delete'), 0, this.busy, tr('libraryView.library.deleteSelectedGamesFromTheLibrary')) : ''}
     </span>`;
-    const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${view.length === 0 ? 'disabled' : ''} aria-label="${tr('libraryView.library.selectEveryGameInThisView')}" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> ${tr('libraryView.library.selected')}` : tr('libraryView.library.selectAll', { value: view.length > 0 ? ` <em>${formatCount(view.length)}</em>` : '' })}</span></label>${count > 0 ? `<button class="link lb-clear" data-action="clearSelection">${tr('settings.clear')}</button>` : `<span class="lb-hint">${tr('libraryView.library.tickGamesToAnalyseDeepenTag')}</span>`}
+    const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${rows.length === 0 ? 'disabled' : ''} aria-label="${tr('libraryView.library.selectEveryGameInThisView')}" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> ${tr('libraryView.library.selected')}` : tr('libraryView.library.selectAll', { value: rows.length > 0 ? ` <em>${formatCount(rows.length)}</em>` : '' })}</span></label>${count > 0 ? `<button class="link lb-clear" data-action="clearSelection">${tr('settings.clear')}</button>` : `<span class="lb-hint">${tr('libraryView.library.tickGamesToAnalyseDeepenTag')}</span>`}
       ${organizationActions}
-      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), facts.analyse.length, analyseOff, noSel ? tr('libraryView.library.tickTheGamesYouWantAnalysed') : analyseOff ? tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen }) : tr('libraryView.library.queueSelectedGamesToDepth', { value: facts.analyse.length, value2: chosen }), !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `<span>${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span></span>`, facts.unanalysed.length, allOff, allOff ? tr('libraryView.library.everyGameInThisViewIs') : tr('libraryView.library.queueTheGamesInThisView', { value: facts.unanalysed.length, value2: chosen }), noSel && !allOff)}${btn('batchDeepen', `<span>${tr('libraryView.library.deepenSelected')} <span class="lb-long">${tr('libraryView.library.toMaximum')}</span></span>`, facts.deepen.length, deepenOff, noSel ? tr('libraryView.library.tickAnalysedGamesToDeepenThem') : deepenOff ? tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max }) : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: facts.deepen.length, value2: max }))}</span>`;
+      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), analyseCount, analyseOff, noSel ? tr('libraryView.library.tickTheGamesYouWantAnalysed') : analyseOff ? tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen }) : tr('libraryView.library.queueSelectedGamesToDepth', { value: analyseCount, value2: chosen }), !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `<span>${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span></span>`, unanalysedCount, allOff, allOff ? tr('libraryView.library.everyGameInThisViewIs') : tr('libraryView.library.queueTheGamesInThisView', { value: unanalysedCount, value2: chosen }), noSel && !allOff)}${btn('batchDeepen', `<span>${tr('libraryView.library.deepenSelected')} <span class="lb-long">${tr('libraryView.library.toMaximum')}</span></span>`, deepenCount, deepenOff, noSel ? tr('libraryView.library.tickAnalysedGamesToDeepenThem') : deepenOff ? tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max }) : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: deepenCount, value2: max }))}</span>`;
     // Nothing to select, nothing to offer.
-    this.els.batch.hidden = this.done && view.length === 0 && count === 0;
+    this.els.batch.hidden = this.done && rows.length === 0 && count === 0;
     if (html === this.batchHtml) {
       const box = this.els.batch.querySelector<HTMLInputElement>('.lb-check');
       if (box) box.indeterminate = count > 0 && !all;

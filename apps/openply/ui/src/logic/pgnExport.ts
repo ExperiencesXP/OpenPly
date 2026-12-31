@@ -255,8 +255,27 @@ export function renderAnnotatedPgn(bundle: ReviewBundle, options: ExportPgnOptio
   const selected = new Set(options.selected_classes.map((c) => c.trim().toLowerCase()).filter(Boolean));
   const classSelected = (cls: MoveClass) => selected.size === 0 || selected.has(cls);
 
+  const notesByPly = new Map<number, typeof options.notes>();
+  for (const n of options.notes) {
+    const bucket = notesByPly.get(n.ply);
+    if (bucket) bucket.push(n);
+    else notesByPly.set(n.ply, [n]);
+  }
+  const variationsByPly = new Map<number, typeof options.variations>();
+  const trailingVariations: typeof options.variations = [];
+  for (const v of options.variations) {
+    if (v.moves.length === 0) continue;
+    if (v.ply >= game.moves.length) {
+      trailingVariations.push(v);
+    } else {
+      const bucket = variationsByPly.get(v.ply);
+      if (bucket) bucket.push(v);
+      else variationsByPly.set(v.ply, [v]);
+    }
+  }
+
   const tokens: string[] = [];
-  for (const n of options.notes.filter((x) => x.ply === 0)) {
+  for (const n of notesByPly.get(0) ?? []) {
     const clean = sanitizeComment(n.text);
     if (clean) tokens.push(`{ ${clean} }`);
   }
@@ -293,7 +312,7 @@ export function renderAnnotatedPgn(bundle: ReviewBundle, options: ExportPgnOptio
         if (txt) parts.push(txt);
       }
     }
-    for (const n of options.notes.filter((x) => x.ply === i + 1)) {
+    for (const n of notesByPly.get(i + 1) ?? []) {
       const clean = sanitizeComment(n.text);
       if (clean) parts.push(clean);
     }
@@ -303,7 +322,7 @@ export function renderAnnotatedPgn(bundle: ReviewBundle, options: ExportPgnOptio
     tokens.push(token);
 
     let hasVariation = false;
-    for (const v of options.variations.filter((x) => x.ply === i && x.moves.length > 0)) {
+    for (const v of variationsByPly.get(i) ?? []) {
       const rav = renderRav(v.moves, v.name, color, num);
       if (rav) {
         tokens.push(rav);
@@ -313,7 +332,7 @@ export function renderAnnotatedPgn(bundle: ReviewBundle, options: ExportPgnOptio
     needBlackNumber = color === 'w' && (hasComment || hasVariation);
   }
 
-  for (const v of options.variations.filter((x) => x.ply >= game.moves.length && x.moves.length > 0)) {
+  for (const v of trailingVariations) {
     const startColor: Color = game.moves.length % 2 === 0 ? first : first === 'w' ? 'b' : 'w';
     const nextNum = startMove + Math.floor((game.moves.length + firstOffset) / 2);
     const flat: string[] = [];
