@@ -40,6 +40,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
+- **UI responsiveness and startup size:** Stepping through large analysis trees, live engine updates, spoiler-free
+  replay, long coach conversations, and Library selections now update incrementally instead of rebuilding the whole
+  panel, and unused interface languages load only when selected.
 
 ### Fixed
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
