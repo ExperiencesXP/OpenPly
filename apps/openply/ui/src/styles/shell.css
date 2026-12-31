@@ -129,6 +129,10 @@
   place-items: center;
   padding-bottom: var(--sp-1);
 }
+/* A button is only as wide as its label; the links above it fill the menu. */
+.shell:not([data-nav='bar']) .nav-help {
+  width: 100%;
+}
 .nav-help kbd {
   font-size: var(--fs-lg);
 }
