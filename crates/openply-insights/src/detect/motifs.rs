@@ -524,7 +524,7 @@ mod tests {
             for seed in 0..500_usize {
                 let events: Vec<(usize, u16, String, f64)> = (0..seed % 9)
                     .map(|n| {
-                        let mixed = (seed * 31 + n * 17) * 2_654_435_761 >> 7;
+                        let mixed = ((seed * 31 + n * 17) * 2_654_435_761) >> 7;
                         let loss = losses[mixed / 16 % 4];
                         (mixed % 4, (mixed / 64 % 3) as u16, format!("{n}"), loss)
                     })

@@ -2294,7 +2294,8 @@ fn the_opening_book_check_uses_its_index_and_lists_games_in_stored_order() {
     assert_eq!(listed(&archive, "book-2"), others(3));
 
     let value = "CASE WHEN json_valid(game_json) THEN json_extract(game_json, '$.opening.book_version') END";
-    let plan: Vec<String> = raw
+    let plan: Vec<String> = rusqlite::Connection::open(&path)
+        .unwrap()
         .prepare(&format!(
             "EXPLAIN QUERY PLAN SELECT id FROM games
              WHERE {value} IS NULL OR {value} < ?1 OR {value} > ?1 ORDER BY +rowid"
