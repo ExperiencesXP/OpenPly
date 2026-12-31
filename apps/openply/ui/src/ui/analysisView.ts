@@ -1599,9 +1599,15 @@ export class AnalysisView {
         }
         this.movesCurrentId = current.id;
         const promote = el.querySelector<HTMLButtonElement>('[data-an="promote"]');
-        if (promote) promote.disabled = !inSide;
         const del = el.querySelector<HTMLButtonElement>('[data-an="delete"]');
+        const disabledFocused = (promote && document.activeElement === promote && !inSide)
+          || (del && document.activeElement === del && !current.parent);
+        if (promote) promote.disabled = !inSide;
         if (del) del.disabled = !current.parent;
+        if (disabledFocused) {
+          if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+          el.focus({ preventScroll: true });
+        }
         if (nextBtn) {
           const list = el.querySelector<HTMLElement>('.an-movetext');
           if (list) {
