@@ -23,6 +23,9 @@ pub enum AppError {
     Engine(String),
     #[error("import: {0}")]
     Import(String),
+    /// A chess site gave no answer: already a sentence for the user.
+    #[error("{0}")]
+    Unreachable(String),
     #[error("Ply Link host: {0}")]
     Link(String),
     #[error("grading failed: {0}")]
@@ -71,7 +74,10 @@ impl From<EngineFileError> for AppError {
 
 impl From<ImportError> for AppError {
     fn from(error: ImportError) -> AppError {
-        AppError::Import(error.to_string())
+        match error {
+            ImportError::Unreachable(error) => AppError::Unreachable(error.to_string()),
+            other => AppError::Import(other.to_string()),
+        }
     }
 }
 
@@ -107,5 +113,18 @@ mod tests {
     fn every_error_serializes_to_one_string() {
         let json = serde_json::to_string(&AppError::NotAnalysed("lichess:abc".into())).unwrap();
         assert_eq!(json, "\"game lichess:abc has not been analysed yet\"");
+    }
+
+    #[test]
+    fn a_site_that_cannot_be_reached_reads_as_a_plain_sentence() {
+        let error = AppError::from(ImportError::Unreachable(openply_import::net::Unreachable {
+            service: "Chess.com",
+            reason: openply_import::net::Reason::Other,
+            detail: "api.chess.com: client error (Connect)".into(),
+        }));
+        assert_eq!(
+            error.to_string(),
+            "Chess.com could not be reached. Try again in a few minutes."
+        );
     }
 }

@@ -60,6 +60,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
   for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads
   all your Chess.com games again and brings the missing ones back.
+- **Failed account sync:** When Chess.com or Lichess cannot be reached, OpenPly now tries again up to two times and then
+  says what went wrong and what to try, in one readable line instead of a raw web address.
 - **Analysis count in the sidebar:** The number on Library stays on one line inside its badge, also at "99+".
 
 ## [0.3.0-4] - 2026-12-30

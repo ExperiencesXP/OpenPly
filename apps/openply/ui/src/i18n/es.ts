@@ -4735,6 +4735,11 @@ export const es = {
   'rustError.settings': "Ajustes: {detail}",
   'rustError.unexpectedResponse': "Respuesta inesperada: {detail}",
   'rustError.unknownPuzzle': "Problema desconocido: {detail}",
+  'rustError.unreachableDropped': "No se puede acceder a {service}: la conexión se rechazó o se cortó. Inténtalo de nuevo en unos minutos. Si sigue ocurriendo, revisa tu VPN, cortafuegos o antivirus.",
+  'rustError.unreachableOffline': "No se puede acceder a {service}. Comprueba tu conexión a internet. Si otras webs funcionan, puede que una VPN, un cortafuegos o un filtro DNS lo esté bloqueando.",
+  'rustError.unreachableOther': "No se puede acceder a {service}. Inténtalo de nuevo en unos minutos.",
+  'rustError.unreachableTimeout': "No se puede acceder a {service}: no respondió a tiempo. Comprueba tu conexión a internet e inténtalo de nuevo en unos minutos.",
+  'rustError.unreachableTls': "No se puede acceder a {service}: no fue posible una conexión segura. Comprueba la fecha y la hora de tu ordenador. Una VPN, un antivirus o la red del trabajo también pueden causarlo.",
   'rustError.updater': "Actualizador: {detail}",
   'rustError.userNotFound': "Usuario no encontrado: {detail}",
 } as const satisfies Required<Catalog>;

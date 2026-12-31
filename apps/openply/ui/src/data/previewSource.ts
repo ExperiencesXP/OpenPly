@@ -953,6 +953,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     if (/^nosuch|^missing/i.test(name)) {
       throw new Error(`import: ${platform === 'chesscom' ? 'chess.com' : 'Lichess'} has no player called ${name}`);
     }
+    if (/^offline/i.test(name)) {
+      const service = platform === 'chesscom' ? 'Chess.com' : 'Lichess';
+      throw new Error(`${service} could not be reached: the connection was refused or cut off. Try again in a few minutes. If it keeps happening, check your VPN, firewall or antivirus.`);
+    }
     const rand = mulberry32(hash(name.length * 977 + this.games.length));
     const now = Date.now();
     // Like the backend, a sync resumes after the newest game already imported: an account synced

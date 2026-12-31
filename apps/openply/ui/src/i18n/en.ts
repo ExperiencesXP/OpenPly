@@ -4735,6 +4735,11 @@ export const en = {
   'rustError.settings': "Settings: {detail}",
   'rustError.unexpectedResponse': "Unexpected response: {detail}",
   'rustError.unknownPuzzle': "Unknown puzzle: {detail}",
+  'rustError.unreachableDropped': "{service} could not be reached: the connection was refused or cut off. Try again in a few minutes. If it keeps happening, check your VPN, firewall or antivirus.",
+  'rustError.unreachableOffline': "{service} could not be reached. Check your internet connection. If other websites work, a VPN, firewall or DNS filter may be blocking it.",
+  'rustError.unreachableOther': "{service} could not be reached. Try again in a few minutes.",
+  'rustError.unreachableTimeout': "{service} could not be reached: it did not answer in time. Check your internet connection and try again in a few minutes.",
+  'rustError.unreachableTls': "{service} could not be reached: no secure connection was possible. Check the date and time of your computer. A VPN, an antivirus or a work network can also cause this.",
   'rustError.updater': "Updater: {detail}",
   'rustError.userNotFound': "User not found: {detail}",
 } as const satisfies Record<string, Message>;
