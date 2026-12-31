@@ -249,7 +249,7 @@ export class ImportView {
     notice.hidden = !this.note;
     notice.textContent = this.note;
     notice.classList.toggle('is-warn', /not|larger|could not|does not/.test(this.note));
-    go.disabled = this.busy;
+    this.renderMeta();
     this.els.remoteGo.disabled = this.busy;
     go.innerHTML = this.busy ? `<i class="an-spin on-primary"></i><span>${tr('libraryView.import.importing')}</span>` : `${icons.importIcon(15)}<span>${tr('insights.importGames')}</span>`;
     result.innerHTML = this.resultHtml();

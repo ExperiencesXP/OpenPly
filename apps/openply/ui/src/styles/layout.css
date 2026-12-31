@@ -338,6 +338,8 @@
 .app[data-moves-col='yes'][data-screen='review'] .rail > #coach {
   flex: 1 1 var(--coach-h);
   height: auto;
+  /* A tall Compare panel scrolls the rail instead of squeezing the coach to its title. */
+  min-height: min(190px, var(--coach-h));
   max-height: none;
 }
 .app[data-moves-col='yes'][data-screen='summary'] .rail {

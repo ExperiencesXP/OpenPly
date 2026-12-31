@@ -2262,6 +2262,7 @@ export const en = {
   'libraryView.library.cancelAllQueuedAnalysis': "Cancel all queued analysis",
   'libraryView.library.chooseAnEngineFileManually': "Choose an engine file manually",
   'libraryView.library.clearAll': "Clear all",
+  'libraryView.library.clearSelection': "Clear",
   'libraryView.library.correspondence': "Correspondence",
   'libraryView.library.couldNotCancel': "Could not cancel: {value}",
   'libraryView.library.couldNotCancelTheQueue': "Could not cancel the queue: {value}",
