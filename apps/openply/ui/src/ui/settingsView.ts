@@ -93,7 +93,7 @@ export function enginePathFieldsHtml(
   return `<div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.engineFile')}</span><span class="set-hint">${tr('settings.engineFileHelp')}</span></div>
     <form class="inline-form" data-form="enginePath"><label class="field"><span class="sr-only">${tr('settings.enginePath')}</span><input name="path" type="text" value="${escapeHtml(settings.engine_path ?? '')}" placeholder="C:\\Chess\\stockfish\\stockfish.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.enginePath')}" /></label>${canPickEngine ? `<button class="chip-btn" type="button" data-action="pickEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearEnginePath" ${settings.engine_path ? '' : 'disabled'}>${tr('settings.searchAutomatically')}</button></form></div>
     <div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('settings.comparisonEngine')}</span><span class="set-hint">${tr('settings.comparisonEngineHelp')}</span></div>
-    <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(settings.engine_compare_path ?? '')}" placeholder="C:\Chess\lc0\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label>${canPickCompare ? `<button class="chip-btn" type="button" data-action="pickCompareEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${settings.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>`;
+    <form class="inline-form" data-form="compareEnginePath"><label class="field"><span class="sr-only">${tr('settings.comparisonEnginePath')}</span><input name="comparePath" type="text" value="${escapeHtml(settings.engine_compare_path ?? '')}" placeholder="C:\\Chess\\lc0\\lc0.exe" spellcheck="false" autocomplete="off" aria-label="${tr('settings.comparisonEnginePath')}" /></label>${canPickCompare ? `<button class="chip-btn" type="button" data-action="pickCompareEngine">${escapeHtml(tr('engineInstall.browse'))}</button>` : ''}<button class="chip-btn" type="submit" data-primary>${tr('settings.useThisFile')}</button><button class="chip-btn" type="button" data-action="clearCompareEnginePath" ${settings.engine_compare_path ? '' : 'disabled'}>${tr('settings.clear')}</button></form></div>`;
 }
 
 /** Fill one path field from a desktop picker. A cancelled or failed picker leaves the field as typed. */
@@ -972,6 +972,12 @@ export class SettingsView {
           this.coachAiMsg = { ok: false, text: check.message };
           this.keys.delete('coachai');
           this.render();
+          // The repaint put the saved values back: what was typed stays to be corrected.
+          for (const [id, name] of [['#caUrl', 'url'], ['#caKey', 'api_key']] as const) {
+            const input = this.host.querySelector<HTMLInputElement>(id);
+            if (input) input.value = String(data.get(name) ?? '');
+          }
+          this.host.querySelector<HTMLInputElement>('#caUrl')?.focus({ preventScroll: true });
           return;
         }
         void this.saveCoachAi(check.patch, tr('coachAi.saved'));

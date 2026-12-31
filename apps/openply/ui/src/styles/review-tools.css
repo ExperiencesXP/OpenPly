@@ -1388,7 +1388,8 @@
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: inherit;
-  max-width: 420px;
+  width: 100%;
+  max-width: 520px;
 }
 .set-actions {
   display: flex;

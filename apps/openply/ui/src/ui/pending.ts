@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { formatPercentValue, t as tr } from '../i18n';
 import { formatTimeControl, passPercent, speedLabel } from '../logic/library';
 import { passLabel } from '../logic/refine';
 import type { PendingGame } from '../state/store';
@@ -46,7 +46,7 @@ export function renderPending(p: PendingGame): string {
       return `<div class="pn-card" role="status" aria-live="polite">${head}
         <div class="pn-bar" role="progressbar" aria-label="${tr('boardView.pending.analysisProgress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
         <h2>${tr('boardView.pending.analysingTheGame')}</h2>
-        <p class="pn-line"><span class="pn-num">${pct}%</span><span>${tr('boardView.pending.pass', { value: pass })}</span><span>${tr('boardView.pending.depth', { value: pr?.depth || '\u2026' })}</span></p>
+        <p class="pn-line"><span class="pn-num">${formatPercentValue(pct)}</span><span>${tr('boardView.pending.pass', { value: pass })}</span><span>${tr('boardView.pending.depth', { value: pr?.depth || '\u2026' })}</span></p>
         <p class="muted">${tr('boardView.pending.theSummaryOpensAsSoonAs')}</p>
         <div class="pn-actions"><button class="chip-btn" data-action="cancelAnalysis">${icons.close(14)}<span>${tr('modal.cancel')}</span></button>${back()}</div></div>`;
     }

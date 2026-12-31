@@ -36,7 +36,7 @@ import { CoachConversation, coachAiConfigured } from '../logic/coachChat';
 import { insightsAbout, insightsCoachView, insightsTalk } from '../logic/insightsCoach';
 import { trainingVoice } from '../logic/puzzleCoach';
 import { scrollBehavior } from './motion';
-import { formatNumber, onLocaleChange, t as tr } from '../i18n';
+import { formatDecimal, formatNumber, formatPercentValue, onLocaleChange, t as tr } from '../i18n';
 import { regradeAll } from '../logic/gradingUpdate';
 
 interface Deps {
@@ -610,7 +610,7 @@ export class InsightsView {
     const brief = this.report?.games[p.gameId];
     const game = brief ? briefLabel(brief, p.gameId) : p.gameId;
     const accuracy = chart.id === 'accuracy';
-    tip.innerHTML = `<b>${accuracy ? `${p.value.toFixed(1)}%` : Math.round(p.value)}</b><span>${accuracy ? tr('insights.averagePercent', { value: p.rolling.toFixed(1) }) : tr('insights.average', { value: Math.round(p.rolling) })}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? tr('insights.unpinChart') : tr('insights.clickTheChartToPin')}</small><small class="ins-tip-go">${tr('insights.openGameInReview')}</small>`;
+    tip.innerHTML = `<b>${accuracy ? formatPercentValue(p.value, 1) : Math.round(p.value)}</b><span>${accuracy ? tr('insights.averagePercent', { value: formatDecimal(p.rolling, 1) }) : tr('insights.average', { value: Math.round(p.rolling) })}</span><small>${escapeHtml(formatPlayed(p.t))} · ${escapeHtml(game)}</small><small class="ins-tip-pin">${chart.state.locked ? tr('insights.unpinChart') : tr('insights.clickTheChartToPin')}</small><small class="ins-tip-go">${tr('insights.openGameInReview')}</small>`;
     tip.setAttribute('aria-label', tr('insights.openInReview', { game }));
     tip.hidden = false;
     const w = chart.host.clientWidth;

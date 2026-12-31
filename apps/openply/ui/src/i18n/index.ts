@@ -12,6 +12,7 @@ export {
   formatMonth,
   formatNumber,
   formatPercent,
+  formatPercentValue,
   formatShortDate,
   getLocale,
   onLocaleChange,

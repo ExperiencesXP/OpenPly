@@ -1,7 +1,7 @@
 import { localizeError } from '../i18n/errors';
 import { connectTrainingResults } from '../data/trainingResults';
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
-import { baseName, engineHealth } from '../logic/engine';
+import { baseName, engineHealth, type EngineHealth } from '../logic/engine';
 import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
 import { documentLanguage, formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
@@ -247,9 +247,12 @@ export class Shell {
     this.live.on(() => this.scheduleEngine());
     this.queue.subscribe(() => this.updateQueueBadge());
     this.accounts.subscribe((state) => this.checklist.setAccounts(state));
-    this.queue.subscribe(() => this.renderEnginePop());
+    this.queue.subscribe(() => this.renderEngineButton());
     this.bindNav();
     const { ctl, store } = this.review;
+    store.subscribe((state, prev) => {
+      if (state.settings.analysis_layout !== prev.settings.analysis_layout) this.analysis.fitColumns();
+    });
     this.uninstallReadSelection = installReadSelection({
       voice: ctl.voice,
       options: () => store.state.settings.voice_options,
@@ -590,9 +593,19 @@ export class Shell {
       this.engine = null;
     }
     this.renderInstaller();
+    this.renderEngineButton();
+  }
+
+  /** Busy or ready, as the engine and the analysis queue say. */
+  private engineHealth(): EngineHealth {
+    const view = this.queue.view();
+    return engineHealth(this.engine, view !== null && view.paused && view.searching === 0);
+  }
+
+  private renderEngineButton(): void {
     const b = this.host.querySelector<HTMLElement>('#navEngine');
     if (!b) return;
-    const health = engineHealth(this.engine);
+    const health = this.engineHealth();
     b.dataset['health'] = health;
     const engineName = this.engine?.name ?? t('engine.fallbackName');
     const queued = this.engine?.queued ?? 0;
@@ -636,7 +649,7 @@ export class Shell {
         : undefined;
     const hadFocus = focus || Boolean(active) || document.activeElement === document.body;
     const e = this.engine;
-    const health = engineHealth(e);
+    const health = this.engineHealth();
     const name = e?.name ?? (e?.path ? baseName(e.path) : null) ?? (e?.candidates[0] ? t('engine.found') : t('engine.none'));
     const status = t(health === 'missing' ? 'engine.status.missing' : health === 'busy' ? 'engine.status.busy' : 'engine.status.ready');
     const count = this.queue.count;
@@ -653,7 +666,7 @@ export class Shell {
       ? ''
       : `<div class="eng-pop-row">${paused
           ? `<button class="chip-btn" data-eng="resume">${icons.play(14)}<span>${t('engine.resume')}</span></button>`
-          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>${t('engine.pause')}</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>${t('engine.stopAll')}</span></button>${activeJob ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(activeJob)}">${icons.board(14)}<span>${t('engine.openGame')}</span></button>` : ''}</div>`;
+          : `<button class="chip-btn" data-eng="pause">${icons.pause(14)}<span>${t('engine.pause')}</span></button>`}<button class="chip-btn" data-eng="stop">${icons.close(14)}<span>${t('libraryView.library.cancelAll')}</span></button>${activeJob ? `<button class="chip-btn" data-eng="open" data-id="${escapeHtml(activeJob)}">${icons.board(14)}<span>${t('engine.openGame')}</span></button>` : ''}</div>`;
     const facts = e && health !== 'missing'
       ? `<dl class="eng-pop-facts"><div><dt>${t('engine.threads')}</dt><dd>${formatNumber(e.threads)}</dd></div><div><dt>${t('engine.hash')}</dt><dd>${t('engine.hashValue', { mb: e.hash_mb })}</dd></div>${e.path ? `<div class="is-wide"><dt>${t('engine.path')}</dt><dd title="${escapeHtml(e.path)}">${escapeHtml(baseName(e.path))}</dd></div>` : ''}</dl>`
       : `<p class="eng-pop-muted">${t('engine.needed')}</p>`;

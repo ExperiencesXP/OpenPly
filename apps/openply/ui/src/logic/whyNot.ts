@@ -1,4 +1,4 @@
-import { t as tr } from '../i18n';
+import { formatPercentValue, t as tr } from '../i18n';
 import type { CandidateExplanation, ThreatLine } from '../data/appTypes';
 import { playUci } from '../data/chessutil';
 import type { Arrow, CoachNote, ReviewBundle, Score, Span } from '../data/types';
@@ -182,7 +182,7 @@ function scoreLabel(score: Score): string {
   return score.value > 0 ? `+${pawns.toFixed(1)}` : pawns.toFixed(1);
 }
 
-const pct = (ep: number) => `${Math.round(Math.max(0, Math.min(1, ep)) * 100)}%`;
+const pct = (ep: number) => formatPercentValue(Math.round(Math.max(0, Math.min(1, ep)) * 100));
 
 /**
  * A "Why not…?" card from the game's stored multi-PV lines only, for the browser preview or when

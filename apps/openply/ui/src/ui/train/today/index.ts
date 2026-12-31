@@ -5,7 +5,7 @@ import { ratedIn, ratedLabel, ratedSwitch, toggleRated } from '../../../logic/pu
 import { themeLabel } from '../puzzles/solvePanel';
 import { playSolution, solutionLineMarkup, solutionPosition, updateSolutionLine, type SolutionPlayback } from '../puzzles/solutionPlayback';
 import type { ThemeSolveRate } from '../../../data/puzzleTypes';
-import { formatDayMonth, t as tr, tn } from '../../../i18n';
+import { formatDayMonth, formatPercentValue, t as tr, tn } from '../../../i18n';
 import { findingText } from '../../../i18n/findings';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
@@ -438,7 +438,7 @@ class TodayView {
       ])}
       ${card(tr('todayCoach.practised'), this.learned.map(item => escapeHtml(item)))}
       ${card(tr('training.today.themeAccuracy'), this.themeChanges().map(({ theme, delta, before, after }) =>
-        row(themeLabel(theme), `${before === null ? tr('training.today.firstAttempt') : `${before}%`} → ${after}% (${delta.solved}/${delta.attempts})`)))}
+        row(themeLabel(theme), `${before === null ? tr('training.today.firstAttempt') : formatPercentValue(before)} → ${formatPercentValue(after)} (${delta.solved}/${delta.attempts})`)))}
       ${card(tr('training.today.scheduledReviews'), [...this.returns].sort((a, b) => a.due - b.due)
         .map(({ title, due }) => row(title, formatDayMonth(due))))}
     </div>`;

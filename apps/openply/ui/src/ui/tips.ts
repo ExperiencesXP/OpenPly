@@ -145,6 +145,8 @@ export class Tips {
   /** Re-evaluate the current screen (e.g. after the first-start checklist settles). */
   refresh(): void {
     const status = this.deps.checklistState?.() ?? 'inactive';
+    // The checklist offers the tour itself: once it is done, the welcome must not offer it again.
+    if (status === 'active' && !this.seen.has('welcome')) this.markSeen('welcome');
     if (status === 'active' && this.current && this.current !== 'speed') {
       this.current = null;
       this.given = false;

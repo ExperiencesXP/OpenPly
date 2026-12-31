@@ -1,5 +1,5 @@
 import { localizeError } from '../../../i18n/errors';
-import { formatNumber, t as tr, tn } from '../../../i18n';
+import { formatDecimal, formatNumber, formatPercentValue, t as tr, tn } from '../../../i18n';
 import type {
   ConversionChallenge,
   EngineOpponent,
@@ -113,17 +113,17 @@ export function miniReviewHtml(
   const open = gameId
     ? `<button type="button" class="btn btn-primary wide practice-open-review" data-action="open-review">${tr('training.practice.openInReview')}</button>`
     : '';
-  return `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${review.accuracy == null ? '—' : `${review.accuracy.toFixed(1)}%`}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', review.mistakes.length)}</p>${mistakes}${open}</section>`;
+  return `<section class="practice-review"><p class="practice-kicker">${tr('training.practice.miniREVIEW')}</p><div class="practice-accuracy"><strong>${review.accuracy == null ? '—' : formatPercentValue(review.accuracy, 1)}</strong><span>${tr('training.practice.accuracy')}</span></div><p>${tn('training.practice.mistakesToRevisitSavedAs', review.mistakes.length)}</p>${mistakes}${open}</section>`;
 }
 
 function fmtMb(bytes: number): string {
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  return `${formatDecimal(bytes / 1_000_000, 1)} MB`;
 }
 
 function fmtIncrement(ms: number): string {
   if (ms <= 0) return '+0s';
   const sec = ms / 1000;
-  return `+${Number.isInteger(sec) ? sec : sec.toFixed(1)}s`;
+  return `+${Number.isInteger(sec) ? sec : formatDecimal(sec, 1)}s`;
 }
 
 /** Train > Practice. Library, Summary, and Analysis can launch with `window.dispatchEvent(new CustomEvent(
@@ -313,7 +313,7 @@ export class PracticeView {
     const installed = this.maia.isInstalled(DEFAULT_MAIA_MODEL_ID);
     const dl = status?.download;
     const downloading = dl?.phase === 'downloading' && dl.model_id === DEFAULT_MAIA_MODEL_ID;
-    const sizeText = model ? fmtMb(maiaModelBytes(model)) : '42.5 MB';
+    const sizeText = model ? fmtMb(maiaModelBytes(model)) : fmtMb(42_500_000);
     const pct = downloading && dl && dl.total_bytes > 0
       ? Math.min(100, Math.round((dl.downloaded_bytes / dl.total_bytes) * 100))
       : 0;
@@ -666,7 +666,7 @@ export class PracticeView {
   private progressHtml(): string {
     const categories = this.overview?.categories ?? [];
     const progress = new Map(this.overview?.progress.map((item) => [item.lesson_id, item]) ?? []);
-    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(lessonCategory(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${Math.round(item.mastery)}%</b></div>`).join('')}</div></section>
+    return `<section class="practice-panel"><h3>${tr('training.practice.categoryMastery')}</h3><div class="practice-mastery-list">${categories.map((item) => `<div class="practice-mastery-row"><div><strong>${text(lessonCategory(item.category))}</strong><span>${tr('training.practice.lessonsCompleted', { value: item.completed, value2: item.lessons })}</span></div><div class="practice-progress-track" role="progressbar" aria-valuenow="${Math.round(item.mastery)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, item.mastery)}%"></i></div><b>${formatPercentValue(Math.round(item.mastery))}</b></div>`).join('')}</div></section>
       <section class="practice-panel"><h3>${tr('training.practice.lessonHistory')}</h3>${this.lessons.map((lesson) => { const item = progress.get(lesson.id); return `<div class="practice-history-row"><span>${text(lessonText(lesson).title)}</span><span>${item ? tr('training.practice.completionsBestCurrentBestStreak', { value: item.completions, value2: text(item.best_result ?? '—'), value3: item.current_streak, value4: item.best_streak }) : tr('training.practice.notAttempted')}</span></div>`; }).join('')}</section>`;
   }
 
@@ -1142,7 +1142,7 @@ export class PracticeView {
         this.statsRepertoire = repertoire ?? null;
         if (!repertoire) return;
         const stats = await this.deps.source.practiceOpeningStats(repertoire.id, this.value('#practiceStatsFen'));
-        this.statsHtml = stats.length ? `<table><thead><tr><th>${tr('insights.move')}</th><th>${tr('insights.gamesHeading')}</th><th>${tr('training.practice.yourScore')}</th></tr></thead><tbody>${stats.map((move) => `<tr><td>${text(move.san)}</td><td>${move.games}</td><td>${Math.round(repertoireScore(move) * 100)}%</td></tr>`).join('')}</tbody></table>` : `<p class="practice-muted">${tr('training.practice.noGamesFromThisPositionIn')}</p>`;
+        this.statsHtml = stats.length ? `<table><thead><tr><th>${tr('insights.move')}</th><th>${tr('insights.gamesHeading')}</th><th>${tr('training.practice.yourScore')}</th></tr></thead><tbody>${stats.map((move) => `<tr><td>${text(move.san)}</td><td>${move.games}</td><td>${formatPercentValue(Math.round(repertoireScore(move) * 100))}</td></tr>`).join('')}</tbody></table>` : `<p class="practice-muted">${tr('training.practice.noGamesFromThisPositionIn')}</p>`;
         this.renderHome();
       }
     } catch (error) {

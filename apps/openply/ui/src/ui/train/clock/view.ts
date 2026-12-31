@@ -1,5 +1,5 @@
 import { localizeError } from '../../../i18n/errors';
-import { t as tr, tn } from '../../../i18n';
+import { formatPercentValue, t as tr, tn } from '../../../i18n';
 import { parsePuzzleInput } from '../../../logic/puzzles';
 import { Chess } from 'chess.js';
 import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
@@ -207,7 +207,7 @@ export class ClockTrainerView {
 
   private statsHtml(): string {
     const { completed, score_sum, details } = this.stats;
-    const average = (sum = 0) => (completed > 0 ? `${Math.round(sum / completed)}%` : '—');
+    const average = (sum = 0) => (completed > 0 ? formatPercentValue(Math.round(sum / completed)) : '—');
     return `<div class="trainer-stat"><strong>${completed}</strong><span>${tr('training.clock.positions')}</span></div>
             <div class="trainer-stat"><strong>${average(score_sum)}</strong><span>${tr('training.clock.combined')}</span></div>
             <div class="trainer-stat"><strong>${average(details['move'])}</strong><span>${tr('training.clock.moves')}</span></div>
@@ -374,8 +374,7 @@ export class ClockTrainerView {
       : `
         <div class="clock-step">
           <div class="clock-step-label">
-            <span>${tr('training.clock.1ChooseYourMoveOnThe')}</span>
-            <span>${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
+            <span>${tr('training.clock.1ChooseYourMoveOnThe')} · ${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
           <div class="clock-move-box">
             ${selectedSan

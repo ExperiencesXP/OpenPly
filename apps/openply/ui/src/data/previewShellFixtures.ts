@@ -269,8 +269,8 @@ export function previewGradingStatus(): GradingStatus {
       oldest_version: '16',
       notes: [
         {
-          version: '17',
-          title: 'Grading 17',
+          version: 'openply-grading-17',
+          title: 'Sharper tactical grades',
           highlights: ['Sharper tactical move grading for Great, Brilliant and Miss moves.'],
         },
       ],

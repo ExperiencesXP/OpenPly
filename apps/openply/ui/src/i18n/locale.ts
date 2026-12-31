@@ -98,6 +98,11 @@ export function formatPercent(share: number, maximumFractionDigits = 0): string 
   return numberFormat({ style: 'percent', maximumFractionDigits }).format(share);
 }
 
+/** A 0..100 value as a percentage with a fixed number of decimals: `81.0` → `81.0%` (`81,0 %` in German). */
+export function formatPercentValue(value: number, digits = 0): string {
+  return numberFormat({ style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value / 100);
+}
+
 /** A fixed number of decimals in the locale's notation: `81.4` / `81,4`. */
 export function formatDecimal(n: number, digits: number): string {
   return numberFormat({ minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);

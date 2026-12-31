@@ -92,8 +92,7 @@ const analysis: ShortcutGroup = {
   title: 'shortcuts.screen.analysis',
   items: [
     { keys: ['←', '→'], label: 'shortcuts.analysis.previousNextMove' },
-    { keys: ['↑', '↓'], label: 'shortcuts.analysis.firstLastMove' },
-    { keys: ['Home', 'End'], label: 'shortcuts.analysis.firstLastMove' },
+    { keys: ['↑', '↓', 'Home', 'End'], label: 'shortcuts.analysis.firstLastMove' },
     { keys: ['F'], label: 'shortcuts.analysis.flipBoard' },
     { keys: ['Ctrl/⌘ V'], label: 'shortcuts.analysis.paste' },
   ],

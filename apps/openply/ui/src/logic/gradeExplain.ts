@@ -1,4 +1,4 @@
-import { t as tr, tn } from '../i18n';
+import { formatDecimal, t as tr, tn } from '../i18n';
 import type { AnalysisLive } from '../state/store';
 import type {
   EvaluationSource,
@@ -122,7 +122,7 @@ function specialRule(p: PlyAnalysis, pct: string): { title: string; detail: stri
 }
 
 function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: string): { title: string; detail: string } {
-  const pct = (p.ep_loss * 100).toFixed(1);
+  const pct = formatDecimal(p.ep_loss * 100, 1);
   const special = specialRule(p, pct);
   if (special) return special;
 
@@ -184,7 +184,7 @@ function ruleForPly(p: PlyAnalysis, pos: PlyPosition | null, rulesVersion: strin
       };
     case 'blunder':
       return {
-        title: 'Loss band: Blunder (> 20.0% EP)',
+        title: tr('boardView.gradeExplain.lossBandBlunder20'),
         detail: tr('boardView.gradeExplain.expectedPointsLossOfExceedsThe', { value: pct }),
       };
   }

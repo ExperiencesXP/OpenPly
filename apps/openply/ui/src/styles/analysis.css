@@ -86,6 +86,7 @@
   background: var(--surface);
 }
 .an-load[hidden] { display: none; }
+.an-load [role='alert'] { color: var(--loss); font-weight: var(--fw-semibold); }
 .an-load [role='alert']:empty { display: none; }
 .an-load label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .an-load textarea {
