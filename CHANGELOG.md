@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-5] - 2026-12-31
+
 ### Added
 - **Search your library for a position:** Both the Analysis board and Game Review can now find every
   Library game that reached the position on the board (matching pieces, side to move, castling rights
@@ -27,11 +29,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on in Settings controls it too.
 
 ### Changed
-- **Premove aid in calculation drills:** Turning Premove on now keeps the drill board locked while you queue
-  chess.com-style premoves for both sides (no move sounds, no last-move highlight, no engine reply). Every
-  queued premove's origin and target squares stay highlighted in a distinct premove colour with ordered step
-  numbers on the target squares, right-click on the board or Escape cancels all premoves, Backspace/Z takes
-  back the last one, and holding Original (or V) peeks at the starting position without losing your plan.
+- **Premoves in calculation drills:** With Premove on, the pieces now stay where they are while you queue moves for
+  both sides, like premoves on chess.com. The squares are marked and numbered in order. Right-click or Escape
+  cancels them all, Backspace or Z takes back the last one, and holding V shows the starting position again.
 - **Puzzle solution playback:** "Show solution" in Puzzles, Today and Woodpecker now plays the solution
   on the board move by move from the starting position, highlights each move as it plays, stops immediately
   on any step or navigation action, and skips automatic playback under reduced motion.
@@ -55,7 +55,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and due puzzles and Insights load faster on large archives.
 
 ### Fixed
-- **Small windows and large text:** Dialogs, buttons, the bottom bar and the Review board now stay readable and within reach in the smallest window and with text at 200 %.
+- **Small windows and large text:** Dialogs, buttons, the bottom bar and the Review board now stay readable and
+  within reach in the smallest window and with text at 200 %.
+- **Puzzles in medium windows:** The board was missing in windows about 700 to 860 pixels wide. It is back.
 - **Many small display fixes:** German and Spanish now show accuracy and percentages in their own notation,
   messages stay readable above dialogs, Escape closes the paste panel on the Analysis board, a paused queue
   no longer says it is analysing, and several cramped or repeated labels and buttons are tidied up.
