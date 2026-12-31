@@ -568,10 +568,12 @@
 /* ---- Compact rows (narrow container) ---- */
 .is-compact .lib-list {
   --lib-head: 0px;
+}
+/* Large text: the page scrolls to the games instead of leaving them no room. */
+.view > .lib-list {
   min-height: 9rem;
 }
-/* Large text in a small window: the page scrolls to the games instead of leaving them no room. */
-.view.is-compact {
+.view:has(> .lib-list) {
   overflow-y: auto;
 }
 .is-compact .lib-row {

@@ -1316,8 +1316,7 @@ async function runSmallWindowChecks(browser, base, theme, results) {
     }));
     await setText(page, '200%');
     await open(page, '#/library', '.lib-row');
-    await settle(page);
-    await check('library rows 360x560 200% text', page.evaluate(() => {
+    const libraryRows = () => page.evaluate(() => {
       const list = document.querySelector('.lib-list');
       list.scrollIntoView({ block: 'end' });
       const { top, bottom } = list.getBoundingClientRect();
@@ -1325,12 +1324,16 @@ async function runSmallWindowChecks(browser, base, theme, results) {
       const row = result.closest('.lib-row').getBoundingClientRect();
       const label = result.getBoundingClientRect();
       const problems = [];
-      if (Math.min(bottom, document.querySelector('#nav').getBoundingClientRect().top) - Math.max(top, 0) < 150) problems.push('the games cannot be reached');
+      if (Math.min(bottom, list.closest('.view').getBoundingClientRect().bottom) - Math.max(top, 0) < 150) problems.push('the games cannot be reached');
       if (label.top < row.top || label.bottom > row.bottom) problems.push('the result label is cut off');
       return problems;
-    }));
-    await setText(page, '100%');
+    });
+    await settle(page);
+    await check('library rows 360x560 200% text', libraryRows());
     await page.setViewportSize({ width: 1100, height: 700 });
+    await settle(page);
+    await check('library rows 1100x700 200% text', libraryRows());
+    await setText(page, '100%');
     await open(page, '#/train/puzzles', '.puzzle-controls button');
     await settle(page);
     await check('puzzle controls 1100x700', controlsFit(page, '.puzzle-controls button', '.puzzle-controls'));
