@@ -42,6 +42,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after the page appears.
 
 ### Fixed
+- **Small windows and large text:** Dialogs, buttons, the bottom bar and the Review board now stay readable and within reach in the smallest window and with text at 200 %.
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
   separately, and OpenPly now stores daily games under their own id so both are kept when a daily
   game and a live game share a number. Existing saved games, analyses, deletions, links and older

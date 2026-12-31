@@ -64,12 +64,13 @@
 .puzzle-panel p { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.55; }
 .rush-score strong { color: var(--text); font-size: var(--fs-3xl); line-height: 1; font-variant-numeric: tabular-nums; }
 .rush-score span { color: var(--text-faint); font-size: var(--fs-2xs); }
-.puzzle-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.puzzle-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .puzzle-controls button, .rush-lengths button, .puzzle-theme-grid button, .rush-panel button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
   min-height: 38px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
@@ -78,13 +79,13 @@
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
 }
+.puzzle-controls button svg { flex: none; }
 .puzzle-controls button:hover, .rush-lengths button:hover, .puzzle-theme-grid button:hover { background: var(--surface-hover); }
 .puzzle-controls button:disabled { opacity: .35; }
 .puzzle-controls button:first-child, .btn-primary.puzzle-main-action { color: var(--on-primary); background: var(--primary); box-shadow: 0 3px 0 var(--primary-edge); }
-.puzzle-controls button:first-child { grid-column: 1 / -1; grid-row: 1; min-height: 44px; margin-bottom: 4px; font-size: var(--fs-md); }
-.puzzle-controls:has(> :nth-child(4)) { grid-template-columns: repeat(3, 1fr); }
-.puzzle-controls:has(> :nth-child(2):last-child) { grid-template-columns: 1fr; }
-.puzzle-controls button:not(:first-child) { white-space: nowrap; gap: 4px; }
+.puzzle-controls button:first-child { flex: 1 0 100%; min-height: 44px; margin-bottom: 4px; font-size: var(--fs-md); }
+/* Three equal buttons in a row; a longer translation wraps to the next row. */
+.puzzle-controls button:not(:first-child) { flex: 1 1 28%; min-width: max-content; white-space: nowrap; gap: 4px; }
 .puzzle-controls button:first-child:enabled:hover { background: var(--primary-hover); }
 .puzzle-controls kbd { color: inherit; background: transparent; border-color: currentColor; opacity: .8; }
 .puzzle-main-action { width: 100%; min-height: 42px; margin-top: 14px; }

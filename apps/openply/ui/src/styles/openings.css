@@ -432,6 +432,16 @@
   z-index: 5;
   box-shadow: 0 var(--col-gap) 0 var(--bg);
 }
+.app[data-tight='yes'][data-screen='review'] .mstrip {
+  bottom: calc(46px + var(--col-gap));
+}
+.app[data-tight='yes'] .opening-card {
+  padding: 2px 8px;
+}
+.app[data-tight='yes'] .opening-card .chip-btn {
+  min-height: 24px;
+  padding: 2px 6px;
+}
 .app[data-layout='stack'][data-screen='review'] .controls {
   position: sticky;
   bottom: 0;

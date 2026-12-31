@@ -412,6 +412,49 @@
   width: 28px;
   height: 28px;
 }
+.app[data-tight='yes'] .coach-head {
+  min-height: 30px;
+  padding: 2px 6px 2px 10px;
+  gap: 6px;
+}
+.app[data-tight='yes'] .coach-avatar {
+  width: 22px;
+  height: 22px;
+}
+.app[data-tight='yes'] .coach-title h2 {
+  font-size: var(--fs-md);
+}
+.app[data-tight='yes'] .coach-collapse {
+  width: 26px;
+  height: 26px;
+}
+.app[data-tight='yes'] .coach-body {
+  /* Whole lines only: 64px are the card's head, buttons and border. */
+  flex: 0 1 auto;
+  max-height: round(down, calc(max(var(--coach-h), 6.25rem) - 64px), 1lh);
+  padding: 0 10px;
+  font-size: var(--fs-xs);
+  line-height: 1.32;
+}
+.app[data-tight='yes'] .coach-disclosures {
+  margin-top: 2px;
+}
+.app[data-tight='yes'] .coach-disclosures .more-btn {
+  font-size: var(--fs-xs);
+}
+.app[data-tight='yes'] .coach-actions {
+  margin-top: auto;
+  min-height: 32px;
+  padding: 3px 8px 3px 10px;
+}
+.app[data-tight='yes'] .coach-actions .chip-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+}
+.app[data-tight='yes'] .coach-actions .chip-btn.is-icon {
+  width: 28px;
+  min-width: 28px;
+}
 .coach-title {
   flex: 1;
   min-width: 0;
@@ -659,8 +702,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 11px;
+  min-height: 30px;
+  height: auto;
+  padding: 3px 11px;
   border-radius: var(--radius);
   background: var(--surface-3);
   border: 1px solid var(--border);
@@ -822,7 +866,7 @@
 .ml-head,
 .ml-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: max(34px, 2.125rem) minmax(0, 1fr) minmax(0, 1fr);
 }
 .ml-head {
   flex: none;
@@ -864,11 +908,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 8px 0 8px;
+  min-height: max(32px, 2rem);
+  height: auto;
+  padding: 3px 8px;
   border-radius: 6px;
   text-align: left;
   min-width: 0;
+  overflow: hidden;
 }
 .ml-cell:hover:not(.is-empty) {
   background: var(--surface-hover);
@@ -891,6 +937,8 @@
   font-weight: var(--fw-semibold);
   font-size: var(--fs-md);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ml-tp {
   width: 7px;
@@ -925,13 +973,23 @@
 .ml-delta.is-over {
   color: var(--warn);
 }
-/* Too narrow for both numbers: the time stays and carries the over-pace colour. */
-@container (max-width: 344px) {
+/* Too narrow for both numbers: the time stays and carries the over-pace colour (rem tracks 200% text). */
+@container (max-width: 21.5rem) {
   .ml-delta {
     display: none;
   }
   .ml-time:has(.is-over) .ml-think {
     color: var(--warn);
+  }
+}
+/* At 200% text, wrap think time onto a second line inside the cell rather than colliding with the next column. */
+@container (max-width: 17rem) {
+  .ml-cell {
+    flex-wrap: wrap;
+    row-gap: 1px;
+  }
+  .ml-think {
+    min-width: 0;
   }
 }
 /* The current row's green wash is lighter than the surfaces --text-faint is tuned for. */
@@ -1050,8 +1108,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 46px;
-  padding: 0 18px;
+  min-height: 46px;
+  height: auto;
+  padding: 6px 18px;
   background: var(--primary);
   color: var(--on-primary);
   font-weight: var(--fw-bold);
@@ -1065,9 +1124,10 @@
   width: 100%;
 }
 .app[data-layout='stack'] .btn-primary:not(.wide) {
-  height: 42px;
+  min-height: 42px;
+  height: auto;
   margin-left: 6px;
-  padding: 0 14px;
+  padding: 4px 14px;
   flex: none;
 }
 .btn-primary:hover {
@@ -1134,6 +1194,8 @@
 }
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--surface-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1141,12 +1203,16 @@
   gap: 2px;
 }
 .seg button {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   padding: 5px 12px;
   border-radius: 6px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
+  text-align: center;
   color: var(--text-muted);
-  white-space: nowrap;
+  white-space: normal;
 }
 .seg button:hover {
   color: var(--text);
@@ -1257,8 +1323,10 @@
 .voice-select {
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
-  padding: 0 8px;
+  min-height: 34px;
+  height: auto;
+  padding: 4px 8px;
+  line-height: 1.3;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
   background: var(--surface-2);

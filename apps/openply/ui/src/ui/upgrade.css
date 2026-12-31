@@ -20,10 +20,6 @@
   flex-wrap: wrap;
   align-items: center;
 }
-/* Without a definite row the dialog outgrows a small window, and its buttons cannot be reached. */
-.up-scrim {
-  grid-template-rows: minmax(0, 100%);
-}
 .up-scrim .modal-text h3 {
   margin-top: var(--sp-4);
   font-size: var(--fs-md);

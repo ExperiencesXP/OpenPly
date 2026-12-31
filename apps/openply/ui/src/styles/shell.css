@@ -15,8 +15,8 @@
 }
 
 .shell {
-  --nav-w: 76px;
-  --nav-h: max(60px, calc(var(--fs-2xs) * 1.45 + 42px));
+  --nav-w: 4.75rem;
+  --nav-h: max(60px, calc(var(--fs-2xs) * 1.45 + max(22px, var(--fs-2xs) * 1.2) + 20px));
   height: 100dvh;
   display: grid;
   grid-template-columns: var(--nav-w) minmax(0, 1fr);
@@ -60,6 +60,12 @@
   width: 100%;
   padding: 0 8px;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.nav-list::-webkit-scrollbar {
+  display: none;
 }
 .nav-item {
   position: relative;
@@ -73,8 +79,8 @@
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   text-align: center;
-  /* A long translation wraps rather than running into its neighbour or off the window. */
-  overflow-wrap: anywhere;
+  /* A long translation wraps at word boundaries when needed without splitting ordinary words. */
+  overflow-wrap: break-word;
   text-decoration: none;
   transition: background var(--dur-fast), color var(--dur-fast);
 }
@@ -163,15 +169,35 @@
 }
 
 .shell[data-nav='bar'] .nav {
+  position: relative;
   grid-row: 2;
   grid-column: 1;
   flex-direction: row;
   justify-content: stretch;
   gap: 0;
-  padding: 0 var(--sp-1) env(safe-area-inset-bottom);
+  padding: 0 2px env(safe-area-inset-bottom);
   border-right: 0;
   border-top: 1px solid var(--border);
   min-width: 0;
+}
+/* Visible scroll fade hints when the bottom bar overflows horizontally (e.g. with Review open or 200% text). */
+.shell[data-nav='bar'] .nav[data-scroll-left='true']::before,
+.shell[data-nav='bar'] .nav[data-scroll-right='true']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: env(safe-area-inset-bottom);
+  width: 24px;
+  pointer-events: none;
+  z-index: 3;
+}
+.shell[data-nav='bar'] .nav[data-scroll-left='true']::before {
+  left: 0;
+  background: linear-gradient(to right, var(--surface) 38%, transparent);
+}
+.shell[data-nav='bar'] .nav[data-scroll-right='true']::after {
+  right: 0;
+  background: linear-gradient(to left, var(--surface) 38%, transparent);
 }
 .shell[data-nav='bar'] .views {
   grid-row: 1;
@@ -184,9 +210,11 @@
 }
 .shell[data-nav='bar'] .nav-list {
   flex-direction: row;
+  gap: 0;
   padding: 0;
   align-items: stretch;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   min-width: 0;
 }
@@ -201,15 +229,15 @@
 .shell[data-nav='bar'] .nav-item {
   flex: 1 0 auto;
   justify-content: center;
-  margin: 6px 0;
-  padding: 4px 4px;
+  margin: 4px 0;
+  padding: 4px max(2px, 0.5em - 4px);
   overflow-wrap: normal;
   white-space: nowrap;
 }
 .shell[data-nav='bar'] .nav-item[aria-current='page']::before {
   left: 24%;
   right: 24%;
-  top: -7px;
+  top: -4px;
   bottom: auto;
   width: auto;
   height: 3px;
@@ -219,7 +247,7 @@
 /* German and Spanish have one long name each ("Einstellungen", "Estadísticas"): a wider rail. */
 .shell:lang(de),
 .shell:lang(es) {
-  --nav-w: 88px;
+  --nav-w: 5.5rem;
 }
 .shell:not([data-nav='bar']):lang(de) .nav-list,
 .shell:not([data-nav='bar']):lang(es) .nav-list {
@@ -338,7 +366,8 @@
 .lib-range input,
 .card textarea,
 .sel select {
-  height: 36px;
+  min-height: 36px;
+  height: auto;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -348,7 +377,7 @@
 }
 .field input {
   width: 100%;
-  padding: 0 var(--sp-3);
+  padding: 4px var(--sp-3);
 }
 .field input:hover,
 .search input:hover,
@@ -382,7 +411,7 @@
 .sel select {
   appearance: none;
   -webkit-appearance: none;
-  padding: 0 30px 0 var(--sp-3);
+  padding: 4px 30px 4px var(--sp-3);
   cursor: pointer;
   min-width: 0;
 }
@@ -397,8 +426,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 var(--sp-3);
+  min-height: 36px;
+  height: auto;
+  padding: 4px var(--sp-3);
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -560,16 +590,35 @@ button.fchip:hover {
   inset: 0;
   z-index: 90;
   display: grid;
+  /* Without definite tracks a dialog outgrows a small window, and its buttons cannot be reached. */
+  grid-template-rows: minmax(0, 100%);
+  grid-template-columns: minmax(0, 100%);
   place-items: center;
   padding: var(--sp-4);
   background: var(--overlay);
   animation: fade-in var(--dur) both;
+}
+/* Large text: the buttons take a line of their own before they leave the dialog. */
+.modal-scrim .modal-foot,
+.be-dialog .modal-foot {
+  flex: none;
+  flex-wrap: wrap;
+}
+.modal-scrim .modal-foot button,
+.be-dialog button,
+.share-actions button {
+  max-width: 100%;
+  white-space: normal;
 }
 .modal {
   display: flex;
   flex-direction: column;
   width: min(560px, 100%);
   max-height: min(680px, 100%);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -581,12 +630,17 @@ button.fchip:hover {
   display: none;
 }
 .modal-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
+  min-width: 0;
   padding: var(--sp-5) var(--sp-5) var(--sp-3);
 }
+.modal-head h1,
 .modal-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-xl);
   line-height: 1.2;
 }
@@ -632,6 +686,7 @@ button.fchip:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   margin: 0 var(--sp-5);
   padding: var(--sp-3) var(--sp-4);
   border-radius: var(--radius);
@@ -733,9 +788,10 @@ button.fchip:hover {
 }
 .shortcut-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-1) var(--sp-3);
   padding: 5px 0;
 }
 .shortcut-row dt {
@@ -744,6 +800,7 @@ button.fchip:hover {
 .shortcut-row dd {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 0;
 }
@@ -806,8 +863,10 @@ button.fchip:hover {
   opacity: 1;
 }
 .shell[data-nav='bar'] .nav-close {
-  top: 4px;
-  right: 4px;
+  position: static;
+  align-self: center;
+  flex: none;
+  margin-right: 2px;
   opacity: 1;
 }
 @media (hover: none) {

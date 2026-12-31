@@ -440,10 +440,6 @@
   --bar-h: 26px;
   --col-gap: 6px;
 }
-/* The smallest windows: tighter rows keep the review tools clear of the pinned move strip. */
-@media (max-height: 599px) {
-  .app[data-layout='stack'] { --col-gap: 3px; }
-}
 .app[data-layout='stack'] .stage {
   display: flex;
   flex-direction: column;
@@ -497,7 +493,7 @@
 .app[data-layout='stack'] .coach {
   width: 100%;
   flex: 0 1 var(--coach-h);
-  min-height: 150px;
+  min-height: max(150px, 7rem);
   height: var(--coach-h);
 }
 .app[data-layout='stack'] .under {
@@ -517,6 +513,37 @@
   padding: 4px 0 calc(8px + env(safe-area-inset-bottom));
   margin-top: auto;
 }
+
+/* The shortest windows (tightLayout in logic/layout.ts): smaller rows keep a board of 200 px or more. */
+.app[data-tight='yes'] {
+  --top-h: 36px;
+  --bar-h: 24px;
+  --col-gap: 2px;
+}
+.app[data-tight='yes'] .mstrip {
+  height: 34px;
+}
+.app[data-tight='yes'] .controls {
+  height: 46px;
+  padding: 3px 0 calc(4px + env(safe-area-inset-bottom));
+}
+.app[data-tight='yes'] .ctl-btn {
+  height: 36px;
+}
+.app[data-tight='yes'] .btn-primary:not(.wide) {
+  min-height: 38px;
+  padding-block: 4px;
+}
+.app[data-tight='yes'] .review-tools-bar .chip-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+}
+.app[data-tight='yes'] .coach {
+  min-height: max(var(--coach-h), 6.25rem);
+}
+/* The tools stay in the first view; the opening line scrolls in below them. */
+.app[data-tight='yes'] #openingHeader,
+.app[data-tight='yes'] #openingExplorer { order: 9; }
 
 /* Ask Coach, stack: the page scrolls, so an open chat never squeezes the coach card. */
 .app[data-layout='stack'] .stage:has(.coach-chat:not([hidden]) .cc-toggle[aria-expanded='true']) .coach {

@@ -69,12 +69,20 @@
   margin: 0;
   padding: 0 var(--sp-5);
   line-height: var(--lh-body);
+  overflow-wrap: anywhere;
 }
 /* The rows scroll on a short window; the buttons stay in view. */
 .speed-rows {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   padding: var(--sp-2) var(--sp-5);
+}
+.speed-card .set-row {
+  min-width: 0;
+}
+.speed-card .set-text {
+  overflow-wrap: anywhere;
 }
 @media (prefers-reduced-motion: reduce) {
   .tour-spot {

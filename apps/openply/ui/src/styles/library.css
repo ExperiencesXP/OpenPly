@@ -165,8 +165,8 @@
   overflow: hidden;
 }
 .lib-list {
-  --lib-cols: 76px minmax(170px, 1.35fr) minmax(120px, 1.15fr) 92px 92px 62px 232px 112px;
-  --lib-head: 34px;
+  --lib-cols: max(76px, 4.75rem) minmax(170px, 1.35fr) minmax(120px, 1.15fr) 92px 92px 62px 232px 112px;
+  --lib-head: max(34px, 2.125rem);
 }
 .lib-head {
   position: absolute;
@@ -274,7 +274,9 @@
   align-items: center;
   justify-content: center;
   min-width: 52px;
-  height: 24px;
+  max-width: 100%;
+  min-height: 24px;
+  height: auto;
   padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
@@ -473,8 +475,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 10px;
+  min-height: 26px;
+  height: auto;
+  padding: 2px 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -564,7 +567,7 @@
   --lib-head: 0px;
 }
 .is-compact .lib-row {
-  grid-template-columns: 62px minmax(0, 1fr) auto 40px;
+  grid-template-columns: max(62px, 3.25rem) minmax(0, 1fr) auto 40px;
   grid-template-rows: auto auto auto;
   grid-template-areas:
     'res who acc actions'
@@ -579,9 +582,10 @@
   grid-area: res;
   align-self: start;
   margin-top: 14px;
-  min-width: 0;
-  width: 52px;
-  padding: 0;
+  min-width: 52px;
+  width: auto;
+  max-width: 100%;
+  padding: 0 var(--sp-1);
 }
 .is-compact .lr-who {
   grid-area: who;
@@ -641,13 +645,13 @@
     height: 30px;
   }
   .lr-actions.has-tag button {
-    height: 22px;
+    height: clamp(22px, 1.25rem, 30px);
   }
   .is-compact .lr-actions.has-tag button {
     height: 29px;
   }
   .lib-list {
-    --lib-cols: 70px minmax(150px, 1.3fr) minmax(90px, 1.1fr) 80px 80px 56px 232px 44px;
+    --lib-cols: max(70px, 4.375rem) minmax(150px, 1.3fr) minmax(90px, 1.1fr) 80px 80px 56px 232px 44px;
   }
   .lib-row,
   .lib-head {
@@ -657,7 +661,7 @@
 /* No room for the wide status column: the review badge shrinks to its check mark. */
 @container (max-width: 1000px) {
   .lib-list {
-    --lib-cols: 70px minmax(130px, 1.3fr) minmax(50px, 1.1fr) 80px 80px 56px 168px 44px;
+    --lib-cols: max(70px, 4.375rem) minmax(130px, 1.3fr) minmax(50px, 1.1fr) 80px 80px 56px 168px 44px;
   }
   .lib-row .lr-status .rv-st-reviewed {
     gap: 0;
@@ -670,7 +674,7 @@
     display: none;
   }
   .lib-list {
-    --lib-cols: 70px minmax(120px, 1.4fr) minmax(40px, 1.2fr) 80px 56px 168px 44px;
+    --lib-cols: max(70px, 4.375rem) minmax(120px, 1.4fr) minmax(40px, 1.2fr) 80px 56px 168px 44px;
   }}
 
 /* ---- Narrow: the filters fold behind a button ---- */
@@ -703,14 +707,14 @@
   .lib-list {
     margin: 0 var(--sp-3) var(--sp-3);
     border-radius: 10px;
-    --lib-cols: 70px minmax(90px, 1.4fr) minmax(30px, 1.2fr) 80px 56px 168px 44px;
+    --lib-cols: max(70px, 4.375rem) minmax(90px, 1.4fr) minmax(30px, 1.2fr) 80px 56px 168px 44px;
   }
 }
 
 /* Narrowest windows: the accuracy moves under the result, so names and status keep the width. */
 @container (max-width: 460px) {
   .is-compact .lib-row {
-    grid-template-columns: 68px minmax(0, 1fr) 40px;
+    grid-template-columns: max(68px, 3.25rem) minmax(0, 1fr) 40px;
     grid-template-areas:
       'res who actions'
       'res meta actions'

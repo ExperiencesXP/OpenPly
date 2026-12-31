@@ -166,16 +166,17 @@
   gap: var(--sp-2);
 }
 .lb-btn {
-  height: 32px;
+  min-height: 32px;
+  height: auto;
 }
 .lb-btn b {
   min-width: 22px;
-  padding: 0 6px;
+  padding: 1px 6px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--text) 12%, transparent);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  line-height: 18px;
+  line-height: 1.3;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -326,8 +327,32 @@
 }
 .nav-badge[data-paused='true'] {
   background: var(--warn);
-  color: #1f1e1c;
+  color: var(--on-warn);
   animation: none;
+}
+/* In the bottom bar, place the badge beside the icon so wide counts ("99+") never cover the icon or label. */
+.shell[data-nav='bar'] .nav-item:has(.nav-badge:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  column-gap: 3px;
+  row-gap: 3px;
+}
+.shell[data-nav='bar'] .nav-item:has(.nav-badge:not([hidden])) > svg {
+  grid-column: 1;
+  grid-row: 1;
+}
+.shell[data-nav='bar'] .nav-item:has(.nav-badge:not([hidden])) > .nav-badge {
+  position: static;
+  transform: none;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+.shell[data-nav='bar'] .nav-item:has(.nav-badge:not([hidden])) > span {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 @keyframes nav-pulse {
   0%, 100% { box-shadow: 0 0 0 2px var(--surface), 0 0 0 2px color-mix(in srgb, var(--primary) 0%, transparent); }

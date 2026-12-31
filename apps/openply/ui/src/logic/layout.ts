@@ -12,6 +12,8 @@ export type LayoutMode = 'rail' | 'stack';
 
 export interface LayoutMetrics {
   mode: LayoutMode;
+  /** Stack only: a window too short for the normal rows and a board of BOARD_MIN; the Review rows shrink. */
+  tight?: boolean;
   /** Rail only: the rail sits under the board (tall windows) instead of beside it. */
   tall: boolean;
   width: number;
@@ -41,6 +43,9 @@ export const PAD = 16;
 export function useRail(width: number, height: number): boolean {
   return width - 320 >= 420 && height >= 480;
 }
+
+/** Below this the squares get too small to read; the page scrolls instead. */
+const BOARD_MIN = 200;
 
 const floor8 = (n: number) => Math.max(120, Math.floor(n / 8) * 8);
 
@@ -92,6 +97,20 @@ function tallLayout(width: number, height: number, sideBoard: number, pinned: bo
   return { mode: 'rail', tall: true, width, height, board, pinnedBoard, rail: 0, moves: 0, coach, graph, strip, evalBar };
 }
 
+/**
+ * The shortest windows (360x560): the coach, the board and the tools share the first view, and the
+ * opening and the graph scroll in below them.
+ */
+function tightLayout(width: number, height: number, widthBound: number, pinned: boolean): LayoutMetrics {
+  // header 36 + stage padding 2 + two 24 px player bars + tools 26 + move strip 34 + controls 46
+  // + six 2 px gaps. Must match layout.css (tight).
+  const room = height - (36 + 2 + 48 + 26 + 34 + 46 + 12);
+  const board = floor8(Math.min(widthBound, Math.max(BOARD_MIN, Math.min(240, room - 148))));
+  const coach = Math.max(100, room - board);
+  const pinnedBoard = pinned ? floor8(Math.min(Math.round(widthBound * 0.44), Math.round(board * 0.56), 224)) : 0;
+  return { mode: 'stack', tight: true, tall: false, width, height, board, pinnedBoard, rail: 0, moves: 0, coach, graph: 32, strip: 0, evalBar: 12 };
+}
+
 /** `movesColumn` false keeps the move list in the rail (the classic review layout). */
 export function computeLayout(width: number, height: number, pinned = false, movesColumn = true): LayoutMetrics {
   if (useRail(width, height)) {
@@ -127,6 +146,7 @@ export function computeLayout(width: number, height: number, pinned = false, mov
   const fixed = 44 + 52 + (graph + (strip ? strip + 4 : 0)) + 40 + 54 + 6 + 42 + (compact ? 44 : 0);
   const widthBound = width - PAD * 2 - evalBar - 6;
   const coachMin = compact ? 120 : 150;
+  if (compact && height - fixed - coachMin < BOARD_MIN) return tightLayout(width, height, widthBound, pinned);
   const board = floor8(Math.min(widthBound, height - fixed - (compact ? coachMin : 190)));
   const coachCap = Math.round(height * 0.26);
   const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));

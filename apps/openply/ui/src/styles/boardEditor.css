@@ -35,7 +35,8 @@
   gap: var(--sp-5);
   padding: 0 var(--sp-5);
   overflow-y: auto;
-  min-height: 0;
+  /* Large text: the dialog scrolls before its buttons push the board out. */
+  min-height: 8rem;
 }
 
 .be-board-col {

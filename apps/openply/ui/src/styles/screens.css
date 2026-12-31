@@ -1124,7 +1124,7 @@
 .review-bookmarks textarea { width: 100%; min-height: 4rem; }
 .review-bookmarks header,
 .review-bookmarks li { display: flex; align-items: center; gap: 0.5rem; }
-.review-bookmarks header { justify-content: space-between; }
+.review-bookmarks header { flex-wrap: wrap; justify-content: space-between; }
 .review-bookmarks ul { padding: 0; list-style: none; }
 .review-bookmarks li { margin-block: 0.5rem; }
 .review-bookmarks li button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }

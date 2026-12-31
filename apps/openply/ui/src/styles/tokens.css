@@ -99,6 +99,7 @@
   --primary-text: #8cc256;
   --book-text: #d5a47d;
   --on-loss: #1f1d1a;
+  --on-warn: #1f1e1c;
   --focus: #9cd16a;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -133,6 +134,7 @@
   --primary-text: #356a14;
   --book-text: #7a4a1c;
   --on-loss: #ffffff;
+  --on-warn: #ffffff;
   --focus: #4f8a1f;
   --shadow: 0 6px 24px rgba(40, 36, 30, 0.14);
   --shadow-sm: 0 1px 2px rgba(40, 36, 30, 0.12);
