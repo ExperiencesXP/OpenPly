@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { playUci } from '../data/chessutil';
+import { moveUci, playUci } from '../data/chessutil';
 import type { NamedBranch, VariationNode } from '../data/reviewBookmarks';
 
 let nextSeq = 1;
@@ -61,18 +61,17 @@ export function createBranchFromUcis(
   notes: readonly string[] = [],
 ): NamedBranch | null {
   if (ucis.length === 0) return null;
-  let chess = new Chess(rootFen);
+  const chess = new Chess(rootFen);
   const rootNodes: VariationNode[] = [];
   let currentList = rootNodes;
   for (let i = 0; i < ucis.length; i++) {
     const uci = ucis[i]!;
-    const played = playUci(chess.fen(), uci);
-    if (!played) break;
-    chess = played.chess;
+    const move = moveUci(chess, uci);
+    if (!move) break;
     const node: VariationNode = {
       id: newId('node'),
       uci,
-      san: played.move.san,
+      san: move.san,
       fen: chess.fen(),
       note: (notes[i] ?? '').trim(),
       children: [],
@@ -180,17 +179,22 @@ export function flattenBranchPath(branch: NamedBranch, targetNodeId?: string): V
     return path;
   }
 
-  function dfs(nodes: readonly VariationNode[], acc: VariationNode[]): VariationNode[] | null {
+  const acc: VariationNode[] = [];
+  function dfs(nodes: readonly VariationNode[]): boolean {
     for (const node of nodes) {
-      const next = [...acc, node];
-      if (node.id === targetNodeId) return next;
-      const found = dfs(node.children, next);
-      if (found) return found;
+      acc.push(node);
+      if (node.id === targetNodeId) return true;
+      if (dfs(node.children)) return true;
+      acc.pop();
     }
-    return null;
+    return false;
   }
 
-  return dfs(branch.moves, []) ?? [];
+  return dfs(branch.moves) ? acc : [];
+}
+
+function cloneNodes(nodes: readonly VariationNode[]): VariationNode[] {
+  return nodes.map((node) => ({ ...node, children: cloneNodes(node.children) }));
 }
 
 /** Merge a new linear path (from Explore history) into an existing branch without duplicating shared prefixes. */
@@ -199,9 +203,11 @@ export function mergeExploreIntoBranch(
   history: readonly ExploreStepLike[],
 ): NamedBranch {
   if (history.length < 2 || history[0]?.fen !== branch.rootFen) return branch;
-  let updated = branch;
-  let parentId: string | null = null;
-  let currentSiblings = updated.moves;
+  const moves = cloneNodes(branch.moves);
+  let currentSiblings = moves;
+  let parentFen = branch.rootFen;
+  let chess: Chess | null = null;
+  let changed = false;
 
   for (let i = 1; i < history.length; i++) {
     const step = history[i]!;
@@ -209,18 +215,33 @@ export function mergeExploreIntoBranch(
     if (!uci) break;
     const existing = currentSiblings.find((n) => n.uci === uci);
     if (existing) {
-      parentId = existing.id;
+      parentFen = existing.fen;
       currentSiblings = existing.children;
+      chess = null;
     } else {
-      const next = addMoveToBranch(updated, parentId, uci);
-      if (!next) break;
-      updated = next;
-      const parentList: VariationNode[] = parentId ? (findNode(updated.moves, parentId)?.children ?? []) : updated.moves;
-      const added: VariationNode | undefined = parentList.find((n: VariationNode) => n.uci === uci);
-      if (!added) break;
-      parentId = added.id;
+      if (!chess) {
+        try {
+          chess = new Chess(parentFen);
+        } catch {
+          break;
+        }
+      }
+      const move = moveUci(chess, uci);
+      if (!move) break;
+      const fen = chess.fen();
+      const added: VariationNode = {
+        id: newId('node'),
+        uci,
+        san: move.san,
+        fen,
+        note: '',
+        children: [],
+      };
+      currentSiblings.push(added);
+      parentFen = fen;
       currentSiblings = added.children;
+      changed = true;
     }
   }
-  return updated;
+  return changed ? { ...branch, moves } : branch;
 }

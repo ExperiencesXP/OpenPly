@@ -1,11 +1,25 @@
+function datasetKey(el: HTMLElement): string {
+  const ds = el.dataset;
+  let out = '';
+  for (const k in ds) out += `\0${k}=${ds[k] ?? ''}`;
+  return out;
+}
+
+function datasetNames(el: HTMLElement): string {
+  const ds = el.dataset;
+  let out = '';
+  for (const k in ds) out += `\0${k}`;
+  return out;
+}
+
 /** What names a control across a redraw: its tag, id, field and the action or item it carries. */
 function identity(el: HTMLElement): string {
-  return JSON.stringify([el.tagName, el.id, ...['name', 'value', 'href'].map((name) => el.getAttribute(name)), { ...el.dataset }]);
+  return `${el.tagName}\x01${el.id}\x01${el.getAttribute('name') ?? '\x02'}\x01${el.getAttribute('value') ?? '\x02'}\x01${el.getAttribute('href') ?? '\x02'}\x01${datasetKey(el)}`;
 }
 
 /** Controls of one kind: a later version of the same list has them in the same places. */
 function kind(el: HTMLElement): string {
-  return JSON.stringify([el.tagName, el.classList[0] ?? '', Object.keys(el.dataset)]);
+  return `${el.tagName}\x01${el.classList[0] ?? ''}\x01${datasetNames(el)}`;
 }
 
 /**
@@ -19,16 +33,42 @@ export function replaceHtml(el: HTMLElement, html: string): void {
     el.innerHTML = html;
     return;
   }
-  const all = (): HTMLElement[] => [...el.querySelectorAll<HTMLElement>(active.tagName)];
+  const tag = active.tagName;
   const id = identity(active);
   const type = kind(active);
-  const same = all().filter((x) => identity(x) === id).indexOf(active);
-  const place = all().filter((x) => kind(x) === type).indexOf(active);
+  let same = 0;
+  let place = 0;
+  const before = el.getElementsByTagName(tag);
+  for (let i = 0; i < before.length; i++) {
+    const x = before[i] as HTMLElement;
+    if (x === active) break;
+    if (identity(x) === id) same++;
+    if (kind(x) === type) place++;
+  }
   el.innerHTML = html;
-  const target = all().filter((x) => identity(x) === id)[same] ?? all().filter((x) => kind(x) === type)[place];
-  target?.focus({ preventScroll: true });
+  const after = el.getElementsByTagName(tag);
+  let target: HTMLElement | undefined;
+  let fallback: HTMLElement | undefined;
+  let sameSeen = 0;
+  let placeSeen = 0;
+  for (let i = 0; i < after.length; i++) {
+    const x = after[i] as HTMLElement;
+    if (identity(x) === id) {
+      if (sameSeen === same) {
+        target = x;
+        break;
+      }
+      sameSeen++;
+    }
+    if (!fallback && kind(x) === type) {
+      if (placeSeen === place) fallback = x;
+      placeSeen++;
+    }
+  }
+  const focusTarget = target ?? fallback;
+  focusTarget?.focus({ preventScroll: true });
   // A control that is disabled now does not take the focus.
-  if (target && document.activeElement === target) return;
+  if (focusTarget && document.activeElement === focusTarget) return;
   if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
   el.focus({ preventScroll: true });
 }

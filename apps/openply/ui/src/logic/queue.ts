@@ -82,12 +82,14 @@ export function batchFacts(
   target: AnalysisDepth,
   depths?: EngineDepths | null,
 ): BatchFacts {
+  const wantDepth = targetDepth(target, depths);
+  const maxDepth = targetDepth('maximum', depths);
   const facts: BatchFacts = { analyse: [], deepen: [], unanalysed: [] };
   for (const row of view) {
     if (!row.analysed) facts.unanalysed.push(row.id);
     if (!selected.has(row.id)) continue;
-    if (needsAnalysis(row, target, depths)) facts.analyse.push(row.id);
-    if (canDeepen(row, depths)) facts.deepen.push(row.id);
+    if (!row.analysed || (row.analysis_depth != null && row.analysis_depth < wantDepth)) facts.analyse.push(row.id);
+    if (row.analysed && row.analysis_depth != null && row.analysis_depth < maxDepth) facts.deepen.push(row.id);
   }
   return facts;
 }

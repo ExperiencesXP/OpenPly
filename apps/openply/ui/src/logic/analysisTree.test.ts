@@ -49,6 +49,33 @@ describe('AnalysisTree', () => {
     expect(t.moveNumber(nf3)).toEqual({ number: 2, white: true });
     expect(t.toPgn()).toContain('1... e5 2. Nf3');
   });
+
+  it('tracks node index and structural revision across edits and subtree removals', () => {
+    const t = new AnalysisTree();
+    const rev0 = t.revision;
+    const e4 = t.playSan('e4')!;
+    const e5 = t.playSan('e5')!;
+    const nf3 = t.play('g1f3')!;
+    const revAfterPlays = t.revision;
+    expect(revAfterPlays).toBeGreaterThan(rev0);
+    expect(t.find(e4.id)).toBe(e4);
+    expect(t.find(e5.id)).toBe(e5);
+    expect(t.find(nf3.id)).toBe(nf3);
+
+    // Cursor navigation does not bump structural revision.
+    t.back();
+    t.first();
+    t.goTo(nf3.id);
+    expect(t.revision).toBe(revAfterPlays);
+
+    // Removing a parent drops its entire subtree from the lookup map.
+    t.remove(e5.id);
+    expect(t.revision).toBeGreaterThan(revAfterPlays);
+    expect(t.find(e4.id)).toBe(e4);
+    expect(t.find(e5.id)).toBeNull();
+    expect(t.find(nf3.id)).toBeNull();
+    expect(t.current).toBe(e4);
+  });
 });
 
 describe('treeFromText', () => {

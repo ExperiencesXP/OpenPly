@@ -149,6 +149,8 @@ export interface PuzzleImportReport {
   rejected: number;
 }
 
+export const MAX_WOODPECKER_NAME_LEN = 80;
+
 export interface WoodpeckerOptions {
   name?: string | null;
   source: 'lichess' | 'game';
