@@ -27,6 +27,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on in Settings controls it too.
 
 ### Changed
+- **Puzzle solution playback:** "Show solution" in Puzzles, Today and Woodpecker now plays the solution
+  on the board move by move from the starting position, highlights each move as it plays, stops immediately
+  on any step or navigation action, and skips automatic playback under reduced motion.
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.

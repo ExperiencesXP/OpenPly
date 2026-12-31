@@ -71,9 +71,8 @@ function controls(state: PuzzleSolveState, hintNumber: number, replying: boolean
   return `<div class="puzzle-controls">${buttons.join('')}</div>`;
 }
 
-export function solvePanel(state: PuzzleSolveState, options: PanelOptions): string {
-  const { title, stats, settings, drill, ply, replying, canChangeTheme } = options;
-  const { puzzle, status, orientation, hint, played } = state;
+export function solveCoachBody(state: PuzzleSolveState, settings: ReviewSettings, ply: number, replying: boolean, drill: string): string {
+  const { status, orientation, hint, played } = state;
   const active = status === 'active';
   const failed = status === 'failed';
   const side = orientation === 'white' ? tr('summary.white') : tr('summary.black');
@@ -97,6 +96,21 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
     message = tr('training.puzzles.findTheBestMoveStartBy');
   }
   const hintNumber = hint === 'idea' ? 1 : hint === 'piece' ? 2 : hint === 'move' ? 3 : 0;
+  return `<div class="puzzle-coach-head">
+        ${settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}
+        <div><strong>${tr('training.puzzles.coach', { value: hintNumber ? ` ${tr('training.puzzles.hintOf3', { value: hintNumber })}` : '' })}</strong>
+        <h2>${active && !replying ? `<i class="turn-dot ${orientation}"></i>` : ''}${heading}</h2></div>
+        ${step?.cls ? `<span class="puzzle-grade">${classBadge(step.cls, 20, grade)}${esc(step.san)} · ${esc(grade)}</span>` : ''}
+      </div>
+      <p>${esc(message)}</p>`;
+}
+
+export function solvePanel(state: PuzzleSolveState, options: PanelOptions): string {
+  const { title, stats, settings, drill, ply, replying, canChangeTheme } = options;
+  const { puzzle, status, hint, played } = state;
+  const active = status === 'active';
+  const failed = status === 'failed';
+  const hintNumber = hint === 'idea' ? 1 : hint === 'piece' ? 2 : hint === 'move' ? 3 : 0;
   const moveNumber = replying ? state.index : state.index + 1;
   const progress = state.solverMoves.map((_, i) => `<i class="${i < state.index ? 'done' : ''}"></i>`).join('');
   const origin = puzzle.origin;
@@ -110,13 +124,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
       <button class="chip-btn" data-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
     </header>
     <div class="puzzle-coach">
-      <div class="puzzle-coach-head">
-        ${settings.coach_avatar ? '<span class="coach-avatar" aria-hidden="true"></span>' : ''}
-        <div><strong>${tr('training.puzzles.coach', { value: hintNumber ? ` ${tr('training.puzzles.hintOf3', { value: hintNumber })}` : '' })}</strong>
-        <h2>${active && !replying ? `<i class="turn-dot ${orientation}"></i>` : ''}${heading}</h2></div>
-        ${step?.cls ? `<span class="puzzle-grade">${classBadge(step.cls, 20, grade)}${esc(step.san)} · ${esc(grade)}</span>` : ''}
-      </div>
-      <p>${esc(message)}</p>
+      ${solveCoachBody(state, settings, ply, replying, drill)}
     </div>
     ${active ? `<div class="puzzle-progress"><span>${tr('training.puzzles.moveOf', { value: moveNumber, value2: state.solverMoves.length })}</span><div>${progress}</div></div>` : ''}
     ${controls(state, hintNumber, replying)}
