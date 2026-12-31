@@ -17,7 +17,8 @@
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /* The buttons on the right always fit: the status chip shortens first. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr);
   align-items: center;
   gap: var(--sp-3);
   padding: 0 var(--sp-4);
@@ -67,6 +68,15 @@
 .tb-mid {
   display: flex;
   justify-content: center;
+  min-width: 0;
+}
+.tb-mid > .an-chip {
+  min-width: 0;
+}
+.tb-mid > .an-chip > .an-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tb-right {
   display: flex;
@@ -74,6 +84,7 @@
   gap: var(--sp-1);
 }
 .acc-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -333,6 +344,21 @@
   /* The columns are centred together, so the list ends where the group ends. */
   right: calc((100% - var(--board) - var(--eb-w) - 8px - var(--sp-4) - var(--side-w)) / 2);
   width: var(--moves-w);
+}
+/* Beside a short board with large text, the single rail scrolls under the controls too. */
+.app[data-layout='rail'][data-tall='no']:not([data-moves-col='yes'])[data-screen='review'] .rail {
+  width: calc(var(--rail) + 6px);
+  padding-inline: 3px;
+  margin-inline: -3px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-bottom: 110px;
+}
+.app[data-layout='rail'][data-tall='no']:not([data-moves-col='yes'])[data-screen='review'] .rail > .controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
 }
 /* The coach takes the height the list used to have. */
 .app[data-moves-col='yes'][data-screen='review'] .rail > #coach {

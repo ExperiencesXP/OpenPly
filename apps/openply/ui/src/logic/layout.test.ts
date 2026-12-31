@@ -127,3 +127,11 @@ describe('computeLayout', () => {
     expect(computeLayout(1000, 900).mode).toBe('rail');
   });
 });
+
+describe('large text', () => {
+  it('gives the move list its own column only where the coach keeps room for its text', () => {
+    expect(computeLayout(1290, 768).moves).toBeGreaterThan(0);
+    expect(computeLayout(1290, 768, false, true, 2).moves).toBe(0);
+    expect(computeLayout(1900, 1080, false, true, 2).moves).toBeGreaterThan(0);
+  });
+});

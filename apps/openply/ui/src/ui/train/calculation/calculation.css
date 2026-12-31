@@ -1,10 +1,10 @@
 /* Calculation drills: locked board + full-variation input + scored replay against the engine. */
 
-.calc-board-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--fs-xs); }
+.calc-board-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--fs-xs); }
 .calc-lock-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--fw-semibold); color: var(--text); }
 .calc-lock-badge[data-locked='true'] { color: var(--warn); }
 .calc-lock-badge[data-locked='false'] { color: var(--primary-text); }
-.calc-lock-badge { flex: 1; min-width: 0; }
+.calc-lock-badge { flex: 1 1 10em; min-width: 0; }
 .calc-premove { flex: none; min-height: 28px; }
 .calc-premove[aria-pressed='true'] { border-color: var(--primary); color: var(--primary-text); }
 .calc-turn-pill { flex: none; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text); font-weight: var(--fw-semibold); }
