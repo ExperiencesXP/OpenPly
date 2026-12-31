@@ -45,6 +45,8 @@ const OPENAI_ENV: &str = "plantedopenaienv";
 const TOKEN: &str = "lip_plantedToken123";
 const SYNC_TOKEN: &str = "planted-sync-token-456";
 const ACCOUNT: &str = "Quuxmeister";
+/// Not registered with the redaction, unlike a linked account.
+const UNLINKED: &str = "Zyxplayer";
 const WHITE: &str = "Anna Plantedwhite";
 const BLACK: &str = "Bert Plantedblack";
 const FEN: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
@@ -123,6 +125,15 @@ async fn planted_run() {
     }
     let _ = tokio::spawn(async { panic!("planted task panic for {ACCOUNT}") }).await;
 
+    // A chess site that hangs up: the log names the site and the cause, not the player.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || listener.incoming().for_each(drop));
+    openply_import::chesscom::ChessComClient::with_base_url(&base)
+        .sync_finished_games(UNLINKED, None, 1, &mut |_| {})
+        .await
+        .unwrap_err();
+
     let text = diagnostics::text(&backend, logging::logs());
     std::fs::write(path.with_file_name("shown.txt"), text).unwrap();
 }
@@ -155,6 +166,7 @@ fn assert_private(text: &str) {
         COACH_ENV,
         OPENAI_ENV,
         ACCOUNT,
+        UNLINKED,
         "plantedwhite",
         "plantedblack",
         "987654321012",
@@ -202,6 +214,7 @@ fn planted_secrets_reach_neither_the_log_nor_the_diagnostics() {
         "Analysis queue: not paused, 0 active, 0 waiting",
         "Log files: written",
         "planted task panic for [redacted]",
+        "could not be reached (Dropped) provider=Chess.com error=127.0.0.1: error sending request: ",
     ] {
         assert!(
             shown.contains(expected),

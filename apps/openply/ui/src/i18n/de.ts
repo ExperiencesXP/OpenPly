@@ -4729,6 +4729,11 @@ export const de = {
   'rustError.settings': "Einstellungen: {detail}",
   'rustError.unexpectedResponse': "Unerwartete Antwort: {detail}",
   'rustError.unknownPuzzle': "Unbekannte Aufgabe: {detail}",
+  'rustError.unreachableDropped': "{service} ist nicht erreichbar: Die Verbindung wurde abgelehnt oder unterbrochen. Versuche es in ein paar Minuten noch einmal. Wenn es weiter passiert, prüfe VPN, Firewall oder Virenschutz.",
+  'rustError.unreachableOffline': "{service} ist nicht erreichbar. Prüfe deine Internetverbindung. Wenn andere Websites funktionieren, blockiert vielleicht ein VPN, eine Firewall oder ein DNS-Filter die Seite.",
+  'rustError.unreachableOther': "{service} ist nicht erreichbar. Versuche es in ein paar Minuten noch einmal.",
+  'rustError.unreachableTimeout': "{service} ist nicht erreichbar: Es kam nicht rechtzeitig eine Antwort. Prüfe deine Internetverbindung und versuche es in ein paar Minuten noch einmal.",
+  'rustError.unreachableTls': "{service} ist nicht erreichbar: Es war keine sichere Verbindung möglich. Prüfe Datum und Uhrzeit deines Computers. Auch ein VPN, ein Virenschutz oder ein Firmennetz kann die Ursache sein.",
   'rustError.updater': "Updater: {detail}",
   'rustError.userNotFound': "Benutzer nicht gefunden: {detail}",
 } as const satisfies Required<Catalog>;

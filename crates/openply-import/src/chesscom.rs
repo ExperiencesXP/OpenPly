@@ -10,12 +10,15 @@ use time::OffsetDateTime;
 
 use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 
+use crate::net::{failure, host_of, send};
 use crate::pgn::{parse_pgn, reidentify};
 use crate::{ImportError, Result, api_client, client_or_error, username_segment};
 
 /// Published-Data API root (`https://www.chess.com/news/view/published-data-api`).
 pub const DEFAULT_BASE_URL: &str = "https://api.chess.com/pub";
 
+/// How messages name the platform.
+const SERVICE: &str = "Chess.com";
 /// Longest `Retry-After` this client waits out. A longer one is reported as
 /// [`ImportError::RateLimited`] rather than blocking the caller for an hour.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -131,7 +134,9 @@ impl ChessComClient {
             let entries = payload
                 .get("games")
                 .and_then(Value::as_array)
-                .ok_or_else(|| ImportError::Format(format!("no games array at {url}")))?;
+                .ok_or_else(|| {
+                    ImportError::Format(format!("no games array from {}", host_of(&url)))
+                })?;
 
             let mut batch = Vec::new();
             // The archive is ordered by end time, oldest first.
@@ -179,7 +184,9 @@ impl ChessComClient {
         let entries = payload
             .get("archives")
             .and_then(Value::as_array)
-            .ok_or_else(|| ImportError::Format(format!("no archives array at {url}")))?;
+            .ok_or_else(|| {
+                ImportError::Format(format!("no archives array from {}", host_of(&url)))
+            })?;
         let mut archives: Vec<String> = entries
             .iter()
             .filter_map(Value::as_str)
@@ -190,7 +197,10 @@ impl ChessComClient {
         // An unknown player is a 404 above. An account without games has an empty list, but a list
         // of which nothing can be read is not an empty account.
         if archives.is_empty() && !entries.is_empty() {
-            return Err(ImportError::Format(format!("no usable archives at {url}")));
+            return Err(ImportError::Format(format!(
+                "no usable archives from {}",
+                host_of(&url)
+            )));
         }
         Ok(archives)
     }
@@ -198,7 +208,7 @@ impl ChessComClient {
     /// The archive URL on this client's base, so a fixture base serves its own months.
     fn archive_url(&self, archive: &str) -> Result<String> {
         let path = archive_path(archive)
-            .ok_or_else(|| ImportError::Format(format!("not a public archive URL: {archive}")))?;
+            .ok_or_else(|| ImportError::Format("not a public archive URL".to_string()))?;
         Ok(format!("{}/{}", self.base, path))
     }
 
@@ -206,18 +216,20 @@ impl ChessComClient {
     async fn get_json(&self, url: &str) -> Result<Value> {
         let mut retried = false;
         loop {
-            let response = client_or_error(&self.http)?
+            let request = client_or_error(&self.http)?
                 .get(url)
                 .header(ACCEPT, "application/json")
                 // A monthly archive is one JSON document: bound the whole exchange too.
-                .timeout(REQUEST_TIMEOUT)
-                .send()
-                .await
-                .map_err(|error| ImportError::Network(error.to_string()))?;
+                .timeout(REQUEST_TIMEOUT);
+            let response = send(SERVICE, request).await?;
             let status = response.status();
             if status.is_success() {
-                return response.json::<Value>().await.map_err(|error| {
-                    ImportError::Format(format!("invalid JSON from {url}: {error}"))
+                let body = response
+                    .bytes()
+                    .await
+                    .map_err(|error| failure(SERVICE, error))?;
+                return serde_json::from_slice(&body).map_err(|error| {
+                    ImportError::Format(format!("invalid JSON from {}: {error}", host_of(url)))
                 });
             }
             if status.as_u16() == 429 {
@@ -231,7 +243,7 @@ impl ChessComClient {
             }
             return Err(ImportError::Http {
                 status: status.as_u16(),
-                url: url.to_string(),
+                host: host_of(url),
             });
         }
     }
