@@ -1,3 +1,4 @@
+import { analysisColumns } from '../logic/layout';
 import { bindLabels, label } from '../i18n/labels';
 import { documentLanguage, onLocaleChange, t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
@@ -316,6 +317,7 @@ export class AnalysisView {
         this.positionMatches?.rerender();
       }
     });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fitColumns()).observe(this.$('analysisRoot'));
     this.board = new AnalysisBoard(this.$('anBoard'), (uci) => this.play(uci));
     this.openingPanel = new AnalysisOpeningPanel(
       this.$('anOpening'),
@@ -1168,6 +1170,14 @@ export class AnalysisView {
     return this.deps.getSettings();
   }
 
+  /** The move list gets its own column when the window has room and the setting allows it. */
+  private fitColumns(): void {
+    const root = this.$('analysisRoot');
+    if (!root.clientWidth) return;
+    const two = this.settings().analysis_layout !== 'classic' && analysisColumns(root.clientWidth, window.innerWidth, window.innerHeight);
+    root.dataset['movesCol'] = two ? 'yes' : 'no';
+  }
+
   private needsLocal(fen: string): boolean {
     return !this.evals.has(fen);
   }
@@ -1365,6 +1375,7 @@ export class AnalysisView {
     this.positionMatches?.setPosition(node.fen, this.sourceGame?.gameId ?? null);
     const root = this.$('analysisRoot');
     root.dataset['review'] = this.reviewMode ? 'on' : 'off';
+    this.fitColumns();
     (this.$('anReview') as HTMLInputElement).checked = this.reviewMode;
     (this.$('anEngine') as HTMLInputElement).checked = this.engineOn;
     const fenInput = this.$('anFen') as HTMLInputElement;

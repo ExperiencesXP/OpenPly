@@ -72,7 +72,7 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 
 Analysis depth (fast / deep / maximum, plus "Recompute analysis"); arrows (coach / best move / both
 / off); arrow style, board colours and piece set on every board; move sounds (off by default) and their volume; show class on board; pause on chosen move types (my moves only / opponent / both); show time spent per
-move; eval bar location; coach avatar on/off; voice on/off; light/dark theme; class layers (§3.2).
+move; review layout and Analysis board layout (wide or classic); eval bar location; coach avatar on/off; voice on/off; light/dark theme; class layers (§3.2).
 Next key move (↓), previous key move (↑), Tour and autoplay share the selected stops. Defaults are
 Brilliant, Great, Mistake, Miss and Blunder for both sides. Tricky, Inaccuracy and Book end (the
 last Book move) are optional. A ply meeting several criteria is visited once. Clear all types to
@@ -694,7 +694,8 @@ R6 Appendix A is the starting point for the design lane.
 - **Move list column**: when a rail of at least 320 px and a list of at least 300 px both fit beside
   the full-size board, the move list gets its own full-height column (300–380 px) on the far right
   and the coach card takes its place in the rail. The board never shrinks for it. With a pinned board, or
-  without the room, the list stays in the rail.
+  without the room, the list stays in the rail. "Why this grade?" starts open while the list has its
+  own column. **Settings → Review layout → Classic** keeps the list in the rail and that panel closed.
 - **Portrait**: header (accuracy as a chip) → opponent and clock → **coach card**, capped at about
   26 % of the height with internal scroll, never overlaying the board → board with the eval bar on
   the left → own player and clock → thin graph → horizontal move strip → controls with `Next`

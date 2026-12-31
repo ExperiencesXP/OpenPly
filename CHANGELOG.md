@@ -30,7 +30,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Game Review layout:** On wide windows the move list now has its own full-height column on the far
   right, so many more moves show at once and the coach, explorer and compare panels get the room it used
   to take. The board keeps its size. Smaller windows, portrait monitors and a pinned board keep the
-  previous layout, and a narrow list no longer lets times run into the next move.
+  previous layout, and a narrow list no longer lets times run into the next move. With the extra room,
+  “Why this grade?” starts open. Prefer the old look? Set Review layout to Classic in Settings.
+- **Analysis board layout:** Wide windows show the moves in their own full-height column here too, beside the
+  evaluation and Coach. Analysis board layout in Settings brings the single panel back.
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.

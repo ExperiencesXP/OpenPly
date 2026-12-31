@@ -146,6 +146,14 @@ export function boardCoachSection(st: ReviewSettings, group = 'screen'): string 
       { value: 'opponent', label: tr('settings.opponent') },
     ], tr('settings.highlightKeyMovesFor')), tr('settings.alsoDecidesWhichMovesNext'))}
     ${toggle(norm, 'show_time_per_move', tr('settings.showTimeSpentPerMove'), tr('settings.thinkTimeAndTheGap'))}
+    ${row(tr('settings.reviewLayout'), seg({ ...norm, review_layout: norm.review_layout === 'classic' ? 'classic' : 'wide' }, 'review_layout', [
+      { value: 'wide', label: tr('settings.reviewLayout.wide') },
+      { value: 'classic', label: tr('settings.reviewLayout.classic') },
+    ], tr('settings.reviewLayout')), tr('settings.reviewLayoutHelp'))}
+    ${row(tr('settings.analysisLayout'), seg({ ...norm, analysis_layout: norm.analysis_layout === 'classic' ? 'classic' : 'wide' }, 'analysis_layout', [
+      { value: 'wide', label: tr('settings.reviewLayout.wide') },
+      { value: 'classic', label: tr('settings.reviewLayout.classic') },
+    ], tr('settings.analysisLayout')), tr('settings.analysisLayoutHelp'))}
     ${row(tr('settings.evalBarLocation'), seg(norm, 'eval_bar_location', [
       { value: 'auto', label: tr('settings.auto') },
       { value: 'left', label: tr('settings.left') },

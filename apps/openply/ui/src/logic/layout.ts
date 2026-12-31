@@ -92,7 +92,8 @@ function tallLayout(width: number, height: number, sideBoard: number, pinned: bo
   return { mode: 'rail', tall: true, width, height, board, pinnedBoard, rail: 0, moves: 0, coach, graph, strip, evalBar };
 }
 
-export function computeLayout(width: number, height: number, pinned = false): LayoutMetrics {
+/** `movesColumn` false keeps the move list in the rail (the classic review layout). */
+export function computeLayout(width: number, height: number, pinned = false, movesColumn = true): LayoutMetrics {
   if (useRail(width, height)) {
     const rail = Math.max(RAIL_MIN, Math.min(380, Math.round(width * 0.26)));
     const evalBar = 24;
@@ -111,7 +112,7 @@ export function computeLayout(width: number, height: number, pinned = false): La
     const board = floor8(Math.min(widthBound, heightBound));
     // A window that is wide for its height leaves room beside the board: the panels' text gets it.
     const room = width - PAD * 3 - evalBar - 8 - board;
-    const side = splitSide(room) ?? { rail: Math.max(rail, Math.min(RAIL_MAX, room)), moves: 0 };
+    const side = (movesColumn ? splitSide(room) : null) ?? { rail: Math.max(rail, Math.min(RAIL_MAX, room)), moves: 0 };
     return tallLayout(width, height, board, false) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard: 0, ...side, coach, graph, strip, evalBar };
   }
 
@@ -131,4 +132,21 @@ export function computeLayout(width: number, height: number, pinned = false): La
   const coach = Math.max(coachMin, Math.min(coachCap, height - fixed - board));
   const pinnedBoard = pinned ? floor8(Math.min(Math.round(widthBound * 0.44), Math.round(board * 0.56), 224)) : 0;
   return { mode: 'stack', tall: false, width, height, board, pinnedBoard, rail: 0, moves: 0, coach, graph, strip, evalBar };
+}
+
+/** Least width of the Analysis board's two side columns. Must match analysis.css. */
+const ANALYSIS_SIDE_MIN = 320;
+const ANALYSIS_MOVES_MIN = 300;
+
+/**
+ * Whether the Analysis board has room for the move list in a column of its own. analysis.css sizes
+ * that board from the window's height (190 px of bars, 900 px at most, 26 px of eval bar); the
+ * columns only come when it keeps that size.
+ */
+export function analysisColumns(width: number, windowWidth: number, windowHeight: number): boolean {
+  // Portrait windows put the panel under the board.
+  if (windowHeight >= windowWidth) return false;
+  const board = Math.min(900, windowHeight - 190 + 26);
+  // The body's padding on both sides and the two gaps are 20 px each.
+  return width >= board + ANALYSIS_SIDE_MIN + ANALYSIS_MOVES_MIN + 80;
 }

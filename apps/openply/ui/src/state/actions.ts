@@ -68,6 +68,7 @@ import {
   turnOf,
   reviewTargets,
   trickyAt,
+  gradeExplainShown,
 } from './selectors';
 import type { InsightsReport } from '../data/insightsTypes';
 import {
@@ -495,7 +496,8 @@ export class Controller {
       spoilerFree: spoilerFree ? { side: 'both', revealed: false, choices: {} } : null,
       tablebase: { open: false, loading: false, fen: '', report: null, error: null },
       positionMatches: { open: false, loading: false, fen: '', result: null, error: null },
-      gradeExplainOpen: false,
+      // Closed by the reader stays closed in the next game.
+      gradeExplainOpen: this.s.gradeExplainOpen === false ? false : null,
       gradeChanges: {},
       pinnedBoard: null,
       exportOpen: false,
@@ -3063,7 +3065,7 @@ export class Controller {
   }
 
   toggleGradeExplain(): void {
-    const open = !this.s.gradeExplainOpen;
+    const open = !gradeExplainShown(this.s);
     this.store.set({ gradeExplainOpen: open });
     if (open) this.noteExaminedExplanation();
   }

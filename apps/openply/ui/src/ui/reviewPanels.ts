@@ -15,7 +15,7 @@ import {
   evalLabelText,
   evalRank,
 } from '../logic/decisionJournal';
-import { effectivePlyAnalysis, effectivePlyPosition, plyAnalysis, turnOf } from '../state/selectors';
+import { effectivePlyAnalysis, effectivePlyPosition, gradeExplainShown, plyAnalysis, turnOf } from '../state/selectors';
 import { motifLabel } from '../logic/whyNot';
 import type { AppState } from '../state/store';
 import { classLabel, spansToHtml } from './format';
@@ -280,7 +280,7 @@ export function renderSpoilerRevealPanel(s: AppState): string {
 
 /** Feature 8: Detailed grade explanation + deeper-pass grade-change badge. */
 export function renderGradeExplainCard(s: AppState): string {
-  if (!s.bundle || !s.gradeExplainOpen) return '';
+  if (!s.bundle || !gradeExplainShown(s)) return '';
   const p = effectivePlyAnalysis(s);
   if (!p) return '';
   const hasLocal = !!plyAnalysis(s, p.ply);

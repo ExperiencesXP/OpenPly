@@ -146,6 +146,20 @@ async function layout([width, height]) {
       assert.ok(box.y >= 0 && box.y + box.height <= height + 0.5, `${name}: a tool pushed a control out`);
     }
     await compare.click();
+    // "Why this grade?" starts open here. The classic layout has neither, and switching back restores both.
+    const looks = () => page.evaluate(() => [
+      document.querySelector('.app[data-moves-col]').dataset.movesCol,
+      document.querySelector('.coach-disclosures [data-action=toggleGradeExplain]').getAttribute('aria-expanded'),
+    ]);
+    const choose = async value => {
+      await page.evaluate(v => window.openply.review.ctl.updateSettings({ review_layout: v }), value);
+      await settle(page);
+    };
+    assert.deepEqual(await looks(), ['yes', 'true'], `${name}: wide layout`);
+    await choose('classic');
+    assert.deepEqual(await looks(), ['no', 'false'], `${name}: classic layout`);
+    await choose('wide');
+    assert.deepEqual(await looks(), ['yes', 'true'], `${name}: wide layout again`);
   } else {
     assert.ok(width !== 1280, `${name}: the move list has no column of its own`);
   }

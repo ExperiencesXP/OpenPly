@@ -85,6 +85,14 @@ const PORTABLE_SETTINGS: &[SettingField] = &[
         key: settings::KEY_SHOW_TIME_PER_MOVE,
     },
     SettingField {
+        field: "review_layout",
+        key: settings::KEY_REVIEW_LAYOUT,
+    },
+    SettingField {
+        field: "analysis_layout",
+        key: settings::KEY_ANALYSIS_LAYOUT,
+    },
+    SettingField {
         field: "eval_bar_location",
         key: settings::KEY_EVAL_BAR_LOCATION,
     },

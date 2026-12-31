@@ -258,7 +258,8 @@ export interface AppState {
   spoilerFree: SpoilerFreeState | null;
   tablebase: TablebasePanelState;
   positionMatches: PositionMatchesState;
-  gradeExplainOpen: boolean;
+  /** "Why this grade?"; null until the reader opens or closes it (read through `gradeExplainShown`). */
+  gradeExplainOpen: boolean | null;
   gradeChanges: Record<number, GradeChange>;
   pinnedBoard: PinnedBoardState | null;
   exportOpen: boolean;
@@ -325,7 +326,7 @@ export function initialState(width: number, height: number): AppState {
     spoilerFree: null,
     tablebase: { open: false, loading: false, fen: '', report: null, error: null },
     positionMatches: { open: false, loading: false, fen: '', result: null, error: null },
-    gradeExplainOpen: false,
+    gradeExplainOpen: null,
     gradeChanges: {},
     pinnedBoard: null,
     exportOpen: false,
