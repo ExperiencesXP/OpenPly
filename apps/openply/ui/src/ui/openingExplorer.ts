@@ -1,5 +1,5 @@
 import { localizeError } from '../i18n/errors';
-import { t as tr, tn } from '../i18n';
+import { formatPercentValue, t as tr, tn } from '../i18n';
 import type {
   AppSource,
   ArchiveExplorer,
@@ -26,10 +26,10 @@ export interface OpeningExplorerRenderState {
   heldRemote?: boolean;
 }
 
-const pct = (value: number, total: number): string => total > 0 ? `${Math.round((value / total) * 100)}%` : '–';
+const pct = (value: number, total: number): string => total > 0 ? formatPercentValue(Math.round((value / total) * 100)) : '–';
 const score = (move: ArchiveMove): string => {
   const decided = move.wins + move.draws + move.losses;
-  return decided > 0 ? `${Math.round(move.score * 100)}%` : '–';
+  return decided > 0 ? formatPercentValue(Math.round(move.score * 100)) : '–';
 };
 
 function evidenceLink(game: ExplorerGame): string {

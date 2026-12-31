@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../data/types';
-import { classLabel, resolveClassTokens } from './format';
+import { DEFAULT_LOCALE, formatPercentValue, setLocale } from '../i18n';
+import { classLabel, fmtAcc, resolveClassTokens } from './format';
 
 describe('custom class labels', () => {
   const s = { class_labels: { brilliant: 'Sigma', blunder: 'Clown' } };
@@ -20,4 +21,11 @@ describe('custom class labels', () => {
     expect(resolveClassTokens(' is {class}', 'brilliant', s)).toBe(' is Sigma');
     expect(resolveClassTokens(' is {class}', 'best', DEFAULT_SETTINGS)).toBe(' is best');
   });
+});
+
+it('shows accuracy and percentages in the notation of the locale', () => {
+  expect([fmtAcc(81), formatPercentValue(81.44, 1)]).toEqual(['81.0', '81.4%']);
+  setLocale('de-DE');
+  expect([fmtAcc(81), formatPercentValue(81.44, 1)]).toEqual(['81,0', '81,4\u00a0%']);
+  setLocale(DEFAULT_LOCALE);
 });

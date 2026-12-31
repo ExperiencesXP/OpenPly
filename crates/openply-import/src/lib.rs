@@ -8,6 +8,7 @@
 pub mod annotate;
 pub mod chesscom;
 pub mod lichess;
+pub mod net;
 pub mod pgn;
 pub mod server_evals;
 
@@ -27,8 +28,12 @@ pub enum ImportError {
     },
     #[error("network error: {0}")]
     Network(String),
-    #[error("HTTP {status} from {url}")]
-    Http { status: u16, url: String },
+    /// The service gave no answer. Reads as a sentence for the user.
+    #[error("{0}")]
+    Unreachable(net::Unreachable),
+    /// Only the host: the full URL names the player.
+    #[error("HTTP {status} from {host}")]
+    Http { status: u16, host: String },
     #[error("rate limited by {0}; retry later")]
     RateLimited(String),
     #[error("user not found: {0}")]

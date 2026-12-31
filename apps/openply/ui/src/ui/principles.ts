@@ -6,7 +6,7 @@ import {
   type PrincipleStatus,
   type PrincipleViolation,
 } from '../data/types';
-import { t as tr, tn } from '../i18n';
+import { formatPercentValue, t as tr, tn } from '../i18n';
 import { principleName, principleRule, principleText } from '../i18n/principles';
 import { moveLabel } from '../logic/insights';
 import { escapeHtml as esc, icons } from './icons';
@@ -88,7 +88,7 @@ function violationItem(v: PrincipleViolation): string {
   const title = principleText(v.title);
   const explanation = principleText(v.explanation);
   const advice = principleText(v.advice);
-  const loss = v.ep_loss >= 0.005 ? ` <span class="pr-loss" title="${esc(tr('principles.epLossTitle'))}">${MINUS}${Math.round(v.ep_loss * 100)}%</span>` : '';
+  const loss = v.ep_loss >= 0.005 ? ` <span class="pr-loss" title="${esc(tr('principles.epLossTitle'))}">${MINUS}${formatPercentValue(Math.round(v.ep_loss * 100))}</span>` : '';
   return `<li><button class="pr-viol" data-action="goto" data-ply="${v.ply}" data-review="1" data-severity="${v.severity}" aria-label="${esc(tr('principles.goToViolation', { move: label, title }))}">
     <span class="pr-viol-top"><b class="pr-viol-move">${esc(label)}</b><span class="pr-viol-title">${esc(title)}</span><span class="pr-sev" data-severity="${v.severity}">${esc(SEVERITY_TEXT[v.severity])}</span>${loss}${icons.chevronRight(14)}</span>
     <span class="pr-viol-why">${esc(explanation)}</span>

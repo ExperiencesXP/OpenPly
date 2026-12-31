@@ -346,7 +346,7 @@ async fn account_sync_retries_the_same_creation_range_after_the_export_is_interr
     let interrupted = client
         .sync_finished_games("alice", previous, NOW_MS, &mut store)
         .await;
-    assert!(matches!(interrupted, Err(ImportError::Network(_))));
+    assert!(matches!(interrupted, Err(ImportError::Unreachable(_))));
     assert_eq!(
         outcomes.len(),
         50,

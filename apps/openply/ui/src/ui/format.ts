@@ -1,5 +1,5 @@
 import { localizeCoachText } from '../i18n/coach';
-import { documentLanguage, t } from '../i18n';
+import { documentLanguage, formatDecimal, t } from '../i18n';
 import {
   DEFAULT_CLASS_LABELS,
   type MoveClass,
@@ -69,7 +69,7 @@ export function spansToPlain(spans: Span[], cls: MoveClass, settings: ReviewSett
 }
 
 export function fmtAcc(n: number | null | undefined): string {
-  return n == null ? '\u2013' : n.toFixed(1);
+  return n == null ? '\u2013' : formatDecimal(n, 1);
 }
 
 /**

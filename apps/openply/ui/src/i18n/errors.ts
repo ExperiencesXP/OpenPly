@@ -8,7 +8,17 @@ import { documentLanguage, t } from './index';
 
 type ErrorPattern = [RegExp, (match: RegExpExecArray) => string];
 
+/** A chess site that gave no answer: `Unreachable` in `crates/openply-import/src/net.rs`. */
+const UNREACHABLE_PATTERNS: ErrorPattern[] = [
+  [/^(.+) could not be reached\. Check your internet/, (m) => t('rustError.unreachableOffline', { service: m[1]! })],
+  [/^(.+) could not be reached: the connection was refused or cut off/, (m) => t('rustError.unreachableDropped', { service: m[1]! })],
+  [/^(.+) could not be reached: it did not answer in time/, (m) => t('rustError.unreachableTimeout', { service: m[1]! })],
+  [/^(.+) could not be reached: no secure connection/, (m) => t('rustError.unreachableTls', { service: m[1]! })],
+  [/^(.+) could not be reached\. Try again/, (m) => t('rustError.unreachableOther', { service: m[1]! })],
+];
+
 const INNER_PATTERNS: ErrorPattern[] = [
+  ...UNREACHABLE_PATTERNS,
   [/^clear or replace the saved API key before changing servers$/, () => t('coachAi.changeServer')],
   [/^engine binary not found: (.+)$/, (m) => t('rustError.engineBinaryNotFound', { detail: m[1]! })],
   [/^engine failed to start: (.+)$/, (m) => t('rustError.engineFailedToStart', { detail: m[1]! })],

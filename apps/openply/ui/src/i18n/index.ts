@@ -12,10 +12,11 @@ export {
   formatMonth,
   formatNumber,
   formatPercent,
+  formatPercentValue,
   formatShortDate,
   getLocale,
   onLocaleChange,
   resolveLocale,
   setLocale,
 } from './locale';
-export { catalogs, registerCatalog, t, tKnown, tn, type MessageKey } from './messages';
+export { catalogs, loadAllLanguages, loadLanguage, registerCatalog, t, tKnown, tn, type MessageKey } from './messages';

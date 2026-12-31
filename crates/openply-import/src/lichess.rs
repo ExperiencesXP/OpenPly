@@ -20,10 +20,14 @@ use openply_core::{Color, Game, Platform, Speed, SpeedOrigin};
 use serde_json::Value;
 
 use crate::chesscom::SyncOptions;
+use crate::net::{failure, host_of, send};
 use crate::pgn::{parse_pgn, reidentify};
 use crate::{
     ImportError, READ_TIMEOUT, Result, api_client_builder, client_or_error, username_segment,
 };
+
+/// How messages name the platform.
+const SERVICE: &str = "Lichess";
 
 /// Lichess API root.
 pub const DEFAULT_BASE_URL: &str = "https://lichess.org";
@@ -366,11 +370,8 @@ impl LichessClient {
             request = request.header(AUTHORIZATION, value);
         }
 
-        let mut response = request
-            .header(ACCEPT, "application/x-ndjson")
-            .send()
-            .await
-            .map_err(|error| ImportError::Network(error.to_string()))?;
+        let request = request.header(ACCEPT, "application/x-ndjson");
+        let mut response = send(SERVICE, request).await?;
 
         match response.status().as_u16() {
             200 => {}
@@ -381,7 +382,7 @@ impl LichessClient {
             status => {
                 return Err(ImportError::Http {
                     status,
-                    url: url.to_string(),
+                    host: host_of(url),
                 });
             }
         }
@@ -390,7 +391,7 @@ impl LichessClient {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|error| ImportError::Network(error.to_string()))?
+            .map_err(|error| failure(SERVICE, error))?
         {
             // Only keep the incomplete line between chunks.
             for part in chunk.split_inclusive(|byte| *byte == b'\n') {
@@ -626,7 +627,10 @@ mod tests {
         let result = client
             .fetch_games("someone", &SyncOptions::default(), 0, &mut |_| {})
             .await;
-        assert!(matches!(result, Err(ImportError::Network(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::Unreachable(_))),
+            "{result:?}"
+        );
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 

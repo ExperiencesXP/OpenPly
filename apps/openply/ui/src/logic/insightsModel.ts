@@ -18,7 +18,7 @@ import type { Color, Speed } from '../data/types';
 import type { InsightsViewName } from './router';
 import { isTerminal } from './library';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
-import { documentLanguage, formatDecimal, formatNumber, formatPercent, t as tr } from '../i18n';
+import { documentLanguage, formatDecimal, formatNumber, formatPercent, formatPercentValue, t as tr } from '../i18n';
 import { insightsUnit } from '../i18n/findings';
 
 export { PERIODS, type PeriodKey };
@@ -132,10 +132,10 @@ const FAMILY_LABEL: Record<ClaimFamily, string> = {
 export const familyLabel = (f: ClaimFamily): string => FAMILY_LABEL[f] ?? f;
 
 export const STATUS_LABEL: Record<ClaimStatus, string> = {
-  get established() { return tr('insights.established'); },
-  get emerging() { return tr('insights.emerging'); },
-  get resolved() { return tr('insights.resolved'); },
-  get stale() { return tr('insights.stale'); },
+  get established() { return tr('insights.status.established'); },
+  get emerging() { return tr('insights.status.emerging'); },
+  get resolved() { return tr('insights.status.resolved'); },
+  get stale() { return tr('insights.status.stale'); },
 };
 
 export const STATUS_HINT: Record<ClaimStatus, string> = {
@@ -533,7 +533,7 @@ export const PRINCIPLE_STATUS_HINT: Record<ClaimStatus, string> = {
 export function formatRate(rate: number | null): string {
   if (rate == null) return '\u2013';
   const pct = rate * 100;
-  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+  return pct > 0 && pct < 10 ? formatPercentValue(pct, 1) : formatPercentValue(Math.round(pct));
 }
 
 /** Checked moves still missing before a row can count as a pattern (0 once it can). */

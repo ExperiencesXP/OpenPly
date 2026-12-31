@@ -1,4 +1,5 @@
 /** Small PGN helpers for the import screen. The backend does the real parsing. */
+import { formatDecimal } from '../i18n';
 
 export interface PgnFile {
   name: string;
@@ -24,6 +25,6 @@ export function mergePgnSources(pasted: string, files: readonly PgnFile[]): stri
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 * 1024) return `${formatDecimal(n / 1024, n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${formatDecimal(n / (1024 * 1024), 1)} MB`;
 }

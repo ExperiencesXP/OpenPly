@@ -45,10 +45,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
+- **UI responsiveness and startup size:** Stepping through large analysis trees, live engine updates, spoiler-free
+  replay, long coach conversations, and Library selections now update incrementally instead of rebuilding the whole
+  panel, and unused interface languages load only when selected.
 - **Faster start with many games and puzzles:** The app starts much sooner when it holds puzzles from your own games,
   and due puzzles and Insights load faster on large archives.
 
 ### Fixed
+- **Many small display fixes:** German and Spanish now show accuracy and percentages in their own notation,
+  messages stay readable above dialogs, Escape closes the paste panel on the Analysis board, a paused queue
+  no longer says it is analysing, and several cramped or repeated labels and buttons are tidied up.
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
   separately, and OpenPly now stores daily games under their own id so both are kept when a daily
   game and a live game share a number. Existing saved games, analyses, deletions, links and older
@@ -56,6 +62,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Missing Chess.com games:** Chess.com changed the links in its games in December, and OpenPly took some games
   for copies of others or for games you had deleted. They stay apart now. The first sync after this update reads
   all your Chess.com games again and brings the missing ones back.
+- **Failed account sync:** When Chess.com or Lichess cannot be reached, OpenPly now tries again up to two times and then
+  says what went wrong and what to try, in one readable line instead of a raw web address.
 - **Analysis count in the sidebar:** The number on Library stays on one line inside its badge, also at "99+".
 
 ## [0.3.0-4] - 2026-12-30

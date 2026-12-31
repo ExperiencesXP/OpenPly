@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
-import { setLanguage, setLocale } from './index';
+import { setLanguage, setLocale, t } from './index';
 import { localizeError } from './errors';
 
 afterEach(() => {
@@ -32,6 +33,31 @@ it('translates common AppError and inner Rust errors while keeping technical det
   expect(localizeError('import: PGN parse error in game 2: unexpected token')).toBe(
     'Importación: Error al analizar PGN en la partida 2: unexpected token',
   );
+});
+
+it('says in every language that a chess site gave no answer', () => {
+  // The five texts of `Unreachable` in crates/openply-import/src/net.rs.
+  const texts = [
+    'rustError.unreachableOffline',
+    'rustError.unreachableDropped',
+    'rustError.unreachableTimeout',
+    'rustError.unreachableTls',
+    'rustError.unreachableOther',
+  ] as const;
+  setLanguage('en');
+  const raw = texts.map((key) => t(key, { service: 'Chess.com' }));
+  const rust = readFileSync('../../../crates/openply-import/src/net.rs', 'utf8');
+  for (const text of raw) {
+    expect(rust).toContain(`"${text.replace('Chess.com could not be reached', '')}"`);
+    expect(localizeError(text)).toBe(text);
+  }
+  for (const language of ['de', 'es'] as const) {
+    setLanguage(language);
+    texts.forEach((key, i) => {
+      expect(localizeError(raw[i])).toBe(t(key, { service: 'Chess.com' }));
+      expect(localizeError(raw[i])).not.toBe(raw[i]);
+    });
+  }
 });
 
 it('leaves English and unknown errors untouched', () => {

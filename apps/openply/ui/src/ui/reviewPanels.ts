@@ -1,4 +1,4 @@
-import { documentLanguage, t as tr } from '../i18n';
+import { documentLanguage, formatDecimal, formatPercentValue, t as tr } from '../i18n';
 import type { ReviewTablebaseMove } from '../data/appTypes';
 import { renderPositionMatchesBody } from './positionMatches';
 import { formatScore, toWhitePov } from '../logic/evalmath';
@@ -112,7 +112,7 @@ export function renderThreatPanel(s: AppState): string {
   </section>`;
 }
 
-const pctText = (ep: number) => `${Math.round(Math.max(0, Math.min(1, ep)) * 100)}%`;
+const pctText = (ep: number) => formatPercentValue(Math.round(Math.max(0, Math.min(1, ep)) * 100));
 
 /** "Ask why not…": pick any legal move, get the engine-checked verdict and its refutation. */
 export function renderWhyNotPanel(s: AppState): string {
@@ -239,7 +239,7 @@ export function renderPlayoutPanel(s: AppState): string {
     </header>
     <div class="po-summary">
       <span>${tr('boardView.reviewPanels.original')} <b>${escapeHtml(cmp.originalResult)}</b>${cmp.originalEndScore ? ` (${formatScore(cmp.originalEndScore)})` : ''}</span>
-      <span>${tr('boardView.reviewPanels.playOut')} <b>${escapeHtml(cmp.practiceResult)}</b>${cmp.practiceAccuracy != null ? ` ${tr('boardView.reviewPanels.acc', { value: cmp.practiceAccuracy.toFixed(1) })}` : ''}</span>
+      <span>${tr('boardView.reviewPanels.playOut')} <b>${escapeHtml(cmp.practiceResult)}</b>${cmp.practiceAccuracy != null ? ` ${tr('boardView.reviewPanels.acc', { value: formatDecimal(cmp.practiceAccuracy, 1) })}` : ''}</span>
       <span>${cmp.firstDivergence == null ? tr('boardView.reviewPanels.matchedOriginalMoves') : tr('boardView.reviewPanels.firstDivergenceAtHalfMove', { value: cmp.firstDivergence + 1 })}</span>
     </div>
     <div class="po-table-wrap">
@@ -311,14 +311,14 @@ export function renderGradeExplainCard(s: AppState): string {
     : '';
   const b = exp.boundary;
   const boundaryHtml = b
-    ? `<div><dt>${tr('boardView.reviewPanels.onAGradeBoundary')}</dt><dd>${tr('boardView.reviewPanels.vsTheCutoff', { value: b.lossPct.toFixed(1), value2: b.cutoffPct.toFixed(0), value3: escapeHtml(classLabel(s.settings, b.below)), value4: escapeHtml(classLabel(s.settings, b.above)), value5: b.checkedDepth ? `<small>${tr('boardView.reviewPanels.reCheckedAtDepthWithA', { value: b.checkedDepth })}</small>` : '' })}</dd></div>`
+    ? `<div><dt>${tr('boardView.reviewPanels.onAGradeBoundary')}</dt><dd>${tr('boardView.reviewPanels.vsTheCutoff', { value: formatDecimal(b.lossPct, 1), value2: b.cutoffPct.toFixed(0), value3: escapeHtml(classLabel(s.settings, b.below)), value4: escapeHtml(classLabel(s.settings, b.above)), value5: b.checkedDepth ? `<small>${tr('boardView.reviewPanels.reCheckedAtDepthWithA', { value: b.checkedDepth })}</small>` : '' })}</dd></div>`
     : '';
 
   return `<section class="ge-card" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">
     ${changeHtml}
     <dl class="ge-grid">
-      <div><dt>${tr('boardView.reviewPanels.evaluationLoss')}</dt><dd>${tr('boardView.reviewPanels.ep', { value: exp.epLossPct.toFixed(1), value2: escapeHtml(exp.scoreBeforeText), value3: escapeHtml(exp.scoreAfterText) })}</dd></div>
-      <div><dt>${tr('boardView.reviewPanels.moveAccuracy')}</dt><dd>${exp.moveAccuracy.toFixed(1)}%</dd></div>
+      <div><dt>${tr('boardView.reviewPanels.evaluationLoss')}</dt><dd>${tr('boardView.reviewPanels.ep', { value: formatDecimal(exp.epLossPct, 1), value2: escapeHtml(exp.scoreBeforeText), value3: escapeHtml(exp.scoreAfterText) })}</dd></div>
+      <div><dt>${tr('boardView.reviewPanels.moveAccuracy')}</dt><dd>${formatPercentValue(exp.moveAccuracy, 1)}</dd></div>
       <div><dt>${tr('boardView.reviewPanels.ruleApplied')}</dt><dd><b>${escapeHtml(exp.ruleTitle)}</b><small>${escapeHtml(exp.ruleDetail)}</small></dd></div>
       ${exp.overriddenBand ? `<div><dt>${tr('boardView.reviewPanels.lossBandOverridden')}</dt><dd>${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</dd></div>` : ''}
       <div><dt>${tr('boardView.reviewPanels.depthAmpSource')}</dt><dd>${tr('boardView.reviewPanels.depth', { value: exp.positionDepth, value2: escapeHtml(exp.sourceLabel), value3: exp.provisional ? ` ${tr('boardView.reviewPanels.refining')}` : '', value4: exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : '' })}</dd></div>
@@ -501,7 +501,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
         (opt) => `<button type="button" class="dj-pill" data-action="journalEval" data-eval="${opt.id}" aria-pressed="${d.userEval === opt.id}">${escapeHtml(opt.label)}</button>`,
       ).join('');
       const confPills = CONFIDENCE_OPTIONS.map(
-        (opt) => `<button type="button" class="dj-pill" data-action="journalConf" data-conf="${opt.level}" aria-pressed="${d.confidence === opt.level}" title="${escapeHtml(opt.label)}">${Math.round(opt.expected * 100)}%</button>`,
+        (opt) => `<button type="button" class="dj-pill" data-action="journalConf" data-conf="${opt.level}" aria-pressed="${d.confidence === opt.level}" title="${escapeHtml(opt.label)}">${formatPercentValue(Math.round(opt.expected * 100))}</button>`,
       ).join('');
       const tagPills = DECISION_TAGS.map(
         (t) => `<button type="button" class="dj-pill" data-action="journalTag" data-tag="${t.id}" aria-pressed="${d.tags.includes(t.id)}">${escapeHtml(t.label)}</button>`,
@@ -540,7 +540,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
     if (rep.revealedEntries === 0) {
       body = `<p class="rv-muted">${tr('boardView.reviewPanels.logAndRevealYourFirstDecision')}</p>`;
     } else {
-      const pct = (v: number | null) => (v == null ? '–' : `${Math.round(v * 100)}%`);
+      const pct = (v: number | null) => (v == null ? '–' : formatPercentValue(Math.round(v * 100)));
       const gapText = rep.calibrationGap == null
         ? '–'
         : rep.calibrationGap >= 0.1
@@ -558,7 +558,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
       const bucketRows = rep.buckets
         .filter((b) => b.count > 0)
         .map(
-          (b) => `<tr><td>${escapeHtml(b.label)}</td><td>${b.count}</td><td>${b.expectedPct}%</td><td>${b.moveHitPct == null ? '–' : `${b.moveHitPct}%`}</td><td>${b.evalHitPct == null ? '–' : `${b.evalHitPct}%`}</td></tr>`,
+          (b) => `<tr><td>${escapeHtml(b.label)}</td><td>${b.count}</td><td>${formatPercentValue(b.expectedPct)}</td><td>${b.moveHitPct == null ? '–' : formatPercentValue(b.moveHitPct)}</td><td>${b.evalHitPct == null ? '–' : formatPercentValue(b.evalHitPct)}</td></tr>`,
         )
         .join('');
       body = `
@@ -586,7 +586,7 @@ export function renderDecisionJournalPanel(s: AppState): string {
           return `<li class="dj-log-item">
             <div class="dj-log-head">
               <button class="link" data-action="openGame" data-id="${escapeHtml(e.gameId)}" data-ply="${e.ply}">${tr('boardView.reviewPanels.plyVs', { value: e.ply, value2: escapeHtml(e.candidateSan), value3: escapeHtml(e.engineBestSan ?? '–') })}</button>
-              <span class="dj-log-meta">${escapeHtml(evalLabelText(e.userEval))} / ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')} · ${Math.round((CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.expected ?? 0.6) * 100)}%</span>
+              <span class="dj-log-meta">${escapeHtml(evalLabelText(e.userEval))} / ${escapeHtml(e.engineEvalLabel ? evalLabelText(e.engineEvalLabel) : '–')} · ${formatPercentValue(Math.round((CONFIDENCE_OPTIONS.find((c) => c.level === e.confidence)?.expected ?? 0.6) * 100))}</span>
             </div>
             <div class="dj-log-foot">
               <span>${flags}</span>

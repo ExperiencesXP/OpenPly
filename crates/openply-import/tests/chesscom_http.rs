@@ -518,3 +518,62 @@ async fn live_and_daily_games_with_the_same_number_stay_separate() {
     assert_eq!(live.black.name, "Bob");
     assert_eq!(daily.black.name, "Carol");
 }
+
+/// The newest month arrives and the next one breaks off: the first batch stays, and the error says
+/// that the site was the problem without naming the player.
+#[tokio::test]
+async fn a_download_that_breaks_off_keeps_the_games_before_it() {
+    let server = Server::start(|request: &Recorded| {
+        if request.target.ends_with("/games/archives") {
+            Response::json(
+                r#"{"archives":[
+                "https://api.chess.com/pub/player/example-player/games/2024/01",
+                "https://api.chess.com/pub/player/example-player/games/2024/02"
+            ]}"#,
+            )
+        } else if request.target.ends_with("/2024/02") {
+            Response::json(
+                r#"{"games":[{"url":"https://www.chess.com/game/live/900000001","end_time":1707000000,
+                "pgn":"[Event \"Live\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 1-0"}]}"#,
+            )
+        } else {
+            Response::interrupted(vec![r#"{"games":["#.to_string()])
+        }
+    })
+    .await;
+    let client = ChessComClient::with_base_url(&server.base);
+    let mut stored = 0;
+    let error = client
+        .sync_finished_games("example-player", None, 1_800_000_000_000, &mut |games| {
+            stored += games.len();
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(stored, 1);
+    let ImportError::Unreachable(unreachable) = &error else {
+        panic!("expected a broken connection, got {error:?}");
+    };
+    assert_eq!(unreachable.reason, openply_import::net::Reason::Dropped);
+    assert!(!format!("{error:?} {error}").contains("example-player"));
+}
+
+#[tokio::test]
+async fn errors_name_the_host_and_not_the_player() {
+    for (status, body) in [(503, ""), (200, "<html>"), (200, "{}")] {
+        let server = Server::start(move |_: &Recorded| {
+            if status == 200 {
+                Response::json(body)
+            } else {
+                Response::status(status)
+            }
+        })
+        .await;
+        let error = ChessComClient::with_base_url(&server.base)
+            .sync_finished_games("example-player", None, 0, &mut |_| {})
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(!error.contains("example-player"), "{error}");
+        assert!(error.contains("127.0.0.1"), "{error}");
+    }
+}
