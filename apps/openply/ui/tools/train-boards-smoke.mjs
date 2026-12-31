@@ -7,7 +7,7 @@ import { preview } from 'vite';
 
 const BOARD = '.practice-board, .calc-board, .clock-board, .puzzle-board-box';
 const SIDE = '.practice-coach, .trainer-panel, .puzzle-side';
-const SIZES = [[1920, 1080], [1600, 900], [1366, 768], [1280, 720], [1180, 780], [900, 700], [768, 1024], [390, 844]];
+const SIZES = [[1920, 1080], [1600, 900], [1366, 768], [1280, 720], [1180, 780], [900, 700], [800, 600], [768, 1024], [390, 844]];
 const click = (selector) => async (page) => page.locator(selector).first().click();
 const SECTIONS = {
   puzzles: ['puzzles', async () => {}],
@@ -94,7 +94,8 @@ async function check(name, [route, open]) {
     if (shots) await page.screenshot({ path: `${shots}/${name}-${width}x${height}.png` });
     if (Math.abs(m.width - m.height) > 1) failures.push(`${label}: board is not square`);
     if (m.sideways > 0) failures.push(`${label}: sideways overflow ${m.sideways}px`);
-    if (width / height > 4 / 5) {
+    // Narrower windows stack the board and its card, and scroll.
+    if (width >= 900 && width / height > 4 / 5) {
       if (m.overflow > 0) failures.push(`${label}: page scrolls ${m.overflow}px`);
       if (m.cut > 0) failures.push(`${label}: board or card cut off by ${Math.round(m.cut)}px`);
       if (m.submit > 0) failures.push(`${label}: the score button is out of view`);

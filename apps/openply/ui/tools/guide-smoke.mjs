@@ -132,6 +132,21 @@ async function layout([width, height]) {
     assert.ok(await page.evaluate(currentMoveShown), `${name}: the chosen move is out of view`);
   }
 
+  // The last entry of the More menu can be scrolled into reach.
+  const more = page.locator('#reviewTools details.tools-more');
+  await more.locator('summary').click();
+  const menu = more.locator('.tm-menu');
+  await menu.hover();
+  await page.mouse.wheel(0, 9999);
+  await settle(page);
+  const last = await more.locator('.tm-item').last().evaluate(el => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 4);
+    return r.bottom <= innerHeight && !!hit && el.contains(hit);
+  });
+  assert.ok(last, `${name}: the last entry of the More menu is out of reach`);
+  await more.locator('summary').click();
+
   // The move list's own column keeps its full height, and an open tool never pushes the controls out.
   if (await page.locator('.app[data-moves-col=yes]').count()) {
     const full = await page.locator('#moves').boundingBox();
@@ -145,6 +160,9 @@ async function layout([width, height]) {
       const box = await button.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= height + 0.5, `${name}: a tool pushed a control out`);
     }
+    // Nor does it squeeze the coach card down to its title.
+    const coach = await page.locator('#coach').boundingBox();
+    assert.ok(coach.height >= 180, `${name}: an open tool leaves the coach ${coach.height}px`);
     await compare.click();
     // "Why this grade?" starts open here. The classic layout has neither, and switching back restores both.
     const looks = () => page.evaluate(() => [

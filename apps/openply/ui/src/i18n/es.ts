@@ -2262,6 +2262,7 @@ export const es = {
   'libraryView.library.cancelAllQueuedAnalysis': "Cancelar todos los análisis en cola",
   'libraryView.library.chooseAnEngineFileManually': "Elegir el archivo del motor manualmente",
   'libraryView.library.clearAll': "Borrar todo",
+  'libraryView.library.clearSelection': "Quitar selección",
   'libraryView.library.correspondence': "Correspondencia",
   'libraryView.library.couldNotCancel': "No se pudo cancelar. {value}",
   'libraryView.library.couldNotCancelTheQueue': "No se pudo cancelar la cola. {value}",

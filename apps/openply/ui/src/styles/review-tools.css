@@ -811,6 +811,8 @@
   max-width: min(320px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   background: var(--surface-2, var(--surface));
   border: 1px solid var(--border-strong);
@@ -818,6 +820,7 @@
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
 }
 .tm-item {
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: 10px;

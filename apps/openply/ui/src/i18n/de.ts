@@ -2262,6 +2262,7 @@ export const de = {
   'libraryView.library.cancelAllQueuedAnalysis': "Alle wartenden Analysen abbrechen",
   'libraryView.library.chooseAnEngineFileManually': "Engine-Datei manuell wählen",
   'libraryView.library.clearAll': "Alle entfernen",
+  'libraryView.library.clearSelection': "Auswahl aufheben",
   'libraryView.library.correspondence': "Fernschach",
   'libraryView.library.couldNotCancel': "Abbruch fehlgeschlagen. {value}",
   'libraryView.library.couldNotCancelTheQueue': "Die Warteschlange konnte nicht abgebrochen werden. {value}",

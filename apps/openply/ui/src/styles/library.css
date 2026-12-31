@@ -665,7 +665,8 @@
   color: var(--text-faint);
 }
 
-@container (max-width: 1180px) {
+/* The rem limits only count with large text, where the result column takes more of the row. */
+@container ((max-width: 1180px) or (max-width: 40rem)) {
   .lr-actions {
     flex-direction: column;
   }
@@ -688,7 +689,7 @@
   }
 }
 /* No room for the wide status column: the review badge shrinks to its check mark. */
-@container (max-width: 1000px) {
+@container ((max-width: 1000px) or (max-width: 33rem)) {
   .lib-list {
     --lib-cols: max(70px, 4.375rem) minmax(130px, 1.3fr) minmax(50px, 1.1fr) 80px 80px 56px 168px 44px;
   }
@@ -697,7 +698,7 @@
     font-size: 0;
   }
 }
-@container (max-width: 900px) {
+@container ((max-width: 900px) or (max-width: 28.5rem)) {
   .lr-tc,
   .lib-head span:nth-child(4) {
     display: none;

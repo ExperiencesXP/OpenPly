@@ -76,7 +76,7 @@
 .trainer-stats-note { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: var(--fs-xs); }
 .trainer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
 .trainer-filters { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
-.trainer-segment { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.trainer-segment { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .trainer-chip { min-height: 30px; padding: 0 var(--sp-3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .trainer-chip:hover { color: var(--text); }
 .trainer-chip[aria-pressed='true'] { background: var(--surface-3); color: var(--primary-text); }
@@ -117,9 +117,12 @@
 #view-train .train-body { container: train-body / inline-size; }
 #view-train :is(.practice-board, .calc-board, .clock-board, .puzzle-board-box) { width: min(100%, var(--train-board)); max-width: none; margin-inline: auto; }
 #view-train :is(.practice-board-layout, .trainer-layout) { grid-template-columns: minmax(0, 1fr); }
-#view-train :is(.practice-board-column, .trainer-board-col) { width: 100%; max-width: none; }
+#view-train :is(.practice-board-column, .trainer-board-col, .puzzle-board-column) { width: 100%; max-width: none; }
 #view-train .puzzle-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 #view-train .puzzle-side { width: 100%; }
+/* Neither part gives up height, or the board would cover the panel: the stage scrolls. */
+#view-train .puzzle-stage > * { flex: none; }
+@media (min-width: 701px) { #view-train .puzzle-stage { overflow-y: auto; } }
 @media (max-width: 760px) {
   #view-train :is(.practice-play, .trainer, .puzzle-stage) { padding-inline: var(--sp-3); }
 }

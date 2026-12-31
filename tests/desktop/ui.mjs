@@ -166,7 +166,7 @@ async function test({ evaluate }) {
   if (scenario === 'fresh') await click(white);
   await control(white + '[aria-pressed="true"]');
   if (scenario === 'restart') {
-    await click('#summary [data-action="startReview"]');
+    await click('#appRoot .controls [data-action="startReview"]');
     await control('#appRoot[data-screen="review"] .ml-cell[data-ply="3"]');
   }
   await nav('insights');

@@ -365,7 +365,7 @@ export class ReviewApp {
   }
 
   private layoutFor(s: AppState, width: number, height: number, pinned: boolean): LayoutMetrics {
-    return computeLayout(width, height, pinned, s.settings.review_layout !== 'classic');
+    return computeLayout(width, height, pinned, s.settings.review_layout !== 'classic', parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1);
   }
 
   /* ----------------------------------------------------------------- render */
@@ -755,6 +755,19 @@ export class ReviewApp {
       if (!el || (el as HTMLButtonElement).disabled) return;
       this.dispatch(el);
     });
+    // A More menu ends inside the window, above or below its button, and scrolls. (`toggle` does not bubble.)
+    root.addEventListener('toggle', (e) => {
+      const details = e.target as HTMLDetailsElement;
+      if (!details.open || !details.matches('details.tools-more')) return;
+      const menu = details.querySelector<HTMLElement>('.tm-menu');
+      if (!menu) return;
+      menu.style.maxHeight = '';
+      const { top, bottom } = menu.getBoundingClientRect();
+      const room = top > details.getBoundingClientRect().top
+        ? window.innerHeight - top - 16
+        : bottom - (root.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0) - 8;
+      menu.style.maxHeight = `${Math.max(120, room)}px`;
+    }, true);
 
     this.$('settings').addEventListener('keydown', (e) => {
       if (!this.store.state.settingsOpen) return;

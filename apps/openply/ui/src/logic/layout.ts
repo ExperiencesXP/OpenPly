@@ -58,9 +58,10 @@ const MOVES_MAX = 380;
 const RAIL_MIN = 320;
 
 /** Share the room beside the board between the rail and the move list, or null when both do not fit. */
-function splitSide(room: number): { rail: number; moves: number } | null {
+function splitSide(room: number, textScale: number): { rail: number; moves: number } | null {
   const free = room - PAD;
-  if (free < RAIL_MIN + MOVES_MIN) return null;
+  // Large text needs wider columns, or the coach is left with no height.
+  if (free < (RAIL_MIN + MOVES_MIN) * Math.max(1, (textScale + 1) / 2)) return null;
   const moves = Math.max(MOVES_MIN, Math.min(MOVES_MAX, Math.round(free * 0.45)));
   return { rail: Math.min(RAIL_MAX, free - moves), moves };
 }
@@ -111,8 +112,8 @@ function tightLayout(width: number, height: number, widthBound: number, pinned: 
   return { mode: 'stack', tight: true, tall: false, width, height, board, pinnedBoard, rail: 0, moves: 0, coach, graph: 32, strip: 0, evalBar: 12 };
 }
 
-/** `movesColumn` false keeps the move list in the rail (the classic review layout). */
-export function computeLayout(width: number, height: number, pinned = false, movesColumn = true): LayoutMetrics {
+/** `movesColumn` false keeps the move list in the rail (the classic review layout). `textScale` 2 is 200 % text. */
+export function computeLayout(width: number, height: number, pinned = false, movesColumn = true, textScale = 1): LayoutMetrics {
   if (useRail(width, height)) {
     const rail = Math.max(RAIL_MIN, Math.min(380, Math.round(width * 0.26)));
     const evalBar = 24;
@@ -131,7 +132,7 @@ export function computeLayout(width: number, height: number, pinned = false, mov
     const board = floor8(Math.min(widthBound, heightBound));
     // A window that is wide for its height leaves room beside the board: the panels' text gets it.
     const room = width - PAD * 3 - evalBar - 8 - board;
-    const side = (movesColumn ? splitSide(room) : null) ?? { rail: Math.max(rail, Math.min(RAIL_MAX, room)), moves: 0 };
+    const side = (movesColumn ? splitSide(room, textScale) : null) ?? { rail: Math.max(rail, Math.min(RAIL_MAX, room)), moves: 0 };
     return tallLayout(width, height, board, false) ?? { mode: 'rail', tall: false, width, height, board, pinnedBoard: 0, ...side, coach, graph, strip, evalBar };
   }
 
