@@ -40,8 +40,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Library speed:** Opening the Library and running broad rating or opening searches on large archives now load
   the first page from indexes in order, without scanning or sorting every game first, and fetch the total count
   after the page appears.
-- **Large selections:** Queueing, cancelling or deleting thousands of games no longer stalls, exporting games without
-  coach notes is much faster, and checking a downloaded update needs far less memory.
+- **Large selections:** Queueing thousands of games for analysis, or stopping or deleting them while they wait,
+  no longer stalls. Exporting games without coach notes is about ten times faster, and checking a downloaded
+  update needs far less memory.
 
 ### Fixed
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
