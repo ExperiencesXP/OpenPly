@@ -615,8 +615,9 @@
   font-variant-numeric: tabular-nums;
   background: var(--surface-3);
   border-radius: 4px;
-  padding: 0 4px;
-  margin: 0 1px;
+  /* The tint reaches past the figures without moving the punctuation next to them. */
+  padding: 0 2px;
+  margin: 0 -1px;
   font-size: max(var(--fs-2xs), 0.95em);
 }
 .coach-actions {

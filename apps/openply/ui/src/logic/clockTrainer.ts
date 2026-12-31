@@ -1,5 +1,5 @@
 import type { TrainingResult } from '../data/trainingResults';
-import { t as tr } from '../i18n';
+import { formatDecimal, t as tr } from '../i18n';
 import { Chess } from 'chess.js';
 import type { AppSource } from '../data/appTypes';
 import type { Color, Game, GameAnalysis, MoveClass, PositionEvaluation, Pressure, Score, Speed } from '../data/types';
@@ -611,7 +611,7 @@ export async function scoreClockDecision(
     ? tr('lineStudy.checkmate', { detail: move.san })
     : matchedBest
       ? tr('training.clockTrainer.isTheEngineSTopChoice', { value: move.san })
-      : tr('training.clockTrainer.isGradedPawnsVsBestMove', { value: move.san, value2: moveQualityText(moveLabel), value3: (cpLoss / 100).toFixed(2), value4: drill.bestSan });
+      : tr('training.clockTrainer.isGradedPawnsVsBestMove', { value: move.san, value2: moveQualityText(moveLabel), value3: formatDecimal(cpLoss / 100, 2), value4: drill.bestSan });
 
   const comparisonNote = tr('training.clockTrainer.originallyPlayedInHereYouChose', { value: drill.originalMoveSan, value2: tr(`class.${drill.originalClass}`).toLowerCase(), value3: formatThink(drill.originalThinkMs), value4: move.san, value5: moveQualityText(moveLabel).toLowerCase(), value6: formatThink(chosenBudgetMs) });
 

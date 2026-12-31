@@ -1,6 +1,6 @@
 import { localizeError } from '../i18n/errors';
 import { bindLabels, label } from '../i18n/labels';
-import { t as tr, tn } from '../i18n';
+import { formatDecimal, t as tr, tn } from '../i18n';
 import type { AppSource, ImportOutcome, Platform } from '../data/appTypes';
 import { formatCount } from '../logic/library';
 import { countGames, formatBytes } from '../logic/pgn';
@@ -286,7 +286,7 @@ export class ImportView {
       ? `<button class="chip-btn" data-act="game"${stored > 0 ? '' : ' data-primary'}>${icons.play(12)}<span>${tr('engine.openGame')}</span></button>`
       : '';
     return `<div class="imp-result ${stored > 0 ? 'is-ok' : o.errors.length ? 'is-warn' : ''}" role="status">
-      <div class="ir-head">${stored > 0 ? icons.check(18) : icons.info(18)}<h3>${head}</h3><span class="muted">${(r.elapsedMs / 1000).toFixed(1)} s</span></div>
+      <div class="ir-head">${stored > 0 ? icons.check(18) : icons.info(18)}<h3>${head}</h3><span class="muted">${formatDecimal(r.elapsedMs / 1000, 1)} s</span></div>
       <div class="ir-tiles">${tile(o.parsed, tr('libraryView.import.found'))}${tile(o.inserted, tr('libraryView.import.new'), o.inserted ? 'is-good' : '')}${tile(o.updated, tr('libraryView.import.updated'))}${tile(o.duplicates, tr('libraryView.import.duplicates'))}${tile(failed, tr('libraryView.import.failed'), failed ? 'is-bad' : '')}</div>
       ${errors}
       <div class="ir-actions">${stored > 0 ? `<button class="chip-btn" data-act="library" data-primary>${icons.library(14)}<span>${tr('libraryView.import.viewInTheLibrary')}</span></button>` : ''}${open}<button class="chip-btn" data-act="again">${tr('libraryView.import.importMore')}</button></div>

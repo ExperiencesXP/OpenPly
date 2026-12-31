@@ -1,4 +1,4 @@
-import { documentLanguage, t as tr, tn } from '../i18n';
+import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import {
   MOVE_CLASSES,
   type Color,
@@ -93,7 +93,7 @@ function playersAccuracy(s: AppState): string {
   return section(tr('summary.players'), `<div class="acc-grid">${card('w')}${card('b')}</div>`, seg, 'sec-players');
 }
 
-const signed = (x: number) => `${x >= 0 ? '+' : '\u2212'}${Math.abs(x).toFixed(1)}`;
+const signed = (x: number) => `${x >= 0 ? '+' : '\u2212'}${formatDecimal(Math.abs(x), 1)}`;
 
 /** One line under the owner's accuracy: this game against their usual level at this speed. */
 function levelLine(level: LevelComparison): string {
@@ -179,8 +179,8 @@ function timeBlock(s: AppState): string {
     tr('summary.time'),
     `<div class="stat-row">
       <div class="stat"><span class="stat-n">${onset}</span><span class="stat-l">${tr('summary.timePressureBegan')}</span></div>
-      <div class="stat"><span class="stat-n">${card.epLostUnder10s.toFixed(2)}</span><span class="stat-l">${tr('summary.pointsLostUnder10S')}</span></div>
-      <div class="stat"><span class="stat-n">${card.trivialSeconds.toFixed(1)}s</span><span class="stat-l">${tr('summary.onBookAndForcedMoves')}</span></div>
+      <div class="stat"><span class="stat-n">${formatDecimal(card.epLostUnder10s, 2)}</span><span class="stat-l">${tr('summary.pointsLostUnder10S')}</span></div>
+      <div class="stat"><span class="stat-n">${formatDecimal(card.trivialSeconds, 1)}s</span><span class="stat-l">${tr('summary.onBookAndForcedMoves')}</span></div>
     </div>
     <p class="muted small">${tr('summary.finalClocks', { value: escapeHtml(describeTimeControl(tc) || tc.raw), value2: tc.speed ?? tr('summary.unknownSpeed'), value3: formatClock(b.game.moves.at(-2)?.clock_ms ?? null), value4: formatClock(b.game.moves.at(-1)?.clock_ms ?? null) })}</p>`,
   );
@@ -209,14 +209,14 @@ function reviewProgressBlock(s: AppState): string {
     : prog.status === 'reviewed'
       ? `<button class="chip-btn" data-action="startReview">${icons.play(12)}<span>${tr('summary.reviewAgain')}</span></button>
          <button class="chip-btn" data-action="resetReviewProgress"><span>${tr('summary.resetProgress')}</span></button>`
-      : `<button class="chip-btn" data-action="startReview" data-primary>${icons.play(12)}<span>${tr('summary.startReview')}</span></button>`;
+      : ''; // "Start review" is always in the controls below.
 
   return `<section class="sum-progress is-${prog.status}" aria-label="${tr('summary.reviewProgress')}">
     <div class="sum-prog-head">
       <span class="rv-pill is-${prog.status}">${escapeHtml(statusLabel)}</span>
       <span class="sum-prog-counts">${escapeHtml(keyText)}${extras ? ` · ${escapeHtml(extras)}` : ''}</span>
     </div>
-    <div class="sum-prog-actions">${actions}</div>
+    ${actions ? `<div class="sum-prog-actions">${actions}</div>` : ''}
   </section>`;
 }
 

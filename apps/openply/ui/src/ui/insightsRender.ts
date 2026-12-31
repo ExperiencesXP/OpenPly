@@ -68,7 +68,7 @@ import { formatRoute, INSIGHTS_VIEWS, insightsRoute, type InsightsViewName } fro
 import { classLabel } from './format';
 import { drawSkillRadar, intervalBar, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
-import { formatDecimal, formatNumber, formatPercent, t as tr, tn } from '../i18n';
+import { formatDecimal, formatNumber, formatPercent, formatPercentValue, t as tr, tn } from '../i18n';
 import { findingText, insightsLabel, ladderLabel, platformLabel } from '../i18n/findings';
 import { principleText } from '../i18n/principles';
 
@@ -110,8 +110,8 @@ export interface RenderState {
   section?: string | null;
 }
 
-const fmt1 = (n: number): string => n.toFixed(1);
-const pctText = (x: number): string => `${Math.round(x * 100)}%`;
+const fmt1 = (n: number): string => formatDecimal(n, 1);
+const pctText = (x: number): string => formatPercentValue(Math.round(x * 100));
 const plural = (n: number, one: string, many: string): string => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
 /* -------------------------------------------------------------- views and disclosures */
@@ -214,7 +214,7 @@ export function renderAnalysedBar(s: RenderState): string {
     const why = s.engineReady ? '' : ` title="${tr('insights.noChessEngineFoundYet')}"`;
     action = `<button class="chip-btn" data-primary data-action="analyse-rest"${why}>${icons.cpu(14)}<span>${tr('insights.analyseMore', { length: formatNumber(r.unanalysed_ids.length) })}</span></button>`;
   }
-  return `<div class="ins-analysed"><div class="ins-an-text"><b>${formatNumber(share.analysed)}</b> ${tr('insights.of')} <b>${formatNumber(share.total)}</b> ${tr('insights.gamesAnalysed', { partial: '', depths: '' })} (${share.percent}%)</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="${tr('insights.analysedLabel')}"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
+  return `<div class="ins-analysed"><div class="ins-an-text"><b>${formatNumber(share.analysed)}</b> ${tr('insights.of')} <b>${formatNumber(share.total)}</b> ${tr('insights.gamesAnalysed', { partial: '', depths: '' })} (${formatPercentValue(share.percent)})</div><div class="ins-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share.percent}" aria-label="${tr('insights.analysedLabel')}"><i style="width:${share.percent}%"></i></div><div class="ins-an-action">${action}</div></div>`;
 }
 
 /** How deep the stored analyses are, for the "How this is measured" details. */
@@ -280,7 +280,7 @@ export function gameChip(id: string, brief: GameBrief | undefined, now: number):
   const href = formatRoute({ name: 'review', gameId: id });
   const o = brief?.outcome ? OUTCOME_CLASS[brief.outcome] : 'unknown';
   const when = brief?.started_at != null ? formatPlayed(brief.started_at, now) : '';
-  const meta = [when, brief?.speed ? speedLabel(brief.speed) : '', brief?.accuracy != null ? `${fmt1(brief.accuracy)}%` : '']
+  const meta = [when, brief?.speed ? speedLabel(brief.speed) : '', brief?.accuracy != null ? formatPercentValue(brief.accuracy, 1) : '']
     .filter(Boolean)
     .join(' \u00b7 ');
   const label = briefLabel(brief, id);
@@ -298,7 +298,7 @@ function gameChips(ids: string[], r: InsightsReport, now: number, limit: number)
 
 function evidenceLine(c: Claim): string {
   const interval = formatInterval(c);
-  const bits = [formatN(c), interval, c.q_value != null ? `q = ${c.q_value < 0.001 ? '<0.001' : c.q_value.toFixed(3)}` : null].filter(Boolean);
+  const bits = [formatN(c), interval, c.q_value != null ? `q = ${c.q_value < 0.001 ? `<${formatDecimal(0.001, 3)}` : formatDecimal(c.q_value, 3)}` : null].filter(Boolean);
   return bits.join(' \u00b7 ');
 }
 
@@ -519,7 +519,7 @@ function openingRow(result: OpeningResult, key: string, open: boolean, r: Insigh
   const variationDetails = open && variations.length > 0 ? `<div class="ins-variations"><span class="ins-label">${tr('insights.variations')}</span>${variations.map((v) => `<div class="ins-variation" data-variation="${esc(v.variation ?? '')}"><div class="ins-variation-stats"><a class="oc-name oc-profile" href="${formatRoute({ name: 'opening', opening: v.name })}" aria-label="${esc(`Opening profile for ${v.name}`)}">${esc(v.variation ?? v.name)}</a>${v.eco ? `<small class="oc-eco">${esc(v.eco)}</small>` : ''}<b>${v.games} ${v.games === 1 ? tr('insights.game') : tr('insights.games')}</b><span class="rec-text">${v.wins}-${v.draws}-${v.losses}</span><span class="sc"><b>${pctText(v.score)}</b>${scoreBar(v.score, v.score_low, v.score_high)}</span></div><div class="ins-chips">${gameChips(v.example_ids, r, now, 3)}<button class="chip-btn" data-action="train-opening" data-key="${esc(`${v.color}:${v.name}`)}">${tr('insights.trainThis')}</button></div></div>`).join('')}</div>` : '';
   const profile = `<p class="ins-profile-link"><a class="chip-btn" href="${formatRoute({ name: 'opening', opening: o.name })}">${icons.library(14)}<span>${esc(`Your opening profile for ${o.name}`)}</span></a></p>`;
   const examples = open ? `<tr class="ins-row-more"><td colspan="5">${profile}${benchmark}${variationDetails}<div class="ins-games"><span class="ins-label">${tr('insights.gamesInThisOpeningWorst')}</span><div class="ins-chips">${gameChips(o.example_ids, r, now, 5)}</div></div></td></tr>` : '';
-  const acc = o.opening_accuracy != null ? `${fmt1(o.opening_accuracy)}%` : '\u2013';
+  const acc = o.opening_accuracy != null ? formatPercentValue(o.opening_accuracy, 1) : '\u2013';
   return `<tr class="ins-row" data-key="${esc(key)}" data-open="${open}"><th scope="row"><button class="ins-row-btn" data-action="toggle-opening" data-key="${esc(key)}" aria-expanded="${open}"><span class="oc-dot" data-c="${o.color}" title="${o.color === 'w' ? tr('insights.filterWhite') : tr('insights.filterBlack')}"></span><span class="oc-name">${esc(o.name)}${match ? `<small class="ins-match">${esc(match.variation ?? match.name)} ${esc(match.eco ?? '')}</small>` : ''}</span>${o.eco ? `<small class="oc-eco">${esc(o.eco)}</small>` : ''}</button></th><td class="num" data-l="${tr('insights.gamesHeading')}">${o.games}</td><td data-l="${tr('insights.record')}">${recordBar(o.wins, o.draws, o.losses)}<small class="rec-text">${o.wins}-${o.draws}-${o.losses}</small></td><td data-l="${tr('insights.scoreHeading')}"><span class="sc"><b>${pctText(o.score)}</b>${scoreBar(o.score, o.score_low, o.score_high)}</span></td><td class="num" data-l="${tr('insights.openingAccuracy')}">${acc}<small class="ins-faint"> ${o.analysed > 0 ? `n=${o.analysed}` : ''}</small> <button class="chip-btn" data-action="train-opening" data-key="${esc(key)}">${tr('insights.trainThis')}</button></td></tr>${examples}`;
 }
 
@@ -571,7 +571,7 @@ function phaseRow(p: PhaseRow, mean: number | null): string {
   const pos = (v: number): number => Math.max(0, Math.min(100, ((v - 50) / 50) * 100));
   const range = p.acc_low != null && p.acc_high != null ? `<i class="ph-ci" style="left:${pos(p.acc_low).toFixed(1)}%;width:${Math.max(1, pos(p.acc_high) - pos(p.acc_low)).toFixed(1)}%"></i>` : '';
   const mark = mean != null ? `<i class="ph-mean" style="left:${pos(mean).toFixed(1)}%" title="${tr('insights.yourAverage', { value: fmt1(mean) })}"></i>` : '';
-  return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${fmt1(p.accuracy)}%</b><small>${tr('insights.phaseSample', { games: p.games, value: p.errors_per_100 != null ? tr('insights.errorsPer100Moves', { value: fmt1(p.errors_per_100) }) : '' })}</small></span></li>`;
+  return `<li class="ph-row"><span class="ph-name">${PHASE_LABEL[p.phase]}</span><span class="ph-track" aria-hidden="true"><i class="ph-fill" style="width:${pos(p.accuracy).toFixed(1)}%"></i>${range}${mark}</span><span class="ph-val"><b>${formatPercentValue(p.accuracy, 1)}</b><small>${tr('insights.phaseSample', { games: p.games, value: p.errors_per_100 != null ? tr('insights.errorsPer100Moves', { value: fmt1(p.errors_per_100) }) : '' })}</small></span></li>`;
 }
 
 export function renderPhases(r: InsightsReport, s: RenderState): string {
@@ -622,7 +622,7 @@ export function renderTime(r: InsightsReport, s: RenderState): string {
   const tiles: string[] = [];
   if (t.games_with_clock > 0) {
     for (const row of t.median_think_by_phase) {
-      tiles.push(tile(tr('insights.thinkTime', { value: PHASE_LABEL[row.phase] }), `${row.median_seconds < 10 ? row.median_seconds.toFixed(1) : Math.round(row.median_seconds)} s`, tr('insights.medianPerMoveMoves', { moves: formatNumber(row.moves) })));
+      tiles.push(tile(tr('insights.thinkTime', { value: PHASE_LABEL[row.phase] }), `${row.median_seconds < 10 ? fmt1(row.median_seconds) : Math.round(row.median_seconds)} s`, tr('insights.medianPerMoveMoves', { moves: formatNumber(row.moves) })));
     }
     if (t.book_time_share != null) tiles.push(tile(tr('insights.clockOnBookMoves'), pctText(t.book_time_share), tr('insights.ofTheTimeYouUsed', { games_with_clock: t.book_time_games ?? t.games_with_clock })));
     tiles.push(tile(tr('insights.scrambles'), String(t.scramble_games), tr('insights.gamesWith3MovesIn')));
@@ -646,13 +646,13 @@ export function renderConversion(r: InsightsReport): string {
   const c = r.trends.conversion;
 
   const conv: string[] = [];
-  const pointText = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
-  const pct1 = (v: number): string => `${(v * 100).toFixed(1)}%`;
+  const pointText = (v: number): string => (Number.isInteger(v) ? String(v) : fmt1(v));
+  const pct1 = (v: number): string => formatPercentValue(v * 100, 1);
   const comparison = (label: string, games: number, actual: number, expected: number | null, verb: string): string => {
     const value = tr('insights.pointsOfGames', { value: pointText(actual), games });
     if (expected == null) return tile(label, value, `${verb} ${pct1(actual / games)}`);
     const delta = actual - expected;
-    const deltaText = tr('insights.points', { value: delta > 0 ? '+' : '', value2: delta.toFixed(1) });
+    const deltaText = tr('insights.points', { value: delta > 0 ? '+' : '', value2: fmt1(delta) });
     return tile(label, value, tr('insights.engineCurveExpects', { verb, value: pct1(actual / games), value2: pointText(expected), games, value3: pct1(expected / games), deltaText }));
   };
   if (c.winning_games > 0) {
@@ -674,7 +674,7 @@ export function renderRecurringPositions(r: InsightsReport): string {
         const href = formatRoute({ name: 'review', gameId: example.game_id, ply: example.ply });
         return `<a href="${esc(href)}" data-game="${esc(example.game_id)}" data-ply="${example.ply}">${tr('insights.ply', { opponent: esc(example.opponent), ply: example.ply })}</a>`;
       }).join('');
-      return `<tr><th scope="row">${esc(choice.san || choice.uci)}</th><td>${choice.games}</td><td>${tr('insights.percentagePoints', { value: (choice.mean_ep_loss * 100).toFixed(1) })}</td><td><div class="ins-position-links">${examples}</div></td></tr>`;
+      return `<tr><th scope="row">${esc(choice.san || choice.uci)}</th><td>${choice.games}</td><td>${tr('insights.percentagePoints', { value: fmt1(choice.mean_ep_loss * 100) })}</td><td><div class="ins-position-links">${examples}</div></td></tr>`;
     }).join('');
     return `<article class="ins-card ins-recurring">
       <div><span class="ins-recurring-board" aria-hidden="true" data-fen-after="${esc(position.fen)}" data-color="${color}"></span>
@@ -722,7 +722,7 @@ function splitGroup(title: string, rows: SplitRow[], r: InsightsReport, s: Rende
   return `<div class="sp-group"><h4>${title}</h4><ul class="sp-list">${rows
     .map((x) => {
       const ids = splitGames(r, x.dimension, x.key);
-      const cells = `<span class="sp-n">${x.games}</span><span class="sc"><b>${pctText(x.score)}</b>${scoreBar(x.score, x.score_low, x.score_high)}</span>${x.accuracy != null ? `<span class="sp-acc">${fmt1(x.accuracy)}%</span>` : '<span class="sp-acc ins-faint">\u2013</span>'}`;
+      const cells = `<span class="sp-n">${x.games}</span><span class="sc"><b>${pctText(x.score)}</b>${scoreBar(x.score, x.score_low, x.score_high)}</span>${x.accuracy != null ? `<span class="sp-acc">${formatPercentValue(x.accuracy, 1)}</span>` : '<span class="sp-acc ins-faint">\u2013</span>'}`;
       if (ids.length === 0) return `<li><div class="sp-row"><span class="sp-name">${esc(x.label)}</span>${cells}</div></li>`;
       // The whole row opens the games of its slice.
       const key = `split:${x.dimension}:${x.key}`;
@@ -830,7 +830,7 @@ function renderMoveClassifications(r: InsightsReport, classLabels: RenderState['
   const legend = rows.map(({ cls, count }) => {
     const share = count / total;
     const label = classLabel({ class_labels: classLabels }, cls);
-    return `<li><span aria-hidden="true">${classBadge(cls, 20)}</span><span>${esc(label)}</span><b>${share < 0.001 ? '&lt;0.1%' : formatPercent(share, 1)}</b></li>`;
+    return `<li><span aria-hidden="true">${classBadge(cls, 20)}</span><span>${esc(label)}</span><b>${share < 0.001 ? `&lt;${formatPercentValue(0.1, 1)}` : formatPercent(share, 1)}</b></li>`;
   });
 
   return `<section class="ins-sec" aria-labelledby="insClassH">
@@ -852,7 +852,7 @@ function mainSeries(series: Series[]): Series | null {
 }
 
 function signed(n: number, digits = 0): string {
-  const v = digits ? n.toFixed(digits) : String(Math.round(n));
+  const v = digits ? formatDecimal(n, digits) : String(Math.round(n));
   return n > 0 ? `+${v}` : n < 0 ? `−${v.replace('-', '')}` : v;
 }
 
@@ -936,11 +936,11 @@ export function renderHighlights(r: InsightsReport, s: RenderState): string {
 function cohortMetricCard(m: CohortMetricComparison): string {
   const fmtVal = (v: number | null): string => {
     if (v == null) return '\u2013';
-    return m.unit === 'percent' ? `${fmt1(v)}%` : v.toFixed(2);
+    return m.unit === 'percent' ? formatPercentValue(v, 1) : formatDecimal(v, 2);
   };
   const deltaText = (): string => {
     if (m.delta == null || m.status === 'insufficient_data') return tr('insights.samplePending');
-    const abs = m.unit === 'percent' ? tr('insights.pointsUnit', { value: Math.abs(m.delta).toFixed(1) }) : Math.abs(m.delta).toFixed(2);
+    const abs = m.unit === 'percent' ? tr('insights.pointsUnit', { value: fmt1(Math.abs(m.delta)) }) : formatDecimal(Math.abs(m.delta), 2);
     if (m.status === 'on_par') return tr('insights.onPar');
     const good = m.status === 'above';
     const dir = m.delta > 0 ? '+' : '\u2212';
@@ -1042,7 +1042,7 @@ function motifCard(m: TacticsMotifRow, open: boolean, r: InsightsReport, now: nu
   return `<article class="ins-card motif-card" data-motif="${esc(m.id)}">
     <header class="motif-head">
       <div class="motif-title"><h3>${esc(motifLabel(m))}</h3><small>${plural(m.total, tr('insights.occurrence'), tr('insights.occurrences'))}</small></div>
-      ${findPct != null ? `<span class="motif-rate" title="${tr('insights.findRateHelp')}"><b>${findPct}%</b><small>${tr('insights.foundRate')}</small></span>` : ''}
+      ${findPct != null ? `<span class="motif-rate" title="${tr('insights.findRateHelp')}"><b>${formatPercentValue(findPct)}</b><small>${tr('insights.foundRate')}</small></span>` : ''}
     </header>
     <div class="motif-counts" role="group" aria-label="${tr('insights.motifCounts', { label: esc(motifLabel(m)) })}">
       <span class="motif-pill" data-outcome="found"><b>${formatNumber(m.found)}</b> ${tr('insights.motifFound')}</span>
@@ -1095,7 +1095,7 @@ function ladderRungRow(rung: ConversionLadderRung, ahead: boolean, open: boolean
   return `<li class="lad-rung" data-pawns="${rung.pawns}" data-open="${open}">
     <div class="lad-rung-top">
       <div class="lad-rung-lbl"><b>${esc(ladderLabel(rung.pawns))}</b><small>${tn('count.games', rung.games)}${rung.games > 0 ? ` · ${rung.wins}W-${rung.draws}D-${rung.losses}L` : ''}</small></div>
-      <div class="lad-rung-val"><b>${rung.games > 0 ? `${pct}%` : '\u2013'}</b><small>${primaryLabel}</small></div>
+      <div class="lad-rung-val"><b>${rung.games > 0 ? formatPercentValue(pct) : '\u2013'}</b><small>${primaryLabel}</small></div>
     </div>
     <div class="lad-track" aria-hidden="true"><i class="lad-fill" data-side="${ahead ? 'ahead' : 'behind'}" style="width:${pct}%"></i></div>
     ${rung.examples.length > 0 ? `<button class="chip-btn lad-toggle" data-action="toggle-ladder" data-key="${esc(key)}" aria-expanded="${open}">${open ? tr('insights.hideBoards') : tr('insights.ladderBoards', { length: rung.examples.length })}</button>` : ''}
@@ -1120,7 +1120,7 @@ function gameBandCard(b: GameQualityBand, open: boolean, r: InsightsReport, now:
   const shown = open ? b.example_ids : b.example_ids.slice(0, 2);
   const more = b.example_ids.length > 2;
   return `<article class="ins-card qband-card" data-band="${b.id}">
-    <header class="qband-head"><h3>${esc(bandLabel(b))}</h3><span class="qband-pct"><b>${pct}%</b><small>${tn('count.games', b.games)}</small></span></header>
+    <header class="qband-head"><h3>${esc(bandLabel(b))}</h3><span class="qband-pct"><b>${formatPercentValue(pct)}</b><small>${tn('count.games', b.games)}</small></span></header>
     <p class="qband-desc">${esc(insightsLabel('bandText', b.id, b.description))}</p>
     ${b.games > 0 ? `<div class="qband-rec">${recordBar(b.wins, b.draws, b.losses)}<small class="rec-text">${b.wins}W-${b.draws}D-${b.losses}L</small></div>` : `<p class="ins-faint">${tr('insights.bandEmpty')}</p>`}
     ${shown.length > 0 ? `<div class="qband-games">${gameChips(shown, r, now, 5)}</div>` : ''}
@@ -1134,7 +1134,7 @@ export function renderGameBands(r: InsightsReport, s: RenderState): string {
   if (bands.length === 0) {
     return `<section class="ins-sec" aria-labelledby="insBandsH" data-section="quality">${head}<p class="ins-empty">${tr('insights.bandsPending')}</p></section>`;
   }
-  const bar = `<div class="qband-bar" role="img" aria-label="${esc(bands.map((b) => `${bandLabel(b)}: ${Math.round(b.share * 100)}%`).join(', '))}">${bands
+  const bar = `<div class="qband-bar" role="img" aria-label="${esc(bands.map((b) => `${bandLabel(b)}: ${pctText(b.share)}`).join(', '))}">${bands
     .filter((b) => b.games > 0)
     .map((b) => `<i class="qband-seg" data-band="${b.id}" style="width:${(b.share * 100).toFixed(2)}%" title="${esc(tr('insights.bandTooltip', { label: bandLabel(b), games: b.games, value: Math.round(b.share * 100) }))}"></i>`)
     .join('')}</div>`;

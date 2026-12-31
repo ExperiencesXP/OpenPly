@@ -284,17 +284,19 @@ export function coachAiSection(
     ? tr('coachAi.privacyOff')
     : provider === 'ollama'
       ? tr('coachAi.privacyLocal')
-      : `${tr('coachAi.privacyRemote')} ${tr(st.secrets_in_keychain ? 'coachAi.keyInKeychain' : 'coachAi.keyInArchive')}`;
+      : `${tr('coachAi.privacyRemote')} ${tr(st.secrets_in_keychain === true ? 'coachAi.keyInKeychain' : 'coachAi.keyInArchive')}`;
   const status = provider !== 'off' && !coachAiConfigured(st)
     ? `<p class="set-hint pad is-wrong">${escapeHtml(tr('coachAi.notReady'))}</p>`
     : provider === 'ollama' && isCloudModel(coachAiDefaultModel(norm))
       ? `<p class="set-hint pad is-wrong">${escapeHtml(tr('coachAi.cloudWarn', { model: coachAiDefaultModel(norm) }))}</p>`
       : '';
+  // Next to the form it is about; the models and tests below it can be a screen long.
+  const problem = msg && !msg.ok ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${escapeHtml(msg.text)}</span></p>` : '';
   let fields = '';
   if (provider === 'ollama') {
     const def = coachAiDefaultModel(norm);
     fields = `
-    <form class="set-form" data-form="coachAi" autocomplete="off">
+    <form class="set-form" data-form="coachAi" autocomplete="off" novalidate>
       <input type="hidden" name="provider" value="ollama">
       <div class="set-row is-stack">
         <label class="set-label" for="caUrl">${escapeHtml(tr('coachAi.serverUrl'))}</label>
@@ -302,11 +304,12 @@ export function coachAiSection(
         <span class="set-hint">${withCode(tr('coachAi.serverHint', { command: '\0' }), [`ollama pull ${def}`])}</span>
       </div>
       <div class="set-actions"><button class="chip-btn" type="submit" data-primary>${escapeHtml(tr('coachAi.save'))}</button></div>
+      ${problem}
     </form>
     ${modelsBlock(st, 'ollama', models, desktop)}`;
   } else if (provider === 'openai') {
     fields = `
-    <form class="set-form" data-form="coachAi" autocomplete="off">
+    <form class="set-form" data-form="coachAi" autocomplete="off" novalidate>
       <input type="hidden" name="provider" value="openai">
       <div class="set-row is-stack">
         <label class="set-label" for="caUrl">${escapeHtml(tr('coachAi.baseUrl'))}</label>
@@ -317,6 +320,7 @@ export function coachAiSection(
         ${keySaved ? `<button class="chip-btn" type="button" data-action="clearCoachAiKey">${escapeHtml(tr('coachAi.clearKey'))}</button>` : ''}
       </div>
       <div class="set-actions"><button class="chip-btn" type="submit" data-primary>${escapeHtml(tr('coachAi.save'))}</button></div>
+      ${problem}
     </form>
     ${modelsBlock(st, 'openai', models, desktop)}`;
   }
@@ -340,6 +344,6 @@ export function coachAiSection(
     ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_rewrite_notes', tr('coachAi.rewrite'), tr('coachAi.rewriteHint')) : ''}
     ${on && coachAiConfigured(st) ? toggle(st, 'coach_ai_separate', tr('oneCoach.separate'), tr('oneCoach.separateHint')) : ''}
     ${on && coachAiConfigured(st) ? translationBlock(norm) : ''}
-    ${msg ? `<p class="set-hint pad ${msg.ok ? 'is-ok' : 'is-wrong'}" role="status">${escapeHtml(msg.text)}</p>` : ''}
+    ${msg && (msg.ok || !on) ? `<p class="set-hint pad ${msg.ok ? 'is-ok' : 'is-wrong'}" role="status">${escapeHtml(msg.text)}</p>` : ''}
   </section>`;
 }

@@ -22,7 +22,7 @@ export function validateLichessSyncToken(raw: string): { ok: true; token: string
  */
 export function lichessTokenSection(settings: ReviewSettings, state: LichessTokenSectionState): string {
   const hasToken = Boolean(settings.lichess_sync_token?.trim());
-  const noKeychain = settings.secrets_in_keychain === false;
+  const noKeychain = settings.secrets_in_keychain !== true;
   const msgHtml = state.msg
     ? `<p class="set-msg ${state.msg.ok ? 'is-ok' : 'is-warn'}" role="${state.msg.ok ? 'status' : 'alert'}">${state.msg.ok ? icons.check(15) : icons.warn(15)}<span>${esc(state.msg.text)}</span></p>`
     : '';
@@ -36,7 +36,7 @@ export function lichessTokenSection(settings: ReviewSettings, state: LichessToke
         <span class="set-hint">${esc(tr('accounts.lichessToken.privacy'))}</span>
       </div>
       ${noKeychain ? `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${esc(tr('accounts.lichessToken.noKeychain'))}</span></p>` : ''}
-      <p class="set-hint" data-lichess-token-status>${esc(tr(hasToken ? 'accounts.lichessToken.statusSaved' : 'accounts.lichessToken.statusEmpty'))}</p>
+      <p class="set-hint" data-lichess-token-status>${esc(tr(!hasToken ? 'accounts.lichessToken.statusEmpty' : noKeychain ? 'accounts.lichessToken.statusSavedElsewhere' : 'accounts.lichessToken.statusSaved'))}</p>
       <form class="inline-form" data-form="lichessSyncToken" autocomplete="off">
         <label class="field">
           <span class="sr-only">${esc(tr('accounts.lichessToken.inputLabel'))}</span>

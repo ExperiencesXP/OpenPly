@@ -33,6 +33,13 @@ describe('lichessTokenSection', () => {
     expect(html).not.toContain(SAVED_TOKEN);
   });
 
+  it('does not claim a keychain that is not confirmed', () => {
+    const html = lichessTokenSection({ ...DEFAULT_SETTINGS, lichess_sync_token: SAVED_TOKEN }, { open: true, msg: null });
+    expect(html).toContain('A Lichess token is saved.');
+    expect(html).not.toContain('is stored in your system keychain');
+    expect(html).toMatch(/id="lichessSyncTokenInput"[^>]*disabled/);
+  });
+
   it('disables saving and explains why when no system keychain is available', () => {
     const html = lichessTokenSection(
       { ...DEFAULT_SETTINGS, secrets_in_keychain: false },

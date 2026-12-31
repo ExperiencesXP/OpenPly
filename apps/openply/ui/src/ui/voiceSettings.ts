@@ -1,4 +1,4 @@
-import { documentLanguage, t as tr, tKnown } from '../i18n';
+import { documentLanguage, formatDecimal, formatNumber, formatPercentValue, t as tr, tKnown } from '../i18n';
 /**
  * The Voice settings: read-aloud on/off, which engine (the system's voices or a downloadable neural
  * model), which voice, speed, and the downloads themselves.
@@ -34,8 +34,8 @@ export function voicePanelKey(): string {
   return `${openPanel ?? ''}|${voiceSettingsLanguage()}`;
 }
 
-const fmtRate = (n: number) => `${n.toFixed(2).replace(/0$/, '')}×`;
-const fmtPitch = (n: number) => (Math.abs(n - 1) < 0.001 ? tr('voiceSettings.normal') : `${n > 1 ? '+' : '−'}${Math.round(Math.abs(n - 1) * 100)}%`);
+const fmtRate = (n: number) => `${formatNumber(n, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}×`;
+const fmtPitch = (n: number) => (Math.abs(n - 1) < 0.001 ? tr('voiceSettings.normal') : `${n > 1 ? '+' : '−'}${formatPercentValue(Math.round(Math.abs(n - 1) * 100))}`);
 
 function toggleRow(on: boolean, key: string, label: string, hint: string): string {
   return `<div class="set-row"><div class="set-text"><span class="set-label">${esc(label)}</span><span class="set-hint">${esc(hint)}</span></div>
@@ -199,7 +199,7 @@ function runtimeLine(n: NeuralMenu | undefined, model: VoiceModel | null): strin
   const r = n.runtime;
   if (!r || r.model !== model.id) return '';
   const where = r.backend === 'webgpu' ? tr('voiceSettings.theGraphicsCardWebGPU') : tr('voiceSettings.theProcessor', { threads: r.threads, value: r.threads === 1 ? tr('settings.thread') : tr('settings.threads') });
-  const pace = r.speedFactor != null ? tr('voiceSettings.speaks', { value: r.speedFactor >= 1 ? tr('voiceSettings.fasterThanRealTime', { value: r.speedFactor.toFixed(1) }) : tr('voiceSettings.atRealTimeASmaller', { value: r.speedFactor.toFixed(2) }) }) : '';
+  const pace = r.speedFactor != null ? tr('voiceSettings.speaks', { value: r.speedFactor >= 1 ? tr('voiceSettings.fasterThanRealTime', { value: formatDecimal(r.speedFactor, 1) }) : tr('voiceSettings.atRealTimeASmaller', { value: formatDecimal(r.speedFactor, 2) }) }) : '';
   return `<p class="vm-runtime" role="status">${tr('voiceSettings.runningOn', { where, pace })}</p>`;
 }
 

@@ -44,10 +44,10 @@ export function validateBoundaryMargin(text: string): MarginCheck {
 
 export type EngineHealth = 'ready' | 'busy' | 'missing';
 
-/** One word for the engine's state, for the status dot. */
-export function engineHealth(e: EngineStatus | null): EngineHealth {
+/** One word for the engine's state, for the status dot. The process stays up while a paused queue searches nothing. */
+export function engineHealth(e: EngineStatus | null, queueIdle = false): EngineHealth {
   if (!e || (!e.path && e.candidates.length === 0)) return 'missing';
-  return e.running || e.active ? 'busy' : 'ready';
+  return !queueIdle && (e.running || e.active) ? 'busy' : 'ready';
 }
 
 /** The file name of an engine path, either slash style. */

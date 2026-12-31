@@ -42,6 +42,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   after the page appears.
 
 ### Fixed
+- **Many small display fixes:** German and Spanish now show accuracy and percentages in their own notation,
+  messages stay readable above dialogs, Escape closes the paste panel on the Analysis board, a paused queue
+  no longer says it is analysing, and several cramped or repeated labels and buttons are tidied up.
 - **Chess.com daily and live games with the same number:** Chess.com numbers daily and live games
   separately, and OpenPly now stores daily games under their own id so both are kept when a daily
   game and a live game share a number. Existing saved games, analyses, deletions, links and older

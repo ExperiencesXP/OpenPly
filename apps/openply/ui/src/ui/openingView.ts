@@ -1,5 +1,5 @@
 import { localizeError } from '../i18n/errors';
-import { formatDecimal, t as tr, tn } from '../i18n';
+import { formatPercentValue, t as tr, tn } from '../i18n';
 import type { AppSource } from '../data/appTypes';
 import type { Color } from '../data/types';
 import { formatLibraryCount, formatPlayed, speedLabel } from '../logic/library';
@@ -24,7 +24,7 @@ function colorLabel(color: Color): string {
 }
 
 function pct(score: number | null): string {
-  return score == null || Number.isNaN(score) ? '–' : `${Math.round(score * 100)}%`;
+  return score == null || Number.isNaN(score) ? '–' : formatPercentValue(Math.round(score * 100));
 }
 
 export function openingHref(name: string): string {
@@ -142,7 +142,7 @@ export class OpeningView {
     const positions = recurringOpeningPositions(report.sample).slice(0, 6);
     const book = openingBookPosition(report.sample, report.name);
     const accuracy = played
-      .map((color) => report.accuracy[color] != null ? `${colorLabel(color)} ${formatDecimal(report.accuracy[color]!, 1)}%` : '')
+      .map((color) => report.accuracy[color] != null ? `${colorLabel(color)} ${formatPercentValue(report.accuracy[color]!, 1)}` : '')
       .filter(Boolean)
       .join(' · ');
     this.body.innerHTML = `

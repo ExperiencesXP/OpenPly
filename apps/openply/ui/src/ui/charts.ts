@@ -241,8 +241,10 @@ export class ClockStrip extends Chart {
   private build(s: AppState, game: Game, w: number, h: number): void {
     const small = h < 40;
     const pad = small ? 3 : 8;
+    // The legend has a row of its own above the lines.
+    const head = small ? pad : 20;
     const top = game.time_control.initial_ms * 1.02;
-    const y = (ms: number) => pad + (1 - Math.max(0, Math.min(ms, top)) / top) * (h - pad * 2);
+    const y = (ms: number) => head + (1 - Math.max(0, Math.min(ms, top)) / top) * (h - pad - head);
     const plies = s.bundle!.analysis.plies;
     const init = game.time_control.initial_ms;
     const side = (parity: 0 | 1) => {
