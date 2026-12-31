@@ -62,9 +62,7 @@ pub async fn set_library_favourites(
 /// deleted.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn delete_library_games(state: Shared<'_>, ids: Vec<GameId>) -> Result<usize, AppError> {
-    for id in &ids {
-        state.cancel_analysis(id.as_str());
-    }
+    state.cancel_analysis_batch(&ids);
     blocking(state.inner(), move |backend| {
         backend.delete_with_insights(&ids)
     })

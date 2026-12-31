@@ -296,6 +296,56 @@ impl QueueState {
         }
     }
 
+    /// Stop the given games, whether they run or wait, and return the event to send for each one
+    /// stopped. Games that are not in the queue, or were already told to stop, are skipped.
+    fn cancel_games<'a>(
+        &mut self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<AnalysisProgress> {
+        let mut events = Vec::new();
+        for id in ids {
+            let active = self.is_active(id);
+            let queued = !active && self.entries.contains_key(id);
+            let requested_again = self.again.remove(id);
+            if !queued && !active && requested_again.is_none() {
+                continue;
+            }
+            if active
+                && self.status(id) == Some(AnalysisPhase::Cancelled)
+                && requested_again.is_none()
+            {
+                // Already told to stop; the worker is still winding the search down.
+                continue;
+            }
+            let target = requested_again
+                .map(|again| again.target)
+                .or_else(|| self.target_of(id));
+            if let Some(cancel) = self.cancels.remove(id) {
+                let _ = cancel.send(true);
+            }
+            self.focus_senders.remove(id);
+            self.pending_focus.remove(id);
+            self.live_evals.remove(id);
+            if active {
+                // The worker notices the watch channel and reports the final status itself.
+                self.set_status(id, AnalysisPhase::Cancelled);
+            } else {
+                self.finish(id, AnalysisPhase::Cancelled);
+            }
+            let mut event = AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Cancelled);
+            if let Some(target) = target {
+                event = event.targeted(target);
+            }
+            events.push(event);
+        }
+        // `finish` dropped the entries of the stopped games: one pass takes them all out.
+        if !events.is_empty() {
+            let entries = &self.entries;
+            self.pending.retain(|id| entries.contains_key(id.as_str()));
+        }
+        events
+    }
+
     pub(crate) fn clear_live_evals(&mut self, id: &str) {
         self.live_evals.remove(id);
     }
@@ -665,29 +715,41 @@ impl AnalysisQueue {
 
     /// Stop a queued or running game. `false` when it was not in the queue at all.
     pub fn cancel(&self, id: &str) -> bool {
-        let cancelled = self.cancel_one(id);
-        if cancelled {
-            self.notify();
-        }
-        cancelled
+        let events = lock(&self.state).cancel_games([id]);
+        self.report_cancelled(&events) > 0
     }
 
     /// Stop every running game and drop every queued one. Returns how many games were stopped.
     pub fn cancel_all(&self) -> usize {
-        let ids: Vec<String> = {
-            let state = lock(&self.state);
-            state
+        let events = {
+            let mut state = lock(&self.state);
+            let ids: Vec<String> = state
                 .active
                 .iter()
                 .cloned()
                 .chain(state.pending.iter().map(|id| id.as_str().to_string()))
-                .collect()
+                .collect();
+            state.cancel_games(ids.iter().map(String::as_str))
         };
-        let stopped = ids.iter().filter(|id| self.cancel_one(id)).count();
-        if stopped > 0 {
+        self.report_cancelled(&events)
+    }
+
+    /// [`AnalysisQueue::cancel`] for many games: one queue event, however many games. Returns how
+    /// many were stopped.
+    pub fn cancel_batch(&self, ids: &[GameId]) -> usize {
+        let events = lock(&self.state).cancel_games(ids.iter().map(GameId::as_str));
+        self.report_cancelled(&events)
+    }
+
+    /// Announce the games [`QueueState::cancel_games`] stopped, then the queue without them.
+    fn report_cancelled(&self, events: &[AnalysisProgress]) -> usize {
+        for event in events {
+            self.events.analysis_progress(event);
+        }
+        if !events.is_empty() {
             self.notify();
         }
-        stopped
+        events.len()
     }
 
     /// Hold the queue (`true`) or let it run again (`false`). Pausing never loses work: games in
@@ -715,44 +777,6 @@ impl AnalysisQueue {
     pub fn close(&self) {
         lock(&self.state).close();
         self.notify();
-    }
-
-    fn cancel_one(&self, id: &str) -> bool {
-        let mut state = lock(&self.state);
-        let queued = state.pending.iter().any(|pending| pending.as_str() == id);
-        let active = state.is_active(id);
-        let requested_again = state.again.remove(id);
-        if !queued && !active && requested_again.is_none() {
-            return false;
-        }
-        if active && state.status(id) == Some(AnalysisPhase::Cancelled) && requested_again.is_none()
-        {
-            // Already told to stop; the worker is still winding the search down.
-            return false;
-        }
-        let target = requested_again
-            .map(|again| again.target)
-            .or_else(|| state.target_of(id));
-        if let Some(cancel) = state.cancels.remove(id) {
-            let _ = cancel.send(true);
-        }
-        state.focus_senders.remove(id);
-        state.pending_focus.remove(id);
-        state.live_evals.remove(id);
-        state.pending.retain(|pending| pending.as_str() != id);
-        if active {
-            // The worker notices the watch channel and reports the final status itself.
-            state.set_status(id, AnalysisPhase::Cancelled);
-        } else {
-            state.finish(id, AnalysisPhase::Cancelled);
-        }
-        drop(state);
-        let mut event = AnalysisProgress::new(id, 0, 0, 0, AnalysisPhase::Cancelled);
-        if let Some(target) = target {
-            event = event.targeted(target);
-        }
-        self.events.analysis_progress(&event);
-        true
     }
 }
 
@@ -788,7 +812,8 @@ pub(super) fn enqueue_locked(
         state.again.insert(id.to_string(), again);
         return EnqueueResult::AfterCancel;
     }
-    if state.pending.iter().any(|pending| pending.as_str() == id) {
+    // Not running, so an entry means waiting. A scan of `pending` would make a batch quadratic.
+    if state.entries.contains_key(id) {
         let was_progressive = state.is_progressive(id);
         let upgraded_progressive = progressive && !was_progressive;
         let base = state.base_rung.get(id).copied().unwrap_or(0);
@@ -1095,6 +1120,61 @@ mod tests {
             1,
             "the queued games never reached the engine"
         );
+    }
+
+    /// One batch leaves the same queue and sends the same events, in the same order, as cancelling
+    /// the games one by one: only the queue events in between are gone.
+    #[test]
+    fn cancelling_a_batch_matches_cancelling_one_by_one() {
+        let run = |batch: bool| {
+            let sink = Arc::new(Sink::default());
+            let (queue, _jobs, state) = AnalysisQueue::new(sink.clone());
+            queue.request_batch(&items(&["a", "b", "c", "d", "e", "f"]), Deep);
+            // "a" runs, "b" was cancelled while running and asked for again.
+            lock(&state).begin("a");
+            lock(&state).begin("b");
+            queue.cancel("b");
+            queue.request("b", Maximum);
+            let snapshots = lock(&sink.snapshots).len();
+            let ids = ["d", "a", "unknown", "b", "d", "e", "a"].map(|id| GameId(id.to_string()));
+            let stopped = if batch {
+                let stopped = queue.cancel_batch(&ids);
+                assert_eq!(lock(&sink.snapshots).len(), snapshots + 1);
+                assert_eq!(queue.cancel_batch(&ids), 0, "nothing left to stop");
+                assert_eq!(lock(&sink.snapshots).len(), snapshots + 1);
+                stopped
+            } else {
+                ids.iter().filter(|id| queue.cancel(id.as_str())).count()
+            };
+            assert_eq!(stopped, 4);
+            let last = lock(&sink.snapshots).last().cloned().unwrap();
+            assert_eq!(
+                last,
+                queue.snapshot(),
+                "the last queue event is the final state"
+            );
+            let statuses = ["a", "b", "c", "d", "e", "f"].map(|id| lock(&state).status(id));
+            let resume = lock(&sink.resumes).last().cloned().unwrap();
+            (sink.events(), last, resume, statuses)
+        };
+        assert_eq!(run(true), run(false));
+    }
+
+    #[test]
+    fn a_batch_never_queues_a_waiting_game_twice() {
+        let (queue, _jobs, _state) = AnalysisQueue::new(Arc::new(Sink::default()));
+        let first = queue.request_batch(&items(&["a", "b", "a"]), Fast);
+        assert_eq!((first.queued, first.already_queued), (2, 1));
+        assert!(queue.cancel("a"));
+        let second = queue.request_batch(&items(&["b", "a"]), Deep);
+        assert_eq!((second.queued, second.already_queued), (1, 1));
+        let queued: Vec<_> = queue
+            .snapshot()
+            .queued
+            .into_iter()
+            .map(|entry| (entry.id, entry.target))
+            .collect();
+        assert_eq!(queued, [("b".to_string(), Deep), ("a".to_string(), Deep)]);
     }
 
     /// Cancelling a queued game and asking for it again must run it once, not twice.

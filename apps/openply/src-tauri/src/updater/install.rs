@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
-use super::{AppUpdater, UpdatePhase, hex};
+use super::{AppUpdater, UpdatePhase};
 use crate::error::AppError;
 
 /// How OpenPly is installed on this computer, used to pick the matching installer format.
@@ -142,8 +141,7 @@ impl AppUpdater {
         }
 
         // The file may have changed since it was verified and staged: check it again now.
-        let actual = std::fs::read(&candidate)
-            .map(|bytes| hex(&Sha256::digest(&bytes)))
+        let actual = super::file_sha256_sync(&candidate)
             .map_err(|e| AppError::Update(format!("could not read the staged installer: {e}")))?;
         if actual != expected_sha {
             let error = AppError::Update(
@@ -363,6 +361,7 @@ mod tests {
     use super::super::{DEFAULT_GIT_REMOTE_URL, NullUpdaterSink, hex};
     use super::*;
     use crate::settings::Settings;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn install_kind_detects_nsis_vs_msi_on_windows() {

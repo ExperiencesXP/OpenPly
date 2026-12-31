@@ -558,6 +558,10 @@ impl PracticeBackend {
             if challenges.len() >= cap {
                 break;
             }
+            // Most games of a large archive are not analysed: do not load those at all.
+            if summary.analysis_depth.is_none() {
+                continue;
+            }
             let Some(game) = archive.get_game(&summary.id)? else {
                 continue;
             };
@@ -1508,6 +1512,12 @@ mod tests {
             archive.upsert_game(&game).unwrap();
             archive.put_evals(&evals).unwrap();
             archive.put_analysis(&analysis).unwrap();
+            // A newer game without an analysis comes first in the list and is passed over.
+            let mut unanalysed = game.clone();
+            unanalysed.id = openply_core::GameId("chesscom:unanalysed".into());
+            unanalysed.external_id = Some("unanalysed".into());
+            unanalysed.started_at = Some(1_800_000_000_000);
+            archive.upsert_game(&unanalysed).unwrap();
         }
         let practice = PracticeBackend::open(&path).unwrap();
         let challenges = practice.conversion_challenges(Some(20)).unwrap();

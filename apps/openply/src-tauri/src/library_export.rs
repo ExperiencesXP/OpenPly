@@ -144,12 +144,14 @@ fn render_game(
     };
     let (mut pgn, analysed) = match analysis {
         Some(analysis) => {
-            let voice = backend.get_settings().coach_voice_in(language);
-            let coach = coach_notes_with_voice(&game, &analysis, voice);
+            let coach = options.include_coach_notes.then(|| {
+                let voice = backend.get_settings().coach_voice_in(language);
+                coach_notes_with_voice(&game, &analysis, voice)
+            });
             let rendered = render_annotated_pgn(
                 &game,
                 Some(&analysis),
-                Some(&coach),
+                coach.as_deref(),
                 &options.for_game(game_id),
             );
             (rendered.pgn, true)
