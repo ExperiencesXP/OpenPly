@@ -30,6 +30,41 @@ const settle = async (page) => {
   });
 };
 
+/** The moves get their own full-height column on a wide window, unless the classic layout is chosen. */
+async function movesColumn(base) {
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1040 } });
+  page.setDefaultTimeout(30_000);
+  await page.goto(`${base}?games=3#/analysis`);
+  await page.locator('.an-board cg-board').waitFor();
+  await settle(page);
+  const boxes = () => page.evaluate(() => ['.an-boardwrap', '.an-engine', '.an-moves'].map((q) => {
+    const { left, right, height, width } = document.querySelector(q).getBoundingClientRect();
+    return { left, right, height, width };
+  }));
+  const column = (want) => page.waitForFunction((value) => document.querySelector('.analysis').dataset.movesCol === value, want);
+  await column('yes');
+  const [board, engine, moves] = await boxes();
+  assert.ok(moves.left > engine.right && moves.height > 800, 'The moves have their own column');
+  const layout = async (value) => {
+    await page.evaluate(async (v) => {
+      await window.openply.review.ctl.updateSettings({ analysis_layout: v });
+      location.hash = '#/library';
+    }, value);
+    await page.locator('#view-library:not([hidden])').waitFor();
+    await page.evaluate(() => { location.hash = '#/analysis'; });
+  };
+  await layout('classic');
+  await column('no');
+  const [classicBoard, classicEngine, classicMoves] = await boxes();
+  assert.equal(classicMoves.left, classicEngine.left, 'Classic keeps one panel');
+  assert.equal(classicBoard.width, board.width, 'The board keeps its size');
+  await layout('wide');
+  await column('yes');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await column('no');
+  await page.close();
+}
+
 async function pasteGame(base) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
@@ -406,7 +441,7 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([pasteGame(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), positionSearchOnAnalysis(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([pasteGame(server.resolvedUrls.local[0]), movesColumn(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), positionSearchOnAnalysis(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1920, 1040, true], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

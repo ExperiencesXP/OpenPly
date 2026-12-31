@@ -412,3 +412,8 @@ export function destsFor(fen: string): Map<string, string[]> {
 export function turnOf(fen: string): Color {
   return fen.split(' ')[1] === 'b' ? 'b' : 'w';
 }
+
+/** "Why this grade?" starts open where the move list's own column leaves the coach room for it. */
+export function gradeExplainShown(s: Pick<AppState, 'gradeExplainOpen' | 'layout'>): boolean {
+  return s.gradeExplainOpen ?? s.layout.moves > 0;
+}

@@ -42,6 +42,8 @@ pub const KEY_SHOW_CLASS_ON_BOARD: &str = "show_class_on_board";
 pub const KEY_HIGHLIGHT_KEY_MOVES_FOR: &str = "highlight_key_moves_for";
 pub const KEY_PAUSE_ON_MOVE_TYPES: &str = "pause_on_move_types";
 pub const KEY_SHOW_TIME_PER_MOVE: &str = "show_time_per_move";
+pub const KEY_REVIEW_LAYOUT: &str = "review_layout";
+pub const KEY_ANALYSIS_LAYOUT: &str = "analysis_layout";
 pub const KEY_EVAL_BAR_LOCATION: &str = "eval_bar_location";
 pub const KEY_COACH_AVATAR: &str = "coach_avatar";
 pub const KEY_GAME_OWNER_SCOPE: &str = "game_owner_scope";
@@ -170,6 +172,17 @@ pub enum ArrowMode {
     Coach,
     Best,
     Off,
+}
+
+/// Where Game Review and the Analysis board put the move list on a wide window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnLayout {
+    /// In a column of its own, right of the other panels, when both fit.
+    #[default]
+    Wide,
+    /// Always in the same column as the other panels.
+    Classic,
 }
 
 /// How arrows and marked squares are drawn on every board.
@@ -354,6 +367,12 @@ pub struct Settings {
     #[serde(default = "default_pause_types")]
     pub pause_on_move_types: Vec<PauseType>,
     pub show_time_per_move: bool,
+    /// See [`ColumnLayout`].
+    #[serde(default)]
+    pub review_layout: ColumnLayout,
+    /// See [`ColumnLayout`].
+    #[serde(default)]
+    pub analysis_layout: ColumnLayout,
     pub eval_bar_location: EvalBarLocation,
     pub coach_avatar: bool,
     /// How the coach refers to the two players ("you", "colors", "names").
@@ -541,6 +560,8 @@ impl Default for Settings {
             highlight_key_moves_for: KeyMoveFor::Both,
             pause_on_move_types: default_pause_types(),
             show_time_per_move: true,
+            review_layout: ColumnLayout::default(),
+            analysis_layout: ColumnLayout::default(),
             eval_bar_location: EvalBarLocation::Auto,
             coach_avatar: true,
             coach_addressing: CoachAddressing::You,
@@ -615,6 +636,8 @@ impl std::fmt::Debug for Settings {
             .field("highlight_key_moves_for", &self.highlight_key_moves_for)
             .field("pause_on_move_types", &self.pause_on_move_types)
             .field("show_time_per_move", &self.show_time_per_move)
+            .field("review_layout", &self.review_layout)
+            .field("analysis_layout", &self.analysis_layout)
             .field("eval_bar_location", &self.eval_bar_location)
             .field("coach_avatar", &self.coach_avatar)
             .field("coach_addressing", &self.coach_addressing)
@@ -720,6 +743,8 @@ impl Settings {
         if let Some(value) = read(archive, KEY_SHOW_TIME_PER_MOVE) {
             settings.show_time_per_move = value;
         }
+        settings.review_layout = read(archive, KEY_REVIEW_LAYOUT).unwrap_or_default();
+        settings.analysis_layout = read(archive, KEY_ANALYSIS_LAYOUT).unwrap_or_default();
         if let Some(value) = read(archive, KEY_EVAL_BAR_LOCATION) {
             settings.eval_bar_location = value;
         }
@@ -831,6 +856,11 @@ impl Settings {
             ),
             (KEY_ARROWS, serde_json::to_value(self.arrows)?),
             (KEY_ARROW_STYLE, serde_json::to_value(self.arrow_style)?),
+            (KEY_REVIEW_LAYOUT, serde_json::to_value(self.review_layout)?),
+            (
+                KEY_ANALYSIS_LAYOUT,
+                serde_json::to_value(self.analysis_layout)?,
+            ),
             (KEY_BOARD_THEME, serde_json::to_value(self.board_theme)?),
             (KEY_PIECE_SET, serde_json::to_value(self.piece_set)?),
             (KEY_MOVE_SOUNDS, serde_json::to_value(self.move_sounds)?),
@@ -1386,6 +1416,8 @@ mod tests {
             "highlight_key_moves_for",
             "pause_on_move_types",
             "show_time_per_move",
+            "review_layout",
+            "analysis_layout",
             "eval_bar_location",
             "coach_avatar",
             "coach_addressing",
@@ -1404,6 +1436,8 @@ mod tests {
         assert_eq!(json["accuracy_method"], "lichess");
         assert_eq!(json["analysis_depth"], "deep");
         assert_eq!(json["arrow_style"], "openply");
+        assert_eq!(json["review_layout"], "wide");
+        assert_eq!(json["analysis_layout"], "wide");
         assert_eq!(json["board_theme"], "green");
         assert_eq!(json["piece_set"], "cburnett");
         assert_eq!(json["move_sounds"], false);
@@ -1459,6 +1493,8 @@ mod tests {
             highlight_key_moves_for: KeyMoveFor::Me,
             pause_on_move_types: vec![PauseType::Tricky, PauseType::BookEnd],
             show_time_per_move: false,
+            review_layout: ColumnLayout::Classic,
+            analysis_layout: ColumnLayout::Classic,
             eval_bar_location: EvalBarLocation::Right,
             coach_avatar: false,
             coach_addressing: CoachAddressing::Names,

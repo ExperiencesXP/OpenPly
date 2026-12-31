@@ -68,8 +68,11 @@ describe('coach card context', () => {
   it('makes the grade badge open "Why this grade?"', async () => {
     const s = await baseState();
     const ply = s.bundle!.analysis.plies.find((p) => p.class === 'blunder')!.ply;
-    const html = renderCoach({ ...s, ply }).html;
-    expect(html).toMatch(/<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="false"/);
+    const badge = (state: typeof s) => /<button class="badge-btn" data-action="toggleGradeExplain" aria-expanded="(\w+)"/.exec(renderCoach({ ...state, ply }).html)?.[1];
+    // It starts open beside a move list with its own column, and closed in the classic layout.
+    expect(badge(s)).toBe('true');
+    expect(badge({ ...s, gradeExplainOpen: false })).toBe('false');
+    expect(badge({ ...s, layout: computeLayout(1280, 800, false, false) })).toBe('false');
   });
 
   it('adds at most one difficulty line, after the coach sentences', async () => {

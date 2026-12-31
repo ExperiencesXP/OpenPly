@@ -6,7 +6,7 @@ import { boardModel } from './boardModel';
 import { Controller } from './actions';
 import { reviewCoachView } from './coachContext';
 import { LiveModel } from './live';
-import { activeFen, displayedScore, isSpoilerHidden } from './selectors';
+import { activeFen, displayedScore, gradeExplainShown, isSpoilerHidden } from './selectors';
 import { initialState, Store } from './store';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { renderCoach } from '../ui/coach';
@@ -243,6 +243,10 @@ describe('Review 10 features end-to-end through Controller', () => {
   it('8. Explain the grade tracks deeper-pass grade changes during refresh()', async () => {
     const { source, store, ctl, gameId } = await setupController();
     await gotoFlush(ctl, 1);
+    // Open on its own while the move list has its own column; the reader's choice wins.
+    expect(gradeExplainShown(store.state)).toBe(store.state.layout.moves > 0);
+    if (gradeExplainShown(store.state)) ctl.toggleGradeExplain();
+    expect(gradeExplainShown(store.state)).toBe(false);
     ctl.toggleGradeExplain();
     expect(store.state.gradeExplainOpen).toBe(true);
 

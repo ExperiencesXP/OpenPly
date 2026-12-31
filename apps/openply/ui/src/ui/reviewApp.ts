@@ -6,7 +6,7 @@ import type { ExplorerDatabase } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
 import { keyToAction } from '../logic/keyboard';
-import { computeLayout } from '../logic/layout';
+import { computeLayout, type LayoutMetrics } from '../logic/layout';
 import { LiveSearch } from '../logic/liveSearch';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { targetDepth } from '../logic/queue';
@@ -361,7 +361,11 @@ export class ReviewApp {
     const prev = this.store.state.layout;
     const wantPinned = !!this.store.state.pinnedBoard;
     if (prev.width === w && prev.height === h && (prev.pinnedBoard > 0) === wantPinned) return;
-    this.store.set({ layout: computeLayout(w, h, wantPinned) });
+    this.store.set({ layout: this.layoutFor(this.store.state, w, h, wantPinned) });
+  }
+
+  private layoutFor(s: AppState, width: number, height: number, pinned: boolean): LayoutMetrics {
+    return computeLayout(width, height, pinned, s.settings.review_layout !== 'classic');
   }
 
   /* ----------------------------------------------------------------- render */
@@ -379,13 +383,18 @@ export class ReviewApp {
     const root = this.root;
     const L = s.layout;
     const wantPinned = !!s.pinnedBoard && s.screen === 'review';
-    if (wantPinned !== (L.pinnedBoard > 0) && L.width > 10 && L.height > 10) {
-      this.store.set({ layout: computeLayout(L.width, L.height, wantPinned) });
-      return;
+    if (L.width > 10 && L.height > 10) {
+      // A board was pinned or unpinned, or the review layout setting changed.
+      const layout = this.layoutFor(s, L.width, L.height, wantPinned);
+      if (wantPinned !== (L.pinnedBoard > 0) || layout.moves !== L.moves) {
+        this.store.set({ layout });
+        return;
+      }
     }
     const spoilerHidden = isSpoilerHidden(s);
     root.dataset['layout'] = L.mode;
     root.dataset['tall'] = L.tall ? 'yes' : 'no';
+    root.dataset['movesCol'] = L.moves ? 'yes' : 'no';
     root.dataset['screen'] = s.screen;
     root.dataset['mode'] = s.playout ? 'playout' : s.compare ? 'compare' : s.threat ? 'threat' : s.whyNot ? 'whynot' : s.explore ? 'explore' : s.retry ? 'retry' : spoilerHidden ? 'spoiler' : 'review';
     root.dataset['pinned'] = wantPinned ? 'yes' : 'no';
@@ -396,6 +405,7 @@ export class ReviewApp {
     st.setProperty('--board', `${L.board}px`);
     st.setProperty('--pinned-board', `${L.pinnedBoard}px`);
     st.setProperty('--rail', `${L.rail}px`);
+    st.setProperty('--moves-w', `${L.moves}px`);
     st.setProperty('--coach-h', `${L.coach}px`);
     st.setProperty('--graph-h', `${L.graph}px`);
     st.setProperty('--strip-h', `${L.strip}px`);

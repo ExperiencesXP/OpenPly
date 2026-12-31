@@ -817,6 +817,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+  container-type: inline-size;
 }
 .ml-head,
 .ml-row {
@@ -923,6 +924,15 @@
 }
 .ml-delta.is-over {
   color: var(--warn);
+}
+/* Too narrow for both numbers: the time stays and carries the over-pace colour. */
+@container (max-width: 344px) {
+  .ml-delta {
+    display: none;
+  }
+  .ml-time:has(.is-over) .ml-think {
+    color: var(--warn);
+  }
 }
 /* The current row's green wash is lighter than the surfaces --text-faint is tuned for. */
 .ml-cell.is-current .ml-delta:not(.is-over) {
