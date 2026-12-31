@@ -1089,6 +1089,8 @@ function queueBadge(page) {
     for (const [count, text] of [[5, '5'], [42, '42'], [100, '99+']]) {
       Object.defineProperty(shell.queue, 'count', { configurable: true, get: () => count });
       shell.updateQueueBadge();
+      // The bar may have scrolled to the active tab.
+      badge.closest('.nav-item').scrollIntoView();
       const pill = badge.getBoundingClientRect();
       const inner = box(badge);
       const label = box(badge.parentElement.querySelector('span'));
@@ -1106,8 +1108,278 @@ function queueBadge(page) {
   });
 }
 
+/** An open dialog stays in the window, and each of its footer buttons can be brought into view. */
+function dialogFits(page, selector) {
+  return page.evaluate(async (sel) => {
+    const dialog = [...document.querySelectorAll(sel)].at(-1);
+    if (!dialog) return [`dialog not found (${sel})`];
+    const inside = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+    };
+    const problems = [];
+    if (!inside(dialog)) problems.push('dialog leaves the window');
+    if (dialog.scrollWidth > dialog.clientWidth + 1) problems.push('dialog scrolls sideways');
+    for (const button of dialog.querySelectorAll('footer button')) {
+      if (!button.getClientRects().length) continue;
+      button.scrollIntoView({ block: 'nearest' });
+      if (!inside(button)) problems.push(`footer button "${button.textContent.trim()}" cannot be reached`);
+    }
+    return problems;
+  }, selector);
+}
+
+/** Elements that leave `boxSelector`, collide with a sibling, or whose text runs out of them. */
+function controlsFit(page, selector, boxSelector) {
+  return page.evaluate(([sel, boxSel]) => {
+    const items = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length);
+    if (!items.length) return [`nothing to check (${sel})`];
+    const problems = [];
+    const rects = items.map((el) => {
+      const name = el.textContent.trim().slice(0, 30);
+      const r = el.getBoundingClientRect();
+      const box = el.closest(boxSel).getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      if (r.left < box.left - 1 || r.right > box.right + 1) problems.push(`"${name}" leaves ${boxSel}`);
+      if (text.left < r.left - 1 || text.right > r.right + 1 || text.top < r.top - 1 || text.bottom > r.bottom + 1) problems.push(`"${name}" runs out of its button`);
+      return { name, r };
+    });
+    rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => {
+      if (a.r.left < b.r.right - 1 && a.r.right > b.r.left + 1 && a.r.top < b.r.bottom - 1 && a.r.bottom > b.r.top + 1) problems.push(`"${a.name}" collides with "${b.name}"`);
+    }));
+    return problems;
+  }, [selector, boxSelector]);
+}
+
+/** The bottom bar: the active tab is whole and in sight, its marker is on the bar, and the bar shows that it scrolls. */
+function bottomBar(page) {
+  return page.evaluate(() => {
+    const problems = [];
+    const nav = document.querySelector('#nav');
+    const list = nav.querySelector('.nav-list');
+    const active = list.querySelector('[aria-current="page"]');
+    const a = active.getBoundingClientRect();
+    if (a.left < -1 || a.right > innerWidth + 1) problems.push(`active tab "${active.textContent.trim()}" is out of sight`);
+    const marker = a.top + parseFloat(getComputedStyle(active, '::before').top);
+    if (marker < nav.getBoundingClientRect().top) problems.push('active marker floats over the page');
+    const more = [list.scrollLeft > 2, list.scrollLeft + list.clientWidth < list.scrollWidth - 2];
+    const shown = ['::before', '::after'].map((part) => getComputedStyle(nav, part).content !== 'none');
+    if (String(more) !== String(shown)) problems.push(`scroll hints ${shown}, but the bar scrolls ${more}`);
+    const close = nav.querySelector('.nav-close');
+    if (close?.getClientRects().length) {
+      const x = close.getBoundingClientRect();
+      const icon = close.parentElement.querySelector('.nav-item svg').getBoundingClientRect();
+      if (x.left < icon.right && x.right > icon.left && x.top < icon.bottom && x.bottom > icon.top) problems.push('the close button covers the Review icon');
+    }
+    return problems;
+  });
+}
+
+/** Review in the smallest window: a board one can play on, whole coach lines, and the tools in the first view. */
+function smallReview(page) {
+  return page.evaluate(() => {
+    const problems = [];
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const board = box('#boardwrap cg-container');
+    if (board.width < 192) problems.push(`the board is ${board.width}px wide`);
+    if (box('#reviewTools').bottom > box('#mstrip').top + 1) problems.push('the tools are under the move strip');
+    const body = document.querySelector('#coach .coach-body');
+    const { top, bottom } = body.getBoundingClientRect();
+    for (const p of body.querySelectorAll('p')) {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      for (const line of range.getClientRects()) {
+        // The font's box is taller than its letters.
+        const middle = line.height * 0.25;
+        if (line.top + middle < bottom && line.bottom - middle > bottom && line.top >= top) problems.push('the coach text is cut through a line');
+      }
+    }
+    return [...new Set(problems)];
+  });
+}
+
+/** Dialogs and controls that once left the smallest window, in three languages and at 200% text. */
+async function runSmallWindowChecks(browser, base, theme, results) {
+  const setText = (page, size) => page.evaluate((s) => { document.documentElement.style.fontSize = s; }, size);
+  const windows = [['360x560', 360, 560, '100%'], ['360x560 200% text', 360, 560, '200%'], ['1366x768 200% text', 1366, 768, '200%'], ['1366x768', 1366, 768, '100%']];
+  const eachWindow = async (page, name, selector) => {
+    for (const [label, width, height, size] of windows) {
+      await page.setViewportSize({ width, height });
+      await setText(page, size);
+      await settle(page);
+      recordResult(results, `${name} fits [${label}] (${theme})`, [], await dialogFits(page, selector));
+    }
+    await setText(page, '100%');
+  };
+  const session = async (name, opts, run) => {
+    const { context, page, errors } = await createThemedPage(browser, base, theme, opts);
+    try {
+      await run(page);
+      for (const error of errors) recordResult(results, `page error ${name} (${theme})`, [], [error]);
+    } catch (error) {
+      recordResult(results, `${name} (${theme})`, [], [error.message]);
+    } finally {
+      await context.close();
+    }
+  };
+  const ready = (page) => page.locator('html[data-ready="true"]').waitFor({ timeout: READY_TIMEOUT });
+  const small = { width: 360, height: 560 };
+
+  const dialogs = async () => {
+    for (const [name, query, title] of [['start gate', '?games=10&start=disk_full', '#sgTitle'], ['upgrade notice', '?games=10&upgrade_notice=1', '#unTitle'], ['grading update', '?games=10&grading_notice=1', '#guTitle']]) {
+      await session(name, { query }, async (page) => {
+        await page.locator(title).waitFor({ timeout: READY_TIMEOUT });
+        await eachWindow(page, name, '.modal');
+      });
+    }
+    await session('dialogs', {}, async (page) => {
+      await ready(page);
+      for (const [name, hash, act, selector] of [
+        ['shortcuts', '#/library', () => page.keyboard.press('?'), '.modal'],
+        ['faster analysis', '#/library', () => page.evaluate(() => window.openply.tips.openSpeed()), '.modal'],
+        ['during-game warning', '#/settings?section=live', () => page.locator('[data-action="toggleLive"]').click(), '.modal'],
+        ['board editor', '#/analysis', () => page.locator('[data-an="editBoard"]').click(), 'dialog.be-dialog[open]'],
+        ['share recap', '#/insights', () => page.locator('#insShare:enabled').click(), '#insRecap[open]'],
+        ['delete', '#/library', async () => {
+          await page.locator('.lib-row[data-index="0"] .lr-selbox').click();
+          await page.locator('[data-action="batchDelete"]').click();
+        }, '.modal'],
+      ]) {
+        await page.setViewportSize({ width: 1366, height: 768 });
+        await open(page, hash, name === 'delete' ? '.lib-row' : undefined);
+        await settle(page);
+        await act();
+        await page.locator(selector).waitFor({ timeout: READY_TIMEOUT });
+        await eachWindow(page, name, selector);
+        await page.keyboard.press('Escape');
+      }
+    });
+  };
+
+  const locale = async (lang) => session(`small window ${lang}`, { locale: lang, viewport: small, query: '?games=20' }, async (page) => {
+    await ready(page);
+    const check = async (name, problems) => recordResult(results, `${name} [${lang}] (${theme})`, [], await problems);
+    await open(page, '#/settings?section=analysis', '#set-analysis');
+    await settle(page);
+    await check('bottom bar 360x560', bottomBar(page));
+    await check('settings choices 360x560', controlsFit(page, '#set-analysis .seg button', '#set-analysis'));
+    await open(page, '#/train/practice', '.practice-home [data-tab="conversions"]');
+    await page.locator('[data-tab="conversions"]').click();
+    await page.locator('.practice-conversion-card').first().waitFor({ timeout: READY_TIMEOUT });
+    await check('conversion cards 360x560', controlsFit(page, '.practice-conversion-card .btn', '.practice-conversion-card'));
+    await page.locator('[data-action="conversion-challenge"]').first().click();
+    await page.locator('.practice-controls').waitFor({ timeout: READY_TIMEOUT });
+    await check('conversion play 360x560', controlsFit(page, '.practice-controls .btn', '.practice-controls'));
+    await openReviewStep(page, 7, 1);
+    await settle(page);
+    await check('review 360x560', smallReview(page));
+    await open(page, '#/settings', '#setTitle');
+    await settle(page);
+    await check('bottom bar with a review open 360x560', bottomBar(page));
+    // A pasted game without an own side, in every state a row can show.
+    await open(page, '#/import', '#impText');
+    await page.locator('#impText').fill('[Event "Club"]\n[White "Alpha"]\n[Black "Beta"]\n[Date "2030.01.02"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0');
+    await page.locator('#impGo').click();
+    await page.locator('#impResult:not(:empty)').waitFor({ timeout: READY_TIMEOUT });
+    await open(page, '#/library', '.lr-player-link[title*="Alpha"]');
+    await settle(page);
+    await check('library rows 360x560', page.evaluate(() => {
+      const library = window.openply.library;
+      const base = library.items[0];
+      const problems = [];
+      const look = (state) => {
+        const row = document.querySelector('.lib-row[data-index="0"]');
+        const { top, bottom } = row.getBoundingClientRect();
+        for (const el of row.querySelectorAll('.lr-res, .lr-who, .lr-meta, .lr-status, .lr-status > *, .lr-actions')) {
+          const r = el.getBoundingClientRect();
+          if (r.top < top || r.bottom > bottom) problems.push(`${state}: .${el.className.split(' ')[0]} leaves the row`);
+        }
+        const status = row.querySelector('.lr-status').getBoundingClientRect();
+        for (const el of row.querySelectorAll('.lr-status > *')) {
+          if (el.getBoundingClientRect().right > status.right + 1) problems.push(`${state}: "${el.textContent.trim() || el.title}" leaves the status line`);
+        }
+      };
+      look('pasted');
+      for (const review of [{}, { review_status: 'in_review', review_examined_count: 12, review_total_count: 24 }, { review_status: 'reviewed' }]) {
+        for (const depth of [{}, { analysed: true, analysis_depth: 12 }, { analysed: true, analysis_depth: 24 }]) {
+          library.items[0] = { ...base, ...review, ...depth };
+          library.sigs.clear();
+          library.paintRows();
+          look(JSON.stringify({ ...review, ...depth }));
+        }
+      }
+      library.items[0] = base;
+      library.refreshVisible();
+      return [...new Set(problems)];
+    }));
+    await setText(page, '200%');
+    await open(page, '#/library', '.lib-row');
+    const libraryRows = () => page.evaluate(() => {
+      const list = document.querySelector('.lib-list');
+      list.scrollIntoView({ block: 'end' });
+      const { top, bottom } = list.getBoundingClientRect();
+      const result = document.querySelector('.lib-row[data-index="0"] .lr-res');
+      const row = result.closest('.lib-row').getBoundingClientRect();
+      const label = result.getBoundingClientRect();
+      const problems = [];
+      if (Math.min(bottom, list.closest('.view').getBoundingClientRect().bottom) - Math.max(top, 0) < 150) problems.push('the games cannot be reached');
+      if (label.top < row.top || label.bottom > row.bottom) problems.push('the result label is cut off');
+      return problems;
+    });
+    await settle(page);
+    await check('library rows 360x560 200% text', libraryRows());
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await settle(page);
+    await check('library rows 1100x700 200% text', libraryRows());
+    await setText(page, '100%');
+    await open(page, '#/train/puzzles', '.puzzle-controls button');
+    await settle(page);
+    await check('puzzle controls 1100x700', controlsFit(page, '.puzzle-controls button', '.puzzle-controls'));
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await setText(page, '200%');
+    await open(page, '#/settings?section=review', '.look-picks');
+    await settle(page);
+    await check('piece sets 200% text', controlsFit(page, '.look-picks label', '.look-picks'));
+    await check('left menu 200% text', page.evaluate(() => {
+      const problems = [];
+      const list = document.querySelector('.nav-list');
+      for (const span of document.querySelectorAll('#nav .nav-item > span:not(.nav-badge)')) {
+        const text = span.textContent.trim();
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top)));
+        if (text && !/\s/.test(text) && lines.size > 1) problems.push(`menu word "${text}" breaks`);
+      }
+      list.lastElementChild.scrollIntoView();
+      if (list.lastElementChild.getBoundingClientRect().bottom > innerHeight) problems.push('the last menu entry cannot be reached');
+      if (document.querySelector('#navEngine').getBoundingClientRect().bottom > innerHeight) problems.push('the engine button cannot be reached');
+      return problems;
+    }));
+  });
+
+  // A paused queue keeps its count readable, and "99+" beside the icon.
+  const badge = () => session('paused queue badge', { viewport: small }, async (page) => {
+    await ready(page);
+    const covered = await page.evaluate(() => {
+      const shell = window.openply;
+      Object.defineProperty(shell.queue, 'count', { configurable: true, get: () => 100 });
+      shell.updateQueueBadge();
+      const badge = document.querySelector('#navQueue');
+      badge.dataset.paused = 'true';
+      const icon = badge.closest('.nav-item').querySelector('svg').getBoundingClientRect();
+      return badge.getBoundingClientRect().left < icon.right ? ['"99+" covers the Library icon'] : [];
+    });
+    recordResult(results, `paused queue badge 360x560 (${theme})`, (await axe(page)).filter((v) => v.id === 'color-contrast'), covered);
+  });
+
+  await Promise.all([dialogs(), badge(), ...['en', 'de', 'es'].map(locale)]);
+}
+
 async function runResponsiveAndLocaleSuite(browser, base, theme) {
   const results = [];
+  await runSmallWindowChecks(browser, base, theme, results);
   const REP_SCREENS = [
     { name: 'library', open: (p) => open(p, '#/library', '.lib-row') },
     { name: 'insights', open: (p) => open(p, '#/insights', '#insBody .ins-sec') },

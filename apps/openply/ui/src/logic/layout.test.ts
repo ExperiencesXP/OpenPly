@@ -107,6 +107,21 @@ describe('computeLayout', () => {
     expect(l.board + l.evalBar + 8 + 16 + 22 + l.pinnedBoard).toBeLessThanOrEqual(1004 - 32);
   });
 
+  it('keeps a playable board in the shortest windows and leaves larger ones as they were', () => {
+    for (const [w, h] of [[360, 560], [360, 500], [390, 600], [360, 633]] as const) {
+      const l = computeLayout(w, h);
+      expect(l.tight).toBe(true);
+      expect(l.board).toBeGreaterThanOrEqual(200);
+      expect(l.board + l.evalBar + 6).toBeLessThanOrEqual(w - PAD * 2);
+      expect(l.coach).toBeGreaterThanOrEqual(100);
+    }
+    // At 360x560 the rows, the coach and the board share one view: nothing is pushed under the move strip.
+    const l = computeLayout(360, 560);
+    expect(l.board + l.coach + 204).toBeLessThanOrEqual(560);
+    expect(computeLayout(360, 634)).toMatchObject({ board: 200, coach: 120 });
+    for (const [w, h] of [[360, 640], [390, 750], [390, 844], [1100, 700]] as const) expect(computeLayout(w, h).tight).toBeUndefined();
+  });
+
   it('board size does not depend on anything but the window (coach text cannot resize it)', () => {
     expect(computeLayout(390, 844).board).toBe(computeLayout(390, 844).board);
     expect(computeLayout(1000, 900).mode).toBe('rail');

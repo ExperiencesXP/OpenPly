@@ -287,6 +287,7 @@ export class Shell {
       this.updateQueueBadge();
       const state = this.host.querySelector<HTMLElement>('#navUpdateDot')?.dataset['state'];
       this.updateSettingsBadge(state === 'ready' || state === 'available' ? state : null);
+      this.syncNavBar();
       void this.refreshEngine();
     });
     void this.accounts.refresh();
@@ -378,6 +379,7 @@ export class Shell {
       e.preventDefault();
       this.review.close();
     });
+    this.host.querySelector('.nav-list')?.addEventListener('scroll', () => this.updateNavScrollHint(), { passive: true });
     const button = this.host.querySelector<HTMLElement>('#navEngine') as HTMLElement;
     const pop = this.host.querySelector<HTMLElement>('#engPop') as HTMLElement;
     button.addEventListener('click', () => this.toggleEnginePop(pop.hidden !== false));
@@ -451,6 +453,40 @@ export class Shell {
       if (on) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
+    this.syncNavBar();
+  }
+
+  /** Keep the active bottom-bar tab in view and show edge hints when the bar scrolls. */
+  private syncNavBar(): void {
+    const shell = this.shellEl();
+    const list = this.host.querySelector<HTMLElement>('.nav-list');
+    if (shell.dataset['nav'] !== 'bar' || !list) {
+      this.updateNavScrollHint();
+      return;
+    }
+    const active = list.querySelector<HTMLElement>('[aria-current="page"]');
+    if (active) {
+      const item = active.closest<HTMLElement>('li') ?? active;
+      const listRect = list.getBoundingClientRect();
+      const itemRect = item.getBoundingClientRect();
+      const target = itemRect.left - listRect.left + list.scrollLeft - (list.clientWidth - itemRect.width) / 2;
+      const max = Math.max(0, list.scrollWidth - list.clientWidth);
+      list.scrollLeft = Math.max(0, Math.min(max, target));
+    }
+    this.updateNavScrollHint();
+  }
+
+  private updateNavScrollHint(): void {
+    const nav = this.host.querySelector<HTMLElement>('#nav');
+    const list = this.host.querySelector<HTMLElement>('.nav-list');
+    if (!nav || !list) return;
+    const isBar = this.shellEl().dataset['nav'] === 'bar';
+    const left = isBar && list.scrollLeft > 2;
+    const right = isBar && list.scrollLeft + list.clientWidth < list.scrollWidth - 2;
+    if (left) nav.dataset['scrollLeft'] = 'true';
+    else delete nav.dataset['scrollLeft'];
+    if (right) nav.dataset['scrollRight'] = 'true';
+    else delete nav.dataset['scrollRight'];
   }
 
   /** Rewrites the current history entry; `replaceState` does not fire `hashchange`. */
@@ -471,6 +507,7 @@ export class Shell {
   private onResize(): void {
     const narrow = this.host.clientWidth < NAV_BAR_BELOW;
     this.shellEl().dataset['nav'] = narrow ? 'bar' : 'rail';
+    this.syncNavBar();
   }
 
   /* ------------------------------------------------------------------ engine */

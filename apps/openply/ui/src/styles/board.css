@@ -2,6 +2,7 @@
 .cg-wrap {
   width: 100%;
   height: 100%;
+  container-type: inline-size;
 }
 
 /* Chessground shrinks cg-container to a whole number of device pixels per square and leaves it at
@@ -54,6 +55,12 @@ cg-board square.hint {
   opacity: 1;
   text-transform: none;
   z-index: 2;
+}
+/* Hide edge coordinates on tiny boards where 10px labels would overlap pieces and each other. */
+@container (max-width: 199px) {
+  .cg-wrap coords {
+    display: none;
+  }
 }
 .cg-wrap coords.ranks {
   left: 3px;
@@ -157,7 +164,7 @@ cg-board square.hint {
 /* Settings: square colours and piece sets to pick from, and a board that shows the choice. */
 .look-picks {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(44px + 5rem)), 1fr));
   width: 100%;
   gap: var(--sp-2) var(--sp-3);
 }
@@ -165,8 +172,13 @@ cg-board square.hint {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
   min-height: 40px;
   cursor: pointer;
+}
+.look-picks label > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .look-picks input {
   flex: none;

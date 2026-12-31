@@ -127,6 +127,8 @@ export class LibraryView {
   private active = false;
   private focusIndex = 0;
   private compact = false;
+  /** Half of any extra text size goes into the rows: at 200 % text three lines still fit. */
+  private rowScale = 1;
   private lastWindow: VirtualWindow | null = null;
   private nodes = new Map<string, HTMLElement>();
   private sigs = new Map<string, string>();
@@ -341,6 +343,7 @@ export class LibraryView {
     const { scroll, search } = this.els;
     scroll.addEventListener('scroll', () => this.paintRows(true), { passive: true });
     this.resizeObserver = new ResizeObserver(() => {
+      this.rowScale = Math.max(1, (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 + 1) / 2);
       const compact = this.host.clientWidth < 700;
       if (compact !== this.compact) {
         this.compact = compact;
@@ -352,6 +355,8 @@ export class LibraryView {
       this.paint();
     });
     this.resizeObserver.observe(this.host);
+    // Larger text grows the toolbar, not the page: only the list notices.
+    this.resizeObserver.observe(scroll);
 
     this.els.tools.addEventListener('input', (e) => {
       const input = e.target as HTMLElement;
@@ -773,7 +778,7 @@ export class LibraryView {
   /* -------------------------------------------------------------------- paint */
 
   private get rowH(): number {
-    return this.compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT;
+    return Math.round((this.compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT) * this.rowScale);
   }
 
   private paint(): void {
