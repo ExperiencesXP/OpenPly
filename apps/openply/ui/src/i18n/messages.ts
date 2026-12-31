@@ -19,7 +19,7 @@ const loaders: Partial<Record<Language, () => Promise<Required<Catalog>>>> = {
   de: () => import('./de').then((m) => m.de),
 };
 
-/** Ensure the local catalog chunk for `language` is loaded into memory. Returns true if newly loaded. */
+/** Ensure the local catalog chunk for `language` is loaded into memory. Never rejects: true if newly loaded. */
 export function loadLanguage(language: Language = documentLanguage()): Promise<boolean> {
   if (catalogs[language]) return Promise.resolve(false);
   const existing = pendingLoads.get(language);
@@ -30,6 +30,11 @@ export function loadLanguage(language: Language = documentLanguage()): Promise<b
     .then((catalog) => {
       catalogs[language] = catalog;
       return true;
+    })
+    // English stands in for a catalog that cannot be read; the next switch tries again.
+    .catch((error: unknown) => {
+      console.error(`Could not load the "${language}" texts`, error);
+      return false;
     })
     .finally(() => {
       pendingLoads.delete(language);
