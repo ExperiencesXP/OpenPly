@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { playUci } from '../data/chessutil';
+import { moveUci } from '../data/chessutil';
 import type { MoveClass, PositionEvaluation, ReviewBundle, Score } from '../data/types';
 import { toWhitePov } from './evalmath';
 import { clampPly } from './nav';
@@ -33,14 +33,13 @@ function expandLine(rootFen: string, ucis: string[]): { fens: string[]; ucis: st
   const fens = [rootFen];
   const played: string[] = [];
   const sans: string[] = [];
-  let chess = new Chess(rootFen);
+  const chess = new Chess(rootFen);
   for (const uci of ucis) {
-    const res = playUci(chess.fen(), uci);
-    if (!res) break;
-    chess = res.chess;
+    const move = moveUci(chess, uci);
+    if (!move) break;
     fens.push(chess.fen());
     played.push(uci);
-    sans.push(res.move.san);
+    sans.push(move.san);
   }
   return { fens, ucis: played, sans };
 }

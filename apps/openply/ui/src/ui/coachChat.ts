@@ -134,7 +134,7 @@ export class CoachChatDrawer {
   /** Whether the open chat takes the room of the panels around it. */
   private expanded = false;
   private body: HTMLElement;
-  private lastLog = '';
+  private lastRows: string[] = [];
   private lastCount = 0;
   private lastStatus = '';
   private lastProgress = '';
@@ -539,15 +539,24 @@ export class CoachChatDrawer {
       if (!this.input.value.trim()) this.composing = false;
     }
     const pending = state.busy ? state.messages.at(-1) : undefined;
-    for (const m of state.messages) if (m === pending || !this.messages.includes(m)) this.kept.add(m);
-    for (const m of this.kept) if (!state.messages.includes(m)) this.kept.delete(m);
-    const own = state.messages.filter((m) => this.kept.has(m) || (!!m.about && topics.includes(m.about.key)));
-    const folded = state.messages.filter((m) => m.role === 'assistant' && !own.includes(m)).length;
+    const prevSet = new Set(this.messages);
+    const curSet = new Set(state.messages);
+    const topicSet = new Set(topics);
+    for (const m of state.messages) if (m === pending || !prevSet.has(m)) this.kept.add(m);
+    for (const m of this.kept) if (!curSet.has(m)) this.kept.delete(m);
+    const ownSet = new Set<CoachChatMessage>();
+    for (const m of state.messages) {
+      if (this.kept.has(m) || (!!m.about && topicSet.has(m.about.key))) ownSet.add(m);
+    }
+    let folded = 0;
+    for (const m of state.messages) {
+      if (m.role === 'assistant' && !ownSet.has(m)) folded++;
+    }
     this.earlierBtn.hidden = !folded;
     const text = folded ? this.earlier ? tr('oneCoach.earlierHide') : tn('oneCoach.earlier', folded) : '';
     if (this.earlierBtn.textContent !== text) this.earlierBtn.textContent = text;
     this.earlierBtn.setAttribute('aria-expanded', String(this.earlier));
-    return new Set(this.earlier ? state.messages : own);
+    return this.earlier ? curSet : ownSet;
   }
 
   /** Said once: what the built-in coach cannot do, and where to change that. */
@@ -596,26 +605,54 @@ export class CoachChatDrawer {
     const place = inline ? this.form.querySelector('.cc-actions')! : this.head;
     if (this.modelSelect.parentElement !== place) place.insertBefore(this.modelSelect, inline ? place.firstChild : this.expandBtn);
     this.paintProvider();
-    const known = this.messages;
+    const knownSet = new Set(this.messages);
     this.messages = state.messages;
     const chips = this.opts.scope === 'position' && !!this.callbacks.playLine;
     const now = this.callbacks.goTo ? view?.about ?? null : null;
     const rows = state.messages.map((m, i) => [m, i] as const).filter(([m]) => shown.has(m));
-    const html = rows.map(([m, i]) => messageHtml(m, i, chips, now, settings, inline)).join('');
-    if (html !== this.lastLog) {
+    const rowHtmls = rows.map(([m, i]) => messageHtml(m, i, chips, now, settings, inline));
+    let changed = rowHtmls.length !== this.lastRows.length;
+    if (!changed) {
+      for (let k = 0; k < rowHtmls.length; k++) {
+        if (rowHtmls[k] !== this.lastRows[k]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
       const added = state.messages.length !== this.lastCount;
       const scroll = this.log.scrollTop;
       const held = this.log.contains(document.activeElement);
-      this.lastLog = html;
+      const prevRows = this.lastRows;
+      this.lastRows = rowHtmls;
       this.lastCount = state.messages.length;
-      this.log.innerHTML = html;
+      if (rowHtmls.length === 0) {
+        this.log.innerHTML = '';
+      } else if (prevRows.length === 0 || this.log.children.length !== prevRows.length) {
+        this.log.innerHTML = rowHtmls.join('');
+      } else {
+        while (this.log.children.length > rowHtmls.length) {
+          this.log.lastElementChild?.remove();
+        }
+        const scratch = document.createElement('ol');
+        for (let k = 0; k < rowHtmls.length; k++) {
+          if (k < prevRows.length && rowHtmls[k] === prevRows[k]) continue;
+          scratch.innerHTML = rowHtmls[k]!;
+          const li = scratch.firstElementChild;
+          if (!li) continue;
+          const existing = this.log.children[k];
+          if (existing) this.log.replaceChild(li, existing);
+          else this.log.appendChild(li);
+        }
+      }
       // Focusable, so a long answer scrolls with the keyboard too.
-      if (html) this.log.tabIndex = 0;
+      if (rowHtmls.length) this.log.tabIndex = 0;
       else this.log.removeAttribute('tabindex');
-      if (held) (html ? this.log : this.input).focus({ preventScroll: true });
+      if (held && !this.log.contains(document.activeElement)) (rowHtmls.length ? this.log : this.input).focus({ preventScroll: true });
       // Show a long answer from its first line, not its last. A move to another position only
       // turns labels into links, so the place being read stays.
-      const at = rows.findIndex(([m]) => !known.includes(m));
+      const at = rows.findIndex(([m]) => !knownSet.has(m));
       const first = (this.log.children[at] ?? this.log.lastElementChild) as HTMLElement | null;
       if (first) this.log.scrollTop = added ? first.offsetTop - this.log.offsetTop : scroll;
       if (added && at >= 0) this.added = first;

@@ -31,7 +31,7 @@ import './styles/batch.css';
 import './styles/guide.css';
 import type { AppSource } from './data/appTypes';
 import { TauriSource, isTauri } from './data/tauriSource';
-import { documentLanguage } from './i18n';
+import { documentLanguage, loadLanguage } from './i18n';
 import { applyWebPreferences } from './data/webPrefs';
 import { exposeDebugGlobals } from './ui/debugGlobals';
 import { installIconTooltips } from './ui/iconTooltips';
@@ -61,10 +61,13 @@ async function createSource(): Promise<AppSource> {
   return new PreviewSource(previewSize());
 }
 
-void createSource().then(async (source) => {
+void Promise.all([createSource(), loadLanguage()]).then(async ([source]) => {
   await passStartGate(host, source);
   const restored = await source.takeRestoredWebPreferences?.().catch(() => null);
-  if (restored) applyWebPreferences(restored);
+  if (restored) {
+    applyWebPreferences(restored);
+    await loadLanguage();
+  }
   // The browser preview shows first-time tips only on request (`?tips`).
   const shell = new Shell(host, source, isTauri() || new URLSearchParams(location.search).has('tips'));
   void shell.start();

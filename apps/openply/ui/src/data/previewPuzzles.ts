@@ -2,13 +2,14 @@ import { Chess } from 'chess.js';
 import type { BlunderCause, MissDelay } from './types';
 import { DEFAULT_MISS_DELAY, pickMissDays } from '../logic/missDelay';
 import starterCsv from '../../../../../crates/openply-puzzles/data/lichess-starter.csv?raw';
-import type {
-  AttemptOutcome, AttemptRecord, GlickoRating, LichessPuzzleInfo, Puzzle, PuzzleCounts,
-  PuzzleGeneration, PuzzleQuery, PuzzleStats, ThemeSolveRate,
-  WoodpeckerCycle, WoodpeckerOptions, WoodpeckerProgress, WoodpeckerSet,
+import {
+  MAX_WOODPECKER_NAME_LEN,
+  type AttemptOutcome, type AttemptRecord, type GlickoRating, type LichessPuzzleInfo, type Puzzle, type PuzzleCounts,
+  type PuzzleGeneration, type PuzzleQuery, type PuzzleStats, type ThemeSolveRate,
+  type WoodpeckerCycle, type WoodpeckerOptions, type WoodpeckerProgress, type WoodpeckerSet,
 } from './puzzleTypes';
 
-export const MAX_WOODPECKER_NAME_LEN = 80;
+export { MAX_WOODPECKER_NAME_LEN };
 
 export function validateWoodpeckerName(name: string): string {
   const trimmed = name.trim();

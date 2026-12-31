@@ -112,6 +112,8 @@ export function markCurrentMove(root: ParentNode, ply: number): HTMLElement | nu
 /** Landscape move list: number | white | black, with class icons and a time column. */
 export class MoveList {
   private key = '';
+  private spoilerBaseKey = '';
+  private spoilerPly = -1;
   private body: HTMLElement;
   private current = -1;
   private stamp = 0;
@@ -125,23 +127,50 @@ export class MoveList {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.guide ? s.guide.side ?? 'both' : ''}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const baseKey = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${s.settings.highlight_key_moves_for}|${s.bundle.game.user_color}|${s.settings.pause_on_move_types}|${s.guide ? s.guide.side ?? 'both' : ''}|${s.settings.turning_point_layer}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${baseKey}|${spoiler ? s.ply : 'full'}`;
     if (key !== this.key) {
-      this.key = key;
-      this.current = -1;
-      const head = this.body.previousElementSibling;
-      if (head) head.innerHTML = `<span></span><span>${escapeHtml(t('summary.white'))}</span><span>${escapeHtml(t('summary.black'))}</span>`;
-      this.body.setAttribute('aria-label', t('reviewMoves.moves'));
-      const stops = new Set(reviewTargets(s, null));
-      const rows = moveRows(s)
-        .filter((r) => !spoiler || (r.w != null && r.w.ply <= s.ply))
-        .map((r) => (spoiler && r.b && r.b.ply > s.ply ? { ...r, b: null } : r));
-      this.body.innerHTML = rows
-        .map(
-          (r) =>
-            `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w, stops)}${cell(s, r.b, stops)}</div>`,
-        )
-        .join('');
+      if (spoiler && baseKey === this.spoilerBaseKey && this.spoilerPly >= 0 && s.ply > this.spoilerPly) {
+        const stops = new Set<number>();
+        const rows = moveRows(s);
+        for (const r of rows) {
+          if (!r.w) continue;
+          const wNew = r.w.ply > this.spoilerPly && r.w.ply <= s.ply;
+          const bNew = r.b != null && r.b.ply > this.spoilerPly && r.b.ply <= s.ply;
+          if (!wNew && !bNew) continue;
+          if (wNew) {
+            const b = bNew ? r.b : null;
+            this.body.insertAdjacentHTML(
+              'beforeend',
+              `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w, stops)}${cell(s, b, stops)}</div>`,
+            );
+          } else if (bNew) {
+            const lastRow = this.body.lastElementChild;
+            const empty = lastRow?.querySelector('.ml-cell.is-empty');
+            if (empty) empty.outerHTML = cell(s, r.b, stops);
+          }
+        }
+        this.key = key;
+        this.spoilerPly = s.ply;
+      } else {
+        this.key = key;
+        this.spoilerBaseKey = spoiler ? baseKey : '';
+        this.spoilerPly = spoiler ? s.ply : -1;
+        this.current = -1;
+        const head = this.body.previousElementSibling;
+        if (head) head.innerHTML = `<span></span><span>${escapeHtml(t('summary.white'))}</span><span>${escapeHtml(t('summary.black'))}</span>`;
+        this.body.setAttribute('aria-label', t('reviewMoves.moves'));
+        const stops = new Set(reviewTargets(s, null));
+        const rows = moveRows(s)
+          .filter((r) => !spoiler || (r.w != null && r.w.ply <= s.ply))
+          .map((r) => (spoiler && r.b && r.b.ply > s.ply ? { ...r, b: null } : r));
+        this.body.innerHTML = rows
+          .map(
+            (r) =>
+              `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w, stops)}${cell(s, r.b, stops)}</div>`,
+          )
+          .join('');
+      }
     }
     if (s.changed.stamp !== this.stamp) {
       this.stamp = s.changed.stamp;
@@ -174,6 +203,8 @@ export class MoveList {
 /** Portrait move strip: a horizontal scroller with arrows on both sides and inline time badges. */
 export class MoveStrip {
   private key = '';
+  private spoilerBaseKey = '';
+  private spoilerPly = -1;
   private track: HTMLElement;
   private current = -1;
   private stamp = 0;
@@ -185,36 +216,48 @@ export class MoveStrip {
     this.track = el.querySelector('.ms-track') as HTMLElement;
   }
 
+  private renderChip(s: AppState, p: PlyAnalysis, spoiler: boolean, engine: boolean): string {
+    const graded = !spoiler && isGraded(s, p.ply);
+    const rk = graded && engine ? trickyMark(s, p, 14) : '';
+    const label = moveLabel(s, p, { graded, cloud: graded && !engine, delta: false });
+    const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
+    const missed = graded &&
+      p.best_class === 'great'
+        ? `<span class="ms-missed" title="${escapeHtml(missedTitle(s))}">${classBadge('great', 10)}</span>`
+        : '';
+    const time =
+      s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
+        ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
+        : '';
+    return `<span class="ms-item" role="listitem">${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(label)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${missed}${rk} ${time}</button></span>`;
+  }
+
   update(s: AppState): void {
     if (!s.bundle) return;
     const spoiler = isSpoilerHidden(s);
     const sfRev = s.spoilerFree ? `${s.spoilerFree.revealed}|${Object.keys(s.spoilerFree.choices).length}` : '0';
-    const key = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${spoiler ? s.ply : 'full'}|${sfRev}|${cloudGradesRev(s)}`;
+    const baseKey = `${documentLanguage()}|${s.gameId}|${analysisRev(s.bundle.analysis)}|${s.settings.show_time_per_move}|${!!s.settings.risky_layer}|${JSON.stringify(s.settings.class_labels)}|${sfRev}|${cloudGradesRev(s)}`;
+    const key = `${baseKey}|${spoiler ? s.ply : 'full'}`;
     if (key !== this.key) {
-      this.key = key;
-      this.current = -1;
-      this.track.previousElementSibling?.setAttribute('aria-label', t('reviewMoves.previousMove'));
-      this.track.setAttribute('aria-label', t('reviewMoves.moves'));
-      this.track.nextElementSibling?.setAttribute('aria-label', t('reviewMoves.nextMove'));
-      const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
-      this.track.innerHTML = plies
-        .map((p) => {
-          const graded = !spoiler && isGraded(s, p.ply);
-          const engine = hasEngineAnalysis(s.bundle!);
-          const rk = graded && engine ? trickyMark(s, p, 14) : '';
-          const label = moveLabel(s, p, { graded, cloud: graded && !engine, delta: false });
-          const num = p.color === 'w' ? `<span class="ms-n">${Math.ceil(p.ply / 2)}.</span>` : '';
-          const missed = graded &&
-            p.best_class === 'great'
-              ? `<span class="ms-missed" title="${escapeHtml(missedTitle(s))}">${classBadge('great', 10)}</span>`
-              : '';
-          const time =
-            s.settings.show_time_per_move && hasClockData(s.bundle!.game) && p.think_ms != null
-              ? `<span class="ms-time">${formatThink(p.think_ms)}</span>`
-              : '';
-          return `<span class="ms-item" role="listitem">${num}<button class="ms-chip${graded ? '' : ' is-ungraded'}" data-action="goto" data-ply="${p.ply}" aria-label="${escapeHtml(label)}">${graded ? classBadge(p.class, 15) : ''}<span>${escapeHtml(p.san)}</span> ${spoilerChoiceBadge(s, p)} ${missed}${rk} ${time}</button></span>`;
-        })
-        .join('');
+      const engine = hasEngineAnalysis(s.bundle);
+      if (spoiler && baseKey === this.spoilerBaseKey && this.spoilerPly >= 0 && s.ply > this.spoilerPly) {
+        const added = displayPlies(s).filter((p) => p.ply > this.spoilerPly && p.ply <= s.ply);
+        if (added.length) {
+          this.track.insertAdjacentHTML('beforeend', added.map((p) => this.renderChip(s, p, true, engine)).join(''));
+        }
+        this.key = key;
+        this.spoilerPly = s.ply;
+      } else {
+        this.key = key;
+        this.spoilerBaseKey = spoiler ? baseKey : '';
+        this.spoilerPly = spoiler ? s.ply : -1;
+        this.current = -1;
+        this.track.previousElementSibling?.setAttribute('aria-label', t('reviewMoves.previousMove'));
+        this.track.setAttribute('aria-label', t('reviewMoves.moves'));
+        this.track.nextElementSibling?.setAttribute('aria-label', t('reviewMoves.nextMove'));
+        const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
+        this.track.innerHTML = plies.map((p) => this.renderChip(s, p, spoiler, engine)).join('');
+      }
     }
     if (s.changed.stamp !== this.stamp) {
       this.stamp = s.changed.stamp;
