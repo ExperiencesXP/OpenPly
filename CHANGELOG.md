@@ -51,6 +51,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **UI responsiveness and startup size:** Stepping through large analysis trees, live engine updates, spoiler-free
   replay, long coach conversations, and Library selections now update incrementally instead of rebuilding the whole
   panel, and unused interface languages load only when selected.
+- **Faster start with many games and puzzles:** The app starts much sooner when it holds puzzles from your own games,
+  and due puzzles and Insights load faster on large archives.
 
 ### Fixed
 - **Small windows and large text:** Dialogs, buttons, the bottom bar and the Review board now stay readable and within reach in the smallest window and with text at 200 %.

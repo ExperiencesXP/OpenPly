@@ -7,7 +7,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::accounts::merge_account_variants;
 use super::query::folded_opening_sql;
-use super::{ACCURACY_SQL, ORIGIN_SQL, RULES_VERSION_SQL, enum_text, provenance, training, unique};
+use super::{
+    ACCURACY_SQL, BOOK_VERSION_SQL, ORIGIN_SQL, RULES_VERSION_SQL, enum_text, provenance, training,
+    unique,
+};
 use crate::ids::content_ids_for_game;
 use crate::timecontrol::clock_differences;
 use crate::{CoreError, Game, GameAnalysis, Platform, Result};
@@ -438,6 +441,10 @@ pub(super) fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
         conn.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS idx_games_origin ON games(id, {origin})
              WHERE {origin} IS NOT NULL;"
+        ))?;
+        // Lets every launch see that no game needs a new opening name.
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_games_opening_book ON games({BOOK_VERSION_SQL});"
         ))?;
         // Everything the Library's searches and newest-first list look at, ordered newest-first so
         // paged lists stop after `LIMIT` rows without sorting or reading the `games` table.

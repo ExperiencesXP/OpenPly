@@ -73,18 +73,30 @@ pub fn detect(ctx: &Ctx<'_>) -> Vec<Candidate> {
         .filter(|g| g.outcome.is_some())
         .count()
         .max(1);
-    for ((c, name), idx) in groups(ctx) {
+    let groups = groups(ctx);
+    // Which group each game is in, and every decided game's score per colour, so the baseline of
+    // one opening is a plain pass over the games of its colour.
+    let mut group_of = vec![usize::MAX; ctx.games.len()];
+    for (group, idx) in groups.values().enumerate() {
+        for &i in idx {
+            group_of[i] = group;
+        }
+    }
+    let mut scores: [Vec<(usize, f64)>; 2] = Default::default();
+    for (g, &group) in ctx.games.iter().zip(&group_of) {
+        if let Some(outcome) = g.outcome {
+            scores[usize::from(g.color == Color::Black)].push((group, outcome.score()));
+        }
+    }
+    for (group, ((c, name), idx)) in groups.into_iter().enumerate() {
         if idx.len() < MIN_GAMES {
             continue;
         }
         let color = if c == 0 { Color::White } else { Color::Black };
-        let in_group: std::collections::HashSet<usize> = idx.iter().copied().collect();
-        let rest: Vec<f64> = ctx
-            .games
+        let rest: Vec<f64> = scores[usize::from(c)]
             .iter()
-            .enumerate()
-            .filter(|(i, g)| g.color == color && g.outcome.is_some() && !in_group.contains(i))
-            .map(|(_, g)| g.outcome.map_or(0.0, Outcome::score))
+            .filter(|(other, _)| *other != group)
+            .map(|(_, score)| *score)
             .collect();
         let Some(rest_sample) = Sample::of(&rest) else {
             continue;

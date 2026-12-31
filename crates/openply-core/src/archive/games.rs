@@ -13,7 +13,8 @@ use super::dedupe::{
 };
 use super::query::GameSummary;
 use super::{
-    Archive, BEST_ANALYSIS_ORDER, enum_from_text, enum_text, provenance, training, unique,
+    Archive, BEST_ANALYSIS_ORDER, BOOK_VERSION_SQL, enum_from_text, enum_text, provenance,
+    training, unique,
 };
 use crate::ids::{ChessComGameKind, chesscom_typed_id, content_ids_for_game};
 use crate::{
@@ -600,11 +601,14 @@ impl Archive {
 
     /// Games whose opening was not classified by `book_version`, unnamed ones included. Answered in
     /// SQL so the check every launch makes does not load the whole library to find nothing to do.
+    /// The three ranges spell out `IS NOT ?1`, which SQLite cannot look up in an index, and the `+`
+    /// keeps it from reading every game in order instead.
     pub fn games_with_other_opening_book(&self, book_version: &str) -> Result<Vec<GameId>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare(&format!(
             "SELECT id FROM games
-             WHERE json_extract(game_json, '$.opening.book_version') IS NOT ?1",
-        )?;
+             WHERE {BOOK_VERSION_SQL} IS NULL OR {BOOK_VERSION_SQL} < ?1 OR {BOOK_VERSION_SQL} > ?1
+             ORDER BY +rowid"
+        ))?;
         let ids = statement.query_map([book_version], |row| Ok(GameId(row.get(0)?)))?;
         Ok(ids.collect::<rusqlite::Result<_>>()?)
     }
