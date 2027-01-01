@@ -51,7 +51,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io
 reqwest = { version = "0.13", features = ["json"] }
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 shakmaty = "0.30"
-pgn-reader = "0.29"
+pgn-reader = "0.30"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 directories = "6"
 regex = "1"
