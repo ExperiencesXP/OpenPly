@@ -11,7 +11,7 @@ use std::io::{self, BufRead, Cursor};
 use std::ops::ControlFlow;
 
 use pgn_reader::{Outcome, RawComment, Reader, SanPlus, Visitor};
-use shakmaty::{CastlingMode, Chess, EnPassantMode, Position, fen::Fen};
+use shakmaty::{CastlingMode, Chess, EnPassantMode, fen::Fen};
 use time::{Date, Month};
 
 use openply_analysis::book::OpeningBook;
@@ -27,11 +27,13 @@ use crate::{ImportError, Result};
 /// Parse every game in `text`. Each game is parsed independently: one bad game does not stop the
 /// rest. `platform_hint` is used when headers do not reveal the platform. Errors number games from 1.
 pub fn parse_pgn(text: &str, platform_hint: Option<Platform>, now_ms: i64) -> Vec<Result<Game>> {
-    split_games(text)
-        .iter()
-        .enumerate()
-        .map(|(index, block)| parse_block(index + 1, block, platform_hint, now_ms, false))
-        .collect()
+    let mut games = Vec::new();
+    let mut index = 0;
+    for_each_block(text, |block| {
+        index += 1;
+        games.push(parse_block(index, block, platform_hint, now_ms, false));
+    });
+    games
 }
 
 /// Longest PGN [`parse_finished_game`] reads, in bytes.
@@ -311,22 +313,41 @@ impl GameSplitter {
 
     /// Track comments across the line and whether its last token (outside comments) is a result.
     fn scan(&mut self, line: &str) {
-        let mut text = String::with_capacity(line.len());
-        for c in line.chars() {
+        let mut last_token: Option<&str> = None;
+        let mut token_start: Option<usize> = None;
+        for (idx, c) in line.char_indices() {
             match (self.comment, c) {
-                (false, ';') => break,
+                (false, ';') => {
+                    if let Some(start) = token_start.take() {
+                        last_token = Some(&line[start..idx]);
+                    }
+                    break;
+                }
                 (false, '{') => {
+                    if let Some(start) = token_start.take() {
+                        last_token = Some(&line[start..idx]);
+                    }
                     self.comment = true;
-                    text.push(' ');
                 }
                 (true, '}') => self.comment = false,
-                (false, other) => text.push(other),
+                (false, other) => {
+                    if other.is_whitespace() {
+                        if let Some(start) = token_start.take() {
+                            last_token = Some(&line[start..idx]);
+                        }
+                    } else if token_start.is_none() {
+                        token_start = Some(idx);
+                    }
+                }
                 (true, _) => {}
             }
         }
+        if let Some(start) = token_start {
+            last_token = Some(&line[start..]);
+        }
         // A trailing comment can close on a later line. Remember a result before
         // its opening brace so the next headerless game still starts a new block.
-        if let Some(last) = text.split_whitespace().last() {
+        if let Some(last) = last_token {
             self.ended = matches!(last, "1-0" | "0-1" | "1/2-1/2" | "*");
         }
     }
@@ -770,36 +791,86 @@ fn parse_header_line(line: &str) -> Option<(String, String)> {
     parse_tag_pair(line.trim_start()).map(|(pair, _)| pair)
 }
 
+/// Visit each game block in `text` without holding every block copy in memory at once.
+/// Borrows directly from `text` when there are no CRs, leading BOM or `%` escape lines inside the
+/// block.
+fn for_each_block(text: &str, mut on_block: impl FnMut(&str)) {
+    let normalized = normalize_newlines(text);
+    let src: &str = &normalized;
+    let mut splitter = GameSplitter::default();
+    let mut block_start: Option<usize> = None;
+    let mut block_end: usize = 0;
+    let mut buffered: Option<String> = None;
+
+    let flush = |block_start: &mut Option<usize>,
+                 block_end: &mut usize,
+                 buffered: &mut Option<String>,
+                 on_block: &mut dyn FnMut(&str)| {
+        if let Some(buf) = buffered.take() {
+            let trimmed = buf.trim();
+            if !trimmed.is_empty() {
+                on_block(trimmed);
+            }
+        } else if let Some(start) = block_start.take() {
+            let trimmed = src[start..*block_end].trim();
+            if !trimmed.is_empty() {
+                on_block(trimmed);
+            }
+        }
+        *block_end = 0;
+    };
+
+    let mut offset = 0;
+    for raw_line in src.split_inclusive('\n') {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let line_start = offset;
+        let line_end = offset + line.len();
+        offset += raw_line.len();
+
+        if line.starts_with('%') {
+            if buffered.is_none()
+                && let Some(start) = block_start.take()
+            {
+                buffered = Some(src[start..block_end].to_string());
+            }
+            continue;
+        }
+        if splitter.starts_new_game(line) {
+            flush(
+                &mut block_start,
+                &mut block_end,
+                &mut buffered,
+                &mut on_block,
+            );
+        }
+        if let Some(buf) = &mut buffered {
+            if !buf.is_empty() {
+                buf.push('\n');
+            }
+            buf.push_str(line);
+        } else {
+            if block_start.is_none() {
+                block_start = Some(line_start);
+            }
+            block_end = line_end;
+        }
+    }
+    flush(
+        &mut block_start,
+        &mut block_end,
+        &mut buffered,
+        &mut on_block,
+    );
+}
+
 /// Split a PGN collection into game blocks (see [`GameSplitter`] for where one game ends).
 ///
 /// `%` escape lines, a leading BOM and CR/CRLF line endings are handled here so the rest of the
 /// parser only sees LF and plain moves.
 fn split_games(text: &str) -> Vec<String> {
-    let normalized = normalize_newlines(text);
     let mut blocks = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    let mut splitter = GameSplitter::default();
-
-    for line in normalized.lines() {
-        if line.starts_with('%') {
-            continue;
-        }
-        if splitter.starts_new_game(line) {
-            push_block(&mut blocks, &mut current);
-        }
-        current.push(line);
-    }
-    push_block(&mut blocks, &mut current);
+    for_each_block(text, |block| blocks.push(block.to_string()));
     blocks
-}
-
-fn push_block(blocks: &mut Vec<String>, current: &mut Vec<&str>) {
-    let joined = current.join("\n");
-    current.clear();
-    let trimmed = joined.trim();
-    if !trimmed.is_empty() {
-        blocks.push(trimmed.to_string());
-    }
 }
 
 fn is_header_line(line: &str) -> bool {
@@ -813,8 +884,11 @@ fn is_header_line(line: &str) -> bool {
     name_end > 0 && rest[name_end..].trim_start().starts_with('"')
 }
 
-fn normalize_newlines(text: &str) -> String {
+fn normalize_newlines(text: &str) -> std::borrow::Cow<'_, str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if !text.contains('\r') {
+        return std::borrow::Cow::Borrowed(text);
+    }
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -827,7 +901,7 @@ fn normalize_newlines(text: &str) -> String {
             out.push(c);
         }
     }
-    out
+    std::borrow::Cow::Owned(out)
 }
 
 fn detect_platform(headers: &Headers, hint: Option<Platform>) -> Platform {
@@ -1208,17 +1282,9 @@ impl Visitor for GameVisitor {
             });
             return ControlFlow::Break(());
         };
-        let san = SanPlus::from_move(self.position.clone(), mv).to_string();
         let uci = mv.to_uci(CastlingMode::Standard).to_string();
-        let Ok(next) = self.position.clone().play(mv) else {
-            self.error = Some(ImportError::IllegalMove {
-                index: self.index,
-                ply,
-                san,
-            });
-            return ControlFlow::Break(());
-        };
-        self.position = next;
+        // `san_plus.san.to_move(&self.position)` already validated legality against this position.
+        let san = SanPlus::from_move_and_play_unchecked(&mut self.position, mv).to_string();
         self.moves.push(PendingMove {
             san,
             uci,
@@ -1271,13 +1337,24 @@ impl Visitor for GameVisitor {
 
 /// Value of `[%name …]` inside a comment, e.g. `clk` for `{ [%clk 0:03:00] }`.
 pub(crate) fn directive_value<'a>(comment: &'a str, name: &str) -> Option<&'a str> {
-    let lower = comment.to_ascii_lowercase();
-    let needle = format!("[%{name}");
-    let start = lower.find(&needle)? + needle.len();
-    let rest = comment.get(start..)?.trim_start();
-    let end = rest.find(']')?;
-    let value = rest[..end].trim();
-    (!value.is_empty()).then_some(value)
+    let bytes = comment.as_bytes();
+    let name_bytes = name.as_bytes();
+    let needle_len = 2 + name_bytes.len();
+    if bytes.len() < needle_len {
+        return None;
+    }
+    for i in 0..=bytes.len() - needle_len {
+        if bytes[i] == b'['
+            && bytes[i + 1] == b'%'
+            && bytes[i + 2..i + needle_len].eq_ignore_ascii_case(name_bytes)
+        {
+            let rest = comment.get(i + needle_len..)?.trim_start();
+            let end = rest.find(']')?;
+            let value = rest[..end].trim();
+            return (!value.is_empty()).then_some(value);
+        }
+    }
+    None
 }
 
 /// `H:MM:SS`, `H:MM:SS.f`, `MM:SS` or `SS`, in milliseconds. Clock hours may exceed 23: chess.com
