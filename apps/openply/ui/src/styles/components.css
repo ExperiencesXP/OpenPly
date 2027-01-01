@@ -1532,6 +1532,8 @@
 .promo-scrim {
   position: absolute;
   inset: 0;
+  /* The choices are measured against the board they cover, on every screen that has one. */
+  container-type: size;
   background: rgba(0, 0, 0, 0.45);
   display: grid;
   place-items: center;
@@ -1560,8 +1562,8 @@
 .promo-piece {
   display: block;
   position: relative;
-  width: clamp(44px, calc(var(--board) / 8), 64px);
-  height: clamp(44px, calc(var(--board) / 8), 64px);
+  width: clamp(44px, 12.5cqw, 64px);
+  height: clamp(44px, 12.5cqw, 64px);
 }
 .promo-piece piece {
   position: static;

@@ -2427,7 +2427,6 @@ export const es = {
   'libraryView.library.tickAnalysedGamesToDeepenThem': "Marca partidas analizadas para profundizar",
   'libraryView.library.tickGamesToAnalyseDeepenTag': "Marca partidas para analizarlas, profundizar, etiquetarlas, exportarlas o eliminarlas juntas. Mayús + clic selecciona un intervalo.",
   'libraryView.library.tickTheGamesYouWantAnalysed': "Marca las partidas que quieras analizar",
-  'libraryView.library.toMaximum': "al máximo",
   'libraryView.library.tryTheAnalysisAgain': "Reintentar el análisis",
   'libraryView.library.unanalysed': "Sin analizar",
   'libraryView.library.unfavourite': "Quitar de favoritas",

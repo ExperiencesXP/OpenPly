@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
+  deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or
+  to your own depths. With only one deeper setting left, the button goes straight there.
+
+### Fixed
+- **Promotion picker in training:** Promoting a pawn in Today, Practice, the Woodpecker Method or the
+  Clock trainer showed an almost invisible picker, so no piece could be chosen. It has its full size again.
+
 ## [0.3.0-5] - 2026-12-31
 
 ### Added

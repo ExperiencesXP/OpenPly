@@ -26,9 +26,35 @@ export function targetDepth(target: AnalysisDepth, depths?: EngineDepths | null)
   return ladderDepths(depths)[rungOf(target)] ?? DEFAULT_DEPTHS.maximum;
 }
 
-/** An analysed game whose stored depth is still below the configured maximum. */
-export function canDeepen(row: Pick<LibraryRow, 'analysed' | 'analysis_depth'>, depths?: EngineDepths | null): boolean {
-  return row.analysed && row.analysis_depth != null && row.analysis_depth < targetDepth('maximum', depths);
+export interface DeepenOption {
+  target: AnalysisDepth;
+  depth: number;
+}
+
+/**
+ * The depths Deepen can take an analysis of `stored` to, shallowest first: Deep and Maximum, as far
+ * as each is deeper than what is stored. Two rungs set to the same depth are one option.
+ */
+export function deepenOptions(stored: number | null | undefined, depths?: EngineDepths | null): DeepenOption[] {
+  if (stored == null) return [];
+  const options: DeepenOption[] = [];
+  for (const target of ['deep', 'maximum'] as const) {
+    const depth = targetDepth(target, depths);
+    if (depth > stored && !options.some((option) => option.depth === depth)) options.push({ target, depth });
+  }
+  return options;
+}
+
+/** The selected analysed games, grouped by where Deepen can take them; each with the games below it. */
+export function batchDeepenOptions(
+  view: readonly BatchRow[],
+  selected: ReadonlySet<string>,
+  depths?: EngineDepths | null,
+): (DeepenOption & { ids: string[] })[] {
+  const rows = view.filter((row) => selected.has(row.id) && row.analysed && row.analysis_depth != null);
+  const shallowest = rows.reduce((least, row) => Math.min(least, row.analysis_depth!), Infinity);
+  return deepenOptions(shallowest, depths)
+    .map((option) => ({ ...option, ids: rows.filter((row) => row.analysis_depth! < option.depth).map((row) => row.id) }));
 }
 
 /** A game an "analyse" action would still do something for at the chosen depth. */
@@ -69,8 +95,6 @@ export interface BatchRow {
 export interface BatchFacts {
   /** Selected games that are not analysed at all, or below the chosen depth. */
   analyse: string[];
-  /** Selected analysed games below the configured maximum. */
-  deepen: string[];
   /** Every game in the view that is not analysed at all. */
   unanalysed: string[];
 }
@@ -83,13 +107,11 @@ export function batchFacts(
   depths?: EngineDepths | null,
 ): BatchFacts {
   const wantDepth = targetDepth(target, depths);
-  const maxDepth = targetDepth('maximum', depths);
-  const facts: BatchFacts = { analyse: [], deepen: [], unanalysed: [] };
+  const facts: BatchFacts = { analyse: [], unanalysed: [] };
   for (const row of view) {
     if (!row.analysed) facts.unanalysed.push(row.id);
     if (!selected.has(row.id)) continue;
     if (!row.analysed || (row.analysis_depth != null && row.analysis_depth < wantDepth)) facts.analyse.push(row.id);
-    if (row.analysed && row.analysis_depth != null && row.analysis_depth < maxDepth) facts.deepen.push(row.id);
   }
   return facts;
 }

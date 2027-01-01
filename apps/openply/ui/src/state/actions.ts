@@ -25,7 +25,7 @@ import {
   reviewProgressSummary,
   type ReviewProgress,
 } from '../logic/reviewProgress';
-import { retryEligible, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { retryEligible, type AnalysisDepth, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
@@ -1171,11 +1171,6 @@ export class Controller {
     return targetDepth(this.s.settings.analysis_depth, this.s.settings.engine_depths);
   }
 
-  /** The configured maximum depth: what Deepen goes to. */
-  maximumDepth(): number {
-    return targetDepth('maximum', this.s.settings.engine_depths);
-  }
-
   /**
    * An analysis that stopped short of the depth the user chose: carry it on to that depth, no
    * further (the call is idempotent, and does nothing for a game that is queued or running).
@@ -1201,13 +1196,13 @@ export class Controller {
     }
   }
 
-  /** The Deepen button: take the open game's analysis down to the configured maximum depth. */
-  async deepen(): Promise<void> {
+  /** The Deepen button: take the open game's analysis down to the depth the user picked. */
+  async deepen(target: AnalysisDepth): Promise<void> {
     const id = this.s.gameId;
     if (!id) return;
     try {
-      const outcome = await this.source.requestAnalysis(id, 'maximum');
-      this.toast(outcome === 'queued' ? tr('reviewAction.deepeningToDepth', { depth: this.maximumDepth() }) : tr('reviewAction.alreadyInQueue'));
+      const outcome = await this.source.requestAnalysis(id, target);
+      this.toast(outcome === 'queued' ? tr('reviewAction.deepeningToDepth', { depth: targetDepth(target, this.s.settings.engine_depths) }) : tr('reviewAction.alreadyInQueue'));
     } catch (e) {
       this.toast(tr('reviewAction.couldNotDeepen', { error: errorText(e) }));
     }

@@ -2427,7 +2427,6 @@ export const en = {
   'libraryView.library.tickAnalysedGamesToDeepenThem': "Tick analysed games to deepen them",
   'libraryView.library.tickGamesToAnalyseDeepenTag': "Tick games to analyse, deepen, tag, export or delete them together. Shift-click selects a range.",
   'libraryView.library.tickTheGamesYouWantAnalysed': "Tick the games you want analysed",
-  'libraryView.library.toMaximum': "to maximum",
   'libraryView.library.tryTheAnalysisAgain': "Try the analysis again",
   'libraryView.library.unanalysed': "Unanalysed",
   'libraryView.library.unfavourite': "Unfavourite",
