@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use openply_analysis::cause::refresh_blunder_causes;
+use openply_analysis::error_cause::{is_explained, refresh_error_causes};
 use openply_analysis::{GradeOptions, RULES_VERSION, grade_context, grade_game};
 use openply_core::archive::StaleAnalysisRow;
 use openply_core::{BlunderCause, Game, GameAnalysis, GameEvals, GameId, Result as CoreResult};
@@ -71,13 +72,14 @@ impl Backend {
             self.regrade(id, stored)
         };
         // Same grade, better reason: the finer causes are read from the stored lines, unsaved.
-        if analysis
-            .plies
-            .iter()
-            .any(|ply| ply.blunder_cause == Some(BlunderCause::Other))
-            && let Ok(game) = self.game(id)
+        // The blunder cause comes first, the error cause repeats what it names.
+        if analysis.plies.iter().any(|ply| {
+            ply.blunder_cause == Some(BlunderCause::Other)
+                || (is_explained(ply.class) && ply.error_cause.is_none())
+        }) && let Ok(game) = self.game(id)
         {
             refresh_blunder_causes(&game, &mut analysis);
+            refresh_error_causes(&game, &mut analysis);
         }
         Ok(analysis)
     }
@@ -519,6 +521,29 @@ mod tests {
         }
         let analysis = backend.get_analysis(game.id.as_str()).unwrap();
         assert_eq!(analysis.grading.rules_version, "openply-grading-1");
+    }
+
+    #[test]
+    fn a_review_stored_before_error_causes_gains_them_on_read() {
+        let (_dir, backend) = backend();
+        let (game, evals) = testing::analysed_fixture();
+        let mut stored = testing::grade(&game, &evals);
+        for ply in &mut stored.plies {
+            ply.error_cause = None;
+        }
+        stored.plies[2].class = openply_core::MoveClass::Mistake;
+        {
+            let archive = lock(&backend.archive);
+            archive.upsert_game(&game).unwrap();
+            archive.put_analysis(&stored).unwrap();
+        }
+        let read = backend.get_analysis(game.id.as_str()).unwrap();
+        for (now, then) in read.plies.iter().zip(&stored.plies) {
+            assert_eq!(now.class, then.class);
+            assert_eq!(now.blunder_cause, then.blunder_cause);
+            assert_eq!(now.error_cause.is_some(), is_explained(now.class));
+        }
+        assert!(read.plies[2].error_cause.is_some());
     }
 
     #[test]

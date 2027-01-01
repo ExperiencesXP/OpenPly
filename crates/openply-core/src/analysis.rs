@@ -1,7 +1,7 @@
 //! Analysis data types: raw engine output ([`PositionEval`]) and graded results
 //! ([`GameAnalysis`]). Computation lives in `openply-analysis`; storage in [`crate::archive`].
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{Backend, Color, EngineProfile, GameId, MoveClass};
 
@@ -107,6 +107,67 @@ pub enum BlunderCause {
     Other,
 }
 
+/// What the best move would have won, for a move that left it on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissedChance {
+    MissedMate,
+    /// The move still mates, but needs longer than the best move.
+    MissedFasterMate,
+    MissedPromotion,
+    /// A piece that nothing defended, or that was worth more than its taker.
+    MissedFreePiece,
+    MissedFork,
+    MissedPinOrSkewer,
+    MissedDiscoveredAttack,
+    MissedTrappedPiece,
+    MissedRemovedDefender,
+    /// Material was there to win, by a sequence with no simpler name.
+    MissedMaterial,
+    MissedPawn,
+}
+
+/// What an error that loses no material gave away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PositionalCause {
+    /// The move left the opponent without a legal move and not in check.
+    AllowedStalemate,
+    /// The best play against the move checks the king again and again.
+    ExposedKing,
+    /// The opponent gets an advanced passed pawn that the best move would have prevented.
+    AllowedPassedPawn,
+    /// A winning position is no longer winning.
+    ThrewAwayWin,
+    /// The move gave up the right to castle, and the best move did not.
+    LostCastling,
+    /// The moved piece is attacked at once by something cheaper and has to move again.
+    ChasedPiece,
+    /// The mover was clearly better and is not any more.
+    GaveAwayAdvantage,
+    /// The game was level and the opponent is now clearly better.
+    HandedOverAdvantage,
+}
+
+/// Why any serious error (Blunder, Mistake or Miss) happened. Stored as one plain string, so a
+/// loss reads the same here as in [`BlunderCause`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ErrorCause {
+    /// What the move lost, or `Other` when the board and the line show no reason.
+    Lost(BlunderCause),
+    Missed(MissedChance),
+    Positional(PositionalCause),
+}
+
+/// A newer build's cause reads as no cause, so the rest of the analysis stays readable.
+fn known_error_cause<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ErrorCause>, D::Error> {
+    let stored = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(stored.and_then(|value| serde_json::from_value(value).ok()))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
@@ -146,7 +207,16 @@ pub struct PlyAnalysis {
     pub pressure: Option<Pressure>,
     /// Motif tags detected around the move (fork, pin, hanging piece, back-rank ...).
     pub motifs: Vec<String>,
+    /// Set on Blunders only. Statistics, puzzles and coach notes count these.
     pub blunder_cause: Option<BlunderCause>,
+    /// Set on every Blunder, Mistake and Miss. `None` there means the analysis is older than the
+    /// field; reading the game fills it in.
+    #[serde(
+        default,
+        deserialize_with = "known_error_cause",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub error_cause: Option<ErrorCause>,
     /// Net material offered in pawn units if the opponent accepts. The offer
     /// alone does not determine the grade.
     #[serde(default)]

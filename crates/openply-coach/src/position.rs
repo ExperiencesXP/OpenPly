@@ -267,6 +267,7 @@ fn context(
             pressure: None,
             motifs: Vec::new(),
             blunder_cause: None,
+            error_cause: None,
             sacrificed_material: 0,
             best_class: None,
             move_accuracy: 100.0,

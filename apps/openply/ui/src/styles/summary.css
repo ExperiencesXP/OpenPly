@@ -508,6 +508,9 @@ button.ct-n:hover {
   padding-left: 14px;
   list-style: disc;
 }
+.cause-move {
+  white-space: nowrap;
+}
 
 /* ---- This game against the owner's usual level (logic/personal.ts) ---- */
 .acc-vs {

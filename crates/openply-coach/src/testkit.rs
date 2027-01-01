@@ -275,6 +275,7 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
                 .map(|s| s.motifs.iter().map(|m| m.to_string()).collect())
                 .unwrap_or_default(),
             blunder_cause: script.and_then(|s| s.cause),
+            error_cause: None,
             sacrificed_material: 0,
             best_class: script.and_then(|s| s.best_class),
             boundary: None,

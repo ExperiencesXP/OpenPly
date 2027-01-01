@@ -271,7 +271,8 @@ export function buildFromFixture(
       think_ms: p.thinkMs,
       pressure: pressureFor(p.clockMs, inc),
       motifs: [],
-      blunder_cause: causeFor(p, next, p.class),
+      blunder_cause: p.class === 'blunder' ? causeFor(p, next, p.class) : null,
+      error_cause: causeFor(p, next, p.class),
       move_accuracy: lichessMoveAccuracy(wb, wa),
     };
   });

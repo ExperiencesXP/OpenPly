@@ -2,22 +2,25 @@ import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import {
   MOVE_CLASSES,
   type Color,
+  type ErrorCause,
   type MoveClass,
   type Phase,
+  type PlyAnalysis,
   type SideAccuracy,
 } from '../data/types';
+import { playUci } from '../data/chessutil';
 import { describeTimeControl, formatClock, hasClockData, timeCard } from '../logic/clock';
 import {
-  blunderCauses,
   classCounts,
   conversion,
+  errorCauses,
   gradeFromAccuracy,
   keyMoments,
   openingReport,
   phaseOfSide,
   tactics,
 } from '../logic/insights';
-import { causeLabel } from '../logic/blunderCauses';
+import { errorCauseLabel } from '../logic/blunderCauses';
 import { practicePlan, practicePrompt } from '../logic/practicePlan';
 import { accuracyFor, guideTargets, trickyAt, reviewTargets } from '../state/selectors';
 import { gameMoveLabel, guideNotice } from '../logic/guide';
@@ -307,6 +310,31 @@ export function openingBlock(s: AppState): string {
   );
 }
 
+const VAGUE_CAUSES: ReadonlySet<ErrorCause> = new Set(['other', 'threw_away_win', 'gave_away_advantage', 'handed_over_advantage']);
+
+/** Every serious error under its cause, each move with its grade in words. */
+export function errorCausesBody(s: AppState): string {
+  const analysis = s.bundle!.analysis;
+  /** What to play instead, where the cause alone does not say what went wrong. */
+  const better = (p: PlyAnalysis) => {
+    const fen = s.bundle!.positions[p.ply - 1]?.fen_before;
+    const san = fen && p.best_uci ? playUci(fen, p.best_uci)?.move.san : null;
+    return san ? `, ${tr('summary.cause.better', { move: san })}` : '';
+  };
+  const move = (p: PlyAnalysis, cause: ErrorCause) =>
+    `<span class="cause-move"><button class="link" data-action="goto" data-ply="${p.ply}" data-review="1">${escapeHtml(gameMoveLabel(s.bundle!, p))}</button> (${escapeHtml(classLabel(s.settings, p.class) + (VAGUE_CAUSES.has(cause) ? better(p) : ''))})</span>`;
+  const rows = (c: Color) => {
+    const groups = errorCauses(analysis, c);
+    const body = groups.length
+      ? `<ul>${groups.map((g) => `<li>${escapeHtml(errorCauseLabel(g.cause))}: ${g.moves.map((p) => move(p, g.cause)).join(', ')}</li>`).join('')}</ul>`
+      : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`;
+    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${body}</div>`;
+  };
+  // A first pass, or one that stopped early, has not seen every error.
+  const notice = guideNoticeText(guideNotice(s.bundle!, s.analysis?.status ?? null));
+  return rows('w') + rows('b') + (notice ? `<p class="muted small">${escapeHtml(notice)}</p>` : '');
+}
+
 function extras(s: AppState): string {
   const b = s.bundle!;
   const principlesHtml = renderPrinciplesPanel(b.principles, { w: sideName(s, 'w'), b: sideName(s, 'b') }, s.expanded);
@@ -335,12 +363,6 @@ function extras(s: AppState): string {
     return `<div class="conv"><b>${escapeHtml(sideName(s, c))}</b> ${tn('summary.conversion', v.reached, { thrown: v.thrown, res })}</div>`;
   };
 
-  const causeRows = (c: Color) => {
-    const m = blunderCauses(b.analysis, c);
-    const items = Object.entries(m);
-    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${items.length ? `<ul>${items.map(([k, n]) => `<li>${escapeHtml(causeLabel(k))} <span class="muted">× ${n}</span></li>`).join('')}</ul>` : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`}</div>`;
-  };
-
   const tac = (c: Color) => {
     const t = tactics(b.analysis, c);
     const list = (xs: typeof t.found, empty: string) =>
@@ -351,7 +373,7 @@ function extras(s: AppState): string {
   return `<section class="sum-section"><div class="sum-h"><h3>${tr('summary.deeperInsight')}</h3></div>
     ${expandable(s, 'principles', tr('summary.principles'), principlesHtml)}
     ${expandable(s, 'conversion', tr('summary.missedWinsAndSwindles', { value: moments.length ? ` · ${moments.length}` : '' }), conv('w') + conv('b') + momentsHtml)}
-    ${expandable(s, 'causes', tr('summary.whyTheBlundersHappened'), causeRows('w') + causeRows('b'))}
+    ${expandable(s, 'causes', tr('summary.whyTheMistakesHappened'), errorCausesBody(s))}
     ${expandable(s, 'tactics', tr('summary.tacticsFoundAndMissed'), tac('w') + tac('b'))}
   </section>`;
 }

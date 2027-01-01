@@ -175,6 +175,7 @@ impl Scenario {
                         .iter()
                         .find(|(ply, _)| *ply == m.ply)
                         .map(|(_, c)| *c),
+                    error_cause: None,
                     sacrificed_material: 0,
                     best_class: None,
                     boundary: None,

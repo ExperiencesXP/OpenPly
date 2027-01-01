@@ -4,6 +4,7 @@ import {
   MOVE_CLASSES,
   isKeyClass,
   type Color,
+  type ErrorCause,
   type Game,
   type GameAnalysis,
   type MoveClass,
@@ -148,13 +149,23 @@ export function conversion(game: Game, analysis: GameAnalysis, color: Color): Co
   return { reached, thrown, result };
 }
 
-export function blunderCauses(analysis: GameAnalysis, color: Color): Record<string, number> {
-  const out: Record<string, number> = {};
+export interface ErrorGroup {
+  cause: ErrorCause;
+  moves: PlyAnalysis[];
+}
+
+/** Every blunder, mistake and miss of one side by cause: the most frequent cause first, errors
+ *  without a clear cause last. */
+export function errorCauses(analysis: GameAnalysis, color: Color): ErrorGroup[] {
+  const groups = new Map<ErrorCause, PlyAnalysis[]>();
   for (const p of analysis.plies) {
-    if (p.color !== color || !p.blunder_cause) continue;
-    out[p.blunder_cause] = (out[p.blunder_cause] ?? 0) + 1;
+    if (p.color !== color || (p.class !== 'blunder' && p.class !== 'mistake' && p.class !== 'miss')) continue;
+    const cause = p.error_cause ?? p.blunder_cause ?? 'other';
+    groups.set(cause, [...(groups.get(cause) ?? []), p]);
   }
-  return out;
+  return [...groups]
+    .map(([cause, moves]) => ({ cause, moves }))
+    .sort((a, b) => Number(a.cause === 'other') - Number(b.cause === 'other') || b.moves.length - a.moves.length);
 }
 
 export function tactics(analysis: GameAnalysis, color: Color): { found: PlyAnalysis[]; missed: PlyAnalysis[] } {

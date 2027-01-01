@@ -1806,6 +1806,7 @@ mod tests {
                     pressure: None,
                     motifs: Vec::new(),
                     blunder_cause: is_white_err.then_some(BlunderCause::HungPiece),
+                    error_cause: None,
                     sacrificed_material: 0,
                     best_class: None,
                     move_accuracy: if is_white_err { 40.0 } else { 100.0 },
