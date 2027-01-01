@@ -722,6 +722,128 @@
   gap: 2px;
 }
 
+/* The wide layout's version: fixed between the coach's scrolling text and the buttons. Its height
+   depends on the window and the language, never on the move, so nothing shifts while stepping. */
+.ge-dock {
+  --ge-lines: 6;
+  container-type: inline-size;
+  /* Gives way only when an open tool leaves the card short: the coach's words keep three lines. */
+  flex: 0 1 auto;
+  min-height: 28px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.ge-dock-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.ge-dock-head .more-btn {
+  flex: none;
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+.ge-dock-head code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+.ge-dock-body {
+  flex: 0 1 auto;
+  height: calc(var(--ge-lines) * 1lh + 10px);
+  /* Wider fonts, such as Linux's DejaVu Sans, take Segoe UI's width, so the text fits the same lines. */
+  font-size-adjust: ch-width 0.539;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 12px 6px;
+}
+/* Longer words, and narrow cards, take more lines. */
+.ge-dock:lang(de) {
+  --ge-lines: 7;
+}
+@container (max-width: 350px) {
+  .ge-dock-body:lang(de) {
+    --ge-lines: 8;
+  }
+  .ge-dock-body:lang(es) {
+    --ge-lines: 9;
+  }
+}
+.ge-rule {
+  margin: 4px 0 0;
+}
+.ge-detail {
+  display: block;
+  color: var(--text-muted);
+}
+.ge-band {
+  margin-left: 6px;
+  color: var(--text-muted);
+}
+.ge-dock .ge-change {
+  margin-top: 4px;
+  padding: 2px 6px;
+}
+.ge-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0;
+}
+.ge-facts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+}
+.ge-facts dt {
+  color: var(--text-muted);
+}
+.ge-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.coach-body:has(+ .ge-dock) {
+  min-height: 60px;
+}
+/* Two lines of title fit without growing the row. */
+.app[data-moves-col='yes'][data-screen='review'] #coach .coach-head {
+  height: 54px;
+}
+/* The lesson scrolls with the text here: no box of its own, and its sentences run on. */
+.coach-body:has(+ .ge-dock) .pr-card {
+  margin: 8px 0;
+  max-height: none;
+  border-width: 0 0 0 3px;
+  border-radius: 0 6px 6px 0;
+}
+.coach-body:has(+ .ge-dock) .pr-card .pr-card-item {
+  padding: 5px 10px 6px;
+}
+.coach-body:has(+ .ge-dock) .pr-card .pr-card-body {
+  margin-top: 1px;
+}
+.coach-body:has(+ .ge-dock) .pr-card .pr-card-why::after {
+  content: ' ';
+}
+.coach-body:has(+ .ge-dock) .pr-card .pr-card-body p + p {
+  display: inline;
+}
+/* A conversation in the card takes the room. */
+.coach-body:has(> .is-talking:not([hidden])) + .ge-dock {
+  display: none;
+}
+
 /* Feature 10: Export annotated PGN */
 .export-pgn {
   max-width: 680px;

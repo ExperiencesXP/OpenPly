@@ -55,7 +55,8 @@ describe('the opening review header', () => {
     expect(start).toContain('<h2>Opening not identified yet</h2>');
     expect(start).toContain('No named book position has been reached yet.');
     expect(start).not.toContain('outside the embedded opening book');
-    expect(start).not.toContain('opening-description');
+    // The empty line keeps the box's height in the wide review.
+    expect(start).toContain('<p class="opening-description"></p>');
     expect(start).not.toContain('Book ended');
   });
 

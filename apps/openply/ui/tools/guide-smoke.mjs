@@ -167,7 +167,7 @@ async function layout([width, height]) {
     // "Why this grade?" starts open here. The classic layout has neither, and switching back restores both.
     const looks = () => page.evaluate(() => [
       document.querySelector('.app[data-moves-col]').dataset.movesCol,
-      document.querySelector('.coach-disclosures [data-action=toggleGradeExplain]').getAttribute('aria-expanded'),
+      document.querySelector('#coach .more-btn[data-action=toggleGradeExplain]').getAttribute('aria-expanded'),
     ]);
     const choose = async value => {
       await page.evaluate(v => window.openply.review.ctl.updateSettings({ review_layout: v }), value);

@@ -67,6 +67,8 @@ describe('pinning the coach "More" section', () => {
 
   it('draws a pressed pin button beside More', async () => {
     const { store, ctl } = await setup();
+    // Only the Classic layout folds the details; the wide one has nothing to pin.
+    store.set({ layout: { ...store.state.layout, moves: 0 } });
     await gotoFlush(ctl, 3);
     const note = store.state.bundle!.coach[2];
     if (!note?.deeper.length) return;

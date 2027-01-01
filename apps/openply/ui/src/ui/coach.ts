@@ -28,7 +28,7 @@ import { classBadge, escapeHtml, icons, trickyBadge } from './icons';
 import { formatRoute } from '../logic/router';
 import { hasEngineAnalysis } from '../logic/unanalysed';
 import { renderPrincipleCard, violationsAt } from './principles';
-import { renderGradeExplainCard } from './reviewPanels';
+import { renderGradeExplainCard, renderGradeExplainDock } from './reviewPanels';
 import { previewSourceLabel, cloudGradeAt, gradeExplainShown, trickyAt, reviewTargets } from '../state/selectors';
 import { moveDifficulty, type MoveDifficulty } from '../logic/difficulty';
 import { thinkFact } from '../logic/thinkFacts';
@@ -189,6 +189,7 @@ function shell(
   chip = '',
   key = '',
   lead = '',
+  dock = '',
 ): { html: string; key: string } {
   const main = footer.main ?? '';
   const askMenu = footer.askMenu ?? '';
@@ -209,7 +210,7 @@ function shell(
     : `${askMenu ? `<div id="coachAskMenu" class="coach-menu" popover="manual" role="menu" aria-label="${escapeHtml(tr('coachVoice.askTheCoach'))}" hidden>${askMenu}</div>` : ''}${moreMenu ? `<div id="coachMoreMenu" class="coach-menu" popover="manual" role="menu" aria-label="${escapeHtml(tr('coach.moreActions'))}" hidden>${moreMenu}</div>` : ''}`;
   const html = `<article class="coach-card${s.coachCollapsed ? ' is-collapsed' : ''}" data-cls="${cls}" aria-live="polite" aria-label="${tr('settings.coach')}">
     <header class="coach-head">${avatar(s)}<div class="coach-title">${head}</div>${chip}${collapseBtn(s)}</header>
-    ${s.coachCollapsed ? '' : `${lead}<div class="coach-body">${body}</div>${footerHtml}`}
+    ${s.coachCollapsed ? '' : `${lead}<div class="coach-body">${body}</div>${dock}${footerHtml}`}
   </article>${popovers}`;
   return { html, key };
 }
@@ -565,6 +566,13 @@ function renderNote(
   const head = `${badge}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`;
   const chip = evalChip(s);
   const combinedAsk = renderCombinedAskMenu(talk);
+  const gradeChange = s.gradeChanges[p.ply];
+  const explainBtn =
+    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${gradeExplainShown(s)}">${tr('coach.whyThisGrade', { value: p.boundary ? tr('coach.borderline') : '', value2: gradeChange ? tr('coach.updatedAtD', { toDepth: gradeChange.toDepth }) : '', value3: gradeExplainShown(s) ? icons.chevronUp(14) : icons.chevronDown(14) })}</button>`;
+  // With the move list in its own column the card has room: the details always show, and the grade
+  // explanation is docked under the scrolling text, so it stays in place from move to move.
+  const roomy = s.layout.moves > 0;
+  const dock = roomy ? renderGradeExplainDock(s, explainBtn) : '';
 
   if (s.variation) {
     const v = s.variation;
@@ -581,7 +589,9 @@ function renderNote(
         askMenu: combinedAsk,
       },
       chip,
-      `variation|${p.ply}|${v.label}|${Math.min(v.idx, total)}`,
+      `variation|${p.ply}|${v.label}|${Math.min(v.idx, total)}|${roomy ? 'dock' : ''}${gradeExplainShown(s)}`,
+      '',
+      dock,
     );
   }
 
@@ -615,6 +625,9 @@ function renderNote(
   }
   if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (rich.footer) parts.push(rich.footer);
+  const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);
+  // In the roomy card the lesson follows the coach's main sentences and scrolls with them.
+  if (roomy) parts.push(principle);
   if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
 
   const separate = talk === null ? renderSeparateReplies(note, s.settings, openReply) : { askMenu: '', answer: '' };
@@ -652,24 +665,24 @@ function renderNote(
   const difficulty = moveDifficulty(p, effectivePlyPosition(s, p.ply));
   if (difficulty) parts.push(renderDifficulty(difficulty));
 
+  const deeperShown = roomy || s.deeperOpen;
   // Share one compact row between More/Pin and Why this grade? so utility links don't stack.
   const disclosures: string[] = [];
-  if (note.deeper.length) {
+  if (note.deeper.length && !roomy) {
     const pinLabel = s.deeperPinned ? tr('coach.unpinDetails') : tr('coach.pinMoreOpenBetweenMoves');
     disclosures.push(
       `<span class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? tr('coach.less') : tr('coach.more')}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`
       + `<button class="more-pin${s.deeperPinned ? ' is-pinned' : ''}" data-action="deeperPin" aria-pressed="${s.deeperPinned}" aria-label="${pinLabel}" title="${pinLabel}">${icons.pin(13)}</button></span>`,
     );
   }
-  const gradeChange = s.gradeChanges[p.ply];
-  disclosures.push(
-    `<button class="more-btn" data-action="toggleGradeExplain" aria-expanded="${gradeExplainShown(s)}">${tr('coach.whyThisGrade', { value: p.boundary ? tr('coach.borderline') : '', value2: gradeChange ? tr('coach.updatedAtD', { toDepth: gradeChange.toDepth }) : '', value3: gradeExplainShown(s) ? icons.chevronUp(14) : icons.chevronDown(14) })}</button>`,
-  );
-  parts.push(`<div class="coach-disclosures">${disclosures.join('')}</div>`);
-  if (note.deeper.length && s.deeperOpen) {
+  if (!roomy) {
+    disclosures.push(explainBtn);
+    parts.push(`<div class="coach-disclosures">${disclosures.join('')}</div>`);
+  }
+  if (note.deeper.length && deeperShown) {
     parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
   }
-  if (gradeExplainShown(s)) {
+  if (!roomy && gradeExplainShown(s)) {
     parts.push(renderGradeExplainCard(s));
   }
 
@@ -744,7 +757,6 @@ function renderNote(
   moreParts.push(...restItems);
 
   const askMenu = talk === null ? separate.askMenu : combinedAsk;
-  const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);
   return shell(
     s,
     p.class,
@@ -752,8 +764,9 @@ function renderNote(
     parts.join(''),
     { main, askMenu, moreMenu: moreParts.join('') },
     chip,
-    `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${s.deeperOpen}|${s.deeperPinned}|${gradeExplainShown(s)}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`,
-    principle,
+    `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${deeperShown}|${s.deeperPinned}|${roomy ? 'dock' : ''}${gradeExplainShown(s)}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`,
+    roomy ? '' : principle,
+    dock,
   );
 }
 

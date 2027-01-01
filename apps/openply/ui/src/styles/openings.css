@@ -168,6 +168,38 @@
   font-size: var(--fs-sm);
   line-height: var(--lh-body);
 }
+.opening-description:empty {
+  display: none;
+}
+/* Wide review: the same height on every move, whatever the opening is called. */
+.app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-card {
+  container-type: inline-size;
+}
+.app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-card-title {
+  height: 24px;
+}
+.app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-card-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-description {
+  display: block;
+  height: 3lh;
+  /* Wider fonts take Segoe UI's width, so the text fits the same lines. */
+  font-size-adjust: ch-width 0.539;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+@container (max-width: 350px) {
+  .app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-description:lang(de) {
+    height: 4lh;
+  }
+}
+.app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-card-meta {
+  height: 30px;
+  white-space: nowrap;
+}
 .opening-card-meta {
   display: flex;
   align-items: center;
