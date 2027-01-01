@@ -109,6 +109,18 @@ export function markCurrentMove(root: ParentNode, ply: number): HTMLElement | nu
   return btn;
 }
 
+/** True on the first update of a review: the step-through was entered, or another game opened in it. */
+class ReviewEntry {
+  private shown = '';
+
+  enters(s: AppState): boolean {
+    const now = s.screen === 'review' ? `${s.gameId}` : '';
+    const entered = now !== '' && now !== this.shown;
+    this.shown = now;
+    return entered;
+  }
+}
+
 /** Landscape move list: number | white | black, with class icons and a time column. */
 export class MoveList {
   private key = '';
@@ -116,6 +128,8 @@ export class MoveList {
   private spoilerPly = -1;
   private body: HTMLElement;
   private current = -1;
+  private lastPly = -1;
+  private entry = new ReviewEntry();
   private stamp = 0;
 
   constructor(el: HTMLElement) {
@@ -177,10 +191,17 @@ export class MoveList {
       for (const p of s.changed.plies) this.body.querySelector(`[data-ply="${p}"] .badge`)?.classList.add('is-regraded');
     }
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
-    if (ply === this.current) return;
+    const entered = this.entry.enters(s);
+    if (entered) this.body.scrollTo({ top: 0, behavior: 'instant' });
+    if (ply === this.current && !entered) return;
+    // A redraw of the same position (a deeper pass, a setting) leaves a list scrolled by hand alone.
+    const moved = ply !== this.lastPly;
     this.current = ply;
+    this.lastPly = ply;
     const btn = markCurrentMove(this.body, ply);
-    if (btn) this.scrollTo(btn);
+    if (btn) this.scrollTo(btn, entered ? 'instant' : scrollBehavior());
+    // The start position has no move to scroll to.
+    else if (moved && !entered) this.body.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   /** Back on the screen after being hidden, when nothing could scroll. */
@@ -190,13 +211,13 @@ export class MoveList {
   }
 
   /** Bring the current move fully into view with a margin, so it is never cut at the scroll edge. */
-  private scrollTo(btn: HTMLElement): void {
+  private scrollTo(btn: HTMLElement, behavior: ScrollBehavior = scrollBehavior()): void {
     const b = this.body;
     const margin = 28;
     const area = b.getBoundingClientRect();
     const r = btn.getBoundingClientRect();
-    if (r.top < area.top + margin) b.scrollBy({ top: r.top - (area.top + margin), behavior: scrollBehavior() });
-    else if (r.bottom > area.bottom - margin) b.scrollBy({ top: r.bottom - (area.bottom - margin), behavior: scrollBehavior() });
+    if (r.top < area.top + margin) b.scrollBy({ top: r.top - (area.top + margin), behavior });
+    else if (r.bottom > area.bottom - margin) b.scrollBy({ top: r.bottom - (area.bottom - margin), behavior });
   }
 }
 
@@ -207,6 +228,7 @@ export class MoveStrip {
   private spoilerPly = -1;
   private track: HTMLElement;
   private current = -1;
+  private entry = new ReviewEntry();
   private stamp = 0;
 
   constructor(el: HTMLElement) {
@@ -264,7 +286,7 @@ export class MoveStrip {
       for (const p of s.changed.plies) this.track.querySelector(`[data-ply="${p}"] .badge`)?.classList.add('is-regraded');
     }
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
-    if (ply === this.current) return;
+    if (!this.entry.enters(s) && ply === this.current) return;
     this.current = ply;
     const chip = markCurrentMove(this.track, ply);
     if (chip) {

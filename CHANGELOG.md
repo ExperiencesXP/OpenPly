@@ -12,6 +12,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to move. The coach card shows all its details without a More button, and a smaller "Why this grade?" stays at the
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
+### Fixed
+- **Move list starts at the top:** Starting a review could show the move list still scrolled down from the last
+  game or visit. It now starts at the first move, and going back to the start position scrolls it up too.
+
 ## [0.3.0-6] - 2027-01-01
 
 ### Added
