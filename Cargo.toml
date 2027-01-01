@@ -79,7 +79,7 @@ rmcp = { version = "3.17", default-features = false, features = ["server", "tran
 schemars = "1"
 
 # Windows version and build for the diagnostics text (already used by Tauri).
-windows-version = "0.1"
+windows-version = "0.101"
 winreg = "0.56"
 
 tauri = { version = "2", features = [] }
