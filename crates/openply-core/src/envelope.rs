@@ -19,9 +19,11 @@ pub const COLLECTION_FORMAT: &str = "openskak.games.v1";
 /// Unknown extra fields are ignored; missing required fields are an error per game.
 pub fn parse_envelope(json: &str, pushed: bool) -> Result<Vec<Result<Game>>> {
     let payload: Value = serde_json::from_str(json)?;
-    let object = payload
-        .as_object()
-        .ok_or_else(|| CoreError::Invalid("game export is not a JSON object".into()))?;
+    let Value::Object(mut object) = payload else {
+        return Err(CoreError::Invalid(
+            "game export is not a JSON object".into(),
+        ));
+    };
 
     if let Some(format) = object.get("format") {
         match format.as_str() {
@@ -41,14 +43,19 @@ pub fn parse_envelope(json: &str, pushed: bool) -> Result<Vec<Result<Game>>> {
         }
     }
 
-    if let Some(games) = object.get("games") {
-        let games = games.as_array().ok_or_else(|| {
-            CoreError::Invalid("game collection is missing the games array".into())
-        })?;
-        return Ok(games.iter().map(|value| read_game(value, pushed)).collect());
+    if let Some(games) = object.remove("games") {
+        let Value::Array(games) = games else {
+            return Err(CoreError::Invalid(
+                "game collection is missing the games array".into(),
+            ));
+        };
+        return Ok(games
+            .into_iter()
+            .map(|value| read_game(value, pushed))
+            .collect());
     }
 
-    match object.get("game") {
+    match object.remove("game") {
         Some(value) => Ok(vec![read_game(value, pushed)]),
         None => Err(CoreError::Invalid(
             "game export is missing the game payload".into(),
@@ -58,7 +65,7 @@ pub fn parse_envelope(json: &str, pushed: bool) -> Result<Vec<Result<Game>>> {
 
 /// Export games as an `openskak.games.v1` collection that OpenSkak can import.
 pub fn export_collection(games: &[Game], now_ms: i64) -> Result<String> {
-    let games: Vec<SkGameOut> = games.iter().map(write_game).collect();
+    let games: Vec<SkGameOut<'_>> = games.iter().map(write_game).collect();
     let collection = CollectionOut {
         format: COLLECTION_FORMAT,
         exported_at: now_ms,
@@ -73,23 +80,23 @@ pub fn export_collection(games: &[Game], now_ms: i64) -> Result<String> {
 /// is byte-identical to `export.ts` for games that carry no analysis reference.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SkGameOut {
-    id: String,
+struct SkGameOut<'a> {
+    id: &'a str,
     source: &'static str,
-    pgn: String,
-    white: String,
-    black: String,
+    pgn: &'a str,
+    white: &'a str,
+    black: &'a str,
     user_color: Option<&'static str>,
     time_control: SkTimeOut,
     rated: bool,
     result: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    termination: Option<String>,
+    termination: Option<&'a str>,
     rated_at: i64,
-    initial_fen: String,
-    moves: Vec<SkMoveOut>,
+    initial_fen: &'a str,
+    moves: Vec<SkMoveOut<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    opening: Option<SkOpeningOut>,
+    opening: Option<SkOpeningOut<'a>>,
     imported_at: i64,
     updated_at: i64,
 }
@@ -103,28 +110,28 @@ struct SkTimeOut {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SkMoveOut {
-    san: String,
-    uci: String,
-    fen: String,
+struct SkMoveOut<'a> {
+    san: &'a str,
+    uci: &'a str,
+    fen: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     clk_ms: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
-struct SkOpeningOut {
+struct SkOpeningOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    eco: Option<String>,
-    name: String,
+    eco: Option<&'a str>,
+    name: &'a str,
     ply: u16,
 }
 
 #[derive(Debug, Serialize)]
-struct CollectionOut {
+struct CollectionOut<'a> {
     format: &'static str,
     #[serde(rename = "exportedAt")]
     exported_at: i64,
-    games: Vec<SkGameOut>,
+    games: Vec<SkGameOut<'a>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -188,8 +195,8 @@ struct SkOpeningIn {
     ply: Option<f64>,
 }
 
-fn read_game(value: &Value, pushed: bool) -> Result<Game> {
-    let raw: SkGameIn = serde_json::from_value(value.clone())?;
+fn read_game(value: Value, pushed: bool) -> Result<Game> {
+    let raw: SkGameIn = serde_json::from_value(value)?;
 
     require_non_empty(&raw.id, "id")?;
     require_non_empty(&raw.white, "white")?;
@@ -258,7 +265,7 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
     };
 
     let mut moves = Vec::with_capacity(raw.moves.len());
-    for (index, mov) in raw.moves.iter().enumerate() {
+    for (index, mov) in raw.moves.into_iter().enumerate() {
         require_non_empty(&mov.san, "moves[].san")?;
         require_non_empty(&mov.uci, "moves[].uci")?;
         require_non_empty(&mov.fen, "moves[].fen")?;
@@ -266,9 +273,9 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
             .map_err(|_| CoreError::Invalid("game export has too many moves".into()))?;
         moves.push(MoveRecord {
             ply,
-            san: mov.san.clone(),
-            uci: mov.uci.clone(),
-            fen_after: mov.fen.clone(),
+            san: mov.san,
+            uci: mov.uci,
+            fen_after: mov.fen,
             clock_ms: match mov.clk_ms {
                 Some(ms) => Some(non_negative_ms(ms, "moves[].clkMs")? as u64),
                 None => None,
@@ -361,17 +368,17 @@ fn read_game(value: &Value, pushed: bool) -> Result<Game> {
     Ok(game)
 }
 
-fn write_game(game: &Game) -> SkGameOut {
+fn write_game(game: &Game) -> SkGameOut<'_> {
     SkGameOut {
-        id: game.id.0.clone(),
+        id: game.id.0.as_str(),
         source: match game.platform {
             Platform::ChessCom => "chesscom",
             Platform::Lichess => "lichess",
             Platform::Otb | Platform::Unknown | Platform::Practice => "pgn",
         },
-        pgn: game.pgn.clone(),
-        white: game.white.name.clone(),
-        black: game.black.name.clone(),
+        pgn: game.pgn.as_str(),
+        white: game.white.name.as_str(),
+        black: game.black.name.as_str(),
         user_color: game.user_color.map(|color| match color {
             Color::White => "w",
             Color::Black => "b",
@@ -383,22 +390,22 @@ fn write_game(game: &Game) -> SkGameOut {
         },
         rated: game.rated.unwrap_or(false),
         result: game.result.as_pgn(),
-        termination: game.termination.clone(),
+        termination: game.termination.as_deref(),
         rated_at: game.started_at.unwrap_or(0),
-        initial_fen: game.initial_fen.clone(),
+        initial_fen: game.initial_fen.as_str(),
         moves: game
             .moves
             .iter()
             .map(|mov| SkMoveOut {
-                san: mov.san.clone(),
-                uci: mov.uci.clone(),
-                fen: mov.fen_after.clone(),
+                san: mov.san.as_str(),
+                uci: mov.uci.as_str(),
+                fen: mov.fen_after.as_str(),
                 clk_ms: mov.clock_ms,
             })
             .collect(),
         opening: game.opening.as_ref().map(|opening| SkOpeningOut {
-            eco: opening.eco.clone(),
-            name: opening.name.clone(),
+            eco: opening.eco.as_deref(),
+            name: opening.name.as_str(),
             ply: opening.book_plies.unwrap_or(0),
         }),
         imported_at: game.imported_at,
