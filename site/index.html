@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>OpenPly: find out what's costing you rating</title>
-<meta name="claude:search" content="Landing page for OpenPly, a free, open-source desktop chess app that reviews your Chess.com and Lichess games and shows what to work on. Visitors can download it for Windows or Linux and see screenshots. Cream and board-green page with a picture of two chessboards showing mistakes.">
+<meta name="claude:search" content="Landing page for OpenPly, a free, open-source desktop chess app that reviews your Chess.com and Lichess games and shows what to work on. Visitors can download it for Windows or Linux and step through a real review of famous games by Bobby Fischer and Garry Kasparov, move by move. Cream and board-green page with an interactive chessboard.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Free, open-source desktop app that reviews your Chess.com and Lichess games and shows which mistakes are holding you back. Windows and Linux.">
 <link rel="canonical" href="https://experiencesxp.github.io/OpenPly/">
@@ -21,6 +21,9 @@
 <header class="top wrap">
   <a class="brand" href="./"><img src="favicon.svg" alt="" width="36" height="36">OpenPly</a>
   <nav aria-label="Main">
+    <a href="#insights">Insights</a>
+    <a href="#train">Training</a>
+    <a href="#everything">All features</a>
     <a href="#questions">Questions</a>
     <a href="https://github.com/ExperiencesXP/OpenPly">GitHub</a>
   </nav>
@@ -30,59 +33,193 @@
   <section class="hero wrap">
     <div class="pitch">
       <h1>Find out what’s costing you rating</h1>
-      <p>OpenPly goes through all your Chess.com and Lichess games and tells you which mistakes keep coming back. Then it helps you train them.</p>
+      <p>OpenPly reviews your Chess.com and Lichess games, shows which mistakes keep coming back, and helps you train them.</p>
       <div class="get">
         <a class="button" id="download" href="https://github.com/ExperiencesXP/OpenPly/releases/latest">Download OpenPly</a>
         <p id="download-note">Free for Windows and Linux. No account needed.</p>
       </div>
     </div>
-    <figure class="boards">
-      <div class="pair">
-        <div>
-          <div class="board" data-bad="27" role="img" aria-label="100 squares, 27 of them red"></div>
-          <p><b>27 mistakes</b> per 100 moves when low on time</p>
+    <div class="review" id="review" role="group" aria-label="Try a game review">
+      <div class="games" role="group" aria-label="Choose a game"></div>
+      <div class="table">
+        <div class="side">
+          <p class="player" data-player="top"></p>
+          <div class="field">
+            <div class="eval" aria-hidden="true"><i></i></div>
+            <div class="squares"></div>
+          </div>
+          <p class="player" data-player="bottom"></p>
         </div>
-        <div>
-          <div class="board" data-bad="11" role="img" aria-label="100 squares, 11 of them red"></div>
-          <p><b>11 mistakes</b> per 100 moves with time in hand</p>
+        <div class="coach">
+          <div class="note" aria-live="polite"><h2></h2><div></div></div>
+          <div class="actions">
+            <button type="button" data-do="retry">Find a better move</button>
+            <button type="button" data-do="best">Show best</button>
+          </div>
+          <ol class="moves" aria-label="Moves"></ol>
+          <div class="steps">
+            <button type="button" data-do="back" aria-label="Previous move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button type="button" data-do="next" aria-label="Next move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <button type="button" class="key" data-do="key">Next key move</button>
+          </div>
         </div>
       </div>
-      <figcaption>A finding from the app’s sample library. Yours come from your own games.</figcaption>
-    </figure>
+      <svg class="graph" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <p class="caption">This is a real OpenPly review, running here without the engine. Step through it, or try to beat the move that was played.</p>
   </section>
 
-  <section class="dark">
+  <section class="dark" id="insights">
     <div class="wrap">
       <div class="lead">
-        <h2>Start with the mistake that matters most</h2>
-        <p>Insights ranks your weak spots by the rating they’re likely costing you, and links each one to the games behind it. If there isn’t enough evidence yet, it says so.</p>
+        <div>
+          <h2>One game shows a mistake. All of them show a habit.</h2>
+          <p>Insights looks across your whole library and links every finding to the games behind it. If there isn’t enough evidence yet, it says so.</p>
+        </div>
+        <figure class="boards">
+          <div class="pair">
+            <div><div class="board" data-bad="27" role="img" aria-label="100 squares, 27 of them red"></div><p><b>27 mistakes</b> per 100 moves when low on time</p></div>
+            <div><div class="board" data-bad="11" role="img" aria-label="100 squares, 11 of them red"></div><p><b>11 mistakes</b> per 100 moves with time in hand</p></div>
+          </div>
+          <figcaption>A finding from the app’s sample library.</figcaption>
+        </figure>
       </div>
-      <picture>
-        <source media="(max-width: 600px)" srcset="img/insights-phone.webp" width="585" height="635">
-        <img class="shot" src="img/insights.webp" width="1920" height="1155" alt="OpenPly Insights listing three things to work on: endgames, errors when the clock is low, and the Sicilian Defense as Black">
-      </picture>
+      <div class="viewer">
+        <div class="views" role="group" aria-label="Insights pages">
+          <button type="button" data-view="overview" data-alt="Insights overview with three ranked things to work on" aria-pressed="true"><b>What to work on</b><span>Your biggest weaknesses, ranked by likely rating cost.</span></button>
+          <button type="button" data-view="openings" data-alt="Insights page about openings, showing the Indian Defense as a strength" aria-pressed="false"><b>Openings</b><span>Which ones score for you, and which don’t.</span></button>
+          <button type="button" data-view="mistakes" data-alt="Insights page showing hung pieces as the most common blunder" aria-pressed="false"><b>Tactics and mistakes</b><span>The kinds of errors you repeat, with the games.</span></button>
+          <button type="button" data-view="time" data-alt="Insights page showing how many games were lost on time" aria-pressed="false"><b>Time and conversion</b><span>Games lost on the clock and wins that slipped away.</span></button>
+          <button type="button" data-view="progress" data-alt="Two charts of accuracy and rating over several months" aria-pressed="false"><b>Progress</b><span>Accuracy and rating over time, by time control.</span></button>
+        </div>
+        <img class="shot" src="img/overview.webp" width="1920" height="1155" loading="lazy" alt="Insights overview with three ranked things to work on">
+      </div>
     </div>
+  </section>
 
-    <div class="wrap row">
-      <div>
-        <h2>Review every game, as deep as you like</h2>
-        <p>See where the game turned, what you should have played and why. Stockfish runs on your own computer, so there’s no daily limit and nothing to unlock.</p>
+  <section class="green" id="train">
+    <div class="wrap">
+      <div class="intro">
+        <h2>Then train the part that needs it</h2>
+        <p>Every finding has a “Train this” button. The drills use positions from your own games wherever they can.</p>
       </div>
-      <picture>
-        <source media="(max-width: 600px)" srcset="img/review-phone.webp" width="1310" height="880">
-        <img class="shot" src="img/review.webp" width="1920" height="1155" loading="lazy" alt="Game review explaining why the move Bg4 is a blunder, with arrows on the board and a graded move list">
-      </picture>
+      <div class="viewer">
+        <div class="views" role="group" aria-label="Training modes">
+          <button type="button" data-view="puzzles" data-alt="A rated puzzle with White to move" aria-pressed="true"><b>Puzzles</b><span>Rated, Rush, themes, daily, and puzzles from your own mistakes.</span></button>
+          <button type="button" data-view="today" data-alt="The daily training mix with six exercises" aria-pressed="false"><b>Today</b><span>A short daily mix picked from your games.</span></button>
+          <button type="button" data-view="woodpecker" data-alt="Woodpecker Method page for setting up a puzzle set" aria-pressed="false"><b>Woodpecker Method</b><span>The same set again and again, faster each time.</span></button>
+          <button type="button" data-view="practice" data-alt="Practice page with basic endgame lessons" aria-pressed="false"><b>Practice</b><span>Endgames, openings, won positions, and a human-like opponent.</span></button>
+          <button type="button" data-view="calculation" data-alt="Calculation drill where you type the full variation" aria-pressed="false"><b>Calculation</b><span>Work out the whole line before you touch a piece.</span></button>
+          <button type="button" data-view="clock" data-alt="Clock trainer asking for a move and a time budget" aria-pressed="false"><b>Clock</b><span>Choose your move and how long it deserves.</span></button>
+        </div>
+        <img class="shot" src="img/puzzles.webp" width="1920" height="1155" loading="lazy" alt="A rated puzzle with White to move">
+      </div>
     </div>
+  </section>
 
-    <div class="wrap row flip">
+  <section class="wrap more">
+    <div class="tall">
+      <h2>Every game you’ve played, in one place</h2>
+      <p>Sync your Chess.com and Lichess accounts or drop in PGN files. Search, tag and filter them, or look up every game that reached the position on your board.</p>
+      <img class="shot" src="img/library.webp" width="1920" height="1155" loading="lazy" alt="Library with a list of games, results, openings and accuracy">
+    </div>
+    <div>
+      <h2>A board for the “what if”</h2>
+      <p>Try side lines, compare two engines, or paste a screenshot of a position and carry on from there.</p>
+      <img class="shot" src="img/analysis.webp" width="1920" height="1155" loading="lazy" alt="Analysis board with engine lines and coach questions">
+    </div>
+    <div>
+      <h2>A recap worth sharing</h2>
+      <p>Save a card for any period, speed or colour. It never includes account names.</p>
+      <img class="shot" src="img/recap.webp" width="1086" height="718" loading="lazy" alt="Recap card: 149 games, peak rating 1839, accuracy 75.7 percent">
+    </div>
+  </section>
+
+  <section class="dark everything" id="everything">
+    <div class="wrap">
+      <h2>Everything in OpenPly</h2>
+      <div class="list">
       <div>
-        <h2>Train on your own mistakes</h2>
-        <p>Replay the positions you got wrong, drill your openings, practise endgames and work on your clock. There are puzzles too, including the full Lichess database if you want it.</p>
+        <h3>Game review</h3>
+        <ul>
+          <li>Every move graded, from brilliant to blunder</li>
+          <li>A coach note for each move</li>
+          <li>Retry your mistakes on the board</li>
+          <li>Replay a game without spoilers</li>
+          <li>Opening names, and where you left your repertoire</li>
+          <li>Lichess or Chess.com-style accuracy</li>
+          <li>Quick first pass, then deeper analysis</li>
+          <li>Notes, bookmarks and side lines</li>
+          <li>Annotated PGN export</li>
+          <li>Coach notes read aloud</li>
+        </ul>
       </div>
-      <picture>
-        <source media="(max-width: 600px)" srcset="img/train-phone.webp" width="1460" height="870">
-        <img class="shot" src="img/train.webp" width="1920" height="1155" loading="lazy" alt="Training screen with a puzzle on the board and tabs for daily training, puzzles, practice, calculation and clock">
-      </picture>
+      <div>
+        <h3>Insights</h3>
+        <ul>
+          <li>Weaknesses ranked by likely rating cost</li>
+          <li>Skill profile on five axes</li>
+          <li>Comparison with players at your level</li>
+          <li>Tactical motifs you find and miss</li>
+          <li>Results by opening, colour, speed and hour</li>
+          <li>Winning positions you didn’t convert</li>
+          <li>Recurring breaks of eight chess principles</li>
+          <li>Recap cards to share</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Training</h3>
+        <ul>
+          <li>300 puzzles included, full Lichess database optional</li>
+          <li>Puzzle Rush, themes and a daily puzzle</li>
+          <li>Puzzles made from your mistakes</li>
+          <li>Blunder Shield: find the safe move in time</li>
+          <li>Woodpecker Method sets</li>
+          <li>Endgame lessons with tablebase checking</li>
+          <li>Opening drills with spaced repetition</li>
+          <li>Maia-2, an opponent that plays like a human</li>
+          <li>Calculation and clock drills</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Analysis board</h3>
+        <ul>
+          <li>Side lines and saved studies</li>
+          <li>Up to three engine lines at once</li>
+          <li>Compare two engines</li>
+          <li>See how the verdict changes with depth</li>
+          <li>Set up a position from a screenshot</li>
+          <li>Opening explanations that follow the board</li>
+          <li>Any UCI engine</li>
+          <li>Local Syzygy tablebases</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Library and prep</h3>
+        <ul>
+          <li>Sync from Chess.com and Lichess</li>
+          <li>PGN import by file, paste or drag and drop</li>
+          <li>Folders that import new PGNs by themselves</li>
+          <li>Tags, collections, favourites and filters</li>
+          <li>Find every game that reached a position</li>
+          <li>Opponent reports before you play them</li>
+          <li>Browser button that sends a game to OpenPly</li>
+          <li>Backups before upgrades</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Yours to set up</h3>
+        <ul>
+          <li>English, Spanish and German</li>
+          <li>Light and dark themes</li>
+          <li>Board and piece sets</li>
+          <li>Keyboard shortcuts throughout</li>
+          <li>Ask Coach with your own AI model, off by default</li>
+          <li>33 downloadable voices</li>
+          <li>Stockfish versions you can switch between</li>
+        </ul>
+      </div>
+      </div>
     </div>
   </section>
 
@@ -114,6 +251,8 @@
     <a href="https://github.com/ExperiencesXP/OpenPly/blob/main/CHANGELOG.md">What’s new</a>
   </nav>
 </footer>
+<script src="games.js"></script>
+<script src="review.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

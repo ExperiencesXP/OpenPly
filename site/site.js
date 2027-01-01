@@ -17,6 +17,18 @@ for (const board of document.querySelectorAll(".board")) {
   }
 }
 
+// Screenshot viewers: each button shows its own screen of the app.
+for (const viewer of document.querySelectorAll(".viewer")) {
+  const image = viewer.querySelector("img");
+  viewer.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-view]");
+    if (!button) return;
+    for (const other of viewer.querySelectorAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
+    image.src = `img/${button.dataset.view}.webp`;
+    image.alt = button.dataset.alt;
+  });
+}
+
 // Point the buttons at the right installer. Without this they open the latest release page.
 (async () => {
   const agent = navigator.userAgent;
