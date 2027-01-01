@@ -44,6 +44,12 @@ use release::{is_allowed_redirect_url, parse_signing_keys};
 pub const GITHUB_OWNER: &str = "ExperiencesXP";
 pub const GITHUB_REPO: &str = "OpenPly";
 pub const GITHUB_REPO_SLUG: &str = "ExperiencesXP/OpenPly";
+/// Owners whose `OpenPly` repository may supply updates: the current one and the project's
+/// organization. After a transfer GitHub redirects the old address, so either order works.
+pub(super) const TRUSTED_OWNERS: [&str; 2] = [GITHUB_OWNER, "OpenPly-app"];
+/// The repository's permanent GitHub id, which a transfer keeps. The API redirects a moved
+/// repository to `/repositories/<id>/…` instead of its new name.
+pub(super) const GITHUB_REPO_ID: u64 = 1_457_426_633;
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
 pub const DEFAULT_GIT_REMOTE_URL: &str = "https://github.com/ExperiencesXP/OpenPly.git";
 

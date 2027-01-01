@@ -11,9 +11,9 @@ use tokio::io::AsyncWriteExt;
 
 use super::install::install_kind_from_asset_name;
 use super::{
-    AppUpdater, CheckStatus, GITHUB_OWNER, GITHUB_REPO, InstallKind, LOG_EMIT_INTERVAL,
-    ReleaseInfo, StagedInstaller, UpdateCheckResult, UpdatePhase, clear_older_staged_files,
-    github_http_error, hex,
+    AppUpdater, CheckStatus, GITHUB_OWNER, GITHUB_REPO, GITHUB_REPO_ID, InstallKind,
+    LOG_EMIT_INTERVAL, ReleaseInfo, StagedInstaller, TRUSTED_OWNERS, UpdateCheckResult,
+    UpdatePhase, clear_older_staged_files, github_http_error, hex,
 };
 use crate::error::AppError;
 use crate::settings::{Settings, UpdateChannel, UpdateMode};
@@ -384,11 +384,13 @@ pub fn validate_download_url(url: &str, allow_loopback: bool) -> Result<(), AppE
     {
         return Ok(());
     }
-    let allowed = url.starts_with(&format!(
-        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/"
-    )) || url.starts_with(&format!(
-        "https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/assets/"
-    )) || url.starts_with("https://objects.githubusercontent.com/")
+    let allowed = TRUSTED_OWNERS.iter().any(|owner| {
+        url.starts_with(&format!(
+            "https://github.com/{owner}/{GITHUB_REPO}/releases/"
+        )) || url.starts_with(&format!(
+            "https://api.github.com/repos/{owner}/{GITHUB_REPO}/releases/assets/"
+        ))
+    }) || url.starts_with("https://objects.githubusercontent.com/")
         || url.starts_with("https://release-assets.githubusercontent.com/");
     if allowed {
         Ok(())
@@ -412,12 +414,18 @@ pub(super) fn is_allowed_redirect_url(url: &reqwest::Url, allow_loopback: bool) 
     }
     match url.host_str() {
         Some(host) if host.ends_with(".githubusercontent.com") => true,
-        Some("github.com") => {
-            raw.starts_with(&format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/"))
+        Some("github.com") => TRUSTED_OWNERS
+            .iter()
+            .any(|owner| raw.starts_with(&format!("https://github.com/{owner}/{GITHUB_REPO}/"))),
+        Some("api.github.com") => {
+            raw.starts_with(&format!(
+                "https://api.github.com/repositories/{GITHUB_REPO_ID}/"
+            )) || TRUSTED_OWNERS.iter().any(|owner| {
+                raw.starts_with(&format!(
+                    "https://api.github.com/repos/{owner}/{GITHUB_REPO}/"
+                ))
+            })
         }
-        Some("api.github.com") => raw.starts_with(&format!(
-            "https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/"
-        )),
         _ => false,
     }
 }
@@ -969,6 +977,37 @@ mod tests {
 
         let (msi_asset, _) = select_release_asset(&assets, "windows", "x86_64", InstallKind::Msi);
         assert_eq!(msi_asset.unwrap().name, "OpenPly_0.2.0_x64_en-US.msi");
+    }
+
+    #[test]
+    fn updates_follow_the_repository_to_its_organization_and_nowhere_else() {
+        let redirect =
+            |url: &str| is_allowed_redirect_url(&reqwest::Url::parse(url).unwrap(), false);
+        for owner in ["ExperiencesXP", "OpenPly-app"] {
+            let download =
+                format!("https://github.com/{owner}/OpenPly/releases/download/v0.3.0/a.exe");
+            assert!(validate_download_url(&download, false).is_ok(), "{owner}");
+            assert!(redirect(&download), "{owner}");
+            let api = format!("https://api.github.com/repos/{owner}/OpenPly/releases/assets/1");
+            assert!(validate_download_url(&api, false).is_ok(), "{owner}");
+            assert!(redirect(&api), "{owner}");
+        }
+        // Where GitHub's API sends requests for a transferred repository.
+        assert!(redirect(
+            "https://api.github.com/repositories/1457426633/releases?per_page=100"
+        ));
+        for url in [
+            "https://api.github.com/repositories/14574266330/releases",
+            "https://api.github.com/repositories/1/releases",
+            "https://github.com/OpenPly-app/Other/releases/download/v1.0.0/a.exe",
+            "https://github.com/OpenPly-app-fake/OpenPly/releases/download/v1.0.0/a.exe",
+            "https://github.com/OpenPly/OpenPly/releases/download/v1.0.0/a.exe",
+            "https://github.com.evil.example/OpenPly-app/OpenPly/releases/a.exe",
+            "http://github.com/OpenPly-app/OpenPly/releases/download/v1.0.0/a.exe",
+        ] {
+            assert!(!redirect(url), "{url}");
+            assert!(validate_download_url(url, false).is_err(), "{url}");
+        }
     }
 
     #[test]

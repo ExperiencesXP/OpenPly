@@ -523,13 +523,13 @@ impl AppUpdater {
             return true;
         }
         let lower = trimmed.to_ascii_lowercase();
-        let slug = GITHUB_REPO_SLUG.to_ascii_lowercase();
-        lower == format!("https://github.com/{slug}")
-            || lower == format!("https://github.com/{slug}.git")
-            || lower == format!("git@github.com:{slug}")
-            || lower == format!("git@github.com:{slug}.git")
-            || lower == format!("ssh://git@github.com/{slug}")
-            || lower == format!("ssh://git@github.com/{slug}.git")
+        let lower = lower.strip_suffix(".git").unwrap_or(&lower);
+        TRUSTED_OWNERS.iter().any(|owner| {
+            let slug = format!("{owner}/{GITHUB_REPO}").to_ascii_lowercase();
+            lower == format!("https://github.com/{slug}")
+                || lower == format!("git@github.com:{slug}")
+                || lower == format!("ssh://git@github.com/{slug}")
+        })
     }
 
     /// Building a branch runs its own npm and cargo build scripts on this computer, so Branch mode
@@ -1409,6 +1409,28 @@ mod tests {
             DEFAULT_GIT_REMOTE_URL.into(),
             Arc::new(NullUpdaterSink),
         )
+    }
+
+    #[test]
+    fn build_folders_may_point_at_either_home_of_the_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = updater_with_api(dir.path(), "http://127.0.0.1:1".into());
+        for url in [
+            "https://github.com/ExperiencesXP/OpenPly.git",
+            "https://github.com/OpenPly-app/OpenPly",
+            "https://github.com/openply-app/openply.git/",
+            "git@github.com:OpenPly-app/OpenPly.git",
+            "ssh://git@github.com/OpenPly-app/OpenPly.git",
+        ] {
+            assert!(updater.is_allowed_remote_url(url), "{url}");
+        }
+        for url in [
+            "https://github.com/OpenPly-app/Other.git",
+            "https://github.com/OpenPly/OpenPly.git",
+            "https://example.com/OpenPly-app/OpenPly.git",
+        ] {
+            assert!(!updater.is_allowed_remote_url(url), "{url}");
+        }
     }
 
     #[tokio::test]
