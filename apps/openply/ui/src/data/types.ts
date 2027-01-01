@@ -99,6 +99,29 @@ export type BlunderCause =
   | 'allowed_promotion'
   | 'other';
 
+/** Why any serious error happened (`openply_core::ErrorCause`): a loss, a missed chance or a slip. */
+export type ErrorCause =
+  | BlunderCause
+  | 'missed_mate'
+  | 'missed_faster_mate'
+  | 'missed_promotion'
+  | 'missed_free_piece'
+  | 'missed_fork'
+  | 'missed_pin_or_skewer'
+  | 'missed_discovered_attack'
+  | 'missed_trapped_piece'
+  | 'missed_removed_defender'
+  | 'missed_material'
+  | 'missed_pawn'
+  | 'allowed_stalemate'
+  | 'exposed_king'
+  | 'allowed_passed_pawn'
+  | 'threw_away_win'
+  | 'lost_castling'
+  | 'chased_piece'
+  | 'gave_away_advantage'
+  | 'handed_over_advantage';
+
 /* ---------------------------------------------------------------- core::model */
 
 export interface Player {
@@ -209,7 +232,10 @@ export interface PlyAnalysis {
   think_ms: number | null;
   pressure: Pressure | null;
   motifs: string[];
+  /** Set on blunders only; statistics count these. */
   blunder_cause: BlunderCause | null;
+  /** Set on every blunder, mistake and miss; absent from older payloads. */
+  error_cause?: ErrorCause | null;
   /** Net material offered in pawn units if the opponent accepts. The offer alone does not determine the grade. */
   sacrificed_material?: number;
   /** A Brilliant first choice the mover did not play. Older reviews may also carry a Great alternative. */

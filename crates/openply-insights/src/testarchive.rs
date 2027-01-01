@@ -108,6 +108,7 @@ pub fn real_analysis(game: &Game, mine: &[PlyFacts], accuracy: f64) -> GameAnaly
         pressure: f.and_then(|f| f.pressure),
         motifs: vec![],
         blunder_cause: f.and_then(|f| f.cause),
+        error_cause: None,
         sacrificed_material: 0,
         best_class: None,
         boundary: None,

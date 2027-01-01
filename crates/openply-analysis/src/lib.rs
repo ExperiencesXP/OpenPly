@@ -33,6 +33,7 @@ pub mod book;
 pub mod cause;
 pub mod chesscom;
 pub mod clock;
+pub mod error_cause;
 pub mod grade;
 pub mod material;
 pub mod rating;
@@ -1075,15 +1076,29 @@ fn build_ply_analysis(
     let boundary =
         grade::boundary_with(&facts, &classification, tuning, options.boundary_margin_ep);
     let phase = accuracy::phase_of_ply(item.ply, phase_starts);
-    let blunder_cause = (classification.class == MoveClass::Blunder).then(|| {
+    let (blunder_cause, error_cause) = if error_cause::is_explained(classification.class) {
         let reply = after_eval.best();
         let line = cause::refutation(
             &item.uci,
             reply.map(|line| line.uci.as_str()),
             reply.map_or(&[], |line| line.pv.as_slice()),
         );
-        cause::blunder_cause(before, &line, phase, item.mate_allowed)
-    });
+        let blunder_cause = (classification.class == MoveClass::Blunder)
+            .then(|| cause::blunder_cause(before, &line, phase, item.mate_allowed));
+        let error_cause = error_cause::error_cause(&error_cause::ErrorFacts {
+            class: classification.class,
+            before,
+            played: &line,
+            best: &error_cause::best_line(item.best_uci.as_deref(), &item.best_pv),
+            phase,
+            score_before: item.score_before,
+            score_after: item.score_after,
+            blunder_cause,
+        });
+        (blunder_cause, error_cause)
+    } else {
+        (None, None)
+    };
     PlyAnalysis {
         ply: item.ply,
         color: item.color,
@@ -1105,6 +1120,7 @@ fn build_ply_analysis(
         pressure: item.pressure,
         motifs: Vec::new(),
         blunder_cause,
+        error_cause,
         sacrificed_material: item.sacrificed_material,
         best_class: item.best_class,
         boundary,
@@ -2603,6 +2619,95 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// Reviews stored before the field existed are explained when they are read, once.
+    #[test]
+    fn stored_errors_of_every_class_are_explained_from_their_lines() {
+        use openply_core::{BlunderCause, ErrorCause, MissedChance, PositionalCause};
+
+        let game = game(&[
+            ("e4", "e2e4"),
+            ("e5", "e7e5"),
+            ("Ke2", "e1e2"),
+            ("d6", "d7d6"),
+            ("Nf3", "g1f3"),
+            ("f5", "f7f5"),
+            ("a3", "a2a3"),
+        ]);
+        let lines = [
+            (20, "e2e4 e7e5"),
+            (-20, "e7e5 g1f3"),
+            (20, "g1f3 b8c6 f1c4"),
+            (130, "g8f6 b1c3 f8c5"),
+            (-130, "b1c3 g8f6 g1f3"),
+            (-130, "g8f6 b1c3 c7c6"),
+            (-130, "b1c3 f5f4 d2d3"),
+        ];
+        let mut positions: Vec<(u16, Vec<Line>)> = lines
+            .iter()
+            .map(|(cp, pv)| {
+                let pv: Vec<&str> = pv.split(' ').collect();
+                (20, vec![line(pv[0], *cp, &pv, 20)])
+            })
+            .collect();
+        positions.push((20, vec![line("f5e4", 130, &["f5e4"], 20)]));
+        let evals = evals(&game, positions);
+        let graded = grade_game(&game, &evals, &context(), &options(), 0).expect("graded");
+        for ply in &graded.plies {
+            assert_eq!(
+                ply.error_cause.is_some(),
+                error_cause::is_explained(ply.class)
+            );
+            assert_eq!(ply.blunder_cause.is_some(), ply.class == MoveClass::Blunder);
+        }
+
+        let mut old = graded.clone();
+        for ply in &mut old.plies {
+            ply.class = MoveClass::Best;
+            ply.blunder_cause = None;
+            ply.error_cause = None;
+        }
+        old.plies[2].class = MoveClass::Mistake;
+        old.plies[4].class = MoveClass::Miss;
+        old.plies[4].score_before = Score::Mate(3);
+        old.plies[5].class = MoveClass::Blunder;
+        old.plies[5].blunder_cause = Some(BlunderCause::LostPawn);
+        old.plies[6].class = MoveClass::Mistake;
+        // As an older build wrote it: no such field at all.
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json["plies"][2].get("error_cause").is_none());
+        let mut read: GameAnalysis = serde_json::from_value(json.clone()).unwrap();
+
+        assert!(error_cause::refresh_error_causes(&game, &mut read));
+        let causes: Vec<_> = read.plies.iter().map(|ply| ply.error_cause).collect();
+        assert_eq!(
+            causes,
+            [
+                None,
+                None,
+                Some(ErrorCause::Positional(PositionalCause::LostCastling)),
+                None,
+                Some(ErrorCause::Missed(MissedChance::MissedMate)),
+                Some(ErrorCause::Lost(BlunderCause::LostPawn)),
+                Some(ErrorCause::Lost(BlunderCause::Other)),
+            ]
+        );
+        for (now, then) in read.plies.iter().zip(&old.plies) {
+            assert_eq!((now.class, now.ep_loss), (then.class, then.ep_loss));
+            assert_eq!(now.blunder_cause, then.blunder_cause);
+        }
+        assert!(
+            !error_cause::refresh_error_causes(&game, &mut read),
+            "an explained analysis is not read again, its `Other` included"
+        );
+
+        // A cause only a newer build knows does not make the analysis unreadable.
+        let mut newer = json;
+        newer["plies"][2]["error_cause"] = "zugzwang".into();
+        let mut read: GameAnalysis = serde_json::from_value(newer).unwrap();
+        assert_eq!(read.plies[2].error_cause, None);
+        assert!(error_cause::refresh_error_causes(&game, &mut read));
     }
 
     #[test]

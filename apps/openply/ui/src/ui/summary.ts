@@ -4,20 +4,21 @@ import {
   type Color,
   type MoveClass,
   type Phase,
+  type PlyAnalysis,
   type SideAccuracy,
 } from '../data/types';
 import { describeTimeControl, formatClock, hasClockData, timeCard } from '../logic/clock';
 import {
-  blunderCauses,
   classCounts,
   conversion,
+  errorCauses,
   gradeFromAccuracy,
   keyMoments,
   openingReport,
   phaseOfSide,
   tactics,
 } from '../logic/insights';
-import { causeLabel } from '../logic/blunderCauses';
+import { errorCauseLabel } from '../logic/blunderCauses';
 import { practicePlan, practicePrompt } from '../logic/practicePlan';
 import { accuracyFor, guideTargets, trickyAt, reviewTargets } from '../state/selectors';
 import { gameMoveLabel, guideNotice } from '../logic/guide';
@@ -307,6 +308,23 @@ export function openingBlock(s: AppState): string {
   );
 }
 
+/** Every serious error under its cause, each move with its grade in words. */
+export function errorCausesBody(s: AppState): string {
+  const analysis = s.bundle!.analysis;
+  const move = (p: PlyAnalysis) =>
+    `<span class="cause-move"><button class="link" data-action="goto" data-ply="${p.ply}" data-review="1">${escapeHtml(gameMoveLabel(s.bundle!, p))}</button> (${escapeHtml(classLabel(s.settings, p.class))})</span>`;
+  const rows = (c: Color) => {
+    const groups = errorCauses(analysis, c);
+    const body = groups.length
+      ? `<ul>${groups.map((g) => `<li>${escapeHtml(errorCauseLabel(g.cause))}: ${g.moves.map(move).join(', ')}</li>`).join('')}</ul>`
+      : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`;
+    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${body}</div>`;
+  };
+  // A first pass, or one that stopped early, has not seen every error.
+  const notice = guideNoticeText(guideNotice(s.bundle!, s.analysis?.status ?? null));
+  return rows('w') + rows('b') + (notice ? `<p class="muted small">${escapeHtml(notice)}</p>` : '');
+}
+
 function extras(s: AppState): string {
   const b = s.bundle!;
   const principlesHtml = renderPrinciplesPanel(b.principles, { w: sideName(s, 'w'), b: sideName(s, 'b') }, s.expanded);
@@ -335,12 +353,6 @@ function extras(s: AppState): string {
     return `<div class="conv"><b>${escapeHtml(sideName(s, c))}</b> ${tn('summary.conversion', v.reached, { thrown: v.thrown, res })}</div>`;
   };
 
-  const causeRows = (c: Color) => {
-    const m = blunderCauses(b.analysis, c);
-    const items = Object.entries(m);
-    return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${items.length ? `<ul>${items.map(([k, n]) => `<li>${escapeHtml(causeLabel(k))} <span class="muted">× ${n}</span></li>`).join('')}</ul>` : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`}</div>`;
-  };
-
   const tac = (c: Color) => {
     const t = tactics(b.analysis, c);
     const list = (xs: typeof t.found, empty: string) =>
@@ -351,7 +363,7 @@ function extras(s: AppState): string {
   return `<section class="sum-section"><div class="sum-h"><h3>${tr('summary.deeperInsight')}</h3></div>
     ${expandable(s, 'principles', tr('summary.principles'), principlesHtml)}
     ${expandable(s, 'conversion', tr('summary.missedWinsAndSwindles', { value: moments.length ? ` · ${moments.length}` : '' }), conv('w') + conv('b') + momentsHtml)}
-    ${expandable(s, 'causes', tr('summary.whyTheBlundersHappened'), causeRows('w') + causeRows('b'))}
+    ${expandable(s, 'causes', tr('summary.whyTheMistakesHappened'), errorCausesBody(s))}
     ${expandable(s, 'tactics', tr('summary.tacticsFoundAndMissed'), tac('w') + tac('b'))}
   </section>`;
 }

@@ -6,13 +6,13 @@
 
 use openply_core::{BlunderCause, Game, GameAnalysis, MoveClass, Phase, Score};
 use shakmaty::uci::UciMove;
-use shakmaty::{Bitboard, Board, Chess, Move, Position, Role, Square, attacks};
+use shakmaty::{Bitboard, Board, Chess, Color, Move, Position, Role, Square, attacks};
 
 use crate::material;
 use crate::see::{is_trapped, role_value};
 
 /// The least a piece can cost: a rook for a minor piece, in pawn units.
-const EXCHANGE: i32 = 2;
+pub(crate) const EXCHANGE: i32 = 2;
 
 /// The cause of a Blunder that went from `before` along `line`: the played move, then the engine's
 /// best play. `mate_allowed` says the best reply forces mate.
@@ -31,14 +31,29 @@ pub fn blunder_cause(
     let [played, reply, ..] = steps.as_slice() else {
         return BlunderCause::Other;
     };
-    // A reply that only takes back what the move just captured is an even trade: the loss is later.
     let mover = before.turn();
+    // Material given up on the way to a mate is not lost.
+    if steps
+        .iter()
+        .any(|step| step.after.is_checkmate() && step.before.turn() == mover)
+    {
+        return BlunderCause::Other;
+    }
+    // A capture with check that gets taken back was given up, not left hanging.
+    if played.mv.is_capture()
+        && played.after.is_check()
+        && reply.mv.to() == played.mv.to()
+        && material::balance(&reply.after, mover) < material::balance(before, mover)
+    {
+        return BlunderCause::MiscountedExchange;
+    }
+    // A reply that only takes back what the move just captured is an even trade: the loss is later.
     if takes_an_undefended_piece(reply)
         && material::balance(&reply.after, mover) < material::balance(before, mover)
     {
         return BlunderCause::HungPiece;
     }
-    let Some(at) = losing_reply(before, &steps) else {
+    let Some(at) = losing_move(before, &steps, mover, 1) else {
         return BlunderCause::Other;
     };
     let win = &steps[at];
@@ -134,14 +149,14 @@ pub fn refresh_blunder_causes(game: &Game, analysis: &mut GameAnalysis) -> bool 
 }
 
 /// One move of the line with the positions on either side of it.
-struct Step {
-    before: Chess,
-    mv: Move,
-    after: Chess,
+pub(crate) struct Step {
+    pub(crate) before: Chess,
+    pub(crate) mv: Move,
+    pub(crate) after: Chess,
 }
 
 /// The legal prefix of `line`, no longer than the window the material rule reads.
-fn replay(start: &Chess, line: &[String]) -> Vec<Step> {
+pub(crate) fn replay(start: &Chess, line: &[String]) -> Vec<Step> {
     let mut position = start.clone();
     let mut steps = Vec::with_capacity(material::WINDOW);
     for uci in line.iter().take(material::WINDOW) {
@@ -165,7 +180,7 @@ fn replay(start: &Chess, line: &[String]) -> Vec<Step> {
 }
 
 /// The reply captures a piece (not just a pawn) that nothing defends.
-fn takes_an_undefended_piece(reply: &Step) -> bool {
+pub(crate) fn takes_an_undefended_piece(reply: &Step) -> bool {
     let board = reply.after.board();
     reply
         .mv
@@ -176,13 +191,17 @@ fn takes_an_undefended_piece(reply: &Step) -> bool {
             .is_empty()
 }
 
-/// Index of the opponent move that costs the mover: the first that wins the exchange or more, else
-/// the first that wins a pawn. Later losses follow from it. `None` when the mover never ends an
-/// exchange worse off than it already was.
-fn losing_reply(before: &Chess, steps: &[Step]) -> Option<usize> {
-    let mover = before.turn();
-    let start = material::balance(before, mover);
-    // The mover's balance after the move at `index` and every recapture on the same square.
+/// Index of the opponent move that costs `loser`: the first that wins the exchange or more, else
+/// the first that wins a pawn. Later losses follow from it. `None` when `loser` never ends an
+/// exchange worse off than it already was. `first` is the opponent's first move in the line.
+pub(crate) fn losing_move(
+    before: &Chess,
+    steps: &[Step],
+    loser: Color,
+    first: usize,
+) -> Option<usize> {
+    let start = material::balance(before, loser);
+    // The loser's balance after the move at `index` and every recapture on the same square.
     let settled = |index: usize| {
         let first = steps.get(index)?;
         let recaptures = steps[index + 1..]
@@ -191,12 +210,12 @@ fn losing_reply(before: &Chess, steps: &[Step]) -> Option<usize> {
                 first.mv.is_capture() && next.mv.is_capture() && next.mv.to() == first.mv.to()
             })
             .count();
-        Some(material::balance(&steps[index + recaptures].after, mover) - start)
+        Some(material::balance(&steps[index + recaptures].after, loser) - start)
     };
     let mut pawn = None;
     let mut lowest = 0;
-    for index in (1..steps.len()).step_by(2) {
-        // As in `material::shed`: a loss the mover wins straight back elsewhere is not a loss.
+    for index in (first..steps.len()).step_by(2) {
+        // As in `material::shed`: a loss the side wins straight back elsewhere is not a loss.
         let left = settled(index)?.max(settled(index + 1).unwrap_or(i32::MIN));
         let cost = lowest - left;
         if cost >= EXCHANGE {
@@ -211,25 +230,30 @@ fn losing_reply(before: &Chess, steps: &[Step]) -> Option<usize> {
 }
 
 /// The pattern `setup` created that lets `win` take a piece one move later.
-fn named_tactic(setup: &Step, win: &Step) -> Option<BlunderCause> {
+pub(crate) fn named_tactic(setup: &Step, win: &Step) -> Option<BlunderCause> {
     let board = setup.after.board();
     let victim = win.mv.to();
     let taker = win.mv.from()?;
     let landed = setup.mv.to();
 
     if taker == landed && is_fork(&setup.after, landed) {
-        return Some(BlunderCause::AllowedFork);
+        // A forking piece that could be taken lives off the second check behind it.
+        let takeable = board
+            .attacks_to(landed, setup.after.turn(), board.occupied())
+            .any();
+        return Some(if setup.after.checkers().count() > 1 && takeable {
+            BlunderCause::DiscoveredAttack
+        } else {
+            BlunderCause::AllowedFork
+        });
     }
-    if taker != landed && uncovers(setup, taker) {
+    if taker != landed && uncovers(setup, taker, victim) {
         return Some(BlunderCause::DiscoveredAttack);
     }
     // The piece that falls has to be the one that was attacked, still on its square.
     let stood_there = board.piece_at(victim).is_some()
         && board.piece_at(victim) == win.before.board().piece_at(victim);
-    if stood_there
-        && setup.mv.is_capture()
-        && setup.before.board().attacks_from(landed).contains(victim)
-    {
+    if stood_there && setup.mv.is_capture() && guards(setup.before.board(), landed, victim) {
         return Some(BlunderCause::RemovedDefender);
     }
     if is_skewered(board, taker, victim) || is_pinned(board, victim) {
@@ -265,8 +289,29 @@ fn is_fork(position: &Chess, from: Square) -> bool {
         >= 2
 }
 
-/// Moving away opened a line for the piece on `slider` onto an enemy piece or king.
-fn uncovers(setup: &Step, slider: Square) -> bool {
+/// The piece on `from` defends `target`: a piece pinned to its king guards only along the pin.
+fn guards(board: &Board, from: Square, target: Square) -> bool {
+    let Some(piece) = board.piece_at(from) else {
+        return false;
+    };
+    if !board.attacks_from(from).contains(target) {
+        return false;
+    }
+    let Some(king) = board.king_of(piece.color) else {
+        return true;
+    };
+    let sliders = board.by_color(piece.color.other()) & board.sliders();
+    !sliders.into_iter().any(|slider| {
+        board
+            .role_at(slider)
+            .is_some_and(|role| only_blocker(board, slider, role, king) == Some(from))
+            && !attacks::ray(slider, king).contains(target)
+    })
+}
+
+/// Moving away opened a line for the piece on `slider` onto the piece that falls, or onto the king
+/// or a more valuable piece that had to be saved first.
+fn uncovers(setup: &Step, slider: Square, victim: Square) -> bool {
     let (before, after) = (setup.before.board(), setup.after.board());
     let Some(piece) = after.piece_at(slider) else {
         return false;
@@ -275,7 +320,15 @@ fn uncovers(setup: &Step, slider: Square) -> bool {
         return false;
     }
     let opened = after.attacks_from(slider) & !before.attacks_from(slider);
-    (opened & after.by_color(piece.color.other()) & !after.pawns()).any()
+    let value = after.role_at(victim).map_or(0, role_value);
+    (opened & after.by_color(piece.color.other()) & !after.pawns())
+        .into_iter()
+        .any(|target| {
+            target == victim
+                || after
+                    .role_at(target)
+                    .is_some_and(|role| role == Role::King || role_value(role) > value)
+        })
 }
 
 /// A slider on `from` attacks through a piece worth at least as much (or the king) to the piece on
@@ -294,7 +347,8 @@ fn is_skewered(board: &Board, from: Square, behind: Square) -> bool {
     })
 }
 
-/// An enemy slider holds the piece on `square` against its king or against a more valuable piece.
+/// An enemy slider holds the piece on `square` against its king, or against a more valuable piece
+/// that the slider would win.
 fn is_pinned(board: &Board, square: Square) -> bool {
     let Some(victim) = board.piece_at(square) else {
         return false;
@@ -307,11 +361,18 @@ fn is_pinned(board: &Board, square: Square) -> bool {
             })
         });
     let sliders = board.by_color(victim.color.other()) & board.sliders();
+    let without = board.occupied().without(square);
     shielded.into_iter().any(|behind| {
+        let Some(shielded_role) = board.role_at(behind) else {
+            return false;
+        };
+        let loose = shielded_role == Role::King
+            || board.attacks_to(behind, victim.color, without).is_empty();
         sliders.into_iter().any(|from| {
-            board
-                .role_at(from)
-                .is_some_and(|role| only_blocker(board, from, role, behind) == Some(square))
+            board.role_at(from).is_some_and(|role| {
+                only_blocker(board, from, role, behind) == Some(square)
+                    && (loose || role_value(shielded_role) > role_value(role))
+            })
         })
     })
 }
@@ -378,6 +439,52 @@ mod tests {
     }
 
     #[test]
+    fn a_name_needs_more_than_the_right_shape() {
+        assert_eq!(
+            cause("5r1k/6pp/8/6N1/8/1Q6/8/6K1 w - - 0 1", "b3g8 f8g8 g5f7"),
+            BlunderCause::Other,
+            "a queen given up for mate is not hung"
+        );
+        assert_eq!(
+            cause(
+                "6k1/5ppp/8/8/8/5N2/2B2PPP/3Q2K1 w - - 0 1",
+                "c2h7 g8h7 f3g5",
+            ),
+            BlunderCause::MiscountedExchange,
+            "a bishop given for a pawn with check is not left hanging"
+        );
+        assert_eq!(
+            cause(
+                "4k3/1pp5/8/b7/6K1/8/B7/R6n b - - 0 1",
+                "b7b6 a2b3 c7c6 a1h1",
+            ),
+            BlunderCause::Combination,
+            "the line opened onto a5, the knight on h1 was attacked before"
+        );
+        assert_ne!(
+            cause(
+                "7k/p7/8/8/1p6/2r5/1n6/Q1B4K b - - 0 1",
+                "a7a6 h1g1 a6a5 c1b2",
+            ),
+            BlunderCause::PinOrSkewer,
+            "a queen does not pin a knight to a guarded rook"
+        );
+        assert_ne!(
+            cause(
+                "4k3/p3p3/5n2/5NB1/8/8/8/4R1K1 b - - 0 1",
+                "a7a6 e1e7 e8d8 g5f6",
+            ),
+            BlunderCause::RemovedDefender,
+            "the pawn on e7 was pinned and never guarded f6"
+        );
+        assert_eq!(
+            cause("4k3/p2N4/8/1B1n4/8/8/8/K7 b - - 0 1", "a7a6 d7f6 e8e7 f6d5"),
+            BlunderCause::DiscoveredAttack,
+            "only the second check stops Nxf6"
+        );
+    }
+
+    #[test]
     fn a_pin_and_a_skewer_share_a_cause() {
         assert_eq!(
             cause(
@@ -432,8 +539,8 @@ mod tests {
         // Bxc6 bxc6 is an even trade, but the knight was guarding the bishop on e5.
         assert_eq!(
             cause(
-                "4k3/1p4p1/2n5/1B2b3/8/8/4R3/4K3 b - - 0 1",
-                "g7g6 b5c6 b7c6 e2e5 e8f7",
+                "4k3/1p4p1/2n5/4b3/8/5B2/4R3/4K3 b - - 0 1",
+                "g7g6 f3c6 b7c6 e2e5 e8f7",
             ),
             BlunderCause::RemovedDefender,
             "the bishop was pinned all along; what changed is its guard"

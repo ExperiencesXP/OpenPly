@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Why the mistakes happened:** The game summary now explains every blunder, mistake and miss, where it used to
+  cover blunders only and often said "No serious errors". Each cause lists its moves, and a click opens the move.
+  A miss says what the best move would have won, such as a mate, a fork or a free piece, and errors that lose no
+  material can be named too: an exposed king, a passed pawn, a winning position thrown away. Games you have
+  already analysed gain this without a new engine run, and no grade, accuracy or rating changes.
+
+### Fixed
+- **Blunder causes:** A piece given up for mate or for a pawn with check is no longer called hung, and pins,
+  discovered attacks, forks and lost defenders are only named when the board really shows them.
+
 ## [0.3.0-5] - 2026-12-31
 
 ### Added
