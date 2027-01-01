@@ -28,6 +28,7 @@ pub fn ep_to_cp(ep: f64) -> i32 {
         .clamp(-1000.0, 1000.0) as i32
 }
 
+#[derive(Clone, Copy)]
 struct Hit<'a> {
     game: &'a GameFacts,
     outcome: Outcome,
@@ -38,43 +39,56 @@ struct Hit<'a> {
     priority: f64,
 }
 
-fn build_rung(games: &[GameFacts], pawns: i8) -> ConversionLadderRung {
-    let ahead = pawns > 0;
-    let threshold_cp = i32::from(pawns) * 100;
-    let mut hits: Vec<Hit<'_>> = Vec::new();
-    let (mut wins, mut draws, mut losses) = (0u32, 0u32, 0u32);
+impl Hit<'_> {
+    fn cmp_rank(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .priority
+            .total_cmp(&self.priority)
+            .then(
+                other
+                    .game
+                    .started_at
+                    .unwrap_or(i64::MIN)
+                    .cmp(&self.game.started_at.unwrap_or(i64::MIN)),
+            )
+            .then(self.game.id.cmp(&other.game.id))
+    }
+}
 
-    for g in games {
-        let (Some(a), Some(outcome)) = (&g.analysis, g.outcome) else {
-            continue;
-        };
-        let reach_idx = a.plies.iter().position(|p| {
-            let cp = ply_cp(p);
-            if ahead {
-                cp >= threshold_cp
-            } else {
-                cp <= threshold_cp
-            }
-        });
-        let Some(idx) = reach_idx else { continue };
+struct RungAcc<'a> {
+    pawns: i8,
+    wins: u32,
+    draws: u32,
+    losses: u32,
+    top: Vec<Hit<'a>>,
+}
 
-        match outcome {
-            Outcome::Win => wins += 1,
-            Outcome::Draw => draws += 1,
-            Outcome::Loss => losses += 1,
+impl<'a> RungAcc<'a> {
+    fn new(pawns: i8) -> Self {
+        Self {
+            pawns,
+            wins: 0,
+            draws: 0,
+            losses: 0,
+            top: Vec::with_capacity(MAX_EXAMPLES_PER_RUNG + 1),
         }
+    }
 
-        // For thrown advantages (loss or draw after being ahead), point directly to the biggest
-        // drop move on or after reaching the threshold so the user lands on the turning board.
+    fn record(&mut self, game: &'a GameFacts, outcome: Outcome, plies: &'a [PlyFacts], idx: usize) {
+        match outcome {
+            Outcome::Win => self.wins += 1,
+            Outcome::Draw => self.draws += 1,
+            Outcome::Loss => self.losses += 1,
+        }
+        let ahead = self.pawns > 0;
         let key_ply = if ahead && outcome != Outcome::Win {
-            a.plies[idx..]
+            plies[idx..]
                 .iter()
                 .max_by(|x, y| x.ep_loss.total_cmp(&y.ep_loss))
-                .unwrap_or(&a.plies[idx])
+                .unwrap_or(&plies[idx])
         } else {
-            &a.plies[idx]
+            &plies[idx]
         };
-
         let priority = if ahead {
             match outcome {
                 Outcome::Loss => 3.0 + key_ply.ep_loss,
@@ -88,92 +102,129 @@ fn build_rung(games: &[GameFacts], pawns: i8) -> ConversionLadderRung {
                 Outcome::Loss => 1.0,
             }
         };
-
-        hits.push(Hit {
-            game: g,
+        let hit = Hit {
+            game,
             outcome,
             key_ply,
             priority,
-        });
+        };
+        // Maintain top `MAX_EXAMPLES_PER_RUNG` in exact stable sort order without allocating a
+        // full vector over all games.
+        let pos = self
+            .top
+            .iter()
+            .position(|existing| hit.cmp_rank(existing) == std::cmp::Ordering::Less);
+        match pos {
+            Some(at) => {
+                self.top.insert(at, hit);
+                if self.top.len() > MAX_EXAMPLES_PER_RUNG {
+                    self.top.pop();
+                }
+            }
+            None if self.top.len() < MAX_EXAMPLES_PER_RUNG => self.top.push(hit),
+            None => {}
+        }
     }
 
-    hits.sort_by(|a, b| {
-        b.priority
-            .total_cmp(&a.priority)
-            .then(
-                b.game
-                    .started_at
-                    .unwrap_or(i64::MIN)
-                    .cmp(&a.game.started_at.unwrap_or(i64::MIN)),
-            )
-            .then(a.game.id.cmp(&b.game.id))
-    });
+    fn finish(self) -> ConversionLadderRung {
+        let total = self.wins + self.draws + self.losses;
+        let denom = f64::from(total.max(1));
+        let win_rate = if total > 0 {
+            f64::from(self.wins) / denom
+        } else {
+            0.0
+        };
+        let save_rate = if total > 0 {
+            f64::from(self.wins + self.draws) / denom
+        } else {
+            0.0
+        };
+        let score_rate = if total > 0 {
+            (f64::from(self.wins) + 0.5 * f64::from(self.draws)) / denom
+        } else {
+            0.0
+        };
 
-    let total = wins + draws + losses;
-    let denom = f64::from(total.max(1));
-    let win_rate = if total > 0 {
-        f64::from(wins) / denom
-    } else {
-        0.0
-    };
-    let save_rate = if total > 0 {
-        f64::from(wins + draws) / denom
-    } else {
-        0.0
-    };
-    let score_rate = if total > 0 {
-        (f64::from(wins) + 0.5 * f64::from(draws)) / denom
-    } else {
-        0.0
-    };
+        let examples = self
+            .top
+            .into_iter()
+            .map(|h| {
+                let eval_pawns = (f64::from(ply_cp(h.key_ply)) / 10.0).round() / 10.0;
+                LadderExample {
+                    game_id: h.game.id.clone(),
+                    ply: h.key_ply.ply,
+                    san: h.key_ply.san.clone(),
+                    outcome: h.outcome,
+                    eval_pawns,
+                    fen_after: h.key_ply.fen_after.clone(),
+                    color: h.game.color,
+                    started_at: h.game.started_at,
+                }
+            })
+            .collect();
 
-    let examples = hits
-        .into_iter()
-        .take(MAX_EXAMPLES_PER_RUNG)
-        .map(|h| {
-            let eval_pawns = (f64::from(ply_cp(h.key_ply)) / 10.0).round() / 10.0;
-            LadderExample {
-                game_id: h.game.id.clone(),
-                ply: h.key_ply.ply,
-                san: h.key_ply.san.clone(),
-                outcome: h.outcome,
-                eval_pawns,
-                fen_after: h.key_ply.fen_after.clone(),
-                color: h.game.color,
-                started_at: h.game.started_at,
-            }
-        })
-        .collect();
+        let label = if self.pawns > 0 {
+            format!("+{} pawns ahead", self.pawns)
+        } else {
+            format!("{} pawns behind", self.pawns)
+        };
 
-    let label = if pawns > 0 {
-        format!("+{pawns} pawns ahead")
-    } else {
-        format!("{pawns} pawns behind")
-    };
-
-    ConversionLadderRung {
-        pawns,
-        label,
-        games: total,
-        wins,
-        draws,
-        losses,
-        win_rate,
-        save_rate,
-        score_rate,
-        examples,
+        ConversionLadderRung {
+            pawns: self.pawns,
+            label,
+            games: total,
+            wins: self.wins,
+            draws: self.draws,
+            losses: self.losses,
+            win_rate,
+            save_rate,
+            score_rate,
+            examples,
+        }
     }
 }
 
 pub fn compute(games: &[GameFacts]) -> ConversionLadder {
+    let mut ahead = AHEAD_RUNGS.map(RungAcc::new);
+    let mut behind = BEHIND_RUNGS.map(RungAcc::new);
+    let ahead_cp = AHEAD_RUNGS.map(|p| i32::from(p) * 100);
+    let behind_cp = BEHIND_RUNGS.map(|p| i32::from(p) * 100);
+
+    for g in games {
+        let (Some(a), Some(outcome)) = (&g.analysis, g.outcome) else {
+            continue;
+        };
+        let mut ahead_idx: [Option<usize>; 3] = [None; 3];
+        let mut behind_idx: [Option<usize>; 3] = [None; 3];
+        let mut remaining = 6u8;
+        for (idx, p) in a.plies.iter().enumerate() {
+            let cp = ply_cp(p);
+            for r in 0..3 {
+                if ahead_idx[r].is_none() && cp >= ahead_cp[r] {
+                    ahead_idx[r] = Some(idx);
+                    remaining -= 1;
+                }
+                if behind_idx[r].is_none() && cp <= behind_cp[r] {
+                    behind_idx[r] = Some(idx);
+                    remaining -= 1;
+                }
+            }
+            if remaining == 0 {
+                break;
+            }
+        }
+        for r in 0..3 {
+            if let Some(idx) = ahead_idx[r] {
+                ahead[r].record(g, outcome, &a.plies, idx);
+            }
+            if let Some(idx) = behind_idx[r] {
+                behind[r].record(g, outcome, &a.plies, idx);
+            }
+        }
+    }
+
     ConversionLadder {
-        ahead: AHEAD_RUNGS
-            .into_iter()
-            .map(|p| build_rung(games, p))
-            .collect(),
-        behind: BEHIND_RUNGS
-            .into_iter()
-            .map(|p| build_rung(games, p))
-            .collect(),
+        ahead: ahead.into_iter().map(RungAcc::finish).collect(),
+        behind: behind.into_iter().map(RungAcc::finish).collect(),
     }
 }

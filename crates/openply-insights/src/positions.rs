@@ -74,75 +74,137 @@ struct Choice<'a> {
     count: u32,
     loss: f64,
     san: &'a str,
-    examples: Vec<PositionExample>,
+    examples: Vec<(&'a GameFacts, u16)>,
+}
+
+impl<'a> Choice<'a> {
+    fn from_first(game: &'a GameFacts, sample: &'a PositionSample) -> Self {
+        Self {
+            count: 1,
+            loss: sample.ep_loss,
+            san: &sample.san,
+            examples: vec![(game, sample.ply)],
+        }
+    }
+
+    fn record(&mut self, game: &'a GameFacts, sample: &'a PositionSample) {
+        self.count += 1;
+        self.loss += sample.ep_loss;
+        self.san = &sample.san;
+        if self.examples.len() < EXAMPLES_PER_CHOICE {
+            self.examples.push((game, sample.ply));
+        }
+    }
+}
+
+/// Avoids heap allocations for the vast majority of positions seen only once (or always answered
+/// with the same move), promoting to a `BTreeMap` only once two distinct moves appear.
+enum Seen<'a> {
+    One(&'a GameFacts, &'a PositionSample),
+    SameMove(&'a str, Choice<'a>),
+    Multi(BTreeMap<&'a str, Choice<'a>>),
 }
 
 pub(crate) fn recurring(games: &[GameFacts]) -> Vec<RecurringPosition> {
-    let mut by_fen = HashMap::<&str, Vec<(&GameFacts, &PositionSample)>>::new();
+    let mut by_fen = HashMap::<&str, Seen<'_>>::new();
     for game in games {
         if let Some(analysis) = &game.analysis {
             for sample in &analysis.positions {
-                by_fen.entry(&sample.fen).or_default().push((game, sample));
+                match by_fen.entry(&sample.fen) {
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        slot.insert(Seen::One(game, sample));
+                    }
+                    std::collections::hash_map::Entry::Occupied(mut slot) => {
+                        let next = match slot.get_mut() {
+                            Seen::Multi(choices) => {
+                                choices.entry(&sample.uci).or_default().record(game, sample);
+                                None
+                            }
+                            Seen::SameMove(uci, choice) if *uci == sample.uci.as_str() => {
+                                choice.record(game, sample);
+                                None
+                            }
+                            Seen::One(first_game, first_sample) => {
+                                let (fg, fs) = (*first_game, *first_sample);
+                                if fs.uci == sample.uci {
+                                    let mut choice = Choice::from_first(fg, fs);
+                                    choice.record(game, sample);
+                                    Some(Seen::SameMove(&fs.uci, choice))
+                                } else {
+                                    let mut map = BTreeMap::new();
+                                    map.insert(fs.uci.as_str(), Choice::from_first(fg, fs));
+                                    map.insert(
+                                        sample.uci.as_str(),
+                                        Choice::from_first(game, sample),
+                                    );
+                                    Some(Seen::Multi(map))
+                                }
+                            }
+                            Seen::SameMove(uci, choice) => {
+                                let prev_uci = *uci;
+                                let prev_choice = std::mem::take(choice);
+                                let mut map = BTreeMap::new();
+                                map.insert(prev_uci, prev_choice);
+                                map.insert(sample.uci.as_str(), Choice::from_first(game, sample));
+                                Some(Seen::Multi(map))
+                            }
+                        };
+                        if let Some(state) = next {
+                            slot.insert(state);
+                        }
+                    }
+                }
             }
         }
     }
 
     let mut positions = by_fen
         .into_iter()
-        .filter(|(_, games)| {
-            games
-                .iter()
-                .skip(1)
-                .any(|(_, sample)| sample.uci != games[0].1.uci)
-        })
-        .map(|(fen, games)| {
-            let mut choices = BTreeMap::<&str, Choice<'_>>::new();
-            for (game, sample) in games {
-                let choice = choices.entry(&sample.uci).or_default();
-                choice.count += 1;
-                choice.loss += sample.ep_loss;
-                choice.san = &sample.san;
-                if choice.examples.len() < EXAMPLES_PER_CHOICE {
-                    choice.examples.push(PositionExample {
-                        game_id: game.id.clone(),
-                        ply: sample.ply,
-                        opponent: game.opponent.clone(),
-                    });
-                }
-            }
-            let mut choices: Vec<_> = choices
+        .filter_map(|(fen, seen)| {
+            let Seen::Multi(choices_map) = seen else {
+                return None;
+            };
+            let mut choices: Vec<(&str, Choice<'_>, f64)> = choices_map
                 .into_iter()
-                .map(|(uci, choice)| PositionChoice {
-                    uci: uci.to_owned(),
-                    san: choice.san.to_owned(),
-                    games: choice.count,
-                    mean_ep_loss: choice.loss / f64::from(choice.count),
-                    examples: choice.examples,
+                .map(|(uci, choice)| {
+                    let mean_ep_loss = choice.loss / f64::from(choice.count);
+                    (uci, choice, mean_ep_loss)
                 })
                 .collect();
-            choices.sort_by(|a, b| {
-                a.mean_ep_loss
-                    .total_cmp(&b.mean_ep_loss)
-                    .then(a.uci.cmp(&b.uci))
-            });
-            let spread = choices.last().unwrap().mean_ep_loss - choices[0].mean_ep_loss;
-            let position = RecurringPosition {
-                fen: format!("{fen} 0 1"),
-                games: choices.iter().map(|c| c.games).sum(),
-                choices,
-            };
-            (spread, position)
+            choices.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(b.0)));
+            let spread = choices.last().unwrap().2 - choices[0].2;
+            let total_games: u32 = choices.iter().map(|(_, c, _)| c.count).sum();
+            Some((spread, total_games, fen, choices))
         })
         .collect::<Vec<_>>();
-    positions.sort_by(|(sa, a), (sb, b)| {
-        sb.total_cmp(sa)
-            .then(b.games.cmp(&a.games))
-            .then(a.fen.cmp(&b.fen))
+    positions.sort_by(|(sa, ga, fa, _), (sb, gb, fb, _)| {
+        sb.total_cmp(sa).then(gb.cmp(ga)).then(fa.cmp(fb))
     });
     positions
         .into_iter()
         .take(MAX_POSITIONS)
-        .map(|(_, position)| position)
+        .map(|(_, total_games, fen, choices)| RecurringPosition {
+            fen: format!("{fen} 0 1"),
+            games: total_games,
+            choices: choices
+                .into_iter()
+                .map(|(uci, choice, mean_ep_loss)| PositionChoice {
+                    uci: uci.to_owned(),
+                    san: choice.san.to_owned(),
+                    games: choice.count,
+                    mean_ep_loss,
+                    examples: choice
+                        .examples
+                        .into_iter()
+                        .map(|(game, ply)| PositionExample {
+                            game_id: game.id.clone(),
+                            ply,
+                            opponent: game.opponent.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
         .collect()
 }
 

@@ -233,10 +233,10 @@ impl FileInsights {
                     for (s, color, key) in chunk {
                         let id = s.id.as_str();
                         if remote {
-                            let game = archive
-                                .get_game(&s.id)?
+                            let local_only = archive
+                                .is_local_only_primary(&s.id)?
                                 .ok_or_else(|| openply_core::CoreError::NotFound(id.into()))?;
-                            if archive.is_local_only(&game)? {
+                            if local_only {
                                 continue;
                             }
                         }

@@ -106,7 +106,16 @@ fn score_of(ctx: &Ctx<'_>, i: usize) -> f64 {
 
 pub fn detect(ctx: &Ctx<'_>) -> Vec<Candidate> {
     let all = rows(ctx);
-    let total = ctx.games.iter().filter(|g| g.outcome.is_some()).count();
+    let mut decided: Vec<(usize, f64)> = Vec::with_capacity(ctx.games.len());
+    let mut total_points = 0.0f64;
+    for (i, g) in ctx.games.iter().enumerate() {
+        if let Some(outcome) = g.outcome {
+            let s = outcome.score();
+            decided.push((i, s));
+            total_points += s;
+        }
+    }
+    let total = decided.len();
     // A dimension only splits when it has at least two populated segments.
     let mut populated: BTreeMap<&str, usize> = BTreeMap::new();
     for r in &all {
@@ -114,21 +123,39 @@ pub fn detect(ctx: &Ctx<'_>) -> Vec<Candidate> {
             *populated.entry(r.dimension).or_default() += 1;
         }
     }
+    let mut mark = vec![0u32; ctx.games.len()];
+    let mut gen_id = 0u32;
     let mut out = Vec::new();
     for r in &all {
         if r.games.len() < MIN_SEGMENT || populated.get(r.dimension).copied().unwrap_or(0) < 2 {
             continue;
         }
-        let in_seg: std::collections::HashSet<usize> = r.games.iter().copied().collect();
-        let rest: Vec<f64> = (0..ctx.games.len())
-            .filter(|i| ctx.games[*i].outcome.is_some() && !in_seg.contains(i))
-            .map(|i| score_of(ctx, i))
-            .collect();
-        if rest.len() < MIN_SEGMENT {
+        let rest_len = total - r.games.len();
+        if rest_len < MIN_SEGMENT {
             continue;
         }
-        let Some(rest_sample) = Sample::of(&rest) else {
-            continue;
+        gen_id += 1;
+        let mut seg_points = 0.0f64;
+        for &i in &r.games {
+            mark[i] = gen_id;
+            seg_points += score_of(ctx, i);
+        }
+        let rest_mean = (total_points - seg_points) / rest_len as f64;
+        let mut ss = 0.0;
+        for &(i, score) in &decided {
+            if mark[i] != gen_id {
+                let d = score - rest_mean;
+                ss += d * d;
+            }
+        }
+        let rest_sample = Sample {
+            n: rest_len as f64,
+            mean: rest_mean,
+            var: if rest_len >= 2 {
+                ss / (rest_len as f64 - 1.0)
+            } else {
+                0.0
+            },
         };
         let seg: Vec<Obs> = r
             .games
