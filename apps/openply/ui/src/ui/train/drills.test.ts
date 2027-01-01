@@ -184,12 +184,34 @@ describe('Woodpecker Method', () => {
     await Promise.resolve();
     host.click('resume');
     board.move('f2f3');
-    await Promise.resolve();
+    // The move is offered to the engine for a grade first; there is none here.
+    await vi.advanceTimersByTimeAsync(0);
     expect(host.querySelector('.drill-actions').innerHTML).toContain('database busy');
     vi.advanceTimersByTime(3000);
     host.click('retry');
     expect(saveWoodpecker.mock.calls[0]![0]).toMatchObject({ solved: false, elapsed_ms: 500 });
     expect(saveWoodpecker.mock.calls[1]).toEqual(saveWoodpecker.mock.calls[0]);
+    dispose();
+  });
+
+  it('takes a strong move that is not the answer back without a miss or lost time', async () => {
+    const saveWoodpecker = vi.fn().mockResolvedValue(set);
+    let grade = 'excellent';
+    const practiceCoachMove = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ class: grade }), 800)));
+    const { host, dispose } = setup({ woodpeckerSets: async () => [set], createWoodpecker: vi.fn(), saveWoodpecker, practiceCoachMove } as never, mountWoodpecker);
+    await Promise.resolve();
+    host.click('resume');
+    board.move('f2f3');
+    board.move('a2a3');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(practiceCoachMove).toHaveBeenCalledTimes(1);
+    expect(saveWoodpecker).not.toHaveBeenCalled();
+    grade = 'mistake';
+    board.move('f2f3');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(saveWoodpecker).toHaveBeenCalledTimes(1);
+    // 5 s passed since the first move, 2.3 s of them waiting for the grade and the badge.
+    expect(saveWoodpecker.mock.calls[0]![0]).toMatchObject({ solved: false, elapsed_ms: set.pending_ms + 2700 });
     dispose();
   });
 

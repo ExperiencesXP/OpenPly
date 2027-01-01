@@ -23,8 +23,8 @@
   transform: translate(-100%, 0);
 }
 .board-badge svg {
-  width: calc(var(--board) / 8 * 0.46);
-  height: calc(var(--board) / 8 * 0.46);
+  width: 5.75cqw;
+  height: 5.75cqw;
   min-width: 20px;
   min-height: 20px;
 }
@@ -36,6 +36,11 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+.badge-layer {
+  /* A badge is sized by the board it lies on. */
+  container-type: size;
+  z-index: 10;
 }
 .cg-host {
   width: 100%;

@@ -9,6 +9,8 @@ import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { BoardSounds } from '../../../logic/sounds';
 import { boardAnimation } from '../../motion';
+import { BadgeLayer } from '../../boardBadge';
+import { trainGradesOn, type MoveBadge } from '../../../logic/trainGrades';
 
 export interface PracticeBoardState {
   fen: string;
@@ -18,6 +20,10 @@ export interface PracticeBoardState {
   lastMove: string | null;
   arrows?: { uci: string; brush: string }[];
   hintArrow: { orig: string; dest: string } | null;
+  /** The piece a hint points at. */
+  hintSquare?: string | null;
+  /** The grade of a played move, shown on its piece while move grades are on. */
+  badge?: MoveBadge | null;
 }
 
 /** The same interactive Chessground board contract as the review board, without review state coupling. */
@@ -26,6 +32,7 @@ export class PracticeBoard {
   private readonly overlay: BoardOverlay;
   private readonly sounds: BoardSounds;
   private readonly fit: BoardFit;
+  private readonly badge = new BadgeLayer();
   private fen = new Chess().fen();
   private lastFen = '';
   private pendingPromotion: { orig: string; dest: string; color: Color } | null = null;
@@ -38,6 +45,7 @@ export class PracticeBoard {
     root.innerHTML = '<div class="cg-host"></div><div class="promo-layer"></div>';
     const host = root.querySelector<HTMLElement>('.cg-host') as HTMLElement;
     this.cg = Chessground(host, {
+      events: { insert: ({ container }) => container.appendChild(this.badge.el) },
       coordinates: true,
       coordinatesOnSquares: false,
       viewOnly: false,
@@ -130,12 +138,19 @@ export class PracticeBoard {
         showDests: true,
         rookCastle: false,
       },
+      highlight: {
+        lastMove: false,
+        check: true,
+        custom: new Map(state.hintSquare ? [[state.hintSquare, 'hint']] : []) as never,
+      },
       drawable: {
         enabled: false,
         visible: false,
         autoShapes: [],
       },
     });
+    const badge = state.badge && trainGradesOn() ? { square: state.badge.uci.slice(2, 4), cls: state.badge.cls } : null;
+    this.badge.show(badge, state.orientation, state.fen);
     if (state.fen !== this.lastFen) {
       this.lastFen = state.fen;
       this.overlay.clearUserShapes();

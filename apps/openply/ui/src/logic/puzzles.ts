@@ -38,6 +38,8 @@ export interface PuzzleSolveState {
   hint: HintLevel | null;
   /** A hint gave a move of this puzzle away, so solving it no longer counts as solved. */
   moveShown: boolean;
+  /** Set to `message` while that message is about a strong move that was not the answer. */
+  near?: string;
 }
 
 interface PuzzleLine {
@@ -226,6 +228,24 @@ export function puzzleHint(state: PuzzleSolveState): PuzzleSolveState {
   if (state.status !== 'active' || !expected || state.hint === 'move') return state;
   const hint = !state.hint ? 'idea' : state.hint === 'idea' ? 'piece' : 'move';
   return { ...state, hint, moveShown: state.moveShown || hint === 'move', message: coachHint(state.fen, expected, hint) };
+}
+
+/** A single hint: which piece moves, and not where to. */
+export function pieceHint(state: PuzzleSolveState): PuzzleSolveState {
+  const expected = state.solverMoves[state.index];
+  if (state.status !== 'active' || !expected || state.hint) return state;
+  return { ...state, hint: 'piece', message: coachHint(state.fen, expected, 'piece') };
+}
+
+/** A strong move that is not the answer: nothing is lost, and the same decision is open again. */
+export function nearMiss(state: PuzzleSolveState, message: string): PuzzleSolveState {
+  return { ...state, message, near: message };
+}
+
+/** The same failed attempt with the engine's grade on the move instead of a plain miss. */
+export function withGrade(state: PuzzleSolveState, cls: MoveClass | null): PuzzleSolveState {
+  const last = state.played.at(-1);
+  return cls && last ? { ...state, played: [...state.played.slice(0, -1), { ...last, cls }] } : state;
 }
 
 export function showPuzzleSolution(state: PuzzleSolveState): PuzzleSolveState {
