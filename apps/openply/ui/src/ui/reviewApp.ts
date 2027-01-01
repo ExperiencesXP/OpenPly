@@ -9,7 +9,8 @@ import { keyToAction } from '../logic/keyboard';
 import { computeLayout, type LayoutMetrics } from '../logic/layout';
 import { LiveSearch } from '../logic/liveSearch';
 import { formatScore, toWhitePov } from '../logic/evalmath';
-import { targetDepth } from '../logic/queue';
+import { deepenOptions, targetDepth, type DeepenOption } from '../logic/queue';
+import { chooseDepth } from './depthMenu';
 import type { ThreatTab } from '../logic/threat';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
 import { hasEngineAnalysis } from '../logic/unanalysed';
@@ -616,11 +617,17 @@ export class ReviewApp {
       : sum.resumable
         ? `<button class="an-stop" data-action="recompute" aria-label="${tr('boardView.reviewApp.continueTheAnalysis')}" title="${tr('boardView.reviewApp.continueTheAnalysis')}">${icons.play(11)}</button>`
         : '';
+    const options = sum.deepenTo != null ? this.deepenOptions(s) : [];
+    const depths = options.map((option) => option.depth).join(' / ');
     const deepen =
-      sum.deepenTo != null
-        ? `<button class="an-deepen" data-action="deepen" aria-label="${tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: sum.deepenTo })}" title="${tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: sum.deepenTo })}">${icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: sum.deepenTo })}</span></span></button>`
+      options.length > 0
+        ? `<button class="an-deepen" data-action="deepen"${options.length > 1 ? ' aria-haspopup="menu" aria-expanded="false"' : ''} aria-label="${tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: depths })}" title="${tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: depths })}">${options.length > 1 ? '' : icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}${options.length > 1 ? '' : `<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: depths })}</span>`}</span>${options.length > 1 ? icons.chevronDown(12) : ''}</button>`
         : '';
     return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text"></span>${deepen}${sum.busy ? `<i class="an-prog" aria-hidden="true"></i>` : ''}${stop}</span>`;
+  }
+
+  private deepenOptions(s: AppState): DeepenOption[] {
+    return deepenOptions(s.bundle?.analysis?.depth, s.settings.engine_depths);
   }
 
   private renderTop(s: AppState): void {
@@ -1132,7 +1139,9 @@ export class ReviewApp {
       case 'clockOverlay': this.store.set({ clockOverlay: !s.clockOverlay }); break;
       case 'cancelAnalysis': void ctl.cancelAnalysis(); break;
       case 'prioritiseAnalysis': void ctl.prioritiseAnalysis(); break;
-      case 'deepen': void ctl.deepen(); break;
+      case 'deepen':
+        chooseDepth(el, this.deepenOptions(s), ({ depth }) => tr('libraryView.library.deepenToDepth', { value: depth }), ({ target }) => void ctl.deepen(target));
+        break;
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;
       case 'closeGame': this.close(); break;

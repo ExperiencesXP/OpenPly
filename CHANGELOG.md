@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
+  deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or
+  to your own depths. With only one deeper setting left, the button goes straight there.
+
 ## [0.3.0-5] - 2026-12-31
 
 ### Added

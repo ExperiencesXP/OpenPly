@@ -2427,7 +2427,6 @@ export const de = {
   'libraryView.library.tickAnalysedGamesToDeepenThem': "Wähle analysierte Partien zum Vertiefen aus",
   'libraryView.library.tickGamesToAnalyseDeepenTag': "Markiere Partien, um sie gemeinsam zu analysieren, zu vertiefen, zu kennzeichnen, zu exportieren oder zu löschen. Mit Umschalt + Klick wählst du einen Bereich aus.",
   'libraryView.library.tickTheGamesYouWantAnalysed': "Wähle die Partien zur Analyse aus",
-  'libraryView.library.toMaximum': "bis zur maximalen Tiefe",
   'libraryView.library.tryTheAnalysisAgain': "Analyse erneut versuchen",
   'libraryView.library.unanalysed': "Nicht analysiert",
   'libraryView.library.unfavourite': "Favorit entfernen",

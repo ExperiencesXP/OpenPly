@@ -3,7 +3,8 @@ import type { AnalysisProgress, QueueEntry, QueueSnapshot } from '../data/appTyp
 import {
   activeFraction,
   batchFacts,
-  canDeepen,
+  batchDeepenOptions,
+  deepenOptions,
   etaMs,
   formatEta,
   ladderDepths,
@@ -37,14 +38,17 @@ describe('depth targets', () => {
     expect(targetDepth('deep', { fast: 8, deep: 14, maximum: 20 })).toBe(14);
   });
 
-  it('offers deepen only for an analysed game below the configured maximum', () => {
-    expect(canDeepen({ analysed: true, analysis_depth: 18 })).toBe(true);
-    expect(canDeepen({ analysed: true, analysis_depth: 12 })).toBe(true);
-    expect(canDeepen({ analysed: true, analysis_depth: 24 })).toBe(false);
-    expect(canDeepen({ analysed: true, analysis_depth: 30 })).toBe(false);
-    expect(canDeepen({ analysed: false, analysis_depth: null })).toBe(false);
-    expect(canDeepen({ analysed: true, analysis_depth: null })).toBe(false);
-    expect(canDeepen({ analysed: true, analysis_depth: 18 }, { fast: 12, deep: 18, maximum: 18 })).toBe(false);
+  it('offers every deeper setting above the stored depth', () => {
+    const depths = (stored: number | null, over?: { fast: number; deep: number; maximum: number }) =>
+      deepenOptions(stored, over).map((option) => option.depth);
+    expect(deepenOptions(12)).toEqual([{ target: 'deep', depth: 18 }, { target: 'maximum', depth: 24 }]);
+    expect(deepenOptions(18)).toEqual([{ target: 'maximum', depth: 24 }]);
+    expect(depths(24)).toEqual([]);
+    expect(depths(30)).toEqual([]);
+    expect(depths(null)).toEqual([]);
+    expect(depths(12, { fast: 12, deep: 20, maximum: 30 })).toEqual([20, 30]);
+    // Two settings at one depth are one choice.
+    expect(depths(12, { fast: 12, deep: 18, maximum: 18 })).toEqual([18]);
   });
 
   it('analyses what has nothing stored or is shallower than the chosen depth', () => {
@@ -86,9 +90,16 @@ describe('selection', () => {
     const facts = batchFacts(view, new Set(['a', 'b', 'c', 'd']), 'deep');
     expect(facts.unanalysed).toEqual(['a', 'e']);
     expect(facts.analyse).toEqual(['a', 'b']);
-    expect(facts.deepen).toEqual(['b', 'c']);
-    expect(batchFacts(view, new Set(), 'deep')).toEqual({ analyse: [], deepen: [], unanalysed: ['a', 'e'] });
+    expect(batchFacts(view, new Set(), 'deep')).toEqual({ analyse: [], unanalysed: ['a', 'e'] });
     expect(batchFacts(view, new Set(['c']), 'maximum').analyse).toEqual(['c']);
+    // Each depth on offer covers the selected games that are still below it.
+    expect(batchDeepenOptions(view, new Set(['a', 'b', 'c', 'd']))).toEqual([
+      { target: 'deep', depth: 18, ids: ['b'] },
+      { target: 'maximum', depth: 24, ids: ['b', 'c'] },
+    ]);
+    expect(batchDeepenOptions(view, new Set(['c', 'd']))).toEqual([{ target: 'maximum', depth: 24, ids: ['c'] }]);
+    expect(batchDeepenOptions(view, new Set(['a', 'd']))).toEqual([]);
+    expect(batchDeepenOptions(view, new Set())).toEqual([]);
   });
 });
 
