@@ -93,6 +93,28 @@ try {
   await look('strength-none', '.practice-strength *');
   await page.click('[data-action="start-position"]');
   assert.match(await page.locator('.practice-coach-lesson').textContent(), /Full strength \(Stockfish\)/);
+
+  // A pawn that reaches the last rank: all four pieces show at full size, and the choice is played.
+  await page.evaluate(() => {
+    const { board } = window.openplyPractice;
+    window.promoted = null;
+    board.onMove = (uci) => { window.promoted = uci; };
+    board.update({ fen: '8/2KP4/8/4k3/8/8/8/8 w - - 0 1', orientation: 'w', interactive: true, dests: new Map([['d7', ['d8']]]), lastMove: null, hintArrow: null });
+    board.cg.selectSquare('d7');
+    board.cg.selectSquare('d8');
+  });
+  const choices = page.locator('.practice-board .promo-card .promo-opt');
+  await choices.first().waitFor();
+  for (const [width, height] of [[1920, 1032], [1280, 800], [360, 740]]) {
+    await page.setViewportSize({ width, height });
+    const sizes = await choices.locator('piece').evaluateAll((items) => items.map((el) => { const box = el.getBoundingClientRect(); return [box.width, box.height]; }));
+    assert.equal(sizes.length, 4);
+    for (const [w, h] of sizes) assert.ok(w >= 40 && Math.abs(w - h) < 1, `promotion piece ${w}x${h} at ${width}px`);
+    if (shots) await page.screenshot({ path: `${shots}/promotion-${width}.png` });
+  }
+  await look('promotion', '.practice-board .promo-card *');
+  await choices.nth(1).click();
+  assert.equal(await page.evaluate(() => window.promoted), 'd7d8n');
   await open('en');
   await page.evaluate(() => { window.openplyPractice.deps.source.practiceEngineStrength = async () => { throw new Error('no engine'); }; });
   await page.click('[data-tab="position"]');
