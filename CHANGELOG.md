@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0-6] - 2027-01-01
+
 ### Added
 - **Move grades while you train:** The grade of your move now shows as a badge on the piece in Today,
   Puzzles, the Woodpecker Method and Practice, as it does in Game Review. Turn it on or off with Move grades.
@@ -26,10 +28,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
   deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or
   to your own depths. With only one deeper setting left, the button goes straight there.
-- **Faster large-archive imports, tagging, Woodpecker sets, Insights and repertoire drills:** Bulk tag and
-  favourite edits, large PGN/CSV/envelope imports, Woodpecker set creation, Insights calculations, and
-  large opening repertoires and due-review queues now avoid repeated scans, copies and JSON re-parsing
-  while keeping every result identical.
+- **Faster with large collections:** Importing games, opening a Library with many accounts, tagging many games at
+  once, creating Woodpecker sets, Insights and opening reviews all take less time. Results stay the same.
 
 ### Fixed
 - **Blunder causes:** A piece given up for mate or for a pawn with check is no longer called hung, and pins,
