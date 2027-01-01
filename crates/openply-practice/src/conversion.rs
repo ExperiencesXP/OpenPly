@@ -138,6 +138,22 @@ pub fn extract_conversion_challenges(
     if owner_only && game.user_color.is_none() {
         return Ok(Vec::new());
     }
+    let candidates: Vec<(&openply_core::PlyAnalysis, i32)> = analysis
+        .plies
+        .iter()
+        .filter_map(|ply| {
+            if owner_only && game.user_color != Some(ply.color) {
+                return None;
+            }
+            if ply.ep_before < WINNING_EP || ply.ep_after >= THROWN_EP {
+                return None;
+            }
+            Some((ply, is_plus_three_or_better(ply.score_before)?))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
     let fens = game_fens(game)?;
     let won = winner(game.result);
     let label = format!("{} vs {}", game.white.name, game.black.name);
@@ -147,17 +163,8 @@ pub fn extract_conversion_challenges(
         None => None,
     };
 
-    let mut out = Vec::new();
-    for ply in &analysis.plies {
-        if owner_only && game.user_color != Some(ply.color) {
-            continue;
-        }
-        if ply.ep_before < WINNING_EP || ply.ep_after >= THROWN_EP {
-            continue;
-        }
-        let Some(cp_before) = is_plus_three_or_better(ply.score_before) else {
-            continue;
-        };
+    let mut out = Vec::with_capacity(candidates.len());
+    for (ply, cp_before) in candidates {
         let before_index = usize::from(ply.ply.saturating_sub(1));
         let Some(fen) = fens.get(before_index) else {
             continue;

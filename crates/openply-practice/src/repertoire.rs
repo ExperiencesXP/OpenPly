@@ -113,8 +113,12 @@ pub fn find_repertoire_deviation(
     repertoires: &[Repertoire],
 ) -> Option<RepertoireDeviation> {
     let color = game.user_color?;
-    let mut candidates: Vec<_> = repertoires.iter().filter(|r| r.color == color).collect();
-    let limit = candidates.iter().map(|r| r.max_plies).max()?;
+    let mut candidates: Vec<(&Repertoire, Option<bool>)> = repertoires
+        .iter()
+        .filter(|r| r.color == color)
+        .map(|r| (r, None))
+        .collect();
+    let limit = candidates.iter().map(|(r, _)| r.max_plies).max()?;
     let mut board = crate::session::start_position(&game.initial_fen).ok()?;
     let mut matched = 0;
     for (index, record) in game.moves.iter().take(usize::from(limit)).enumerate() {
@@ -122,17 +126,17 @@ pub fn find_repertoire_deviation(
         let key = position_key(&board);
         let mut alternative = None;
         let mut continuing = Vec::new();
-        for &rep in &candidates {
+        for (rep, sorted) in &mut candidates {
             if index >= usize::from(rep.max_plies) {
                 continue;
             }
-            let Some(pos) = rep.positions.iter().find(|pos| pos.fen == key) else {
+            let Some(pos) = find_position_cached(&rep.positions, &key, sorted) else {
                 continue;
             };
             if pos.moves.iter().any(|mv| mv.uci == record.uci) {
-                continuing.push(rep);
+                continuing.push((*rep, *sorted));
             } else if !pos.moves.is_empty() && alternative.is_none() {
-                alternative = Some((rep, pos));
+                alternative = Some((*rep, pos));
             }
         }
         if !continuing.is_empty() {
@@ -214,10 +218,29 @@ pub fn add_repertoire_reply(
     let after = position_key(&board);
     let reply = play_prepared(&mut board, reply_uci)?;
     for (fen, mv) in [(key, opponent), (after, reply)] {
-        if let Some(pos) = repertoire.positions.iter_mut().find(|pos| pos.fen == fen) {
+        let idx = repertoire
+            .positions
+            .partition_point(|pos| pos.fen.as_str() < fen.as_str());
+        if let Some(pos) = repertoire
+            .positions
+            .get_mut(idx)
+            .filter(|pos| pos.fen == fen)
+        {
             if !pos.moves.iter().any(|existing| existing.uci == mv.uci) {
                 pos.moves.push(mv);
             }
+        } else if let Some(pos) = repertoire.positions.iter_mut().find(|pos| pos.fen == fen) {
+            if !pos.moves.iter().any(|existing| existing.uci == mv.uci) {
+                pos.moves.push(mv);
+            }
+        } else if repertoire.positions.is_sorted_by(|a, b| a.fen <= b.fen) {
+            repertoire.positions.insert(
+                idx,
+                RepertoirePosition {
+                    fen,
+                    moves: vec![mv],
+                },
+            );
         } else {
             repertoire.positions.push(RepertoirePosition {
                 fen,
@@ -389,12 +412,65 @@ pub fn repertoire_from_pgn(
     Ok(repertoire)
 }
 
+/// Look up a 4-field FEN key in `positions`. `build()` and `add_repertoire_reply()` keep
+/// `positions` sorted by `fen`, so hits resolve to the first match in O(log P) via
+/// `partition_point`; misses fall back to a linear scan only if a caller constructed an unsorted
+/// slice.
+fn find_position_cached<'a>(
+    positions: &'a [RepertoirePosition],
+    key: &str,
+    sorted: &mut Option<bool>,
+) -> Option<&'a RepertoirePosition> {
+    let idx = positions.partition_point(|pos| pos.fen.as_str() < key);
+    if let Some(pos) = positions.get(idx)
+        && pos.fen == key
+    {
+        return Some(pos);
+    }
+    let is_sorted = *sorted.get_or_insert_with(|| positions.is_sorted_by(|a, b| a.fen <= b.fen));
+    if is_sorted {
+        None
+    } else {
+        positions.iter().find(|pos| pos.fen == key)
+    }
+}
+
+fn find_position<'a>(
+    positions: &'a [RepertoirePosition],
+    key: &str,
+) -> Option<&'a RepertoirePosition> {
+    let mut sorted = None;
+    find_position_cached(positions, key, &mut sorted)
+}
+
+/// First four whitespace-separated fields of a FEN, borrowing without allocating for canonical
+/// single-space FENs.
+fn fen_four_fields(fen: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = fen.trim();
+    if !trimmed.contains(|c: char| c.is_whitespace() && c != ' ') && !trimmed.contains("  ") {
+        let mut spaces = 0usize;
+        for (idx, byte) in trimmed.bytes().enumerate() {
+            if byte == b' ' {
+                spaces += 1;
+                if spaces == 4 {
+                    return std::borrow::Cow::Borrowed(&trimmed[..idx]);
+                }
+            }
+        }
+        return std::borrow::Cow::Borrowed(trimmed);
+    }
+    std::borrow::Cow::Owned(
+        trimmed
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
 fn position_at<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a RepertoirePosition> {
-    let key = fen.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
-    repertoire
-        .positions
-        .iter()
-        .find(|position| position.fen == key)
+    let key = fen_four_fields(fen);
+    find_position(&repertoire.positions, &key)
 }
 
 pub fn position_stats<'a>(repertoire: &'a Repertoire, fen: &str) -> Option<&'a [MoveStat]> {

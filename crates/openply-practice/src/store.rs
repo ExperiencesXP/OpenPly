@@ -39,6 +39,16 @@ CREATE TABLE IF NOT EXISTS practice_reviews (
     json TEXT NOT NULL,
     PRIMARY KEY (repertoire_id, fen, uci)
 );
+CREATE INDEX IF NOT EXISTS idx_practice_reviews_due ON practice_reviews(
+    repertoire_id,
+    CASE
+        WHEN json_valid(json) AND typeof(json_extract(json, '$.due_at')) = 'integer'
+            THEN json_extract(json, '$.due_at')
+        ELSE -9223372036854775808
+    END,
+    fen,
+    uci
+);
 CREATE TABLE IF NOT EXISTS practice_tablebase (
     fen TEXT PRIMARY KEY,
     json TEXT NOT NULL,
@@ -484,9 +494,16 @@ impl PracticeStore {
         now: i64,
     ) -> Result<Vec<ReviewItem>, PracticeError> {
         let mut statement = self.conn.prepare(
-            "SELECT fen, uci, json FROM practice_reviews WHERE repertoire_id=?1 ORDER BY fen, uci",
+            "SELECT fen, uci, json FROM practice_reviews
+             WHERE repertoire_id = ?1
+               AND CASE
+                   WHEN json_valid(json) AND typeof(json_extract(json, '$.due_at')) = 'integer'
+                       THEN json_extract(json, '$.due_at')
+                   ELSE -9223372036854775808
+               END <= ?2
+             ORDER BY fen, uci",
         )?;
-        let rows = statement.query_map([repertoire_id], |row| {
+        let rows = statement.query_map(params![repertoire_id, now], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

@@ -201,3 +201,52 @@ fn deviation_on_the_first_move_after_transposing_uses_the_side_to_move() {
     assert_eq!(result.deviation_by, DeviationBy::User);
     assert_eq!(result.prepared_moves[0].uci, "g8f6");
 }
+
+#[test]
+fn repertoire_lookup_handles_unsorted_slices_whitespace_and_sorted_add_reply() {
+    use openply_practice::repertoire::add_repertoire_reply;
+
+    let mut rep = prepared("Ruy", "1. e4 e5 2. Nf3 Nc6", Color::White);
+    assert!(rep.positions.is_sorted_by(|a, b| a.fen <= b.fen));
+
+    // Adding a reply keeps `positions` sorted and queryable.
+    let fen_after_e4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    add_repertoire_reply(&mut rep, fen_after_e4, "c7c5", "g1f3", 2).unwrap();
+    assert!(rep.positions.is_sorted_by(|a, b| a.fen <= b.fen));
+
+    // Irregular whitespace/tabs in FEN still resolve identically.
+    assert_eq!(
+        expected_move(
+            &rep,
+            "  rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR\tw   KQkq   -  0  1 "
+        )
+        .unwrap()
+        .uci,
+        "e2e4"
+    );
+
+    // Manually reversed (unsorted) repertoire still finds every position without false misses.
+    let mut unsorted = rep.clone();
+    unsorted.positions.reverse();
+    assert!(!unsorted.positions.is_sorted_by(|a, b| a.fen <= b.fen));
+    assert_eq!(
+        expected_move(&unsorted, &rep.positions[0].fen),
+        expected_move(&rep, &rep.positions[0].fen)
+    );
+    let game = reviewed("1. e4 e5 2. Bc4", Color::White);
+    assert_eq!(
+        find_repertoire_deviation(&game, &[unsorted]),
+        find_repertoire_deviation(&game, &[rep.clone()])
+    );
+
+    // Sorted repertoire with duplicate FENs still returns the first entry, matching linear find.
+    let mut dup = rep.clone();
+    let mut second = dup.positions[0].clone();
+    second.moves[0].uci = "d2d4".into();
+    dup.positions.insert(1, second);
+    assert!(dup.positions.is_sorted_by(|a, b| a.fen <= b.fen));
+    assert_eq!(
+        expected_move(&dup, &dup.positions[0].fen),
+        expected_move(&rep, &rep.positions[0].fen)
+    );
+}
