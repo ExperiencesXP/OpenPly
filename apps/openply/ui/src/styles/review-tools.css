@@ -869,6 +869,17 @@
   bottom: calc(100% + 6px);
 }
 
+/* The Deepen choice sits on the page itself, placed by depthMenu.ts. */
+.tm-menu.depth-menu {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 60;
+  min-width: 0;
+  /* It is measured before it is placed: never animate between the two. */
+  transition: none;
+}
+
 /* ---- Top bar: secondary icons inline on wide windows, folded into a menu on narrow ones ---- */
 .tb-secondary {
   display: contents;

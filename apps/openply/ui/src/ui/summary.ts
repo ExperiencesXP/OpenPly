@@ -2,11 +2,13 @@ import { documentLanguage, formatDecimal, t as tr, tn } from '../i18n';
 import {
   MOVE_CLASSES,
   type Color,
+  type ErrorCause,
   type MoveClass,
   type Phase,
   type PlyAnalysis,
   type SideAccuracy,
 } from '../data/types';
+import { playUci } from '../data/chessutil';
 import { describeTimeControl, formatClock, hasClockData, timeCard } from '../logic/clock';
 import {
   classCounts,
@@ -308,15 +310,23 @@ export function openingBlock(s: AppState): string {
   );
 }
 
+const VAGUE_CAUSES: ReadonlySet<ErrorCause> = new Set(['other', 'threw_away_win', 'gave_away_advantage', 'handed_over_advantage']);
+
 /** Every serious error under its cause, each move with its grade in words. */
 export function errorCausesBody(s: AppState): string {
   const analysis = s.bundle!.analysis;
-  const move = (p: PlyAnalysis) =>
-    `<span class="cause-move"><button class="link" data-action="goto" data-ply="${p.ply}" data-review="1">${escapeHtml(gameMoveLabel(s.bundle!, p))}</button> (${escapeHtml(classLabel(s.settings, p.class))})</span>`;
+  /** What to play instead, where the cause alone does not say what went wrong. */
+  const better = (p: PlyAnalysis) => {
+    const fen = s.bundle!.positions[p.ply - 1]?.fen_before;
+    const san = fen && p.best_uci ? playUci(fen, p.best_uci)?.move.san : null;
+    return san ? `, ${tr('summary.cause.better', { move: san })}` : '';
+  };
+  const move = (p: PlyAnalysis, cause: ErrorCause) =>
+    `<span class="cause-move"><button class="link" data-action="goto" data-ply="${p.ply}" data-review="1">${escapeHtml(gameMoveLabel(s.bundle!, p))}</button> (${escapeHtml(classLabel(s.settings, p.class) + (VAGUE_CAUSES.has(cause) ? better(p) : ''))})</span>`;
   const rows = (c: Color) => {
     const groups = errorCauses(analysis, c);
     const body = groups.length
-      ? `<ul>${groups.map((g) => `<li>${escapeHtml(errorCauseLabel(g.cause))}: ${g.moves.map(move).join(', ')}</li>`).join('')}</ul>`
+      ? `<ul>${groups.map((g) => `<li>${escapeHtml(errorCauseLabel(g.cause))}: ${g.moves.map((p) => move(p, g.cause)).join(', ')}</li>`).join('')}</ul>`
       : `<p class="muted small">${tr('summary.noSeriousErrors')}</p>`;
     return `<div class="cause"><b>${escapeHtml(sideName(s, c))}</b>${body}</div>`;
   };

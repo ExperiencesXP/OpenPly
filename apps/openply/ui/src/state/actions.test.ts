@@ -522,16 +522,20 @@ describe('Controller navigation scheduling', () => {
     expect(source.requestAnalysis).not.toHaveBeenCalled();
   });
 
-  it('deepens the open game to the maximum with an explicit target', async () => {
+  it('deepens the open game to the depth the user picked', async () => {
     vi.stubGlobal('window', globalThis);
     store.set({ gameId: 'game-1', settings: { ...store.state.settings, engine_depths: { fast: 12, deep: 18, maximum: 30 } } });
     (source.requestAnalysis as ReturnType<typeof vi.fn>).mockResolvedValue('queued');
 
-    await ctl.deepen();
+    await ctl.deepen('maximum');
 
     expect(source.requestAnalysis).toHaveBeenCalledWith('game-1', 'maximum');
     expect(store.state.toast).toBe('Deepening to depth 30');
-    expect(ctl.maximumDepth()).toBe(30);
+
+    await ctl.deepen('deep');
+
+    expect(source.requestAnalysis).toHaveBeenLastCalledWith('game-1', 'deep');
+    expect(store.state.toast).toBe('Deepening to depth 18');
   });
 
   it('says so when a deepen request is already in the queue and when it fails', async () => {
@@ -539,9 +543,9 @@ describe('Controller navigation scheduling', () => {
     store.set({ gameId: 'game-1' });
     (source.requestAnalysis as ReturnType<typeof vi.fn>).mockResolvedValueOnce('already_queued').mockRejectedValueOnce(new Error('no engine'));
 
-    await ctl.deepen();
+    await ctl.deepen('maximum');
     expect(store.state.toast).toBe('Already in the queue');
-    await ctl.deepen();
+    await ctl.deepen('maximum');
     expect(store.state.toast).toBe('Could not deepen the analysis: no engine');
   });
 

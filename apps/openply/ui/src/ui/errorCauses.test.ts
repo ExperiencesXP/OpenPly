@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Chess } from 'chess.js';
 import { PreviewSource } from '../data/previewSource';
 import { type ErrorCause, type MoveClass } from '../data/types';
 import { setLanguage } from '../i18n';
@@ -37,6 +38,18 @@ describe('why the mistakes happened', () => {
     expect(html).toContain(`No single clear cause: <span class="cause-move"><button class="link" data-action="goto" data-ply="6"`);
     expect(html.indexOf('Missed a fork')).toBeLessThan(html.indexOf('Hung a piece'));
     expect(html).not.toContain('No serious errors');
+  });
+
+  it('shows the better move where the cause is vague', async () => {
+    const state = await review({ 5: ['mistake', 'other'], 7: ['mistake', 'hung_piece'] });
+    for (const ply of [5, 7]) {
+      const from = new Chess(state.bundle.positions[ply - 1]!.fen_before);
+      const best = from.moves({ verbose: true })[0]!;
+      state.bundle.analysis.plies[ply - 1]!.best_uci = best.lan;
+      const shown = errorCausesBody(state).includes(`(Mistake, better: ${best.san})`);
+      expect(shown).toBe(ply === 5);
+      state.bundle.analysis.plies[ply - 1]!.best_uci = null;
+    }
   });
 
   it('says there are no serious errors only when there are none', async () => {

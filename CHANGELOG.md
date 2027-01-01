@@ -12,11 +12,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cover blunders only and often said "No serious errors". Each cause lists its moves, and a click opens the move.
   A miss says what the best move would have won, such as a mate, a fork or a free piece, and errors that lose no
   material can be named too: an exposed king, a passed pawn, a winning position thrown away. Games you have
-  already analysed gain this without a new engine run, and no grade, accuracy or rating changes.
+  already analysed gain this without a new engine run, and no grade, accuracy or rating changes. Where
+  no single cause stands out, the better move is shown.
+- **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
+  deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or
+  to your own depths. With only one deeper setting left, the button goes straight there.
 
 ### Fixed
 - **Blunder causes:** A piece given up for mate or for a pawn with check is no longer called hung, and pins,
   discovered attacks, forks and lost defenders are only named when the board really shows them.
+- **Promotion picker in training:** Promoting a pawn in Today, Practice, the Woodpecker Method or the
+  Clock trainer showed an almost invisible picker, so no piece could be chosen. It has its full size again.
 
 ## [0.3.0-5] - 2026-12-31
 
