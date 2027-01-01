@@ -26,6 +26,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
   deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or
   to your own depths. With only one deeper setting left, the button goes straight there.
+- **Faster large-archive imports, tagging, Woodpecker sets, Insights and repertoire drills:** Bulk tag and
+  favourite edits, large PGN/CSV/envelope imports, Woodpecker set creation, Insights calculations, and
+  large opening repertoires and due-review queues now avoid repeated scans, copies and JSON re-parsing
+  while keeping every result identical.
 
 ### Fixed
 - **Blunder causes:** A piece given up for mate or for a pawn with check is no longer called hung, and pins,
