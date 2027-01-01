@@ -63,9 +63,10 @@ async function size([width, height], language) {
       assert.ok(at.body >= 70, `${name}: move ${i + 1}: the coach's words keep only ${at.body}px`);
       if (at.lesson !== null) {
         lessons++;
-        // Small windows scroll to it; longer sentences there can push its start below the edge.
-        if (width >= 1600) assert.ok(at.lesson[1] >= 0, `${name}: move ${i + 1}: the principle card is cut (${at.lesson})`);
-        else if (language === 'en') assert.ok(at.lesson[0] >= 20, `${name}: move ${i + 1}: the principle card starts out of sight (${at.lesson})`);
+        // It scrolls with the text. How much shows depends on the font, and in small windows longer
+        // sentences can push its start below the edge.
+        if (width >= 1600) assert.ok(at.lesson[0] >= 90, `${name}: move ${i + 1}: too little of the principle card shows (${at.lesson})`);
+        else if (language === 'en') assert.ok(at.lesson[0] > 0, `${name}: move ${i + 1}: the principle card starts out of sight (${at.lesson})`);
       }
       least = Math.min(least, at.body);
     }

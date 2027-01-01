@@ -186,6 +186,8 @@
 .app[data-moves-col='yes'][data-screen='review'] #openingHeader .opening-description {
   display: block;
   height: 3lh;
+  /* Wider fonts take Segoe UI's width, so the text fits the same lines. */
+  font-size-adjust: ch-width 0.539;
   overflow-y: auto;
   scrollbar-width: thin;
 }

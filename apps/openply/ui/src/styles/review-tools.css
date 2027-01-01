@@ -761,6 +761,8 @@
 .ge-dock-body {
   flex: 0 1 auto;
   height: calc(var(--ge-lines) * 1lh + 10px);
+  /* Wider fonts, such as Linux's DejaVu Sans, take Segoe UI's width, so the text fits the same lines. */
+  font-size-adjust: ch-width 0.539;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
