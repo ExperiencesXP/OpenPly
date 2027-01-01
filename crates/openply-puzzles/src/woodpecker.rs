@@ -1,8 +1,10 @@
 //! An ordered snapshot survives reanalysis and removal of the downloaded puzzle database.
 use crate::model::{Puzzle, PuzzleSource};
 use crate::store::{PuzzleError, PuzzleStore, Result};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params_from_iter};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 pub const MAX_WOODPECKER_NAME_LEN: usize = 80;
 
@@ -104,26 +106,7 @@ impl PuzzleStore {
                 .map(serde_json::to_string)
                 .collect::<std::result::Result<Vec<_>, _>>()?
         } else {
-            // Sort just row ids, not millions of puzzle payloads.
-            let mut query = conn.prepare(
-                "SELECT json FROM puzzles WHERE rowid IN (
-                 SELECT p.rowid FROM puzzles p WHERE p.source IN ('lichess','lichess_starter')
-                 AND p.rating BETWEEN ?1 AND ?2
-                 AND (?3 = '[]' OR p.id IN (SELECT puzzle_id FROM puzzle_themes
-                     WHERE theme IN (SELECT value FROM json_each(?3))))
-                 ORDER BY random() LIMIT ?4) ORDER BY random()",
-            )?;
-            query
-                .query_map(
-                    (
-                        options.min_rating.unwrap_or(0),
-                        options.max_rating.unwrap_or(i32::MAX),
-                        serde_json::to_string(&options.themes)?,
-                        options.size as u32,
-                    ),
-                    |row| row.get::<_, String>(0),
-                )?
-                .collect::<rusqlite::Result<Vec<_>>>()?
+            sample_lichess_puzzles(&conn, options)?
         };
         if puzzles.len() < options.size {
             return Err(PuzzleError::Woodpecker(format!(
@@ -280,6 +263,107 @@ impl PuzzleStore {
         tx.commit()?;
         Ok(deleted > 0)
     }
+}
+
+fn sample_lichess_puzzles(conn: &Connection, options: &WoodpeckerOptions) -> Result<Vec<String>> {
+    let min_rating = options.min_rating.unwrap_or(0);
+    let max_rating = options.max_rating.unwrap_or(i32::MAX);
+    // Hold one read snapshot across all probes so SQLite does not re-acquire OS file locks on
+    // every point lookup. `MIN(rowid)` / `MAX(rowid)` over `puzzles` are O(1) B-tree edge seeks.
+    let tx = conn.unchecked_transaction()?;
+    let bounds: Option<(i64, i64)> =
+        tx.query_row("SELECT MIN(rowid), MAX(rowid) FROM puzzles", [], |row| {
+            Ok(row
+                .get::<_, Option<i64>>(0)?
+                .zip(row.get::<_, Option<i64>>(1)?))
+        })?;
+    if let Some((min_id, max_id)) = bounds {
+        let span = max_id.saturating_sub(min_id).saturating_add(1) as u64;
+        if span >= options.size as u64 {
+            let mut state: u64 =
+                tx.query_row("SELECT random()", [], |row| row.get::<_, i64>(0))? as u64;
+            if state == 0 {
+                state = 0x9e37_79b9_7f4a_7c15;
+            }
+            let mut next_u64 = || -> u64 {
+                state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut z = state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                z ^ (z >> 31)
+            };
+            let zone = u64::MAX - (u64::MAX % span);
+            let mut sql = String::from(
+                "SELECT p.json FROM puzzles p
+                 WHERE p.rowid = ?1
+                   AND p.source IN ('lichess','lichess_starter')
+                   AND p.rating BETWEEN ?2 AND ?3",
+            );
+            let mut params = Vec::with_capacity(3 + options.themes.len());
+            params.push(Value::Integer(0));
+            params.push(Value::Integer(i64::from(min_rating)));
+            params.push(Value::Integer(i64::from(max_rating)));
+            if !options.themes.is_empty() {
+                sql.push_str(" AND EXISTS (SELECT 1 FROM puzzle_themes t WHERE t.puzzle_id = p.id AND t.theme IN (");
+                for (i, theme) in options.themes.iter().enumerate() {
+                    if i > 0 {
+                        sql.push_str(", ");
+                    }
+                    sql.push('?');
+                    params.push(Value::Text(theme.clone()));
+                }
+                sql.push_str("))");
+            }
+            let mut probe = tx.prepare(&sql)?;
+            let mut picked = Vec::with_capacity(options.size);
+            let mut seen = HashSet::with_capacity(options.size);
+            let max_probes = options.size.saturating_mul(24).max(1_000);
+            for _ in 0..max_probes {
+                let mut r = next_u64();
+                while r >= zone {
+                    r = next_u64();
+                }
+                let candidate = min_id + (r % span) as i64;
+                if seen.contains(&candidate) {
+                    continue;
+                }
+                params[0] = Value::Integer(candidate);
+                if let Some(json) = probe
+                    .query_row(params_from_iter(params.iter()), |row| {
+                        row.get::<_, String>(0)
+                    })
+                    .optional()?
+                {
+                    seen.insert(candidate);
+                    picked.push(json);
+                    if picked.len() == options.size {
+                        return Ok(picked);
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback for narrow rating windows, rare themes or shortages: sort just row ids.
+    let mut query = tx.prepare(
+        "SELECT json FROM puzzles WHERE rowid IN (
+         SELECT p.rowid FROM puzzles p WHERE p.source IN ('lichess','lichess_starter')
+         AND p.rating BETWEEN ?1 AND ?2
+         AND (?3 = '[]' OR p.id IN (SELECT puzzle_id FROM puzzle_themes
+             WHERE theme IN (SELECT value FROM json_each(?3))))
+         ORDER BY random() LIMIT ?4) ORDER BY random()",
+    )?;
+    Ok(query
+        .query_map(
+            (
+                min_rating,
+                max_rating,
+                serde_json::to_string(&options.themes)?,
+                options.size as u32,
+            ),
+            |row| row.get::<_, String>(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 fn read_set(conn: &Connection, id: i64) -> Result<WoodpeckerSet> {
