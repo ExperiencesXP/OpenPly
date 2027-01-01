@@ -396,3 +396,46 @@ fn the_pgn_editor_rejects_multiple_games_illegal_moves_and_conflicting_results()
         assert!(edit_game_pgn(&game, &text, NOW_MS).is_err(), "{text}");
     }
 }
+
+#[test]
+fn parse_pgn_and_reader_agree_on_escapes_comments_clocks_and_unicode() {
+    use openply_import::pgn::parse_pgn_reader;
+    use std::io::BufReader;
+
+    let sample = "\u{feff}% escape before\r\n\
+[Event \"Übung\"]\r\n\
+[White \"Spieler 🐺\"]\r\n\
+[Black \"日本語\"]\r\n\
+[TimeControl \"180+2\"]\r\n\
+[Result \"1-0\"]\r\n\
+\r\n\
+1. e4 { [%CLK 0:03:00] [%EmT 0:00:02] } 1... e5 { [%clk 0:02:58] } 1-0{trailing\r\n\
+comment}\r\n\
+% escape inside\r\n\
+1. d4 { ; inside brace } d5 ; line comment\r\n\
+% escape mid-game\r\n\
+2. c4 e6 1/2-1/2\r\n\
+[Event \"LoneCR\"]\r[White \"P1\"]\r[Black \"P2\"]\r[Result \"*\"]\r\r1. Nf3 *\r";
+
+    let from_mem: Vec<_> = parse_pgn(sample, None, NOW_MS)
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut from_stream = Vec::new();
+    parse_pgn_reader(BufReader::new(sample.as_bytes()), None, NOW_MS, |res| {
+        from_stream.push(res.unwrap());
+    })
+    .unwrap();
+    assert_eq!(from_mem.len(), 3);
+    assert_eq!(from_mem, from_stream);
+    assert_eq!(from_mem[0].moves[0].clock_ms, Some(180_000));
+    assert_eq!(from_mem[0].moves[0].think_ms, Some(2_000));
+    assert_eq!(from_mem[0].white.name, "Spieler 🐺");
+    assert_eq!(from_mem[0].black.name, "日本語");
+    assert!(!from_mem[1].pgn.contains("% escape mid-game"));
+    assert_eq!(from_mem[1].moves.len(), 4);
+    assert_eq!(from_mem[2].moves[0].san, "Nf3");
+    assert!(!from_mem[2].pgn.contains('\r'));
+    assert!(parse_pgn("", None, NOW_MS).is_empty());
+    assert!(parse_pgn("\u{feff}% only escape\r\n   \n", None, NOW_MS).is_empty());
+}

@@ -485,6 +485,12 @@ pub(super) fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
             "CREATE INDEX IF NOT EXISTS idx_tags_lower_tag ON tags(lower(tag), game_id);",
         )?;
     }
+    if table_exists(conn, "accounts")? {
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_accounts_owner_lower
+             ON accounts(platform, is_owner, lower(username));",
+        )?;
+    }
     Ok(())
 }
 

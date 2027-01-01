@@ -380,12 +380,43 @@ pub(super) fn normalize_for_insert(game: &Game) -> Game {
 
 pub(super) fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
     let bare_self = bare_chesscom_alias(stored.id.as_str());
+    let stored_public = public_id(stored.id.as_str());
+    let incoming_public = public_id(incoming.id.as_str());
+    let content_ids = content_ids_for_game(incoming);
+
+    // Fast path for duplicate re-imports: if every candidate alias is already stored (or filtered
+    // out) and `stored.alternate_ids` itself is already clean, skip cloning and rebuilding.
+    let is_excluded =
+        |id: &str| id.is_empty() || id == stored.id.as_str() || bare_self.as_deref() == Some(id);
+    let stored_clean = {
+        let mut clean = true;
+        for (i, id) in stored.alternate_ids.iter().enumerate() {
+            if is_excluded(id) || stored.alternate_ids[..i].iter().any(|prev| prev == id) {
+                clean = false;
+                break;
+            }
+        }
+        clean
+    };
+    if stored_clean {
+        let any_new = stored_public
+            .iter()
+            .chain(std::iter::once(&incoming.id.0))
+            .chain(&incoming_public)
+            .chain(&incoming.alternate_ids)
+            .chain(&content_ids)
+            .any(|id| !is_excluded(id) && !stored.alternate_ids.iter().any(|s| s == id));
+        if !any_new {
+            return false;
+        }
+    }
+
     let mut alternates: Vec<String> = stored.alternate_ids.clone();
-    alternates.extend(public_id(stored.id.as_str()));
+    alternates.extend(stored_public);
     alternates.push(incoming.id.0.clone());
-    alternates.extend(public_id(incoming.id.as_str()));
+    alternates.extend(incoming_public);
     alternates.extend(incoming.alternate_ids.iter().cloned());
-    alternates.extend(content_ids_for_game(incoming));
+    alternates.extend(content_ids);
     let merged = unique(alternates)
         .into_iter()
         .filter(|id| id != stored.id.as_str() && bare_self.as_deref() != Some(id.as_str()))
@@ -397,9 +428,16 @@ pub(super) fn merge_alternates(stored: &mut Game, incoming: &Game) -> bool {
     true
 }
 
-/// Fills fields the stored copy lacks from the incoming copy. Returns whether anything changed.
-pub(super) fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
-    let mut changed = merge_alternates(stored, incoming);
+/// Fills fields the stored copy lacks from the incoming copy.
+/// Returns `(changed, tags_changed, alternates_changed, before_if_analysis_inputs_changed)` so
+/// duplicate no-op imports and metadata-only merges skip cloning `Game` and recomputing grades.
+pub(super) fn merge_missing_tracking(
+    stored: &mut Game,
+    incoming: &Game,
+) -> (bool, bool, bool, Option<Game>) {
+    let alts_changed = merge_alternates(stored, incoming);
+    let mut changed = alts_changed;
+    let mut before: Option<Game> = None;
 
     // Moves are only ever taken from a copy that is recognisably the same game: an id match alone
     // comes from untrusted `[Link]`/`[Site]` headers or envelope ids.
@@ -421,6 +459,7 @@ pub(super) fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         changed = true;
     }
     if same_game && covers_stored && stored.moves.len() < incoming.moves.len() {
+        before.get_or_insert_with(|| stored.clone());
         // A truncated (or empty) copy gains the rest of the game; clocks come with the moves, and
         // so do the PGN text and the result, so the record stays self-consistent.
         let mut moves = incoming.moves.clone();
@@ -436,29 +475,49 @@ pub(super) fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
     } else if !same_game {
         // Not provably the same game: keep the stored moves and clocks untouched.
     } else {
-        for (index, old) in stored.moves.iter_mut().enumerate() {
+        let mut will_mutate_moves = false;
+        for (index, old) in stored.moves.iter().enumerate() {
             let Some(new) = incoming.moves.get(index) else {
                 continue;
             };
             if new.san != old.san {
-                // Later moves can have the same SAN in different positions.
                 break;
             }
-            if old.clock_ms.is_none() && new.clock_ms.is_some() {
-                old.clock_ms = new.clock_ms;
-                changed = true;
+            if (old.clock_ms.is_none() && new.clock_ms.is_some())
+                || (old.think_ms.is_none() && new.think_ms.is_some())
+                || (old.uci.is_empty() && !new.uci.is_empty())
+                || (old.fen_after.is_empty() && !new.fen_after.is_empty())
+            {
+                will_mutate_moves = true;
+                break;
             }
-            if old.think_ms.is_none() && new.think_ms.is_some() {
-                old.think_ms = new.think_ms;
-                changed = true;
-            }
-            if old.uci.is_empty() && !new.uci.is_empty() {
-                old.uci = new.uci.clone();
-                changed = true;
-            }
-            if old.fen_after.is_empty() && !new.fen_after.is_empty() {
-                old.fen_after = new.fen_after.clone();
-                changed = true;
+        }
+        if will_mutate_moves {
+            before.get_or_insert_with(|| stored.clone());
+            for (index, old) in stored.moves.iter_mut().enumerate() {
+                let Some(new) = incoming.moves.get(index) else {
+                    continue;
+                };
+                if new.san != old.san {
+                    // Later moves can have the same SAN in different positions.
+                    break;
+                }
+                if old.clock_ms.is_none() && new.clock_ms.is_some() {
+                    old.clock_ms = new.clock_ms;
+                    changed = true;
+                }
+                if old.think_ms.is_none() && new.think_ms.is_some() {
+                    old.think_ms = new.think_ms;
+                    changed = true;
+                }
+                if old.uci.is_empty() && !new.uci.is_empty() {
+                    old.uci = new.uci.clone();
+                    changed = true;
+                }
+                if old.fen_after.is_empty() && !new.fen_after.is_empty() {
+                    old.fen_after = new.fen_after.clone();
+                    changed = true;
+                }
             }
         }
     }
@@ -494,14 +553,19 @@ pub(super) fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
             stored.platform = incoming.platform;
             changed = true;
         }
-        changed |= merge_time_control(stored, incoming);
+        if will_merge_time_control(stored, incoming) {
+            before.get_or_insert_with(|| stored.clone());
+            changed |= merge_time_control(stored, incoming);
+        }
     }
 
     if stored.white.rating.is_none() && incoming.white.rating.is_some() {
+        before.get_or_insert_with(|| stored.clone());
         stored.white.rating = incoming.white.rating;
         changed = true;
     }
     if stored.black.rating.is_none() && incoming.black.rating.is_some() {
+        before.get_or_insert_with(|| stored.clone());
         stored.black.rating = incoming.black.rating;
         changed = true;
     }
@@ -546,19 +610,51 @@ pub(super) fn merge_missing(stored: &mut Game, incoming: &Game) -> bool {
         changed = true;
     }
 
-    let tags = unique(
-        stored
+    let mut tags_changed = false;
+    let needs_tag_merge = incoming
+        .tags
+        .iter()
+        .any(|t| !t.is_empty() && !stored.tags.iter().any(|s| s == t))
+        || stored
             .tags
             .iter()
-            .cloned()
-            .chain(incoming.tags.iter().cloned()),
-    );
-    if tags != stored.tags {
-        stored.tags = tags;
-        changed = true;
+            .enumerate()
+            .any(|(i, t)| t.is_empty() || stored.tags[..i].iter().any(|prev| prev == t));
+    if needs_tag_merge {
+        let tags = unique(
+            stored
+                .tags
+                .iter()
+                .cloned()
+                .chain(incoming.tags.iter().cloned()),
+        );
+        if tags != stored.tags {
+            stored.tags = tags;
+            tags_changed = true;
+            changed = true;
+        }
     }
 
-    changed
+    (changed, tags_changed, alts_changed, before)
+}
+
+fn will_merge_time_control(stored: &Game, incoming: &Game) -> bool {
+    let old = &stored.time_control;
+    let new = &incoming.time_control;
+    if !old.is_known() && new.is_known() {
+        return true;
+    }
+    let coarser = matches!(
+        (old.speed, new.speed),
+        (Some(Speed::UltraBullet), Some(Speed::Bullet))
+            | (Some(Speed::Correspondence), Some(Speed::Daily))
+    );
+    new.speed.is_some()
+        && new.speed_origin == SpeedOrigin::Platform
+        && (old.speed.is_none() || old.speed_origin == SpeedOrigin::Derived)
+        && matches!(incoming.platform, Platform::ChessCom | Platform::Lichess)
+        && incoming.platform == stored.platform
+        && !coarser
 }
 
 /// The game as the grader sees it. It derives a missing think time from the clocks itself, and of

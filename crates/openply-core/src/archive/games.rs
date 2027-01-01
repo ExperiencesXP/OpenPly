@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::dedupe::{
     as_graded, bare_chesscom_alias, game_chesscom_kind, is_bare_chesscom_number, merge_alternates,
-    merge_missing, normalize_for_insert, public_id, server_game,
+    merge_missing_tracking, normalize_for_insert, public_id, server_game,
 };
 use super::query::GameSummary;
 use super::{
@@ -113,7 +113,8 @@ impl Archive {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let existing = self.find_existing(game)?;
         // An incoming mark applies to the record it merges into, even when nothing else changes.
-        if self.is_local_only(game)? {
+        let incoming_local_only = self.is_local_only(game)?;
+        if incoming_local_only {
             provenance::record_game(&tx, game)?;
             if let Some(id) = &existing
                 && let Some(stored) = self.load_game(id)?
@@ -229,7 +230,7 @@ impl Archive {
                         }
                     }
                 }
-                self.insert_game(&tx, &stored)?;
+                self.insert_game(&tx, &stored, incoming_local_only)?;
                 UpsertResult {
                     game_id: stored.id.clone(),
                     outcome: UpsertOutcome::Inserted,
@@ -239,13 +240,14 @@ impl Archive {
                 let mut stored = self
                     .load_game(&id)?
                     .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
-                let before = stored.clone();
-                let changed = if self.original_pgn(&id)?.is_some() {
-                    // A local edit is authoritative, including fields the user explicitly cleared.
-                    merge_alternates(&mut stored, game)
-                } else {
-                    merge_missing(&mut stored, game)
-                };
+                let (changed, tags_changed, alts_changed, before_for_analysis) =
+                    if self.original_pgn(&id)?.is_some() {
+                        // A local edit is authoritative, including fields the user explicitly cleared.
+                        let alts = merge_alternates(&mut stored, game);
+                        (alts, false, alts, None)
+                    } else {
+                        merge_missing_tracking(&mut stored, game)
+                    };
                 if !changed {
                     tx.commit()?;
                     return Ok(UpsertResult {
@@ -254,10 +256,16 @@ impl Archive {
                     });
                 }
                 stored.updated_at = stored.updated_at.max(game.updated_at);
-                self.replace_row(&tx, &stored)?;
-                self.replace_tags(&tx, &stored)?;
-                self.replace_alternates(&tx, &stored)?;
-                if !as_graded(&before).analysis_inputs_match(&as_graded(&stored)) {
+                self.replace_row_checked(&tx, &stored, true)?;
+                if tags_changed {
+                    self.replace_tags(&tx, &stored)?;
+                }
+                if alts_changed {
+                    self.replace_alternates(&tx, &stored)?;
+                }
+                if let Some(before) = before_for_analysis
+                    && !as_graded(&before).analysis_inputs_match(&as_graded(&stored))
+                {
                     // The merge filled in moves, clocks or ratings: the graded analysis no longer
                     // describes the game. Same rule as a PGN edit: drop the analysis, keep every
                     // evaluation of a position the merged game still reaches.
@@ -591,10 +599,27 @@ impl Archive {
 
     /// The favourite write itself; the caller holds the transaction.
     fn write_favourite(&self, conn: &Connection, id: &GameId, favourite: bool) -> Result<()> {
-        let mut game = self.stored_game(id)?;
-        if game.favourite != favourite {
-            game.favourite = favourite;
-            self.replace_row(conn, &game)?;
+        let primary = self
+            .resolve_id(id.as_str())?
+            .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+        let current: i64 = conn
+            .prepare_cached("SELECT favourite FROM games WHERE id = ?1")?
+            .query_row([primary.as_str()], |row| row.get(0))
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(primary.0.clone()))?;
+        if (current != 0) != favourite {
+            let json_bool = if favourite { "true" } else { "false" };
+            conn.prepare_cached(
+                "UPDATE games
+                 SET favourite = ?1,
+                     game_json = json_set(game_json, '$.favourite', json(?2))
+                 WHERE id = ?3",
+            )?
+            .execute(rusqlite::params![
+                i64::from(favourite),
+                json_bool,
+                primary.as_str()
+            ])?;
         }
         Ok(())
     }
@@ -663,23 +688,61 @@ impl Archive {
             ));
         }
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        for id in ids {
-            let mut game = self.stored_game(id)?;
-            let exists = game
-                .tags
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(tag));
-            if exists == add {
-                continue;
+        {
+            let mut read_tags = tx.prepare_cached(
+                "SELECT json_extract(game_json, '$.tags') FROM games WHERE id = ?1",
+            )?;
+            let mut update_json = tx.prepare_cached(
+                "UPDATE games SET game_json = json_set(game_json, '$.tags', json(?1)) WHERE id = ?2",
+            )?;
+            let mut insert_tag =
+                tx.prepare_cached("INSERT OR IGNORE INTO tags (game_id, tag) VALUES (?1, ?2)")?;
+            let mut delete_tag =
+                tx.prepare_cached("DELETE FROM tags WHERE game_id = ?1 AND tag = ?2")?;
+            for id in ids {
+                let primary = self
+                    .resolve_id(id.as_str())?
+                    .ok_or_else(|| CoreError::NotFound(id.0.clone()))?;
+                let raw_tags: Option<String> = read_tags
+                    .query_row([primary.as_str()], |row| row.get(0))
+                    .optional()?
+                    .ok_or_else(|| CoreError::NotFound(primary.0.clone()))?;
+                let mut tags: Vec<String> = match raw_tags {
+                    Some(raw) => serde_json::from_str(&raw)?,
+                    None => Vec::new(),
+                };
+                let exists = tags
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(tag));
+                if exists == add {
+                    continue;
+                }
+                if add {
+                    tags.push(tag.to_owned());
+                    update_json.execute(rusqlite::params![
+                        serde_json::to_string(&tags)?,
+                        primary.as_str()
+                    ])?;
+                    insert_tag.execute(rusqlite::params![primary.as_str(), tag])?;
+                } else {
+                    let mut removed = Vec::new();
+                    tags.retain(|existing| {
+                        if existing.eq_ignore_ascii_case(tag) {
+                            removed.push(existing.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    update_json.execute(rusqlite::params![
+                        serde_json::to_string(&tags)?,
+                        primary.as_str()
+                    ])?;
+                    for gone in removed {
+                        delete_tag.execute(rusqlite::params![primary.as_str(), gone])?;
+                    }
+                }
             }
-            if add {
-                game.tags.push(tag.to_owned());
-            } else {
-                game.tags
-                    .retain(|existing| !existing.eq_ignore_ascii_case(tag));
-            }
-            self.replace_row(&tx, &game)?;
-            self.replace_tags(&tx, &game)?;
         }
         tx.commit()?;
         Ok(())
@@ -797,14 +860,31 @@ impl Archive {
         }
     }
 
-    fn insert_game(&self, tx: &Transaction<'_>, game: &Game) -> Result<()> {
-        self.replace_row(tx, game)?;
+    fn insert_game(
+        &self,
+        tx: &Transaction<'_>,
+        game: &Game,
+        incoming_local_only: bool,
+    ) -> Result<()> {
+        // When `import_game` already proved the incoming game is not local-only and no local-only
+        // identities exist, skip rescanning `game.pgn` in `replace_row`.
+        let check_provenance = incoming_local_only || provenance::has_recorded_identities(tx)?;
+        self.replace_row_checked(tx, game, check_provenance)?;
         self.replace_tags(tx, game)?;
         self.replace_alternates(tx, game)?;
         Ok(())
     }
 
     fn replace_row(&self, conn: &Connection, game: &Game) -> Result<()> {
+        self.replace_row_checked(conn, game, true)
+    }
+
+    fn replace_row_checked(
+        &self,
+        conn: &Connection,
+        game: &Game,
+        check_provenance: bool,
+    ) -> Result<()> {
         let json = serde_json::to_string(game)?;
         let periods = serde_json::to_string(&game.time_control.periods)?;
         let sql = format!(
@@ -898,7 +978,10 @@ impl Archive {
             ":updated_at": game.updated_at,
             ":game_json": json,
         })?;
-        provenance::record_if_local_only(conn, game)
+        if check_provenance {
+            provenance::record_if_local_only(conn, game)?;
+        }
+        Ok(())
     }
 
     fn replace_tags(&self, conn: &Connection, game: &Game) -> Result<()> {

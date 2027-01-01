@@ -134,15 +134,18 @@ fn game_positions(game: &Game) -> impl Iterator<Item = &str> {
         .chain(game.moves.iter().map(|record| record.fen_after.as_str()))
 }
 
+pub(super) fn has_recorded_identities(conn: &Connection) -> Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM local_only_identities)")?
+        .query_row([], |row| row.get(0))?)
+}
+
 fn applies(conn: &Connection, game: &Game) -> Result<bool> {
     if pgn_is_local_only(&game.pgn) {
         return Ok(true);
     }
     // Most archives hold no screenshot games: spare bulk imports the content hashing.
-    let any: bool = conn
-        .prepare_cached("SELECT EXISTS (SELECT 1 FROM local_only_identities)")?
-        .query_row([], |row| row.get(0))?;
-    if !any {
+    if !has_recorded_identities(conn)? {
         return Ok(false);
     }
     for identity in identities(game) {
@@ -256,6 +259,32 @@ impl Archive {
         applies(&self.conn, game)
     }
 
+    /// [`Archive::is_local_only`] for a known primary id without deserializing `game_json` in the
+    /// common case (no recorded local-only identities). Returns `Ok(None)` if the row is absent.
+    pub fn is_local_only_primary(&self, id: &crate::GameId) -> Result<Option<bool>> {
+        let Some(pgn): Option<String> = self
+            .conn
+            .prepare_cached("SELECT pgn FROM games WHERE id = ?1")?
+            .query_row([id.as_str()], |row| row.get(0))
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        if pgn_is_local_only(&pgn) {
+            return Ok(Some(true));
+        }
+        if !has_recorded_identities(&self.conn)? {
+            return Ok(Some(false));
+        }
+        if identity_recorded(&self.conn, id.as_str())? {
+            return Ok(Some(true));
+        }
+        match self.load_game(id)? {
+            Some(game) => Ok(Some(self.is_local_only(&game)?)),
+            None => Ok(None),
+        }
+    }
+
     /// [`Archive::is_local_only`] by id. A deleted game is still known by its recorded ids.
     pub fn is_local_only_game(&self, id: &str) -> Result<bool> {
         if identity_recorded(&self.conn, id)? {
@@ -264,10 +293,7 @@ impl Archive {
         let Some(primary) = self.resolve_id(id)? else {
             return Ok(false);
         };
-        match self.load_game(&primary)? {
-            Some(game) => self.is_local_only(&game),
-            None => Ok(false),
-        }
+        Ok(self.is_local_only_primary(&primary)?.unwrap_or(false))
     }
 
     /// Whether `fen` must stay on this computer.

@@ -249,3 +249,97 @@ fn importing_under_a_name_that_was_changed_keeps_the_renamed_repertoire() {
     assert_eq!(third.id, second.id);
     assert_eq!(store.repertoires().unwrap().len(), 2);
 }
+
+#[test]
+fn due_reviews_uses_due_index_and_preserves_exact_boundary_and_ordering() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("due_index.sqlite");
+    let store = PracticeStore::open(&path).unwrap();
+    let rep = repertoire_from_pgn("Übung", Color::White, "[Event \"x\"]\n\n1. e4 e5 *", 8).unwrap();
+    store.put_repertoire(&rep).unwrap();
+
+    for (fen, uci, due_at) in [
+        ("z-fen", "a1a2", 1_000),
+        ("a-fen", "b1b2", 1_000),
+        ("a-fen", "a1a2", 999),
+        ("m-fen", "c1c2", 1_001),
+    ] {
+        let mut sched = ReviewSchedule::new(0);
+        sched.due_at = due_at;
+        store.save_review(&rep.id, fen, uci, &sched).unwrap();
+    }
+
+    let due = store.due_reviews(&rep.id, 1_000).unwrap();
+    let keys: Vec<(&str, &str)> = due
+        .iter()
+        .map(|item| (item.fen.as_str(), item.uci.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![("a-fen", "a1a2"), ("a-fen", "b1b2"), ("z-fen", "a1a2")]
+    );
+    assert!(store.due_reviews(&rep.id, 998).unwrap().is_empty());
+
+    drop(store);
+
+    // Simulate an existing v0.3.0-5 archive (practice_reviews table without idx_practice_reviews_due)
+    // and confirm reopening recreates the index safely with identical query results.
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("DROP INDEX IF EXISTS idx_practice_reviews_due", [])
+            .unwrap();
+    }
+    let upgraded = PracticeStore::open(&path).unwrap();
+    assert_eq!(upgraded.due_reviews(&rep.id, 1_000).unwrap(), due);
+    drop(upgraded);
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let plan: Vec<String> = conn
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT fen, uci, json FROM practice_reviews
+             WHERE repertoire_id = ?1
+               AND CASE
+                   WHEN json_valid(json) AND typeof(json_extract(json, '$.due_at')) = 'integer'
+                       THEN json_extract(json, '$.due_at')
+                   ELSE -9223372036854775808
+               END <= ?2
+             ORDER BY fen, uci",
+        )
+        .unwrap()
+        .query_map((&rep.id, 1_000i64), |row| row.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(
+        plan.iter()
+            .any(|step| step.contains("idx_practice_reviews_due")),
+        "expected idx_practice_reviews_due in plan: {plan:?}"
+    );
+
+    // Malformed/non-integer rows still surface as decode errors rather than being silently skipped.
+    for (fen, bad_json) in [
+        ("bad-json-fen", "{corrupt"),
+        ("missing-due-fen", "{\"interval_days\":1}"),
+        (
+            "string-due-fen",
+            "{\"due_at\":\"2026-01-01T00:00:00Z\",\"interval_days\":1}",
+        ),
+    ] {
+        conn.execute(
+            "INSERT INTO practice_reviews (repertoire_id, fen, uci, json) VALUES (?1, ?2, 'e2e4', ?3)",
+            (&rep.id, fen, bad_json),
+        )
+        .unwrap();
+        let reopened = PracticeStore::open(&path).unwrap();
+        assert!(
+            reopened.due_reviews(&rep.id, i64::MIN).is_err(),
+            "expected decode error for {fen}"
+        );
+        drop(reopened);
+        conn.execute(
+            "DELETE FROM practice_reviews WHERE repertoire_id = ?1 AND fen = ?2",
+            (&rep.id, fen),
+        )
+        .unwrap();
+    }
+}

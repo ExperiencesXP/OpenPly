@@ -190,20 +190,69 @@ pub fn derive_identity(link: Option<&str>, key: &CanonicalKey) -> GameIdentity {
 /// Content ids a stored game may also be known under (OpenSkak `contentGameIdsForStoredGame`):
 /// the undated variant first, then the variant dated by the UTC day of `started_at`.
 pub fn content_ids_for_game(game: &Game) -> Vec<String> {
-    let mut dates = vec![String::new()];
-    if let Some(started_at) = game.started_at {
-        let derived = format_utc_date(started_at);
-        if !derived.is_empty() {
-            dates.push(derived);
+    let mut prefix = Hasher96::new();
+    prefix.push_str("white:");
+    prefix.push_str(&normalize_name(&game.white.name));
+    prefix.push_str("|black:");
+    prefix.push_str(&normalize_name(&game.black.name));
+    prefix.push_str("|date:");
+
+    let finish_tail = |mut h: Hasher96, date: &str| -> String {
+        h.push_str(date);
+        h.push_str("|result:");
+        h.push_str(game.result.as_pgn());
+        h.push_str("|fen:");
+        h.push_str(&game.initial_fen);
+        h.push_str("|moves:");
+        for (i, mv) in game.moves.iter().enumerate() {
+            if i > 0 {
+                h.push_str(" ");
+            }
+            h.push_str(&mv.san);
+        }
+        format!("pgn:{}", h.finish())
+    };
+
+    let derived = game
+        .started_at
+        .map(format_utc_date)
+        .filter(|d| !d.is_empty());
+    match derived {
+        Some(date) => vec![finish_tail(prefix, ""), finish_tail(prefix, &date)],
+        None => vec![finish_tail(prefix, "")],
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Hasher96([u32; 3]);
+
+impl Hasher96 {
+    fn new() -> Self {
+        Self([0x811c_9dc5, 0x9e37_79b9, 0x85eb_ca6b])
+    }
+
+    fn push_str(&mut self, value: &str) {
+        for unit in value.encode_utf16() {
+            let u = u32::from(unit);
+            for h in &mut self.0 {
+                *h ^= u;
+                *h = h.wrapping_mul(0x0100_0193);
+            }
         }
     }
-    dates
-        .iter()
-        .map(|date| content_game_id(&canonical_key_for_game(game, date)))
-        .collect()
+
+    fn finish(self) -> String {
+        use std::fmt::Write;
+        let mut out = String::with_capacity(24);
+        for h in self.0 {
+            let _ = write!(out, "{:08x}", h ^ (h >> 16));
+        }
+        out
+    }
 }
 
 /// Canonical key of a stored game for a given date string.
+#[cfg(test)]
 pub(crate) fn canonical_key_for_game(game: &Game, date: &str) -> CanonicalKey {
     CanonicalKey {
         white: game.white.name.clone(),
