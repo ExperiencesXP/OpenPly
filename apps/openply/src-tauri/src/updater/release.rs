@@ -378,20 +378,96 @@ fn select_release_asset<'a>(
     (scored, checksum)
 }
 
+fn is_trusted_owner(segment: &str) -> bool {
+    TRUSTED_OWNERS
+        .iter()
+        .any(|owner| segment.eq_ignore_ascii_case(owner))
+}
+
+fn is_trusted_repo(segment: &str) -> bool {
+    segment.eq_ignore_ascii_case(GITHUB_REPO)
+}
+
+fn is_trusted_repo_id(segment: &str) -> bool {
+    let expected = GITHUB_REPO_ID.to_string();
+    segment == expected
+}
+
+fn is_loopback_http(url: &reqwest::Url, allow_loopback: bool) -> bool {
+    allow_loopback
+        && url.scheme() == "http"
+        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn is_clean_https(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn has_encoded_separator(segments: &[&str]) -> bool {
+    segments.iter().any(|segment| {
+        let lower = segment.to_ascii_lowercase();
+        lower.contains("%2f") || lower.contains("%5c")
+    })
+}
+
+fn is_githubusercontent_subdomain(host: &str) -> bool {
+    host.strip_suffix(".githubusercontent.com")
+        .is_some_and(|prefix| {
+            !prefix.is_empty()
+                && !prefix.starts_with('.')
+                && !prefix.ends_with('.')
+                && !prefix.contains("..")
+        })
+}
+
 pub fn validate_download_url(url: &str, allow_loopback: bool) -> Result<(), AppError> {
-    if allow_loopback
-        && (url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"))
-    {
+    let parsed = reqwest::Url::parse(url).map_err(|_| {
+        AppError::Update(format!("refused update download from untrusted URL: {url}"))
+    })?;
+    if is_loopback_http(&parsed, allow_loopback) {
         return Ok(());
     }
-    let allowed = TRUSTED_OWNERS.iter().any(|owner| {
-        url.starts_with(&format!(
-            "https://github.com/{owner}/{GITHUB_REPO}/releases/"
-        )) || url.starts_with(&format!(
-            "https://api.github.com/repos/{owner}/{GITHUB_REPO}/releases/assets/"
-        ))
-    }) || url.starts_with("https://objects.githubusercontent.com/")
-        || url.starts_with("https://release-assets.githubusercontent.com/");
+    let allowed = is_clean_https(&parsed) && {
+        let segments: Vec<&str> = parsed
+            .path_segments()
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        match parsed.host_str() {
+            Some("github.com") => {
+                !has_encoded_separator(&segments)
+                    && segments.len() >= 4
+                    && is_trusted_owner(segments[0])
+                    && is_trusted_repo(segments[1])
+                    && segments[2] == "releases"
+                    && !segments[3].is_empty()
+            }
+            Some("api.github.com") => {
+                !has_encoded_separator(&segments)
+                    && ((segments.len() >= 6
+                        && segments[0] == "repos"
+                        && is_trusted_owner(segments[1])
+                        && is_trusted_repo(segments[2])
+                        && segments[3] == "releases"
+                        && segments[4] == "assets"
+                        && !segments[5].is_empty())
+                        || (segments.len() >= 5
+                            && segments[0] == "repositories"
+                            && is_trusted_repo_id(segments[1])
+                            && segments[2] == "releases"
+                            && segments[3] == "assets"
+                            && !segments[4].is_empty()))
+            }
+            Some("objects.githubusercontent.com" | "release-assets.githubusercontent.com") => {
+                segments.first().is_some_and(|first| !first.is_empty())
+            }
+            _ => false,
+        }
+    };
     if allowed {
         Ok(())
     } else {
@@ -402,29 +478,36 @@ pub fn validate_download_url(url: &str, allow_loopback: bool) -> Result<(), AppE
 }
 
 pub(super) fn is_allowed_redirect_url(url: &reqwest::Url, allow_loopback: bool) -> bool {
-    let raw = url.as_str();
-    if allow_loopback
-        && url.scheme() == "http"
-        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
-    {
+    if is_loopback_http(url, allow_loopback) {
         return true;
     }
-    if url.scheme() != "https" {
+    if !is_clean_https(url) {
         return false;
     }
+    let segments: Vec<&str> = url
+        .path_segments()
+        .map(Iterator::collect)
+        .unwrap_or_default();
     match url.host_str() {
-        Some(host) if host.ends_with(".githubusercontent.com") => true,
-        Some("github.com") => TRUSTED_OWNERS
-            .iter()
-            .any(|owner| raw.starts_with(&format!("https://github.com/{owner}/{GITHUB_REPO}/"))),
+        Some(host) if is_githubusercontent_subdomain(host) => true,
+        Some("github.com") => {
+            !has_encoded_separator(&segments)
+                && segments.len() >= 3
+                && is_trusted_owner(segments[0])
+                && is_trusted_repo(segments[1])
+                && !segments[2].is_empty()
+        }
         Some("api.github.com") => {
-            raw.starts_with(&format!(
-                "https://api.github.com/repositories/{GITHUB_REPO_ID}/"
-            )) || TRUSTED_OWNERS.iter().any(|owner| {
-                raw.starts_with(&format!(
-                    "https://api.github.com/repos/{owner}/{GITHUB_REPO}/"
-                ))
-            })
+            !has_encoded_separator(&segments)
+                && ((segments.len() >= 3
+                    && segments[0] == "repositories"
+                    && is_trusted_repo_id(segments[1])
+                    && !segments[2].is_empty())
+                    || (segments.len() >= 4
+                        && segments[0] == "repos"
+                        && is_trusted_owner(segments[1])
+                        && is_trusted_repo(segments[2])
+                        && !segments[3].is_empty()))
         }
         _ => false,
     }
@@ -731,7 +814,19 @@ impl AppUpdater {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let client = self.http_client(token)?;
+        let api_client = self.http_client(token)?;
+        let public_client = if token.is_some() {
+            self.http_client(None)?
+        } else {
+            api_client.clone()
+        };
+        let client_for = |url: &str| {
+            if token.is_some() && self.is_api_origin(url) {
+                (&api_client, token)
+            } else {
+                (&public_client, None)
+            }
+        };
 
         let expected_sha = {
             let checksum_url = release.checksum_url.as_deref().ok_or_else(|| {
@@ -746,11 +841,12 @@ impl AppUpdater {
                 inner.job.target_label = Some(release.tag.clone());
                 inner.job.step = Some("Fetching release checksums…".to_string());
             });
+            let (checksum_client, checksum_token) = client_for(checksum_url);
             let manifest_bytes = self
                 .fetch_release_text(
-                    &client,
+                    checksum_client,
                     checksum_url,
-                    token,
+                    checksum_token,
                     "checksums",
                     MAX_CHECKSUM_MANIFEST_BYTES,
                     "release checksum manifest exceeded the 1 MB safety limit",
@@ -768,11 +864,12 @@ impl AppUpdater {
                 self.mutate_and_emit(|inner| {
                     inner.job.step = Some("Checking the release signature…".to_string());
                 });
+                let (sig_client, sig_token) = client_for(signature_url);
                 let signature = self
                     .fetch_release_text(
-                        &client,
+                        sig_client,
                         signature_url,
-                        token,
+                        sig_token,
                         "signature",
                         MAX_SIGNATURE_BYTES,
                         "release signature exceeded the 16 KB safety limit",
@@ -806,8 +903,9 @@ impl AppUpdater {
             inner.job.total_bytes = release.asset_size.unwrap_or(0);
         });
 
-        let mut req = client.get(asset_url);
-        if token.is_some() && asset_url.contains("/releases/assets/") {
+        let (asset_client, asset_token) = client_for(asset_url);
+        let mut req = asset_client.get(asset_url);
+        if asset_token.is_some() && asset_url.contains("/releases/assets/") {
             req = req.header(reqwest::header::ACCEPT, "application/octet-stream");
         }
         let mut response = req
@@ -818,7 +916,7 @@ impl AppUpdater {
             return Err(github_http_error(
                 response.status(),
                 response.headers(),
-                token.is_some(),
+                asset_token.is_some(),
                 "downloading installer",
             ));
         }
@@ -996,18 +1094,256 @@ mod tests {
         assert!(redirect(
             "https://api.github.com/repositories/1457426633/releases?per_page=100"
         ));
+        assert!(redirect(
+            "https://api.github.com/repositories/1457426633/branches/main"
+        ));
+        assert!(redirect(
+            "https://api.github.com/repositories/1457426633/commits/abcdef1"
+        ));
+        assert!(
+            validate_download_url(
+                "https://api.github.com/repositories/1457426633/releases/assets/42",
+                false
+            )
+            .is_ok()
+        );
+        assert!(redirect(
+            "https://api.github.com/repositories/1457426633/releases/assets/42"
+        ));
+        assert!(
+            validate_download_url(
+                "https://objects.githubusercontent.com/github-production-release-asset/1?X-Amz-Credential=a%2Fb",
+                false
+            )
+            .is_ok()
+        );
+        assert!(redirect(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1"
+        ));
         for url in [
             "https://api.github.com/repositories/14574266330/releases",
+            "https://api.github.com/repositories/01457426633/releases",
             "https://api.github.com/repositories/1/releases",
+            "https://api.github.com/repositories/1457426633/../1/releases",
+            "https://api.github.com/repos/OpenPly-app/OpenPly/../../other/repo/releases",
+            "https://api.github.com/repos/OpenPly-app/OpenPly/releases/assets/../../../../../repos/other/repo/releases/assets/1",
+            "https://api.github.com/repos/OpenPly-app/OpenPly/releases/assets/..%2F..%2Fother",
+            "https://github.com/OpenPly-app/OpenPly/releases/../../../other/repo/releases/download/v1.0.0/a.exe",
+            "https://github.com/OpenPly-app/OpenPly/releases/%2e%2e/%2e%2e/%2e%2e/other/repo/releases/download/v1.0.0/a.exe",
+            "https://github.com/OpenPly-app/OpenPly/releases/..%2f..%2fother",
+            "https://github.com/OpenPly-app/OpenPly/releases/..%5c..%5cother",
             "https://github.com/OpenPly-app/Other/releases/download/v1.0.0/a.exe",
             "https://github.com/OpenPly-app-fake/OpenPly/releases/download/v1.0.0/a.exe",
             "https://github.com/OpenPly/OpenPly/releases/download/v1.0.0/a.exe",
             "https://github.com.evil.example/OpenPly-app/OpenPly/releases/a.exe",
+            "https://user@github.com/OpenPly-app/OpenPly/releases/download/v1.0.0/a.exe",
+            "https://github.com@evil.example/OpenPly-app/OpenPly/releases/download/v1.0.0/a.exe",
+            "https://user:pass@objects.githubusercontent.com/release/a.exe",
+            "https://github.com:8443/OpenPly-app/OpenPly/releases/download/v1.0.0/a.exe",
+            "https://api.github.com:8443/repositories/1457426633/releases",
+            "https://objects.githubusercontent.com:8443/release/a.exe",
+            "https://evilgithubusercontent.com/release/a.exe",
+            "https://.githubusercontent.com/release/a.exe",
             "http://github.com/OpenPly-app/OpenPly/releases/download/v1.0.0/a.exe",
+            "http://api.github.com/repositories/1457426633/releases",
         ] {
             assert!(!redirect(url), "{url}");
             assert!(validate_download_url(url, false).is_err(), "{url}");
         }
+        // Even in loopback test mode, userinfo smuggling is refused.
+        assert!(validate_download_url("http://127.0.0.1:80@evil.example/a.exe", true).is_err());
+        assert!(!is_allowed_redirect_url(
+            &reqwest::Url::parse("http://user@127.0.0.1:8080/a.exe").unwrap(),
+            true
+        ));
+    }
+
+    #[tokio::test]
+    async fn release_pagination_and_downloads_follow_transfer_redirects_without_leaking_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let installer_bytes = b"transferred-installer-payload".to_vec();
+        let good_sha = hex(&Sha256::digest(&installer_bytes));
+        let manifest = format!("{good_sha}  OpenPly_0.3.0_x64-setup.exe\n");
+
+        // Second host simulates GitHub's release CDN (must never receive Authorization).
+        let cdn_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let cdn_base = format!("http://{}", cdn_listener.local_addr().unwrap());
+        let cdn_saw_auth = Arc::new(Mutex::new(false));
+        let cdn_saw_auth_srv = Arc::clone(&cdn_saw_auth);
+        let cdn_installer = installer_bytes.clone();
+        let cdn_manifest = manifest.clone();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = cdn_listener.accept() else {
+                    return;
+                };
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.to_ascii_lowercase().contains("authorization:") {
+                    *cdn_saw_auth_srv.lock().unwrap() = true;
+                }
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let body = if path == "/cdn/SHA256SUMS.txt" {
+                    cdn_manifest.as_bytes()
+                } else {
+                    cdn_installer.as_slice()
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(body);
+            }
+        });
+
+        // Primary host simulates api.github.com 301-redirecting the old slug to /repositories/<id>.
+        let api_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api_base = format!("http://{}", api_listener.local_addr().unwrap());
+        let api_auth_count = Arc::new(Mutex::new(0usize));
+        let api_auth_count_srv = Arc::clone(&api_auth_count);
+        let page1 = serde_json::json!([{
+            "tag_name": "v0.1.0",
+            "draft": false,
+            "prerelease": false,
+            "html_url": "https://github.com/OpenPly-app/OpenPly/releases/tag/v0.1.0",
+            "assets": []
+        }])
+        .to_string();
+        let page2 = serde_json::json!([{
+            "tag_name": "v0.3.0",
+            "name": "OpenPly v0.3.0",
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-01T18:00:00Z",
+            "html_url": "https://github.com/OpenPly-app/OpenPly/releases/tag/v0.3.0",
+            "assets": [
+                {
+                    "name": "OpenPly_0.3.0_x64-setup.exe",
+                    // API asset URL redirects 301 -> /repositories/<id> -> 302 -> CDN.
+                    "url": format!("{api_base}/repos/ExperiencesXP/OpenPly/releases/assets/10"),
+                    "browser_download_url": format!("{cdn_base}/cdn/OpenPly_0.3.0_x64-setup.exe"),
+                    "size": installer_bytes.len()
+                },
+                {
+                    "name": "SHA256SUMS.txt",
+                    // Direct cross-host URL must also never receive Authorization.
+                    "url": format!("{cdn_base}/cdn/SHA256SUMS.txt"),
+                    "browser_download_url": format!("{cdn_base}/cdn/SHA256SUMS.txt"),
+                    "size": manifest.len()
+                }
+            ]
+        }])
+        .to_string();
+        let api_base_srv = api_base.clone();
+        let cdn_base_srv = cdn_base.clone();
+        std::thread::spawn(move || {
+            for _ in 0..6 {
+                let Ok((mut stream, _)) = api_listener.accept() else {
+                    return;
+                };
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer ghp_test_secret")
+                {
+                    *api_auth_count_srv.lock().unwrap() += 1;
+                }
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                match path {
+                    "/repos/ExperiencesXP/OpenPly/releases?per_page=100" => {
+                        let loc = format!(
+                            "{api_base_srv}/repositories/{GITHUB_REPO_ID}/releases?per_page=100"
+                        );
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 301 Moved Permanently\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    p if p == format!("/repositories/{GITHUB_REPO_ID}/releases?per_page=100") => {
+                        let next = format!(
+                            "<{api_base_srv}/repositories/{GITHUB_REPO_ID}/releases?per_page=100&page=2>; rel=\"next\""
+                        );
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nLink: {next}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page1}",
+                            page1.len()
+                        );
+                    }
+                    "/repos/ExperiencesXP/OpenPly/releases?per_page=100&page=2" => {
+                        let loc = format!(
+                            "{api_base_srv}/repositories/{GITHUB_REPO_ID}/releases?per_page=100&page=2"
+                        );
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 301 Moved Permanently\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    p if p
+                        == format!(
+                            "/repositories/{GITHUB_REPO_ID}/releases?per_page=100&page=2"
+                        ) =>
+                    {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page2}",
+                            page2.len()
+                        );
+                    }
+                    "/repos/ExperiencesXP/OpenPly/releases/assets/10" => {
+                        let loc = format!(
+                            "{api_base_srv}/repositories/{GITHUB_REPO_ID}/releases/assets/10"
+                        );
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 301 Moved Permanently\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    p if p == format!("/repositories/{GITHUB_REPO_ID}/releases/assets/10") => {
+                        let loc = format!("{cdn_base_srv}/cdn/OpenPly_0.3.0_x64-setup.exe");
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 302 Found\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                    _ => {
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        );
+                    }
+                }
+            }
+        });
+
+        let updater = release_updater(dir.path(), api_base);
+        let settings = Settings {
+            update_github_token: Some("ghp_test_secret".into()),
+            ..Settings::default()
+        };
+        let staged = updater.run_release_update(&settings).await.unwrap();
+        assert_eq!(staged.label, "v0.3.0");
+        assert_eq!(std::fs::read(&staged.path).unwrap(), installer_bytes);
+        assert_eq!(
+            *api_auth_count.lock().unwrap(),
+            6,
+            "same-host API redirects must keep Authorization"
+        );
+        assert!(
+            !*cdn_saw_auth.lock().unwrap(),
+            "token must never be sent to another host (direct or redirected)"
+        );
     }
 
     #[test]

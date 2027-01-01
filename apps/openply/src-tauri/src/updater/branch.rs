@@ -12,8 +12,8 @@ use tokio::process::Command;
 use super::install::{configure_background_command, install_kind_from_asset_name};
 use super::{
     AppUpdater, BranchUpdateInfo, CheckStatus, GITHUB_OWNER, GITHUB_REPO, GITHUB_REPO_SLUG,
-    StagedInstaller, UpdateCheckResult, UpdatePhase, clear_older_staged_files, file_sha256,
-    github_http_error,
+    StagedInstaller, TRUSTED_OWNERS, UpdateCheckResult, UpdatePhase, clear_older_staged_files,
+    file_sha256, github_http_error,
 };
 use crate::error::AppError;
 use crate::settings::{Settings, UpdateMode};
@@ -1426,11 +1426,115 @@ mod tests {
         }
         for url in [
             "https://github.com/OpenPly-app/Other.git",
+            "https://github.com/OpenPly-app-fake/OpenPly.git",
             "https://github.com/OpenPly/OpenPly.git",
             "https://example.com/OpenPly-app/OpenPly.git",
+            "https://github.com.evil.example/OpenPly-app/OpenPly.git",
+            "https://user@github.com/OpenPly-app/OpenPly.git",
+            "http://github.com/OpenPly-app/OpenPly.git",
+            "https://github.com/OpenPly-app/OpenPly/../../other/repo.git",
         ] {
             assert!(!updater.is_allowed_remote_url(url), "{url}");
         }
+    }
+
+    #[tokio::test]
+    async fn branch_api_calls_follow_transferred_repository_redirects() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let repo_id = super::super::GITHUB_REPO_ID;
+        let branches_json = serde_json::json!([
+            { "name": "main", "commit": { "sha": "1111111111111111111111111111111111111111" } },
+            { "name": "feature/updater", "commit": { "sha": "0123456789abcdef0123456789abcdef01234567" } }
+        ])
+        .to_string();
+        let branch_json = String::from_utf8(branch_detail(Some(true))).unwrap();
+        let commit_json = serde_json::json!({
+            "sha": "0123456789abcdef0123456789abcdef01234567",
+            "html_url": "https://github.com/OpenPly-app/OpenPly/commit/0123456",
+            "commit": {
+                "message": "Moved home",
+                "author": { "name": "Test", "date": "2026-01-01T00:00:00Z" },
+                "committer": { "name": "Test", "date": "2026-01-01T00:00:00Z" }
+            }
+        })
+        .to_string();
+        let base_srv = base.clone();
+        std::thread::spawn(move || {
+            for _ in 0..6 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if let Some(rest) =
+                    path.strip_prefix(&format!("/repos/{GITHUB_OWNER}/{GITHUB_REPO}"))
+                {
+                    let loc = format!("{base_srv}/repositories/{repo_id}{rest}");
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 301 Moved Permanently\r\nLocation: {loc}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    continue;
+                }
+                let body = if path == format!("/repositories/{repo_id}/branches?per_page=100") {
+                    branches_json.as_str()
+                } else if path == format!("/repositories/{repo_id}/branches/feature/updater") {
+                    branch_json.as_str()
+                } else if path
+                    == format!(
+                        "/repositories/{repo_id}/commits/0123456789abcdef0123456789abcdef01234567"
+                    )
+                {
+                    commit_json.as_str()
+                } else {
+                    ""
+                };
+                let code = if body.is_empty() {
+                    "404 Not Found"
+                } else {
+                    "200 OK"
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+
+        // Point git_remote_url at an unreachable local path so list_branches falls back to the API.
+        let updater = AppUpdater::with_overrides(
+            dir.path().join("updater"),
+            test_build(None, None),
+            base,
+            dir.path().join("missing-remote.git").display().to_string(),
+            Arc::new(NullUpdaterSink),
+        );
+        let branches = updater.list_branches(&Settings::default()).await.unwrap();
+        assert_eq!(branches[0].name, "main");
+        assert_eq!(branches[1].name, "feature/updater");
+
+        updater
+            .ensure_branch_buildable(&Settings::default(), "feature/updater")
+            .await
+            .unwrap();
+
+        let commit = updater
+            .fetch_github_commit(None, "0123456789abcdef0123456789abcdef01234567")
+            .await
+            .unwrap();
+        assert_eq!(commit.commit.message, "Moved home");
     }
 
     #[tokio::test]

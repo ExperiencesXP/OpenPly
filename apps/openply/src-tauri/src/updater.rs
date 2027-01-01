@@ -540,17 +540,35 @@ impl AppUpdater {
             reqwest::header::HeaderValue::from_static("2022-11-28"),
         );
         if let Some(tok) = token.map(str::trim).filter(|s| !s.is_empty())
-            && let Ok(val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {tok}"))
+            && let Ok(mut val) = reqwest::header::HeaderValue::from_str(&format!("Bearer {tok}"))
         {
+            val.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, val);
         }
         reqwest::Client::builder()
+            .https_only(!allow_loopback)
             .default_headers(headers)
             .redirect(policy)
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(READ_TIMEOUT)
             .build()
             .map_err(|e| AppError::Update(format!("could not create HTTP client: {e}")))
+    }
+
+    /// True only when `url` shares the exact scheme, host and port of `self.api_base` (with no
+    /// userinfo), so a saved GitHub token is never sent to another host.
+    pub(super) fn is_api_origin(&self, url: &str) -> bool {
+        let Ok(target) = reqwest::Url::parse(url) else {
+            return false;
+        };
+        let Ok(api) = reqwest::Url::parse(&self.api_base) else {
+            return false;
+        };
+        target.username().is_empty()
+            && target.password().is_none()
+            && target.scheme() == api.scheme()
+            && target.host_str() == api.host_str()
+            && target.port_or_known_default() == api.port_or_known_default()
     }
 
     /// Check for updates in either `Releases` or `Branch` mode.
