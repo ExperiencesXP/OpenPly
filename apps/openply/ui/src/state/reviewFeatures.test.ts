@@ -392,7 +392,7 @@ describe('Review 10 features end-to-end through Controller', () => {
     expect(card).toContain('class="coach-reply-hint"');
     expect(card).toContain('data-action="studyLines"');
     expect(card).toContain('class="coach-meta"');
-    expect(card).toContain('class="ge-card"');
+    expect(card).toContain('class="ge-dock is-open"');
     expect(card).toContain('data-action="toggleShow"');
     expect(card).toContain('data-action="retry"');
 

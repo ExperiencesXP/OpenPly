@@ -321,8 +321,9 @@ describe('cloud-graded coach card before local engine analysis', () => {
 
   it('renders expanded coach controls, difficulty, show, explain, and retry on a cloud-graded move', async () => {
     const { state } = await cloudSetup();
-    const { html } = renderCoach(state, true, true, true, 'why');
+    const { html } = renderCoach({ ...state, layout: { ...state.layout, moves: 0 } }, true, true, true, 'why');
 
+    expect(html).not.toContain('ge-dock');
     expect(html).toContain('class="badge-btn"');
     expect(html).toContain('class="why"');
     expect(html).toContain('data-action="deeper"');
@@ -337,6 +338,24 @@ describe('cloud-graded coach card before local engine analysis', () => {
     expect(html).toContain('class="coach-meta"');
     expect(html).toContain('data-action="retry"');
     expect(html).not.toContain('data-action="addToTraining"');
+  });
+
+  it('shows every detail in the wide layout, with the grade explanation docked below the text', async () => {
+    const { state } = await cloudSetup();
+    const wide = { ...state, deeperOpen: false, layout: { ...state.layout, moves: 300 } };
+    const { html } = renderCoach(wide, true, true, true, 'why');
+
+    expect(html).toContain('<ul class="deeper">');
+    expect(html).not.toContain('data-action="deeper"');
+    expect(html).not.toContain('data-action="deeperPin"');
+    expect(html).not.toContain('class="ge-card"');
+    expect(html).toContain('class="ge-dock is-open"');
+    expect(html.indexOf('class="coach-body"')).toBeLessThan(html.indexOf('class="ge-dock'));
+    expect(html.indexOf('class="ge-dock')).toBeLessThan(html.indexOf('class="coach-actions'));
+
+    const folded = renderCoach({ ...wide, gradeExplainOpen: false }).html;
+    expect(folded).toContain('data-action="toggleGradeExplain" aria-expanded="false"');
+    expect(folded).not.toContain('class="ge-facts"');
   });
 
   it('enters the Retry card when s.retry is active on a cloud-graded move', async () => {

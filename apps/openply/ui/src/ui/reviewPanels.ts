@@ -2,7 +2,7 @@ import { documentLanguage, formatDecimal, formatPercentValue, t as tr } from '..
 import type { ReviewTablebaseMove } from '../data/appTypes';
 import { renderPositionMatchesBody } from './positionMatches';
 import { formatScore, toWhitePov } from '../logic/evalmath';
-import { explainGrade } from '../logic/gradeExplain';
+import { explainGrade, type GradeExplanation } from '../logic/gradeExplain';
 import { summarizeSpoilerChoices } from '../logic/spoilerFree';
 import { tablebaseOutcome } from '../logic/tablebase';
 import type { ThreatTab } from '../logic/threat';
@@ -278,14 +278,13 @@ export function renderSpoilerRevealPanel(s: AppState): string {
   </section>`;
 }
 
-/** Feature 8: Detailed grade explanation + deeper-pass grade-change badge. */
-export function renderGradeExplainCard(s: AppState): string {
-  if (!s.bundle || !gradeExplainShown(s)) return '';
+function currentGradeExplanation(s: AppState): GradeExplanation | null {
+  if (!s.bundle || !gradeExplainShown(s)) return null;
   const p = effectivePlyAnalysis(s);
-  if (!p) return '';
+  if (!p) return null;
   const hasLocal = !!plyAnalysis(s, p.ply);
   const beforePos = effectivePlyPosition(s, p.ply);
-  const exp = explainGrade(
+  return explainGrade(
     s.bundle,
     p.ply,
     s.gradeChanges[p.ply] ?? null,
@@ -299,30 +298,69 @@ export function renderGradeExplainCard(s: AppState): string {
           after: effectivePlyPosition(s, p.ply + 1),
         },
   );
-  if (!exp) return '';
+}
 
-  const change = exp.gradeChange;
-  const changeHtml = change
+function gradeChangeHtml(s: AppState, change: GradeExplanation['gradeChange']): string {
+  return change
     ? `<div class="ge-change" role="status">
         <strong>${tr('boardView.reviewPanels.gradeChangedOnADeeperPass')}</strong>
         ${classBadge(change.fromClass, 14)} ${escapeHtml(classLabel(s.settings, change.fromClass))}
         → ${classBadge(change.toClass, 14)} ${escapeHtml(classLabel(s.settings, change.toClass))}
       </div>`
     : '';
-  const b = exp.boundary;
-  const boundaryHtml = b
+}
+
+function gradeBoundaryHtml(s: AppState, b: GradeExplanation['boundary']): string {
+  return b
     ? `<div><dt>${tr('boardView.reviewPanels.onAGradeBoundary')}</dt><dd>${tr('boardView.reviewPanels.vsTheCutoff', { value: formatDecimal(b.lossPct, 1), value2: b.cutoffPct.toFixed(0), value3: escapeHtml(classLabel(s.settings, b.below)), value4: escapeHtml(classLabel(s.settings, b.above)), value5: b.checkedDepth ? `<small>${tr('boardView.reviewPanels.reCheckedAtDepthWithA', { value: b.checkedDepth })}</small>` : '' })}</dd></div>`
     : '';
+}
 
+/**
+ * The same facts in a few tight lines, for the coach card of the wide layout. It sits outside the
+ * scrolling text, and `toggle` stays visible when the reader folds it.
+ */
+export function renderGradeExplainDock(s: AppState, toggle: string): string {
+  const exp = currentGradeExplanation(s);
+  const head = `<div class="ge-dock-head">${toggle}${exp ? `<code title="${tr('boardView.reviewPanels.rulesVersion')}">${escapeHtml(exp.rulesVersion)}</code>` : ''}</div>`;
+  if (!exp) return `<section class="ge-dock" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">${head}</section>`;
+  const band = exp.overriddenBand
+    ? ` <span class="ge-band" title="${tr('boardView.reviewPanels.lossBandOverridden')}">${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</span>`
+    : '';
+  // The box under the heading has one height for every move (review-tools.css); what rarely does not
+  // fit, like a grade that changed on a deeper pass, scrolls inside it.
+  return `<section class="ge-dock is-open" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">
+    ${head}
+    <div class="ge-dock-body" tabindex="0" role="group" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">
+      <dl class="ge-facts">
+        <div><dt>${tr('boardView.reviewPanels.evaluationLoss')}</dt><dd>${tr('boardView.reviewPanels.ep', { value: formatDecimal(exp.epLossPct, 1), value2: escapeHtml(exp.scoreBeforeText), value3: escapeHtml(exp.scoreAfterText) })}</dd></div>
+        <div><dt>${tr('boardView.reviewPanels.moveAccuracy')}</dt><dd>${formatPercentValue(exp.moveAccuracy, 1)}</dd></div>
+        <div><dt class="sr-only">${tr('boardView.reviewPanels.depthAmpSource')}</dt><dd>${depthAndSource(exp)}</dd></div>
+      </dl>
+      <p class="ge-rule"><b>${escapeHtml(exp.ruleTitle)}</b>${band} <span class="ge-detail">${escapeHtml(exp.ruleDetail)}</span></p>
+      ${gradeChangeHtml(s, exp.gradeChange)}
+      ${exp.boundary ? `<dl class="ge-facts">${gradeBoundaryHtml(s, exp.boundary)}</dl>` : ''}
+    </div>
+  </section>`;
+}
+
+function depthAndSource(exp: GradeExplanation): string {
+  return tr('boardView.reviewPanels.depth', { value: exp.positionDepth, value2: escapeHtml(exp.sourceLabel), value3: exp.provisional ? ` ${tr('boardView.reviewPanels.refining')}` : '', value4: exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : '' });
+}
+
+/** Feature 8: Detailed grade explanation + deeper-pass grade-change badge. */
+export function renderGradeExplainCard(s: AppState): string {
+  const exp = currentGradeExplanation(s);
+  if (!exp) return '';
   return `<section class="ge-card" aria-label="${tr('boardView.reviewPanels.gradeExplanation')}">
-    ${changeHtml}
+    ${gradeChangeHtml(s, exp.gradeChange)}
     <dl class="ge-grid">
       <div><dt>${tr('boardView.reviewPanels.evaluationLoss')}</dt><dd>${tr('boardView.reviewPanels.ep', { value: formatDecimal(exp.epLossPct, 1), value2: escapeHtml(exp.scoreBeforeText), value3: escapeHtml(exp.scoreAfterText) })}</dd></div>
       <div><dt>${tr('boardView.reviewPanels.moveAccuracy')}</dt><dd>${formatPercentValue(exp.moveAccuracy, 1)}</dd></div>
       <div><dt>${tr('boardView.reviewPanels.ruleApplied')}</dt><dd><b>${escapeHtml(exp.ruleTitle)}</b><small>${escapeHtml(exp.ruleDetail)}</small></dd></div>
       ${exp.overriddenBand ? `<div><dt>${tr('boardView.reviewPanels.lossBandOverridden')}</dt><dd>${escapeHtml(classLabel(s.settings, exp.overriddenBand))} → ${escapeHtml(classLabel(s.settings, exp.cls))}</dd></div>` : ''}
-      <div><dt>${tr('boardView.reviewPanels.depthAmpSource')}</dt><dd>${tr('boardView.reviewPanels.depth', { value: exp.positionDepth, value2: escapeHtml(exp.sourceLabel), value3: exp.provisional ? ` ${tr('boardView.reviewPanels.refining')}` : '', value4: exp.cloudNote ? `<small>${escapeHtml(exp.cloudNote)}</small>` : '' })}</dd></div>
-      ${boundaryHtml}
+      <div><dt>${tr('boardView.reviewPanels.depthAmpSource')}</dt><dd>${depthAndSource(exp)}</dd></div>
+      ${gradeBoundaryHtml(s, exp.boundary)}
       <div><dt>${tr('boardView.reviewPanels.rulesVersion')}</dt><dd><code>${escapeHtml(exp.rulesVersion)}</code></dd></div>
     </dl>
   </section>`;

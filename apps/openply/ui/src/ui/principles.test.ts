@@ -140,8 +140,14 @@ describe('the step-through card', () => {
     const bundle = await new FixtureSource().getBundle('game-3');
     const found = allViolations(bundle.principles)[0] as PrincipleViolation;
     expect(found, 'game-3 has a real violation from the Rust engine').toBeTruthy();
-    const at = (ply: number) => renderCoach({ ...initialState(1440, 900), bundle, screen: 'review', ply }).html;
+    const base = initialState(1440, 900);
+    const at = (ply: number, moves = 0) => renderCoach({ ...base, layout: { ...base.layout, moves }, bundle, screen: 'review', ply }).html;
     const html = at(found.ply);
+    // The wide layout scrolls it with the text, after the coach's main sentences.
+    const wide = at(found.ply, 300);
+    expect(wide.indexOf('class="better"')).toBeGreaterThan(wide.indexOf('class="coach-body"'));
+    expect(wide.indexOf('class="pr-card')).toBeGreaterThan(wide.indexOf('class="better"'));
+    expect(wide.indexOf('class="pr-card')).toBeLessThan(wide.indexOf('class="deeper"'));
     expect(html).toContain('class="pr-card');
     expect(html.indexOf('class="pr-card')).toBeLessThan(html.indexOf('class="coach-body"'));
     expect(html.indexOf('class="coach-head"')).toBeLessThan(html.indexOf('class="pr-card'));

@@ -461,7 +461,8 @@ describe('Controller navigation scheduling', () => {
     const note = store.state.cloudGrades[1]!.note!;
     const withNote = { ...note, why: [{ kind: 'text' as const, text: 'Cloud why.' }], deeper: [[{ kind: 'text' as const, text: 'Cloud deeper.' }]] };
     store.set({ ply: 1, deeperOpen: true, cloudGrades: { ...store.state.cloudGrades, 1: { ...store.state.cloudGrades[1]!, note: withNote } } });
-    const coach = renderCoach(store.state).html;
+    // Classic layout: the details fold. The wide one always shows them (coachVoice.test.ts).
+    const coach = renderCoach({ ...store.state, layout: { ...store.state.layout, moves: 0 } }).html;
     expect(coach).toContain('Lichess cloud · local analysis pending');
     expect(coach).toContain('class="why"');
     expect(coach).toContain('Cloud why.');

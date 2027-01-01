@@ -133,11 +133,12 @@ export function renderOpeningHeader(state: OpeningHeaderState): string {
   const current = openingAtPly(state.history, state.ply);
   const opening = current.opening;
   const title = opening?.name ?? tr('boardView.openingHeader.openingNotIdentifiedYet');
-  const description = opening ? `<p class="opening-description">${escapeHtml(openingDescription(opening))}</p>` : '';
+  // Kept when empty: the wide review reserves its lines, so the panels below never move.
+  const description = `<p class="opening-description">${opening ? escapeHtml(openingDescription(opening)) : ''}</p>`;
   const meta = openingBookStatus(opening, current.exact, current.ply, true);
   return `<section class="opening-card" aria-label="${tr('boardView.openingHeader.openingAtTheCurrentPosition')}" data-exact="${current.exact}">
     <div class="opening-card-main">
-      <div class="opening-card-title"><span class="opening-eco">${escapeHtml(openingEcoText(opening))}</span><h2>${opening ? `<a href="${formatRoute({ name: 'opening', opening: opening.name })}" title="${tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn')}">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2></div>
+      <div class="opening-card-title"><span class="opening-eco">${escapeHtml(openingEcoText(opening))}</span><h2>${opening ? `<a href="${formatRoute({ name: 'opening', opening: opening.name })}" title="${escapeHtml(title)} – ${tr('boardView.openingHeader.yourRecordAndRecurringDecisionsIn')}">${escapeHtml(title)}</a>` : escapeHtml(title)}</h2></div>
       ${description}
       <div class="opening-card-meta"><span>${escapeHtml(meta)}</span><button class="opening-explorer-toggle" data-action="toggleOpeningExplorer" aria-expanded="${state.explorerOpen}" aria-controls="openingExplorer">${icons.library(15)}<span>${tr('boardView.openingHeader.explorer')}</span>${state.explorerOpen ? icons.chevronUp(13) : icons.chevronDown(13)}</button></div>
     </div>
