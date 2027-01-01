@@ -562,7 +562,7 @@ async function runCoreSuite(browser, base, theme) {
       await input.waitFor({ timeout: READY_TIMEOUT });
       await input.fill('a2a3');
       await input.press('Enter');
-      await page.locator('.puzzles-app .badge-miss').first().waitFor({ timeout: READY_TIMEOUT });
+      await page.locator('.puzzles-app .badge-blunder').first().waitFor({ timeout: READY_TIMEOUT });
       await auditCurrent(page, results, `exercise missed (${theme})`, { theme });
 
       await page.locator('.puzzles-app [data-action="continue"]').click({ timeout: READY_TIMEOUT });
