@@ -1,6 +1,7 @@
 import { localizeError } from '../../../i18n/errors';
 import { comboLabel } from '../../../logic/puzzleFeedback';
 import { puzzleSoundsOn, puzzleTone, togglePuzzleSounds } from '../../../logic/sounds';
+import { gradeTrainMove, isNearMiss, NEAR_MISS_MS, nearMissMessage, toggleTrainGrades, trainGradesOn, type MoveBadge } from '../../../logic/trainGrades';
 import { ratedIn, ratedLabel, ratedSwitch, toggleRated } from '../../../logic/puzzleRated';
 import { themeLabel } from '../puzzles/solvePanel';
 import { playSolution, solutionLineMarkup, solutionPosition, updateSolutionLine, type SolutionPlayback } from '../puzzles/solutionPlayback';
@@ -10,8 +11,8 @@ import { findingText } from '../../../i18n/findings';
 import { Chess } from 'chess.js';
 import { legalDests, playUci } from '../../../data/chessutil';
 import { PracticeSession } from '../../../logic/practice';
-import { SessionReactions, sessionClosing, sessionOpening, toggleTrainingCoach, trainingCoachOn, trainingVoice, type SessionFacts, type TrainingEvent } from '../../../logic/puzzleCoach';
-import { parsePuzzleInput, retryDecision, retryPuzzle, playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { coachHint, SessionReactions, sessionClosing, sessionOpening, toggleTrainingCoach, trainingCoachOn, trainingVoice, type SessionFacts, type TrainingEvent } from '../../../logic/puzzleCoach';
+import { nearMiss, parsePuzzleInput, pieceHint, retryDecision, retryPuzzle, playPuzzleMove, showPuzzleSolution, startPuzzle, withGrade, type PuzzleSolveState } from '../../../logic/puzzles';
 import { causeFacts, planCause, planToday, requestWoodpecker, takeTodayFocus, teachesTheme, type TrainingExercise, type TrainingFocus } from '../../../logic/trainingToday';
 import { escapeHtml } from '../../icons';
 import { trainIcon } from '../icon';
@@ -65,6 +66,10 @@ class TodayView {
   private busy = false;
   private disposed = false;
   private feedback = '';
+  /** A move on the board that is being graded, or is about to be taken back. */
+  private trial: { fen: string; uci: string; cls: MoveBadge['cls'] | null } | null = null;
+  /** The piece a repertoire hint points at. */
+  private hintSquare: string | null = null;
   private attempted = false;
   private completed = 0;
   private recorded = false;
@@ -212,6 +217,11 @@ class TodayView {
           this.focusMove();
         }
         break;
+      case 'grades':
+        toggleTrainGrades();
+        button.setAttribute('aria-pressed', String(trainGradesOn()));
+        break;
+      case 'hint': void this.run(() => this.hint()).then(() => this.focusMove()); break;
       case 'rated':
         toggleRated('today');
         button.setAttribute('aria-checked', String(ratedIn('today')));
@@ -275,6 +285,7 @@ class TodayView {
         <ol class="today-route">${sessionRoute(plan.exercises)}</ol>
         <div class="drill-actions"><strong>${comboLabel(this.streak)}</strong>
         <button class="chip-btn" data-today-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
+        <button class="chip-btn" data-today-action="grades" aria-pressed="${trainGradesOn()}">${tr('training.grades.toggle')}</button>
         <button class="chip-btn" data-today-action="coach" aria-pressed="${trainingCoachOn()}">${tr('todayCoach.toggle')}</button>
         ${this.ratedChoice(plan.exercises)}</div>
         </section><div>
@@ -455,6 +466,8 @@ class TodayView {
     this.recorded = false;
     this.feedback = '';
     this.attempted = false;
+    this.trial = null;
+    this.hintSquare = null;
     this.coachLine = '';
     this.due = null;
     this.answer = '';
@@ -517,6 +530,49 @@ class TodayView {
     }
   }
 
+  /** One hint per move: the piece to look at, or the engine's move where the game is played out. */
+  private async hint(): Promise<void> {
+    const exercise = this.exercise;
+    if (!exercise || this.attempted || this.hinted) return;
+    if (this.practice) {
+      await this.practice.hint();
+      this.feedback = this.practice.feedback;
+    } else if (this.puzzle) {
+      this.puzzle = pieceHint(this.puzzle);
+      this.feedback = this.puzzle.message;
+    } else if (exercise.kind === 'repertoire') {
+      const { fen, uci } = exercise.reviews[0]!;
+      this.hintSquare = uci.slice(0, 2);
+      this.feedback = coachHint(fen, uci, 'piece');
+    }
+  }
+
+  private get hinted(): boolean {
+    return !!(this.practice?.hintArrow ?? this.puzzle?.hint ?? this.hintSquare);
+  }
+
+  /**
+   * Grade a move that is not the answer while it stands on the board. A strong one is shown for a
+   * moment and taken back: then this returns its message, and the exercise goes on as it was.
+   */
+  private async tryOther(fen: string, uci: string): Promise<{ cls: MoveBadge['cls'] | null; near: string | null }> {
+    const exercise = this.exercise;
+    const after = playUci(fen, uci)?.chess.fen() ?? fen;
+    this.feedback = tr('training.grades.checking');
+    this.trial = { fen: after, uci, cls: null };
+    this.paint();
+    const cls = await gradeTrainMove(this.deps.source, fen, uci);
+    const near = isNearMiss(cls) ? nearMissMessage(fen, uci, cls, this.deps.getSettings?.()) : null;
+    if (near && !this.disposed && this.exercise === exercise) {
+      this.trial = { fen: after, uci, cls };
+      this.feedback = near;
+      this.paint();
+      await new Promise((resolve) => setTimeout(resolve, NEAR_MISS_MS));
+    }
+    this.trial = null;
+    return { cls, near };
+  }
+
   private async move(uci: string): Promise<void> {
     const exercise = this.exercise;
     if (!exercise || this.attempted) return;
@@ -524,6 +580,9 @@ class TodayView {
       const move = playUci(this.chess.fen(), uci);
       if (!move) return;
       const match = exercise.reviews.find((item) => item.uci === uci);
+      if (!match && (await this.tryOther(this.chess.fen(), uci)).near) return;
+      if (this.disposed) return;
+      this.hintSquare = null;
       const review = match ?? exercise.reviews[0]!;
       const schedule = await this.deps.source.practiceReviewMove(exercise.repertoire.id, review.fen, review.uci, !!match);
       this.schedule(exercise.repertoire.name, schedule.due_at);
@@ -537,7 +596,17 @@ class TodayView {
       this.feedback = match ? tr('training.today.correctYourNextReviewHasBeen') : tr('training.today.thePreparedMoveWasItHas', { value: answer?.move.san ?? review.uci });
       this.attempted = true;
     } else if (this.puzzle) {
-      const next = playPuzzleMove(this.puzzle, uci);
+      const current = this.puzzle;
+      let next = playPuzzleMove(current, uci);
+      if (next.status === 'failed' && next.played.length > current.played.length) {
+        const { cls, near } = await this.tryOther(current.fen, uci);
+        if (this.disposed) return;
+        if (near) {
+          this.puzzle = nearMiss(current, near);
+          return;
+        }
+        next = withGrade(next, cls);
+      }
       if (next.status !== 'active') {
         const first = !this.recorded;
         await this.record(next);
@@ -548,7 +617,9 @@ class TodayView {
       this.chess = new Chess(next.status === 'failed' ? next.played.at(-1)?.after ?? next.fen : next.fen);
       this.feedback = next.message;
     } else if (this.practice) {
-      await this.practice.play(uci);
+      const session = this.practice;
+      await session.play(uci);
+      if (trainGradesOn()) void session.gradeLastMove().then(() => { if (this.practice === session) this.paint(); });
       if (this.practice.awaitingOpponent && !this.disposed) await this.practice.respond();
       this.feedback = this.practice.feedback;
       if (this.practice.isGameOver && !this.disposed) await this.finishPractice();
@@ -618,6 +689,11 @@ class TodayView {
     this.focusMove();
   }
 
+  private get boardSide(): 'w' | 'b' {
+    const exercise = this.exercise;
+    return exercise?.kind === 'repertoire' ? exercise.repertoire.color : this.puzzle?.orientation === 'black' ? 'b' : 'w';
+  }
+
   private paint(): void {
     if (this.disposed) return;
     const exercise = this.exercise;
@@ -643,22 +719,30 @@ class TodayView {
         : tr('training.today.playOutThisPositionAgainstThe');
       this.board?.update({ fen: practice.fen, orientation: practice.orientation,
         interactive: !this.busy && !this.attempted && !practice.awaitingOpponent && !practice.isGameOver,
-        dests: practice.dests, hintArrow: practice.hintArrow, lastMove: practice.lastMove });
+        dests: practice.dests, hintArrow: practice.hintArrow, lastMove: practice.lastMove, badge: practice.badge });
+    } else if (this.trial) {
+      const { fen, uci, cls } = this.trial;
+      instruction.textContent = '';
+      this.board?.update({ fen, orientation: this.boardSide, interactive: false, dests: new Map(), hintArrow: null,
+        lastMove: uci, badge: cls && { uci, cls } });
     } else if (chess) {
       instruction.textContent = tr('training.puzzles.toMove', { value: chess.turn() === 'w' ? tr('summary.white') : tr('summary.black') });
       if (this.attempted) instruction.textContent = '';
-      const orientation = exercise.kind === 'repertoire' ? exercise.repertoire.color
-        : puzzle?.orientation === 'black' ? 'b' : 'w';
+      const orientation = this.boardSide;
+      const shown = puzzle?.feedback && puzzle.lastMove ? puzzle.played.findLast((step) => step.cls) : null;
       const revealed = puzzle?.status === 'revealed' ? solutionPosition(puzzle, this.solutionPly ?? puzzle.played.length) : null;
       this.board?.update({ fen: revealed?.fen ?? chess.fen(), orientation, interactive: !this.busy && !this.attempted,
         arrows: puzzle?.feedback && puzzle.lastMove ? [{ uci: puzzle.lastMove.from + puzzle.lastMove.to,
           brush: puzzle.feedback === 'wrong' ? 'red' : 'green' }] : [],
         dests: revealed ? new Map() : legalDests(chess), hintArrow: null,
+        hintSquare: this.attempted ? null : puzzle?.hint ? puzzle.solverMoves[puzzle.index]?.slice(0, 2) : this.hintSquare,
+        badge: !revealed && shown?.cls && this.attempted ? { uci: shown.uci, cls: shown.cls } : null,
         lastMove: revealed ? revealed.lastMove : (puzzle?.lastMove ? puzzle.lastMove.from + puzzle.lastMove.to : null) });
     }
     const disabled = this.busy ? ' disabled' : '';
     actions.innerHTML = `${!this.attempted ? `<form class="puzzle-entry"><input autocomplete="off" autocapitalize="off" aria-label="${tr('training.puzzles.enterAMoveInSANOr')}" placeholder="${tr('training.puzzles.typeAMoveEGNf3')}"${disabled}><button${disabled}>${tr('training.puzzles.play')}</button></form>` : ''}
       ${puzzle?.status === 'failed' ? `<button class="btn-primary" data-today-action="again"${disabled}>${tr('insights.tryAgain')}</button>` : ''}
+      ${!this.attempted ? `<button class="chip-btn" data-today-action="hint"${this.busy || this.hinted ? ' disabled' : ''}>${tr('coach.hint')}</button>` : ''}
       ${practice && !this.attempted && practice.moves.length ? `<button class="chip-btn" data-today-action="finish"${disabled}>${tr('training.today.finishAmpReview')}</button>` : ''}
       ${puzzle && (puzzle.status === 'active' || puzzle.status === 'failed') ? `<button class="chip-btn" data-today-action="reveal"${disabled}>${tr('coach.showSolution')}</button>` : ''}
       <button class="${this.attempted && puzzle?.status !== 'failed' ? 'btn-primary' : 'chip-btn'}" data-today-action="next"${disabled}>${this.attempted ? tr('coach.continue') : tr('training.today.skipExercise')}</button>`;

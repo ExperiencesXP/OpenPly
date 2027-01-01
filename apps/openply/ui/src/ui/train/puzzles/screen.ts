@@ -9,11 +9,12 @@ import type { AttemptRecord, LichessPuzzleInfo, Puzzle, PuzzleCounts, PuzzleDown
 import { ratedIn, ratedLabel, ratedSwitch, toggleRated, type SwitchedMode } from '../../../logic/puzzleRated';
 import { ratedPool, rushPool, themePool } from '../../../logic/puzzlePool';
 import { PuzzleRushSession, RushTicker, type RushMinutes, type RushSnapshot } from '../../../logic/puzzleRush';
-import { parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { gradeTrainMove, isNearMiss, NEAR_MISS_MS, nearMissMessage, toggleTrainGrades, trainGradesOn } from '../../../logic/trainGrades';
+import { nearMiss, parsePuzzleInput, playPuzzleMove, puzzleHint, retryDecision, retryPuzzle, showPuzzleSolution, startPuzzle, withGrade, type PuzzleSolveState } from '../../../logic/puzzles';
 import { solveCoachBody, solvePanel, themeLabel } from './solvePanel';
 import { escapeHtml } from '../../icons';
 import type { TrainSectionDeps } from '../registry';
-import { PuzzleBoard } from './board';
+import { PuzzleBoard, type BoardPosition } from './board';
 import { startPoll, type Poller } from './poll';
 import { playSolution, updateSolutionLine, type SolutionPlayback } from './solutionPlayback';
 import { openConfirmModal } from '../../modal';
@@ -82,6 +83,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
   let reviewPly: number | null = null;
   let transition: number | undefined;
   let replying = false;
+  /** A move on the board that is being graded, or is about to be taken back. */
+  let trial: BoardPosition | null = null;
   let playback: SolutionPlayback | null = null;
   const settings = () => deps.getSettings?.() ?? DEFAULT_SETTINGS;
   const switchedMode = (): SwitchedMode | null =>
@@ -106,7 +109,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (disposed || transition !== undefined) return;
     if (rush) onRushMove(uci);
     else void onSolveMove(uci);
-  }, () => settings().show_class_on_board);
+  }, () => settings().show_class_on_board && trainGradesOn());
 
   function cancelPlayback(): void {
     playback?.stop();
@@ -117,6 +120,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     window.clearTimeout(transition);
     transition = undefined;
     replying = false;
+    trial = null;
     cancelPlayback();
   }
 
@@ -270,7 +274,28 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
         paint();
         return;
       }
-    } else solve = playPuzzleMove(solve, uci);
+    } else {
+      const current = solve;
+      const next = playPuzzleMove(current, uci);
+      const step = next.played.at(-1);
+      if (next.status === 'failed' && step && next.played.length > current.played.length) {
+        checking = true;
+        trial = { fen: step.after, orientation: current.orientation, step: { ...step, cls: null } };
+        paint(tr('training.grades.checking'));
+        const cls = await gradeTrainMove(deps.source, current.fen, step.uci);
+        if (disposed || solve !== current) return;
+        checking = false;
+        trial = null;
+        if (isNearMiss(cls)) {
+          solve = nearMiss(current, nearMissMessage(current.fen, step.uci, cls, settings()));
+          trial = { fen: step.after, orientation: current.orientation, step: { ...step, cls } };
+          pauseBoard(NEAR_MISS_MS);
+          paint();
+          return;
+        }
+        solve = withGrade(next, cls);
+      } else solve = next;
+    }
     if (solve.status === 'solved') void recordAttempt(true);
     else if (solve.status === 'failed') void recordAttempt(false);
     else {
@@ -375,6 +400,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (next === 'daily' && solve && (mode === 'rated' || mode === 'mistakes')) beforeDaily = mode;
     mode = next;
     checking = false;
+    trial = null;
     pool = [];
     poolIndex = 0;
     cancelTransition();
@@ -653,7 +679,8 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
       const summary = side.querySelector('.puzzle-coach')?.textContent?.trim() ?? '';
       if (announcement.textContent !== summary) announcement.textContent = summary;
     }
-    if (solve && transition !== undefined && !replying) board.setPosition({ fen: solve.rawFen, orientation: solve.orientation });
+    if (trial) board.setPosition(trial);
+    else if (solve && transition !== undefined && !replying) board.setPosition({ fen: solve.rawFen, orientation: solve.orientation });
     else if (solve) board.update(solve, checking || busy || replying, displayedPly(solve));
     else if (rushSnapshot?.current) {
       const { fen, lastMove } = rushSnapshot.current;
@@ -716,6 +743,7 @@ export function mountPuzzles(host: HTMLElement, deps: TrainSectionDeps): () => v
     if (checking || busy) return;
     switch (target.dataset['action']) {
       case 'sounds': togglePuzzleSounds(); paint(); break;
+      case 'grades': toggleTrainGrades(); paint(); break;
       case 'rated': {
         const switched = switchedMode();
         if (!switched || (solve && started)) break;

@@ -55,7 +55,7 @@ try {
   await enter('invalid');
   await app.locator('.puzzle-notice.is-error').waitFor();
   await enter('a2a3');
-  await checkBadge('miss', 1, 3);
+  await checkBadge('blunder', 1, 3);
   assert.match(await coach.innerText(), /Try again/);
   await click('continue');
   await enter('Rxe7');

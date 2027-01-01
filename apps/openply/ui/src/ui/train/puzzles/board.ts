@@ -13,7 +13,7 @@ import { BoardOverlay } from '../../boardOverlay';
 import { BoardSounds } from '../../../logic/sounds';
 import { boardAnimation } from '../../motion';
 
-interface BoardPosition {
+export interface BoardPosition {
   fen: string;
   orientation: PuzzleSolveState['orientation'];
   active?: boolean;

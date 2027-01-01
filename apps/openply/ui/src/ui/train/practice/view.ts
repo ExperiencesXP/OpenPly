@@ -1,3 +1,4 @@
+import { toggleTrainGrades, trainGradesOn } from '../../../logic/trainGrades';
 import { localizeError } from '../../../i18n/errors';
 import { formatDecimal, formatNumber, formatPercentValue, t as tr, tn } from '../../../i18n';
 import type {
@@ -807,6 +808,7 @@ export class PracticeView {
     const liveCoachToggles = !this.session?.lesson && !isConversion
       ? `<div class="practice-live-coach-toggles">
           <label><input type="checkbox" data-action="live-coach-mode" ${this.session?.coachMode ? 'checked' : ''}> ${tr('training.practice.playCoach')}</label>
+          <label><input type="checkbox" data-action="move-grades" ${trainGradesOn() ? 'checked' : ''}> ${tr('training.grades.toggle')}</label>
           <label><input type="checkbox" data-action="live-coach-voice" ${this.session?.coachVoice ? 'checked' : ''}> ${tr('training.practice.voiceTTS')}</label>
         </div>`
       : '';
@@ -878,6 +880,7 @@ export class PracticeView {
       dests: session.dests,
       lastMove: session.lastMove,
       hintArrow: session.hintArrow,
+      badge: session.badge,
     });
     const coach = this.host.querySelector<HTMLElement>('.practice-coach-content') as HTMLElement;
     const moves = session.moves.slice(-12).map((move) => `<span>${move.ply}. ${text(move.san)}</span>`).join('');
@@ -932,6 +935,13 @@ export class PracticeView {
     return classLabel(this.deps.getSettings?.() ?? { class_labels: {} }, cls);
   }
 
+  private gradeMove(session: PracticeSession): void {
+    if (!trainGradesOn()) return;
+    void session.gradeLastMove().then(() => {
+      if (!this.disposed && this.session === session) this.paintSession();
+    });
+  }
+
   private async playSession(uci: string): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;
@@ -941,6 +951,7 @@ export class PracticeView {
       await session.play(uci);
       if (this.disposed || this.session !== session) return;
       this.paintSession();
+      this.gradeMove(session);
       if (session.awaitingOpponent && !session.coachNudge) {
         await session.respond();
         if (this.disposed || this.session !== session) return;
@@ -1168,6 +1179,10 @@ export class PracticeView {
       this.playCoachEnabled = input.checked;
     } else if (action === 'coach-voice-pref') {
       this.playCoachVoice = input.checked;
+    } else if (action === 'move-grades' && this.session) {
+      toggleTrainGrades();
+      this.gradeMove(this.session);
+      this.paintSession();
     } else if (action === 'live-coach-mode' && this.session) {
       this.session.coachMode = input.checked;
       this.playCoachEnabled = input.checked;

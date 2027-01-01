@@ -2,9 +2,10 @@ import { themeLabel } from '../puzzles/solvePanel';
 import { playSolution, solutionLineMarkup, solutionPosition, updateSolutionLine, type SolutionPlayback } from '../puzzles/solutionPlayback';
 import { t as tr } from '../../../i18n';
 import { Chess } from 'chess.js';
-import { legalDests } from '../../../data/chessutil';
+import { legalDests, playUci } from '../../../data/chessutil';
 import { MAX_WOODPECKER_NAME_LEN, type WoodpeckerOptions, type WoodpeckerProgress, type WoodpeckerSet } from '../../../data/puzzleTypes';
-import { playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
+import { gradeTrainMove, isNearMiss, NEAR_MISS_MS, nearMissMessage, toggleTrainGrades, trainGradesOn, type MoveBadge } from '../../../logic/trainGrades';
+import { nearMiss, pieceHint, playPuzzleMove, showPuzzleSolution, startPuzzle, type PuzzleSolveState } from '../../../logic/puzzles';
 import { takeWoodpeckerRequest } from '../../../logic/trainingToday';
 import { escapeHtml, icons } from '../../icons';
 import { openRenameModal, openWarningModal } from '../../modal';
@@ -64,6 +65,8 @@ class WoodpeckerView {
   private started = 0;
   private pausedAt?: number;
   private busy = false;
+  /** A move on the board that is being graded, or is about to be taken back. The clock waits for it. */
+  private trial: { fen: string; uci: string; cls: MoveBadge['cls'] | null; since: number } | null = null;
   private disposed = false;
   private unsaved?: WoodpeckerProgress;
   private lastSave?: Promise<unknown>;
@@ -253,6 +256,16 @@ class WoodpeckerView {
         void this.deleteSet(Number(button.dataset['id']));
         break;
       case 'reveal': if (this.puzzle?.status === 'active') this.finish(false); break;
+      case 'hint':
+        if (!this.puzzle || this.busy || this.trial) break;
+        this.puzzle = pieceHint(this.puzzle);
+        this.paintBoard();
+        break;
+      case 'grades':
+        toggleTrainGrades();
+        this.host.querySelector('[data-action="grades"]')?.setAttribute('aria-pressed', String(trainGradesOn()));
+        this.paintBoard();
+        break;
       case 'next': if (this.set) this.start(this.set); break;
       case 'pause': if (this.set) void this.save(this.stop(null)); break;
       case 'back': this.home(); break;
@@ -371,10 +384,12 @@ class WoodpeckerView {
       <div class="practice-board-layout"><div class="practice-board" aria-label="${tr('training.woodpecker.woodpeckerPuzzle')}"></div>
         <aside class="practice-coach"><p class="practice-kicker">${tr('training.woodpecker.setMore', { value: set.id, value2: target(set) })}</p>
           <p role="status" class="drill-line"></p><div class="training-solution"></div><div class="drill-actions">
+          <button class="chip-btn" data-action="hint">${tr('coach.hint')}</button>
+          <button class="chip-btn" data-action="grades" aria-pressed="${trainGradesOn()}">${tr('training.grades.toggle')}</button>
           <button class="chip-btn" data-action="reveal">${tr('coach.showSolution')}</button>
           <button class="chip-btn" data-action="pause">${tr('training.woodpecker.saveAmpPause')}</button></div>
           <div data-history>${chart(set)}</div></aside></div></section>`;
-    this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board')!, (uci) => this.move(uci));
+    this.board = new PracticeBoard(this.host.querySelector<HTMLElement>('.practice-board')!, (uci) => void this.move(uci));
     this.paintHeader();
     this.paintBoard();
     this.started = performance.now();
@@ -398,7 +413,7 @@ class WoodpeckerView {
 
   private tick(): number {
     if (!this.set) return 0;
-    const elapsed = Math.round(performance.now() - this.started);
+    const elapsed = Math.round((this.trial?.since ?? performance.now()) - this.started);
     if (!this.disposed) this.host.querySelector<HTMLElement>('[role="timer"]')!.textContent = clock(this.set.cycles.at(-1)!.elapsed_ms + elapsed);
     return elapsed;
   }
@@ -407,7 +422,9 @@ class WoodpeckerView {
     clearInterval(this.timer);
     this.timer = undefined;
     this.pausedAt = undefined;
-    return this.progress(solved);
+    const progress = this.progress(solved);
+    this.trial = null;
+    return progress;
   }
 
   private progress(solved: boolean | null): WoodpeckerProgress {
@@ -420,20 +437,52 @@ class WoodpeckerView {
   private paintBoard(): void {
     const state = this.puzzle;
     if (!state) return;
-    const active = state.status === 'active' && !this.busy;
-    const pos = state.status === 'revealed'
+    const { trial } = this;
+    const active = state.status === 'active' && !this.busy && !trial;
+    const pos = trial ? { fen: trial.fen, lastMove: trial.uci } : state.status === 'revealed'
       ? solutionPosition(state, this.solutionPly ?? state.played.length)
       : { fen: state.fen, lastMove: state.lastMove ? state.lastMove.from + state.lastMove.to : null };
     this.board?.update({ fen: pos.fen, orientation: state.orientation === 'white' ? 'w' : 'b',
       interactive: active, dests: active ? legalDests(new Chess(pos.fen)) : new Map(),
-      hintArrow: null, lastMove: pos.lastMove });
+      hintArrow: null, lastMove: pos.lastMove,
+      hintSquare: active && state.hint ? state.solverMoves[state.index]!.slice(0, 2) : null,
+      badge: trial?.cls ? { uci: trial.uci, cls: trial.cls } : null });
+    const hint = this.host.querySelector<HTMLButtonElement>('[data-action="hint"]');
+    if (hint) hint.disabled = !active || !!state.hint;
     const status = this.host.querySelector<HTMLElement>('[role="status"]');
     if (status && status.textContent !== state.message) status.textContent = state.message;
   }
 
-  private move(uci: string): void {
-    if (this.disposed || this.busy || this.timer === undefined || !this.puzzle) return;
-    this.puzzle = playPuzzleMove(this.puzzle, uci);
+  /**
+   * Grade a wrong move while it stands on the board. A strong one is shown for a moment, taken back,
+   * and the puzzle goes on. Returns whether it was. The cycle's clock does not run meanwhile.
+   */
+  private async takenBack(current: PuzzleSolveState, uci: string): Promise<boolean> {
+    const fen = playUci(current.fen, uci)?.chess.fen();
+    if (!fen) return false;
+    const trial = this.trial = { fen, uci, cls: null as MoveBadge['cls'] | null, since: performance.now() };
+    this.paintBoard();
+    const cls = await gradeTrainMove(this.deps.source, current.fen, uci);
+    if (this.trial !== trial) return true;
+    const near = isNearMiss(cls);
+    if (near) {
+      this.puzzle = nearMiss(current, nearMissMessage(current.fen, uci, cls, this.deps.getSettings?.()));
+      trial.cls = cls;
+      this.paintBoard();
+      await new Promise((resolve) => setTimeout(resolve, NEAR_MISS_MS));
+      if (this.trial !== trial) return true;
+    }
+    this.started += performance.now() - trial.since;
+    this.trial = null;
+    if (near) this.paintBoard();
+    return near;
+  }
+
+  private async move(uci: string): Promise<void> {
+    if (this.disposed || this.busy || this.trial || this.timer === undefined || !this.puzzle) return;
+    const next = playPuzzleMove(this.puzzle, uci);
+    if (next.status === 'failed' && await this.takenBack(this.puzzle, uci)) return;
+    this.puzzle = next;
     if (this.puzzle.status !== 'active') {
       this.finish(this.puzzle.status === 'solved');
       return;

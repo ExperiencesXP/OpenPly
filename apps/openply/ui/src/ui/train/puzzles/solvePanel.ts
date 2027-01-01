@@ -1,3 +1,4 @@
+import { trainGradesOn } from '../../../logic/trainGrades';
 import { comboLabel } from '../../../logic/puzzleFeedback';
 import { puzzleSoundsOn } from '../../../logic/sounds';
 import { t as tr, tKnown } from '../../../i18n';
@@ -90,6 +91,8 @@ export function solveCoachBody(state: PuzzleSolveState, settings: ReviewSettings
   else if (replying) {
     heading = tr('training.puzzles.correct');
     message = tr('training.puzzles.watchForTheReply');
+  } else if (active && state.near === state.message) {
+    heading = tr('training.grades.nearly');
   } else if (!hint && state.feedback === 'correct' && step) {
     message = tr('training.puzzles.wasTheReplyFindYourNext', { value: step.san });
   } else if (!hint && state.attempts === 0 && !drill) {
@@ -122,6 +125,7 @@ export function solvePanel(state: PuzzleSolveState, options: PanelOptions): stri
       <span>${tr('insights.rating')} <b data-puzzle-rating>${Math.round(stats.rating.rating)}</b></span><span data-puzzle-streak>${comboLabel(stats.current_streak)}</span>
       ${options.ratedSwitch}
       <button class="chip-btn" data-action="sounds" aria-pressed="${puzzleSoundsOn()}">${tr('training.puzzles.sounds')}</button>
+      <button class="chip-btn" data-action="grades" aria-pressed="${trainGradesOn()}">${tr('training.grades.toggle')}</button>
     </header>
     <div class="puzzle-coach">
       ${solveCoachBody(state, settings, ply, replying, drill)}

@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Move grades while you train:** The grade of your move now shows as a badge on the piece in Today,
+  Puzzles, the Woodpecker Method and Practice, as it does in Game Review. Turn it on or off with Move grades.
+- **Strong moves are no longer mistakes:** In Today, Puzzles and the Woodpecker Method, a best, brilliant,
+  great or excellent move that is not the answer is named as such and taken back, and you can try again.
+  It does not count as a miss, and the Woodpecker clock waits while the move is checked.
+- **A single hint:** Today and the Woodpecker Method have a Hint button. For a puzzle or an opening move it
+  points at the piece to move without giving the move away.
+
 ### Changed
 - **Choose how far to deepen a game:** The Deepen buttons in the review and the Library now offer every
   deeper setting above the current depth. A quick depth-12 analysis can go to 18 or 24, for example, or

@@ -1,4 +1,5 @@
 import { documentLanguage, t as tr } from '../i18n';
+import { gradeTrainMove, type MoveBadge } from './trainGrades';
 import { Chess } from 'chess.js';
 import type {
   AppSource,
@@ -127,6 +128,7 @@ export class PracticeSession {
   private readonly maia: MaiaClient | null;
   private readonly useMaia: boolean;
   private readonly tablebase = new Map<string, TablebaseResponse>();
+  private grade: (MoveBadge & { ply: number }) | null = null;
   private readonly evaluations = new Map<string, PositionEvaluation>();
   private keptHistory: boolean[] = [];
   private seed: number;
@@ -342,6 +344,25 @@ export class PracticeSession {
     this.keptHistory.push(kept);
   }
 
+  /** The grade to show on the piece of the last graded move, while that piece still stands there. */
+  get badge(): MoveBadge | null {
+    const grade = this.grade;
+    if (!grade || this.moves[grade.ply - 1]?.uci !== grade.uci) return null;
+    const moved = this.moves.slice(grade.ply);
+    const square = grade.uci.slice(2, 4);
+    return moved.some((later) => later.uci.slice(0, 2) === square || later.uci.slice(2, 4) === square) ? null : grade;
+  }
+
+  /** Grade the player's latest move. It runs beside the game and never delays or stops it. */
+  async gradeLastMove(): Promise<void> {
+    const index = this.moves.length - 1;
+    const move = this.moves[index];
+    const before = this.moves[index - 1]?.fen_after ?? this.startFen;
+    if (!move || before.split(' ')[1] !== this.userColor || this.grade?.ply === index + 1) return;
+    const cls = await gradeTrainMove(this.source, before, move.uci, this.evaluations.get(before) ?? null);
+    if (cls && this.moves[index] === move) this.grade = { ply: index + 1, uci: move.uci, cls };
+  }
+
   async play(uci: string): Promise<PracticeMoveJudgement | null> {
     if (this.awaitingOpponent || this.review || this.coachNudge || this.isGameOver) return null;
     const beforeFen = this.fen;
@@ -393,6 +414,7 @@ export class PracticeSession {
 
     this.chess = played.chess;
     this.record(uci, played.move.san, judgement?.keeps_result ?? true, clockMs, thinkMs);
+    this.grade = null;
 
     if (this.coachMode && !this.isGameOver) {
       this.coachChecking = true;
@@ -400,6 +422,7 @@ export class PracticeSession {
       try {
         const coachFeedback = await this.evaluateCoachMove(beforeFen, uci);
         if (coachFeedback) {
+          this.grade = { ply: this.moves.length, uci, cls: coachFeedback.class };
           this.evaluations.set(coachFeedback.before_eval.fen, coachFeedback.before_eval);
           this.evaluations.set(coachFeedback.after_eval.fen, coachFeedback.after_eval);
           if (coachFeedback.is_nudge) {
