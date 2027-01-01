@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenPly: find out what's costing you rating</title>
+<meta name="claude:search" content="Landing page for OpenPly, a free, open-source desktop chess app that reviews your Chess.com and Lichess games and shows what to work on. Visitors can download it for Windows or Linux and see screenshots. Cream and board-green page with a picture of two chessboards showing mistakes.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Free, open-source desktop app that reviews your Chess.com and Lichess games and shows which mistakes are holding you back. Windows and Linux.">
+<link rel="canonical" href="https://experiencesxp.github.io/OpenPly/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OpenPly: find out what's costing you rating">
+<meta property="og:description" content="Free, open-source game review that looks at all your games, not just one.">
+<meta property="og:url" content="https://experiencesxp.github.io/OpenPly/">
+<meta property="og:image" content="https://experiencesxp.github.io/OpenPly/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top wrap">
+  <a class="brand" href="./"><img src="favicon.svg" alt="" width="36" height="36">OpenPly</a>
+  <nav aria-label="Main">
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/ExperiencesXP/OpenPly">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div class="pitch">
+      <h1>Find out what’s costing you rating</h1>
+      <p>OpenPly goes through all your Chess.com and Lichess games and tells you which mistakes keep coming back. Then it helps you train them.</p>
+      <div class="get">
+        <a class="button" id="download" href="https://github.com/ExperiencesXP/OpenPly/releases/latest">Download OpenPly</a>
+        <p id="download-note">Free for Windows and Linux. No account needed.</p>
+      </div>
+    </div>
+    <figure class="boards">
+      <div class="pair">
+        <div>
+          <div class="board" data-bad="27" role="img" aria-label="100 squares, 27 of them red"></div>
+          <p><b>27 mistakes</b> per 100 moves when low on time</p>
+        </div>
+        <div>
+          <div class="board" data-bad="11" role="img" aria-label="100 squares, 11 of them red"></div>
+          <p><b>11 mistakes</b> per 100 moves with time in hand</p>
+        </div>
+      </div>
+      <figcaption>A finding from the app’s sample library. Yours come from your own games.</figcaption>
+    </figure>
+  </section>
+
+  <section class="dark">
+    <div class="wrap">
+      <div class="lead">
+        <h2>Start with the mistake that matters most</h2>
+        <p>Insights ranks your weak spots by the rating they’re likely costing you, and links each one to the games behind it. If there isn’t enough evidence yet, it says so.</p>
+      </div>
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/insights-phone.webp" width="585" height="635">
+        <img class="shot" src="img/insights.webp" width="1920" height="1155" alt="OpenPly Insights listing three things to work on: endgames, errors when the clock is low, and the Sicilian Defense as Black">
+      </picture>
+    </div>
+
+    <div class="wrap row">
+      <div>
+        <h2>Review every game, as deep as you like</h2>
+        <p>See where the game turned, what you should have played and why. Stockfish runs on your own computer, so there’s no daily limit and nothing to unlock.</p>
+      </div>
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/review-phone.webp" width="1310" height="880">
+        <img class="shot" src="img/review.webp" width="1920" height="1155" loading="lazy" alt="Game review explaining why the move Bg4 is a blunder, with arrows on the board and a graded move list">
+      </picture>
+    </div>
+
+    <div class="wrap row flip">
+      <div>
+        <h2>Train on your own mistakes</h2>
+        <p>Replay the positions you got wrong, drill your openings, practise endgames and work on your clock. There are puzzles too, including the full Lichess database if you want it.</p>
+      </div>
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/train-phone.webp" width="1460" height="870">
+        <img class="shot" src="img/train.webp" width="1920" height="1155" loading="lazy" alt="Training screen with a puzzle on the board and tabs for daily training, puzzles, practice, calculation and clock">
+      </picture>
+    </div>
+  </section>
+
+  <section class="wrap questions" id="questions">
+    <h2>Questions</h2>
+    <dl>
+      <div><dt>Is it really free?</dt><dd>Yes. There’s no paid version. OpenPly is open source under the AGPL, so anyone can read or change the code.</dd></div>
+      <div><dt>Where do my games go?</dt><dd>Into a file on your computer. OpenPly has no account system and doesn’t track you. It goes online to fetch your public games, updates and any extras you choose to download.</dd></div>
+      <div><dt>Do I need to set up Stockfish?</dt><dd>No. Choose “Install Stockfish automatically” and OpenPly does the rest. You can also use another UCI engine.</dd></div>
+      <div><dt>Can I use it during a game?</dt><dd>No. It’s made for finished games and never shows evaluations or best moves while one is being played.</dd></div>
+      <div><dt>Windows shows a warning. Why?</dt><dd>The installer isn’t code-signed yet, so SmartScreen may not recognise it. Choose “More info”, then “Run anyway”. Checksums are on the release page.</dd></div>
+      <div><dt>What about Mac?</dt><dd>There are unsigned test builds for Apple silicon and Intel on the <a href="https://github.com/ExperiencesXP/OpenPly/releases">releases page</a>. A signed version isn’t ready yet.</dd></div>
+    </dl>
+  </section>
+
+  <section class="last">
+    <div class="wrap">
+      <h2>Your next game is a good place to start</h2>
+      <a class="button" href="https://github.com/ExperiencesXP/OpenPly/releases/latest" data-download>Download OpenPly</a>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>OpenPly isn’t affiliated with Chess.com or Lichess.</p>
+  <nav aria-label="Footer">
+    <a href="https://github.com/ExperiencesXP/OpenPly">Source code</a>
+    <a href="https://github.com/ExperiencesXP/OpenPly/issues">Report a problem</a>
+    <a href="https://github.com/ExperiencesXP/OpenPly/blob/main/CHANGELOG.md">What’s new</a>
+  </nav>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
