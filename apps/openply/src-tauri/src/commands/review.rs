@@ -1044,6 +1044,7 @@ mod tests {
     fn grade_branch_move_handles_checkmate_stalemate_and_dead_draw_without_after_lines() {
         let (_dir, backend) = backend();
         let before_eval = |fen: &str, uci: &str, score: Score| PositionEval {
+            search_ms: None,
             fen: fen.to_string(),
             depth: 18,
             source: None,
@@ -1056,6 +1057,7 @@ mod tests {
             }],
         };
         let empty_after = |fen: &str| PositionEval {
+            search_ms: None,
             fen: fen.to_string(),
             depth: 0,
             source: None,
