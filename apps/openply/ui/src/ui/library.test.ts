@@ -148,6 +148,55 @@ describe('Games stored by another process', () => {
   });
 });
 
+describe('Accuracy of a game whose analysis just finished', () => {
+  const report = (overall: number) => ({ method: 'lichess', white: { overall }, black: { overall: 1 } });
+  const setup = (getAnalysis: () => Promise<unknown>, accuracy: number | null = null) => {
+    const row = {
+      id: 'g', white: { name: 'a' }, black: { name: 'b' }, user_color: 'w', time_control_raw: '180+2', favourite: false,
+      analysed: accuracy != null, analysis_depth: accuracy != null ? 12 : null, accuracy,
+    };
+    return Object.assign(Object.create(LibraryView.prototype), {
+      items: [row], viewRows: [], details: new Map(), stale: new Set(), inflight: new Set(), wanted: [], sigs: new Map(), nodes: new Map(),
+      version: 1, active: false, scheduleQueue: vi.fn(),
+      deps: {
+        live: { map: new Map(), forget: vi.fn() }, getAccuracyMethod: () => 'lichess',
+        source: { getGame: async () => ({ user_color: 'w', time_control: { raw: '180+2' }, moves: [] }), getAnalysis: vi.fn(getAnalysis) },
+      },
+    });
+  };
+  const done = (depth: number) => ({ gameId: 'g', status: 'complete', depth, pass: 0, total: 9 });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('is read while other games are still being analysed, and replaces the old figure', async () => {
+    for (const before of [null, 70]) {
+      const view = setup(async () => ({ depth: 18, accuracy: report(91), alt_accuracy: report(0) }), before);
+      view.queueDetails(0, 1);
+      expect(view.deps.source.getAnalysis).not.toHaveBeenCalled();
+      view.onProgress(done(18));
+      expect(view.items[0].accuracy).toBe(before);
+      view.queueDetails(0, 1);
+      await settle();
+      expect(view.merge(view.items[0]).accuracy).toBe(91);
+      view.queueDetails(0, 1);
+      expect(view.deps.source.getAnalysis).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('is read again when another pass is stored during the read', async () => {
+    const answers: ((value: unknown) => void)[] = [];
+    const view = setup(() => new Promise((resolve) => answers.push(resolve)));
+    view.onProgress(done(18));
+    view.queueDetails(0, 1);
+    view.onProgress(done(19));
+    answers[0]?.({ depth: 18, accuracy: report(80), alt_accuracy: report(0) });
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[1]?.({ depth: 19, accuracy: report(85), alt_accuracy: report(0) });
+    await settle();
+    expect(view.items[0].accuracy).toBe(85);
+  });
+});
+
 describe('Library initial page loading order', () => {
   const makeView = (listLibrary: ReturnType<typeof vi.fn>, countLibrary: ReturnType<typeof vi.fn>) =>
     Object.assign(Object.create(LibraryView.prototype), {

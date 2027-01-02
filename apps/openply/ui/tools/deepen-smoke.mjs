@@ -66,6 +66,22 @@ try {
     await page.locator('#navEngine[data-health=busy]').waitFor({ state: 'attached' });
     await page.locator('#navEngine[data-health=ready]').waitFor({ state: 'attached', timeout: 60_000 });
     assert.equal(await menu.count(), 0);
+
+    // A game analysed from the list shows its accuracy there as soon as it is done.
+    await page.goto(`${server.resolvedUrls.local[0]}?games=40#/library`, { waitUntil: 'commit' });
+    await page.reload({ waitUntil: 'commit' });
+    const start = page.locator('[data-action=analyseRow]').first();
+    await page.locator('.lib-row').first().waitFor();
+    for (let i = 0; i < 20 && !(await start.count()); i++) {
+      await page.locator('#libScroll').evaluate((el) => el.scrollBy(0, 200));
+      await page.waitForTimeout(100);
+    }
+    const fresh = await start.getAttribute('data-id');
+    const cells = page.locator(`.lib-row:has([data-action=selectRow][data-id="${fresh}"])`).first();
+    assert.equal(await cells.locator('.lr-acc.is-none').count(), 1);
+    await start.click();
+    await cells.locator('.st-done').waitFor({ timeout: 60_000 });
+    await cells.locator('.lr-acc:not(.is-none)').waitFor({ state: 'attached' });
     assert.deepEqual(errors, []);
     await page.close();
   }

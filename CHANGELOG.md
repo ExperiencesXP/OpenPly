@@ -32,6 +32,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **Accuracy in the library:** A game's accuracy now appears as soon as its analysis is done, and updates when you
+  deepen it, instead of after the next restart.
 - **Engine light:** The light in the sidebar and in Settings stayed orange and said "analysing" after the last game
   was done. It now turns green as soon as the engine has nothing left to analyse.
 - **Capital letters in coach notes:** Sentences in the coach card, such as "The engine continues...", now start with
