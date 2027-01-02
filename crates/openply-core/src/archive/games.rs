@@ -420,7 +420,14 @@ impl Archive {
 
         let mut game = edited.clone();
         game.id = stored.id;
-        game.alternate_ids = stored.alternate_ids;
+        // Known under the edited text too, so importing that again does not add a second copy.
+        game.alternate_ids = unique(
+            stored
+                .alternate_ids
+                .into_iter()
+                .chain(content_ids_for_game(&game)),
+        );
+        game.alternate_ids.retain(|id| *id != game.id.0);
         game.tags = stored.tags;
         game.favourite = stored.favourite;
         game.user_color = stored.user_color;
@@ -430,6 +437,7 @@ impl Archive {
             rusqlite::params![game.id.as_str(), stored.pgn],
         )?;
         self.replace_row(&tx, &game)?;
+        self.replace_alternates(&tx, &game)?;
         let mut outcome = PgnEditAnalysis {
             invalidated: analysis_invalidated,
             ..PgnEditAnalysis::default()

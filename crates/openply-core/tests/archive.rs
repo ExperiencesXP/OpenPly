@@ -4322,3 +4322,35 @@ fn games_filed_under_a_uuid_number_come_back_with_the_next_sync() {
         }
     }
 }
+
+#[test]
+fn an_edited_game_is_known_by_its_new_text_as_well() {
+    use openply_core::archive::ImportMode;
+    use openply_core::ids::content_ids_for_game;
+    let (_dir, archive) = open_temp();
+    let as_pasted = |white: &str| {
+        let mut game = game("pending");
+        game.white.name = white.into();
+        game.id = GameId(content_ids_for_game(&game)[0].clone());
+        game.external_id = None;
+        game.url = None;
+        game.alternate_ids = Vec::new();
+        game
+    };
+    let original = as_pasted("Alice");
+    let id = archive.upsert_game(&original).unwrap().game_id;
+    let stored = archive.get_game(&id).unwrap().unwrap();
+    let mut edited = stored.clone();
+    edited.white.name = "Carol".into();
+    edited.pgn = "[White \"Carol\"]\n\n1. e4 e5 2. Nf3 Nc6 *".into();
+    archive.save_game_pgn(&stored, &edited).unwrap();
+
+    for copy in [as_pasted("Carol"), original.clone()] {
+        assert_eq!(archive.upsert_game(&copy).unwrap().game_id, id);
+    }
+    archive.delete_games(std::slice::from_ref(&id)).unwrap();
+    archive
+        .import_game(&as_pasted("Carol"), ImportMode::Automatic)
+        .unwrap();
+    assert_eq!(archive.count_games(&GameQuery::default()).unwrap(), 0);
+}
