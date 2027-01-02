@@ -4068,3 +4068,101 @@ fn indexed_listing_and_counts_match_unindexed_visitor_and_upgrade_old_search_ind
         assert_eq!(upgraded.count_games(query).unwrap(), *expected_count);
     }
 }
+
+#[test]
+fn timed_evals_and_analyses_stay_consistent_across_option_changes_and_equal_depth_engine_switches()
+{
+    let archive = Archive::open_in_memory().unwrap();
+    let g = game("chesscom:timed-consistency");
+    archive.upsert_game(&g).unwrap();
+
+    // 1. Old depth-24 evals under original options (weights_hash "opts-a").
+    let mut old_evals = game_evals(&g, "stockfish", 24);
+    old_evals.profile.weights_hash = "opts-a".into();
+    let mut old_analysis = analysis(
+        g.id.as_str(),
+        AnalysisStatus::Complete,
+        24,
+        Some(88.0),
+        Some(82.0),
+    );
+    old_analysis.profile = old_evals.profile.clone();
+    old_analysis.search_ms = None;
+    archive
+        .put_evals_and_analysis(&old_evals, &old_analysis)
+        .unwrap();
+
+    // Changing UCI/Syzygy options (weights_hash "opts-b") and running Time mode at d16 / 8 s
+    // MUST replace the stale old-options d24 evals row so evals and analyses agree.
+    let mut new_opts_evals = game_evals(&g, "stockfish", 16);
+    new_opts_evals.profile.weights_hash = "opts-b".into();
+    for pos in &mut new_opts_evals.positions {
+        pos.search_ms = Some(8_000);
+    }
+    let mut new_opts_analysis = analysis(
+        g.id.as_str(),
+        AnalysisStatus::Complete,
+        16,
+        Some(88.0),
+        Some(82.0),
+    );
+    new_opts_analysis.profile = new_opts_evals.profile.clone();
+    new_opts_analysis.search_ms = Some(8_000);
+    archive
+        .put_evals_and_analysis(&new_opts_evals, &new_opts_analysis)
+        .unwrap();
+
+    let got_evals = archive.get_evals(&g.id, None).unwrap().unwrap();
+    assert_eq!(got_evals.profile.weights_hash, "opts-b");
+    assert_eq!(got_evals.positions[0].depth, 16);
+    assert_eq!(got_evals.positions[0].search_ms, Some(8_000));
+    let got_analysis = archive.get_analysis(&g.id, None).unwrap().unwrap();
+    assert_eq!(got_analysis.depth, 16);
+    assert_eq!(got_analysis.search_ms, Some(8_000));
+
+    // 2. Equal-depth switch to another engine profile whose id sorts AFTER an untimed one:
+    // the timed analysis and evals must win in get_analysis, list_games, and get_evals.
+    let g2 = game("chesscom:engine-tie");
+    archive.upsert_game(&g2).unwrap();
+    let alpha_evals = game_evals(&g2, "alpha-engine", 16);
+    let mut alpha_analysis = analysis(
+        g2.id.as_str(),
+        AnalysisStatus::Complete,
+        16,
+        Some(88.0),
+        Some(82.0),
+    );
+    alpha_analysis.profile = alpha_evals.profile.clone();
+    alpha_analysis.search_ms = None;
+    archive
+        .put_evals_and_analysis(&alpha_evals, &alpha_analysis)
+        .unwrap();
+
+    let mut zeta_evals = game_evals(&g2, "zeta-engine", 16);
+    for pos in &mut zeta_evals.positions {
+        pos.search_ms = Some(8_000);
+    }
+    let mut zeta_analysis = analysis(
+        g2.id.as_str(),
+        AnalysisStatus::Complete,
+        16,
+        Some(88.0),
+        Some(82.0),
+    );
+    zeta_analysis.profile = zeta_evals.profile.clone();
+    zeta_analysis.search_ms = Some(8_000);
+    archive
+        .put_evals_and_analysis(&zeta_evals, &zeta_analysis)
+        .unwrap();
+
+    let best_analysis = archive.get_analysis(&g2.id, None).unwrap().unwrap();
+    assert_eq!(best_analysis.profile.id, "zeta-engine");
+    assert_eq!(best_analysis.search_ms, Some(8_000));
+    let best_evals = archive.get_evals(&g2.id, None).unwrap().unwrap();
+    assert_eq!(best_evals.profile.id, "zeta-engine");
+    assert_eq!(best_evals.positions[0].search_ms, Some(8_000));
+    let listed = archive.list_games(&GameQuery::default()).unwrap();
+    let row = listed.iter().find(|r| r.id == g2.id).unwrap();
+    assert_eq!(row.analysis_depth, Some(16));
+    assert_eq!(row.analysis_search_ms, Some(8_000));
+}

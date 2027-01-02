@@ -11,7 +11,14 @@ import { keyToAction } from '../logic/keyboard';
 import { computeLayout, type LayoutMetrics } from '../logic/layout';
 import { LiveSearch } from '../logic/liveSearch';
 import { formatScore, toWhitePov } from '../logic/evalmath';
-import { deepenOptions, targetDepth, type DeepenOption } from '../logic/queue';
+import { targetDepth } from '../logic/queue';
+import {
+  deepenChoices,
+  formatDeepenChoice,
+  formatDeepenTargets,
+  isTimeMode,
+  type DeepenChoice,
+} from '../logic/timedAnalysis';
 import { chooseDepth } from './depthMenu';
 import type { ThreatTab } from '../logic/threat';
 import { isSpoilerHidden as isReplayHidden } from '../logic/spoilerFree';
@@ -138,9 +145,22 @@ export interface ReviewNav {
  * Status and target changes also affect the guide, summary and grade explanations. */
 function onlyReviewIndicators(s: AppState, prev: AppState): boolean {
   if (s.analysis?.status !== prev.analysis?.status || s.analysis?.target !== prev.analysis?.target) return false;
+  if (
+    s.continuous?.phase !== prev.continuous?.phase ||
+    s.continuous?.gameId !== prev.continuous?.gameId ||
+    s.continuous?.targetDepth !== prev.continuous?.targetDepth ||
+    s.continuous?.targetMs !== prev.continuous?.targetMs
+  ) return false;
   for (const key of Object.keys(s) as (keyof AppState)[]) {
     if (s[key] === prev[key]) continue;
-    if (key !== 'analysis' && key !== 'analysisQueue' && key !== 'pending' && key !== 'toast' && key !== 'hover') return false;
+    if (
+      key !== 'analysis' &&
+      key !== 'continuous' &&
+      key !== 'analysisQueue' &&
+      key !== 'pending' &&
+      key !== 'toast' &&
+      key !== 'hover'
+    ) return false;
   }
   return true;
 }
@@ -306,6 +326,7 @@ export class ReviewApp {
   /** Called by the shell when the Review route becomes (in)active. */
   setActive(active: boolean): void {
     this.active = active;
+    this.ctl.setReviewActive(active);
     if (active) {
       this.onResize();
       requestAnimationFrame(() => this.board?.redraw());
@@ -377,7 +398,7 @@ export class ReviewApp {
 
   private render(s: AppState, prev?: AppState): void {
     if (prev && s.bundle && onlyReviewIndicators(s, prev)) {
-      if (s.analysis !== prev.analysis) this.renderTop(s);
+      if (s.analysis !== prev.analysis || s.continuous !== prev.continuous) this.renderTop(s);
       if (s.pending !== prev.pending || s.analysisQueue !== prev.analysisQueue) this.renderPendingBar(s);
       if (s.toast !== prev.toast) this.renderToast(s);
       if (s.hover !== prev.hover) this.board.update(s);
@@ -667,22 +688,41 @@ export class ReviewApp {
     if (!s.bundle || !sum?.text) return '';
     const marker = cloudMarkerAt(s.bundle.positions, s.ply);
     const cloud = `<span class="an-source${marker.active ? ' is-active' : ''}" title="${escapeHtml(marker.title)}" aria-hidden="${!marker.active}">${escapeHtml(marker.label)}</span>`;
-    const stop = sum.busy
+    const stop = sum.busy && !sum.continuousBusy
       ? `<button class="an-stop" data-action="cancelAnalysis" aria-label="${tr('boardView.reviewApp.stopTheAnalysis')}" title="${tr('boardView.reviewApp.stopTheAnalysis')}">${icons.close(12)}</button>`
       : sum.resumable
         ? `<button class="an-stop" data-action="recompute" aria-label="${tr('boardView.reviewApp.continueTheAnalysis')}" title="${tr('boardView.reviewApp.continueTheAnalysis')}">${icons.play(11)}</button>`
         : '';
     const options = sum.deepenTo != null ? this.deepenOptions(s) : [];
-    const depths = options.map((option) => option.depth).join(' / ');
+    const targets = formatDeepenTargets(options);
+    const timeMode = isTimeMode(s.settings);
+    const deepenAria = timeMode
+      ? tr('timedAnalysis.deepenTooltipTime', { value: targets })
+      : tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: targets });
+    const deepenTitle = timeMode
+      ? tr('timedAnalysis.deepenTooltipTime', { value: targets })
+      : tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: targets });
     const deepen =
       options.length > 0
-        ? `<button class="an-deepen" data-action="deepen"${options.length > 1 ? ' aria-haspopup="menu" aria-expanded="false"' : ''} aria-label="${tr('boardView.reviewApp.deepenTheAnalysisToDepth', { value: depths })}" title="${tr('boardView.reviewApp.runTheEngineDeeperToDepth', { value: depths })}">${options.length > 1 ? '' : icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}${options.length > 1 ? '' : `<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: depths })}</span>`}</span>${options.length > 1 ? icons.chevronDown(12) : ''}</button>`
+        ? `<button class="an-deepen" data-action="deepen"${options.length > 1 ? ' aria-haspopup="menu" aria-expanded="false"' : ''} aria-label="${escapeHtml(deepenAria)}" title="${escapeHtml(deepenTitle)}">${options.length > 1 ? '' : icons.chevronUp(12)}<span>${tr('boardView.reviewApp.deepen')}${options.length > 1 ? '' : `<span class="an-deepen-to"> ${tr('boardView.reviewApp.to', { value: targets })}</span>`}</span>${options.length > 1 ? icons.chevronDown(12) : ''}</button>`
         : '';
-    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text"></span>${deepen}${sum.busy ? `<i class="an-prog" aria-hidden="true"></i>` : ''}${stop}</span>`;
+    const infOn = s.settings.infinite_review === true;
+    const activeCont = s.continuous?.gameId === s.gameId ? s.continuous : null;
+    const infRunning = infOn && activeCont?.phase === 'running';
+    const infMax = infOn && activeCont?.phase === 'max_reached';
+    const infTitle = infMax
+      ? tr('continuous.toggleMaxTitle', { depth: activeCont?.currentDepth ?? s.bundle.analysis.depth })
+      : infOn
+        ? tr('continuous.toggleOnTitle')
+        : tr('continuous.toggleOffTitle');
+    const infBtn = this.source.setReviewGame
+      ? `<button class="an-inf${infOn ? ' is-on' : ''}${infRunning ? ' is-running' : ''}" data-action="toggleContinuous" aria-pressed="${infOn}" aria-label="${escapeHtml(tr('continuous.toggleLabel'))}" title="${escapeHtml(infTitle)}">${icons.infinity(13)}</button>`
+      : '';
+    return `<span class="an-chip is-${sum.tone}" role="status" aria-live="polite" title="${tr('boardView.reviewApp.engineDepthReachedForThisReview')}">${sum.busy ? `<i class="an-spin" aria-hidden="true"></i>` : '<i class="an-dot" aria-hidden="true"></i>'}${cloud}<span class="an-text"></span>${deepen}${infBtn}${sum.busy ? `<i class="an-prog" aria-hidden="true"></i>` : ''}${stop}</span>`;
   }
 
-  private deepenOptions(s: AppState): DeepenOption[] {
-    return deepenOptions(s.bundle?.analysis?.depth, s.settings.engine_depths);
+  private deepenOptions(s: AppState): DeepenChoice[] {
+    return deepenChoices(s.bundle?.analysis?.depth, s.bundle?.analysis?.search_ms, s.settings);
   }
 
   private renderTop(s: AppState): void {
@@ -692,11 +732,15 @@ export class ReviewApp {
     // Back from a hidden replay leads to the library: the summary would tell the result.
     const toSummary = review && !isReplayHidden(s);
     const graded = !spoiler && s.bundle && hasEngineAnalysis(s.bundle) ? s.bundle.analysis : null;
+    const activeCont = s.continuous?.gameId === s.gameId ? s.continuous : null;
     const sum = graded ? analysisSummary(
       s.analysis,
       graded,
       targetDepth('maximum', s.settings.engine_depths),
       targetDepth(s.settings.analysis_depth, s.settings.engine_depths),
+      s.settings,
+      activeCont,
+      s.settings.analysis_depth,
     ) : null;
     const acc = graded && review && !s.explore ? accuracyFor(s) : null;
     const tc = g?.time_control;
@@ -748,7 +792,12 @@ export class ReviewApp {
     const text = top.querySelector('.an-text');
     if (text && text.textContent !== sum.text) text.textContent = sum.text;
     const live = s.analysis;
-    if (sum.busy && live) {
+    if (sum.busy && sum.continuousBusy && activeCont) {
+      const pct = activeCont.index != null && activeCont.total > 0
+        ? Math.round(((activeCont.index + 1) / activeCont.total) * 100)
+        : 0;
+      top.querySelector<HTMLElement>('.an-prog')?.style.setProperty('--p', `${pct}%`);
+    } else if (sum.busy && live) {
       const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
       top.querySelector<HTMLElement>('.an-prog')?.style.setProperty('--p', `${pct}%`);
     }
@@ -1198,7 +1247,10 @@ export class ReviewApp {
       case 'cancelAnalysis': void ctl.cancelAnalysis(); break;
       case 'prioritiseAnalysis': void ctl.prioritiseAnalysis(); break;
       case 'deepen':
-        chooseDepth(el, this.deepenOptions(s), ({ depth }) => tr('libraryView.library.deepenToDepth', { value: depth }), ({ target }) => void ctl.deepen(target));
+        chooseDepth(el, this.deepenOptions(s), formatDeepenChoice, ({ target }) => void ctl.deepen(target));
+        break;
+      case 'toggleContinuous':
+        ctl.toggleContinuousReview();
         break;
       case 'retryAnalysis': ctl.retryAnalysis(); break;
       case 'openLibrary': this.nav.go({ name: 'library' }); break;

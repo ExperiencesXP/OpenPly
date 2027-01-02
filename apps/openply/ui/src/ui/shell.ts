@@ -67,6 +67,7 @@ export class Shell {
   private pending: Route | null = null;
   private readonly installer: EngineInstaller;
   private engine: EngineStatus | null = null;
+  private continuousActive = false;
   private engineWarningShown = false;
   private engineTimer: number | null = null;
   private views = new Map<RouteName, HTMLElement>();
@@ -86,7 +87,7 @@ export class Shell {
   ) {
     this.installer = new EngineInstaller(source, () => this.renderInstaller(), () => this.engine?.path);
     this.live = new LiveModel(source);
-    this.queue = new QueueModel(source, this.live);
+    this.queue = new QueueModel(source, this.live, () => this.review.store.state.settings);
     this.accounts = new AccountsModel(source);
     host.innerHTML = `
       <div class="shell" id="shell" data-nav="rail" data-route="library">
@@ -261,6 +262,19 @@ export class Shell {
     };
     this.queue.subscribe(engineWorkChanged);
     onLiveSearch(engineWorkChanged);
+    if (typeof this.source.onContinuousAnalysis === 'function') {
+      void this.source.onContinuousAnalysis((status) => {
+        const running = status.phase === 'running';
+        if (running !== this.continuousActive) {
+          this.continuousActive = running;
+          engineWorkChanged();
+        }
+        if (status.passCompleted && status.gameId) {
+          this.library.updateAnalysisInPlace(status.gameId, status.currentDepth, status.targetMs);
+          this.insights.invalidate();
+        }
+      });
+    }
     this.bindNav();
     const { ctl, store } = this.review;
     store.subscribe((state, prev) => {
@@ -421,10 +435,12 @@ export class Shell {
     const shell = this.shellEl();
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
-    this.review.setActive(route.name === 'review');
     if (route.name === 'review') {
       this.review.open(route.gameId, route.ply, route.spoilerFree);
+      this.review.setActive(true);
       this.checklist.noteReviewOpened();
+    } else {
+      this.review.setActive(false);
     }
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);
@@ -609,10 +625,10 @@ export class Shell {
     this.renderEngineButton();
   }
 
-  /** Whether the engine has work now: a game of the queue, or a board searched without a depth limit. */
+  /** Whether the engine has work now: a game of the queue, continuous review deepening, or a live board search. */
   private engineSearching(): boolean {
     const games = this.queue.snapshot ? (this.queue.view()?.searching ?? 0) > 0 : this.engine?.active != null;
-    return games || liveSearchRunning();
+    return games || liveSearchRunning() || this.continuousActive || this.engine?.continuous_active === true;
   }
 
   private engineHealth(): EngineHealth {
@@ -676,7 +692,9 @@ export class Shell {
     const queueLine = this.queue.error != null
       ? `<p class="eng-pop-muted">${escapeHtml(t('reviewAction.couldNotReadQueue', { error: localizeError(this.queue.error) }))}</p>`
       : count === 0
-      ? `<p class="eng-pop-muted">${t('engine.queue.empty')}</p>`
+      ? this.continuousActive
+        ? `<p>${t('continuous.enginePopNote')}</p>`
+        : `<p class="eng-pop-muted">${t('engine.queue.empty')}</p>`
       : `<p>${tn(paused ? 'engine.queue.paused' : 'engine.queue.running', count)}${view?.detail ? `<br><small>${escapeHtml(view.detail)}</small>` : ''}</p>`;
     const meter = view && count > 0 ? `<div class="eng-pop-meter" role="progressbar" aria-label="${t('engine.queue.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(view.fraction * 100)}"><i style="width:${Math.round(view.fraction * 100)}%"></i></div>` : '';
     const queueButtons = count === 0

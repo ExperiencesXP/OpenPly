@@ -125,6 +125,7 @@ impl CloudEval {
             depth: self.depth_u16(),
             lines,
             source: self.source.or(Some(Backend::Lichess)),
+            search_ms: None,
         }
     }
 

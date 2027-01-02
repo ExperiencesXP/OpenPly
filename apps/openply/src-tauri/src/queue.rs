@@ -72,6 +72,9 @@ pub struct AnalysisProgress {
     /// Rungs of the ladder up to the target (`pass + 1` of `passes`); absent when unknown.
     #[serde(skip_serializing_if = "is_zero")]
     pub passes: usize,
+    /// Time budget per position (ms) of this pass when running in Time mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_ms: Option<u64>,
 }
 
 fn is_zero(value: &usize) -> bool {
@@ -95,12 +98,18 @@ impl AnalysisProgress {
             status,
             target: None,
             passes: 0,
+            search_ms: None,
         }
     }
 
     pub(super) fn targeted(mut self, target: AnalysisDepth) -> Self {
         self.target = Some(target);
         self.passes = target.rungs();
+        self
+    }
+
+    pub(super) fn timed(mut self, search_ms: Option<u64>) -> Self {
+        self.search_ms = search_ms;
         self
     }
 }
@@ -194,6 +203,9 @@ pub trait EventSink: Send + Sync {
     /// Running counts while `sync_account` stores batches. The default sink ignores them: only the
     /// desktop webview subscribes to `sync-progress`.
     fn sync_progress(&self, _progress: &crate::commands::SyncProgress) {}
+
+    /// Live status of opt-in continuous deepening in Review. The default sink ignores it.
+    fn continuous_status(&self, _status: &crate::continuous::ContinuousStatus) {}
 }
 
 /// The settings the worker reads for every job (accuracy method, turning points, pass depths).
@@ -219,7 +231,7 @@ pub struct AnalyseRequest<'a> {
 pub struct RecheckRequest<'a> {
     pub game_id: &'a str,
     pub fens: &'a [String],
-    pub depth: u16,
+    pub limit: openply_engine::process::SearchLimit,
     pub multipv: u16,
     pub max_engines: usize,
     pub engine_path: Option<&'a Path>,
@@ -256,6 +268,34 @@ pub trait Runner: Send + Sync {
     /// or lazily probed, so the queue can consult [`crate::local_cache::LocalEvalCache`].
     fn profile_key<'a>(&'a self, _engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
+    }
+}
+
+impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
+    fn analyse<'a>(
+        &'a self,
+        request: AnalyseRequest<'a>,
+        progress: mpsc::UnboundedSender<Progress>,
+        cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
+        (**self).analyse(request, progress, cancel)
+    }
+
+    fn concurrency(&self) -> usize {
+        (**self).concurrency()
+    }
+
+    fn recheck<'a>(
+        &'a self,
+        request: RecheckRequest<'a>,
+        progress: mpsc::UnboundedSender<usize>,
+        cancel: watch::Receiver<bool>,
+    ) -> BoxFuture<'a, Result<Vec<PositionEval>, EngineError>> {
+        (**self).recheck(request, progress, cancel)
+    }
+
+    fn profile_key<'a>(&'a self, engine_path: Option<&'a Path>) -> BoxFuture<'a, Option<String>> {
+        (**self).profile_key(engine_path)
     }
 }
 
@@ -505,6 +545,7 @@ mod tests {
                                     depth: 0,
                                     lines: Vec::new(),
                                     source: None,
+                                    search_ms: None,
                                 })
                         })
                         .collect();
@@ -518,6 +559,12 @@ mod tests {
                 };
                 for (pass_index, pass) in request.passes.iter().enumerate() {
                     let depth = pass_depth(Some(pass));
+                    let search_ms = match pass.limit {
+                        openply_engine::process::SearchLimit::TimeWithMinDepth { ms, .. } => {
+                            Some(ms)
+                        }
+                        _ => None,
+                    };
                     for index in 0..total {
                         // Mirror the real engine: `analyse_game` treats a closed cancel channel
                         // (its sender dropped) exactly like a cancel request.
@@ -533,7 +580,29 @@ mod tests {
                             tokio::time::sleep(delay).await;
                         }
                     }
-                    evals = deep_evals(request.game, depth);
+                    let mut next_evals = deep_evals_timed(request.game, depth, search_ms);
+                    if let Some(key) = &self.profile_key {
+                        let opts = openply_engine::options::eval_fingerprint_of(key);
+                        if !opts.is_empty() {
+                            next_evals.profile.weights_hash =
+                                format!("{}+opts:{opts}", next_evals.profile.weights_hash);
+                        }
+                    }
+                    for position in &mut next_evals.positions {
+                        if let Some(seeded) = request
+                            .seed
+                            .iter()
+                            .rev()
+                            .find(|e| e.fen == position.fen && !e.lines.is_empty())
+                        {
+                            *position = openply_engine::timed::merge_eval_preserving_depth(
+                                Some(seeded),
+                                position.clone(),
+                                1,
+                            );
+                        }
+                    }
+                    evals = next_evals;
                     if let Some(hook) = lock(&self.log.before_pass_done).take() {
                         hook();
                     }
@@ -550,6 +619,10 @@ mod tests {
 
     /// The fixture game's evals, with every position at `depth`.
     pub(super) fn deep_evals(game: &Game, depth: u16) -> GameEvals {
+        deep_evals_timed(game, depth, None)
+    }
+
+    pub(super) fn deep_evals_timed(game: &Game, depth: u16, search_ms: Option<u64>) -> GameEvals {
         let fens = game_positions(game).expect("legal fixture");
         let positions = fens
             .iter()
@@ -575,6 +648,7 @@ mod tests {
                     depth: if terminal { 0 } else { depth },
                     lines,
                     source: None,
+                    search_ms: if terminal { None } else { search_ms },
                 }
             })
             .collect();

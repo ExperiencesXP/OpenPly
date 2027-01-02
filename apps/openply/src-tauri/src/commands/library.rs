@@ -41,6 +41,9 @@ pub struct GameListItem {
     pub favourite: bool,
     /// Depth of the best stored analysis; `None` when the game has none.
     pub analysis_depth: Option<u16>,
+    /// Guaranteed time budget per position (ms) of the best stored analysis in Time mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub analysis_search_ms: Option<u64>,
     /// Plies played (moves, not move pairs).
     pub ply_count: u16,
     /// User's review progress state, distinct from engine analysis coverage.
@@ -91,6 +94,7 @@ impl GameListItem {
             origin: summary.origin.clone(),
             favourite: summary.favourite,
             analysis_depth: summary.analysis_depth,
+            analysis_search_ms: summary.analysis_search_ms,
             ply_count: summary.ply_count,
             review_status: summary.review_status,
             review_examined_count: summary.review_examined_count,
@@ -255,6 +259,7 @@ impl Backend {
             self.regrade_from_stored_evals(&saved, profile.as_deref())
                 .is_some()
         });
+        self.continuous.notify_game_changed(game.id.as_str());
         Ok(PgnEditOutcome {
             analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original

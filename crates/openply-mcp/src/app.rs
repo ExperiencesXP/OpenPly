@@ -10,12 +10,12 @@ use openply_analysis::{
 use openply_coach::CoachVoice;
 use openply_core::archive::{Archive, GameQuery, GameSort, GameSummary};
 use openply_core::setting_keys::{
-    KEY_ACCURACY_METHOD, KEY_BOUNDARY_MARGIN, KEY_COACH_ADDRESSING, KEY_COACH_DETAIL,
-    KEY_COACH_PERSONA, KEY_ENGINE_DEPTHS, KEY_ENGINE_PATH, KEY_ENGINE_THREADS,
-    KEY_TURNING_POINT_LAYER,
+    KEY_ACCURACY_METHOD, KEY_ANALYSIS_LIMIT_MODE, KEY_BOUNDARY_MARGIN, KEY_COACH_ADDRESSING,
+    KEY_COACH_DETAIL, KEY_COACH_PERSONA, KEY_ENGINE_DEPTHS, KEY_ENGINE_PATH, KEY_ENGINE_THREADS,
+    KEY_ENGINE_TIME_LIMITS, KEY_TURNING_POINT_LAYER,
 };
 use openply_core::{CoreError, Game, GameAnalysis, GameId, GameResult};
-use openply_engine::ladder::EngineDepths;
+use openply_engine::ladder::{AnalysisLimitMode, EngineDepths, EngineTimeLimits};
 use serde::de::DeserializeOwned;
 
 /// The tag of games against the computer, which the app's library hides too.
@@ -29,7 +29,9 @@ const PAGE: u32 = 50;
 pub struct Preferences {
     pub engine_path: Option<PathBuf>,
     pub threads: Option<u16>,
+    pub limit_mode: AnalysisLimitMode,
     pub depths: EngineDepths,
+    pub time_limits: EngineTimeLimits,
     pub grading: GradeOptions,
     pub voice: CoachVoice,
 }
@@ -56,7 +58,11 @@ impl Preferences {
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from),
             threads: setting(archive, KEY_ENGINE_THREADS),
+            limit_mode: setting(archive, KEY_ANALYSIS_LIMIT_MODE).unwrap_or_default(),
             depths: setting(archive, KEY_ENGINE_DEPTHS).unwrap_or_default(),
+            time_limits: setting::<EngineTimeLimits>(archive, KEY_ENGINE_TIME_LIMITS)
+                .map(EngineTimeLimits::sanitized)
+                .unwrap_or_default(),
             grading: GradeOptions {
                 accuracy_method: setting(archive, KEY_ACCURACY_METHOD)
                     .unwrap_or(grading.accuracy_method),

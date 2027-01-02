@@ -1,7 +1,14 @@
 import { t as tr } from '../i18n';
-import type { AnalysisProgress } from '../data/appTypes';
-import type { EvaluationSource, GameAnalysis, PlyPosition } from '../data/types';
+import type { AnalysisProgress, ContinuousStatus } from '../data/appTypes';
+import type { AnalysisDepth, EvaluationSource, GameAnalysis, PlyPosition } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
+import {
+  deepenChoices,
+  formatSeconds,
+  isTimeMode,
+  storedSatisfiesTarget,
+  type LimitSettings,
+} from './timedAnalysis';
 
 /** Pure helpers for refining an open review while deeper analysis passes land. */
 
@@ -22,9 +29,9 @@ export function changedPlies(prev: GameAnalysis, next: GameAnalysis): number[] {
   return out;
 }
 
-/** Identity of a stored analysis: changes whenever a pass was stored or the depth moved. */
-export function analysisRev(a: Pick<GameAnalysis, 'status' | 'depth' | 'created_at'> | null | undefined): string {
-  return a ? `${a.status}|${a.depth}|${a.created_at}` : 'none';
+/** Identity of a stored analysis: changes whenever a pass was stored, depth moved, or time budget grew. */
+export function analysisRev(a: Pick<GameAnalysis, 'status' | 'depth' | 'created_at' | 'search_ms'> | null | undefined): string {
+  return a ? `${a.status}|${a.depth}|${a.search_ms ?? ''}|${a.created_at}` : 'none';
 }
 
 /** Source of the evaluation behind the displayed move (the position before it). */
@@ -86,21 +93,35 @@ export function passLabel(p: Pick<AnalysisProgress, 'pass' | 'passes'>): string 
   return tr('boardView.analysisPending.pass', { pass: Math.min(count, p.pass + 1), total: count });
 }
 
-/** Stored depth, not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */
+/** Stored depth (or time budget in Time mode), not the backend's depth-18 `complete` flag, decides whether a deeper pass remains. */
 export function needsRefinement(
-  stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
+  stored: Pick<GameAnalysis, 'status' | 'depth' | 'search_ms'> | null,
   maximum = DEFAULT_DEPTHS.maximum,
+  settings?: LimitSettings | null,
 ): boolean {
-  return stored != null && stored.depth < maximum;
+  if (!stored) return false;
+  if (settings && isTimeMode(settings)) {
+    return deepenChoices(stored.depth, stored.search_ms, settings).length > 0;
+  }
+  return stored.depth < maximum;
 }
 
 /**
  * A stored analysis the review should carry on by itself when it is opened: one the grader still
- * calls partial (shallower than depth 18) that has not reached the depth the user chose. A
+ * calls partial (shallower than depth 18) that has not reached the target the user chose. A
  * finished analysis below the maximum is left alone; the Deepen button is the way to go further.
  */
-export function needsContinuing(stored: Pick<GameAnalysis, 'status' | 'depth'> | null, target: number): boolean {
-  return stored != null && stored.status === 'partial' && stored.depth < target;
+export function needsContinuing(
+  stored: Pick<GameAnalysis, 'status' | 'depth' | 'search_ms'> | null,
+  target: number,
+  settings?: LimitSettings | null,
+  chosenTarget?: AnalysisDepth,
+): boolean {
+  if (!stored || stored.status !== 'partial') return false;
+  if (settings && isTimeMode(settings) && chosenTarget) {
+    return !storedSatisfiesTarget(stored.depth, stored.search_ms, chosenTarget, settings);
+  }
+  return stored.depth < target;
 }
 
 /** One-line status for the analysis indicator; empty when there is nothing to say. */
@@ -108,6 +129,7 @@ export interface LiveLike {
   status: AnalysisProgress['status'];
   pass: number;
   depth: number;
+  searchMs?: number | null;
   index?: number | null;
   total: number;
   passes?: number;
@@ -116,42 +138,128 @@ export interface LiveLike {
 export interface AnalysisSummary {
   text: string;
   busy: boolean;
+  /** True when the busy state comes from continuous open-game deepening (not the queue). */
+  continuousBusy?: boolean;
   tone: 'busy' | 'done' | 'warn' | 'idle';
-  /** A stopped run that had not reached the chosen depth: offer to continue. */
+  /** A stopped run that had not reached the chosen target: offer to continue. */
   resumable: boolean;
-  /** The depth the Deepen button goes to, or null when the analysis is at the maximum (or busy). */
+  /** The depth (or minimum depth in Time mode) the Deepen button goes to, or null when at max or busy. */
   deepenTo: number | null;
 }
 
 /**
  * `maximum` is the configured maximum depth (what Deepen goes to); `target` the depth the user's
- * setting asks for (what a stopped run is continued to).
+ * setting asks for (what a stopped run is continued to). When `settings` is in Time mode, labels
+ * and deepen eligibility reflect time per position while reporting the honest guaranteed depth.
  */
 export function analysisSummary(
   live: LiveLike | null,
-  stored: Pick<GameAnalysis, 'status' | 'depth'> | null,
+  stored: Pick<GameAnalysis, 'status' | 'depth' | 'search_ms'> | null,
   maximum = DEFAULT_DEPTHS.maximum,
   target = maximum,
+  settings?: LimitSettings | null,
+  continuous?: ContinuousStatus | null,
+  chosenTarget?: AnalysisDepth,
 ): AnalysisSummary {
-  const busy = (text: string): AnalysisSummary => ({ text, busy: true, tone: 'busy', resumable: false, deepenTo: null });
+  const busy = (text: string, continuousBusy = false): AnalysisSummary => ({
+    text,
+    busy: true,
+    ...(continuousBusy ? { continuousBusy: true } : {}),
+    tone: 'busy',
+    resumable: false,
+    deepenTo: null,
+  });
+  const timeMode = Boolean(settings && isTimeMode(settings));
   if (live && (live.status === 'queued' || live.status === 'running')) {
     if (live.status === 'queued') return busy(tr('boardView.refine.queuedPass', { value: passLabel(live) }));
     const pct = live.index != null && live.total > 0 ? Math.round(((live.index + 1) / live.total) * 100) : 0;
+    if (live.searchMs != null && live.searchMs > 0) {
+      return busy(
+        tr('timedAnalysis.refiningPassTime', {
+          pass: passLabel(live),
+          time: formatSeconds(live.searchMs),
+          depth: live.depth || '…',
+          pct,
+        }),
+      );
+    }
     return busy(tr('boardView.refine.refiningPassDepth', { value: passLabel(live), value2: live.depth || '…', value3: pct }));
   }
   // A pass-level partial event means the next pass up to the target is still queued or starting,
   // even when the grader calls the depth-18 stored analysis "complete".
-  if (live?.status === 'partial') return busy(tr('boardView.refine.refiningPassDepthMore', { value: passLabel(live), value2: live.depth || '…' }));
-  const deepenTo = stored && needsRefinement(stored, maximum) ? maximum : null;
+  if (live?.status === 'partial') {
+    if (live.searchMs != null && live.searchMs > 0) {
+      return busy(
+        tr('timedAnalysis.refiningPassTimeMore', {
+          pass: passLabel(live),
+          time: formatSeconds(live.searchMs),
+          depth: live.depth || '…',
+        }),
+      );
+    }
+    return busy(tr('boardView.refine.refiningPassDepthMore', { value: passLabel(live), value2: live.depth || '…' }));
+  }
+  // Continuous open-game deepening (only when no queued analysis is active for this game).
+  if (continuous?.phase === 'running' && continuous.targetDepth != null) {
+    const pct = continuous.index != null && continuous.total > 0
+      ? Math.round(((continuous.index + 1) / continuous.total) * 100)
+      : 0;
+    const text = continuous.targetMs != null && continuous.targetMs > 0
+      ? tr('continuous.deepeningToTime', {
+          depth: continuous.targetDepth,
+          time: formatSeconds(continuous.targetMs),
+          pct,
+        })
+      : tr('continuous.deepeningTo', { depth: continuous.targetDepth, pct });
+    return busy(text, true);
+  }
+  const canDeepen = stored != null && needsRefinement(stored, maximum, settings);
+  const deepenTo = canDeepen
+    ? (timeMode ? deepenChoices(stored.depth, stored.search_ms, settings).at(-1)?.depth ?? null : maximum)
+    : null;
+  const resumable = stored != null && (
+    timeMode && chosenTarget
+      ? !storedSatisfiesTarget(stored.depth, stored.search_ms, chosenTarget, settings)
+      : stored.depth < target
+  );
   // A stopped job stays visible even when a usable stored review remains on screen.
   if ((live?.status === 'failed' || live?.status === 'cancelled') && stored) {
     const why = live.status === 'failed' ? tr('boardView.refine.analysisFailed') : tr('boardView.refine.analysisStopped');
-    return { text: tr('boardView.refine.atDepth', { value: why, value2: stored.depth }), busy: false, tone: 'warn', resumable: stored.depth < target, deepenTo };
+    return { text: tr('boardView.refine.atDepth', { value: why, value2: stored.depth }), busy: false, tone: 'warn', resumable, deepenTo };
   }
   if (live?.status === 'failed') return { text: tr('boardView.refine.analysisFailed'), busy: false, tone: 'warn', resumable: false, deepenTo: null };
   if (live?.status === 'cancelled') return { text: tr('boardView.refine.analysisStopped'), busy: false, tone: 'warn', resumable: false, deepenTo: null };
-  if (stored?.status === 'partial') return { text: tr('boardView.refine.depthSoFar', { value: stored.depth }), busy: false, tone: 'idle', resumable: false, deepenTo };
-  if (stored && deepenTo != null) return { text: tr('boardView.reviewApp.depth', { value: stored.depth }), busy: false, tone: 'idle', resumable: false, deepenTo };
-  if (stored) return { text: stored.depth > 0 ? tr('boardView.refine.completeDepth', { value: stored.depth }) : tr('insights.analysed'), busy: false, tone: 'done', resumable: false, deepenTo: null };
+  const timedLabel = (depth: number, searchMs: number | null | undefined): string =>
+    searchMs != null && searchMs > 0
+      ? tr('timedAnalysis.depthAndTime', { depth, time: formatSeconds(searchMs) })
+      : tr('boardView.reviewApp.depth', { value: depth });
+  if (stored?.status === 'partial') {
+    return {
+      text: stored.search_ms != null && stored.search_ms > 0
+        ? timedLabel(stored.depth, stored.search_ms)
+        : tr('boardView.refine.depthSoFar', { value: stored.depth }),
+      busy: false,
+      tone: 'idle',
+      resumable: false,
+      deepenTo,
+    };
+  }
+  if (stored && deepenTo != null) {
+    return {
+      text: timeMode ? timedLabel(stored.depth, stored.search_ms) : tr('boardView.reviewApp.depth', { value: stored.depth }),
+      busy: false,
+      tone: 'idle',
+      resumable: false,
+      deepenTo,
+    };
+  }
+  if (stored) {
+    const doneText = stored.depth > 0
+      ? (timeMode && stored.search_ms != null && stored.search_ms > 0
+          ? tr('timedAnalysis.completeDepthAndTime', { depth: stored.depth, time: formatSeconds(stored.search_ms) })
+          : tr('boardView.refine.completeDepth', { value: stored.depth }))
+      : tr('insights.analysed');
+    return { text: doneText, busy: false, tone: 'done', resumable: false, deepenTo: null };
+  }
   return { text: '', busy: false, tone: 'idle', resumable: false, deepenTo: null };
 }

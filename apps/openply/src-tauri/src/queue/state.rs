@@ -116,6 +116,9 @@ pub struct QueueState {
     /// What was left to do when the app began to close, less what still finished since.
     left_open: Option<ResumeState>,
     pub(super) local_cache: Arc<crate::local_cache::LocalEvalCache>,
+    /// Monotonic counter bumped on every queue activity or pause change so background tasks
+    /// (such as continuous deepening) can yield or resume immediately.
+    activity: watch::Sender<u64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -150,6 +153,19 @@ impl QueueState {
 
     pub fn paused(&self) -> bool {
         self.pause.is_paused()
+    }
+
+    /// True when no game is running, none is queued, and the queue is not paused.
+    pub fn is_idle_unpaused(&self) -> bool {
+        self.active.is_empty() && self.pending.is_empty() && !self.pause.is_paused()
+    }
+
+    pub fn subscribe_activity(&self) -> watch::Receiver<u64> {
+        self.activity.subscribe()
+    }
+
+    pub(super) fn bump_activity(&self) {
+        self.activity.send_modify(|n| *n = n.wrapping_add(1));
     }
 
     /// The target a queued or running game was requested with.
@@ -276,6 +292,7 @@ impl QueueState {
             self.active.push(id.to_string());
         }
         self.set_status(id, AnalysisPhase::Running);
+        self.bump_activity();
     }
 
     pub(super) fn finish(&mut self, id: &str, status: AnalysisPhase) {
@@ -294,6 +311,7 @@ impl QueueState {
         {
             left_open.jobs.retain(|job| job.id != id);
         }
+        self.bump_activity();
     }
 
     /// Stop the given games, whether they run or wait, and return the event to send for each one
@@ -342,6 +360,7 @@ impl QueueState {
         if !events.is_empty() {
             let entries = &self.entries;
             self.pending.retain(|id| entries.contains_key(id.as_str()));
+            self.bump_activity();
         }
         events
     }
@@ -426,6 +445,7 @@ impl QueueState {
         for id in &self.active {
             self.stop(id);
         }
+        self.bump_activity();
     }
 
     pub(super) fn set_plan(&mut self, id: &str, positions: usize, first_rung: usize) {
@@ -755,7 +775,10 @@ impl AnalysisQueue {
     /// Hold the queue (`true`) or let it run again (`false`). Pausing never loses work: games in
     /// progress resume where they stopped.
     pub fn set_paused(&self, paused: bool) {
-        lock(&self.state).pause.set(paused);
+        let state = lock(&self.state);
+        state.pause.set(paused);
+        state.bump_activity();
+        drop(state);
         self.notify();
     }
 
@@ -768,6 +791,7 @@ impl AnalysisQueue {
                     state.pause.let_through(id);
                 }
             }
+            state.bump_activity();
         }
         self.notify();
     }
@@ -850,6 +874,7 @@ pub(super) fn enqueue_locked(
     state.base_rung.insert(id.to_string(), size.first_rung);
     state.cancels.insert(id.to_string(), cancel_tx);
     state.set_status(id, AnalysisPhase::Queued);
+    state.bump_activity();
     EnqueueResult::Queued(cancel_rx)
 }
 

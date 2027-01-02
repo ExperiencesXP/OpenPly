@@ -52,6 +52,7 @@ export function previewEngineStatus(
   st: ReviewSettings,
   runningId: string | null,
   queuedCount: number,
+  continuousActive = false,
 ): EngineStatus {
   const threads = st.engine_threads ?? 2;
   const configured = st.engine_path?.trim() || null;
@@ -101,6 +102,7 @@ export function previewEngineStatus(
     ],
     queued: queuedCount,
     active: runningId,
+    continuous_active: continuousActive,
   };
 }
 

@@ -1563,6 +1563,7 @@ mod candidate_tests {
             depth: 14,
             lines,
             source: None,
+            search_ms: None,
         }
     }
 

@@ -8,6 +8,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Time-per-position analysis with a minimum depth:** Under Settings → Analysis, you can now choose whether game
+  analysis limits each position by fixed depth (the default) or by time per position (defaulting to 0.5 s / 2 s / 8 s
+  with a minimum depth of 12). Slow positions stop cleanly once both the time budget and minimum depth are reached,
+  and Deepen menus in the Library and Review adapt to the active mode.
+- **Keep deepening the open game:** An optional background setting (off by default, with a toggle beside the depth
+  chip in Game Review) keeps running deeper passes on the game you currently have open whenever the engine is idle.
+  It yields immediately to queued analysis, live board search or practice, stops when you leave Review, and refreshes
+  grades and accuracy in place without moving the layout or scroll position.
 - **Step through a variation:** When you try your own moves in a Game Review, the arrow keys now step back and forward
   through them instead of leaving for the game. The moves are listed under the coach: click one to jump to it, or play
   another move from there. Exploring from a line the board is showing goes on from that line.

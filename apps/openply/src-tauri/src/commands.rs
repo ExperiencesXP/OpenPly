@@ -75,6 +75,10 @@ impl EventSink for BackendEvents {
     fn sync_progress(&self, progress: &SyncProgress) {
         self.publisher.sync_progress(progress);
     }
+
+    fn continuous_status(&self, status: &crate::continuous::ContinuousStatus) {
+        self.raw.continuous_status(status);
+    }
 }
 
 /// Says that the worker has ended, however it did.
@@ -99,12 +103,13 @@ pub struct Backend {
     pub(super) settings: Arc<SettingsCache>,
     pub(super) engine: Arc<EngineState>,
     pub(super) queue: Arc<AnalysisQueue>,
+    pub(super) continuous: Arc<crate::continuous::ContinuousDeepener>,
     pub(super) events: Arc<dyn EventSink>,
     publisher: Arc<crate::link_queue::QueuePublisher>,
     pub(super) position: Option<Arc<dyn PositionAnalyser>>,
     /// Whether the future [`Backend::worker`] handed out still exists.
     worker_running: tokio::sync::watch::Sender<bool>,
-    runner: Mutex<Option<Box<dyn Runner>>>,
+    runner: Mutex<Option<Arc<dyn Runner>>>,
     jobs: Mutex<Option<Jobs>>,
     pub(super) threads: u16,
     pub(super) hash_mb: u32,
@@ -180,6 +185,8 @@ impl Backend {
             max_threads(),
         ));
         let initial_settings = settings.get();
+        let continuous =
+            crate::continuous::ContinuousDeepener::new(initial_settings.infinite_review_enabled());
         engine.set_extra_options(
             initial_settings.engine_syzygy_path,
             initial_settings.engine_uci_options,
@@ -215,11 +222,12 @@ impl Backend {
             settings,
             engine,
             queue: Arc::new(queue),
+            continuous,
             events,
             publisher,
             position: None,
             worker_running: tokio::sync::watch::Sender::new(false),
-            runner: Mutex::new(Some(runner)),
+            runner: Mutex::new(Some(Arc::from(runner))),
             jobs: Mutex::new(Some(jobs)),
             threads,
             hash_mb,
@@ -243,18 +251,29 @@ impl Backend {
         let runner = take(&self.runner)?;
         let worker = Worker {
             archive: self.archive.clone(),
-            runner,
+            runner: Box::new(Arc::clone(&runner)),
             events: self.events.clone(),
             settings: self.settings.clone(),
             state: self.queue.state(),
             engine: self.engine.clone(),
         }
         .run(jobs);
+        let continuous = crate::continuous::run(crate::continuous::ContinuousContext {
+            deepener: self.continuous.clone(),
+            archive: self.archive.clone(),
+            runner,
+            events: self.events.clone(),
+            settings: self.settings.clone(),
+            queue_state: self.queue.state(),
+            engine: self.engine.clone(),
+            local_cache: self.queue.local_cache(),
+            live_search: self.live_search.subscribe(),
+        });
         self.worker_running.send_replace(true);
         let running = WorkerRunning(self.worker_running.clone());
         Some(Box::pin(async move {
             let _running = running;
-            worker.await;
+            tokio::join!(worker, continuous);
         }))
     }
 
@@ -263,6 +282,7 @@ impl Backend {
     /// passes are stored on the way. The caller limits how long this may take; the archive is
     /// sound at any moment, and an analysis cut short is taken up again at the next start.
     pub async fn shutdown(&self) {
+        self.continuous.close();
         self.queue.close();
         self.live_search.send_replace(None);
         let _ = self
@@ -397,6 +417,7 @@ pub(crate) mod tests {
                     depth,
                     lines: vec![line("e2e4"), line("d2d4"), line("g1f3")],
                     source: Some(openply_core::Backend::Desktop),
+                    search_ms: None,
                 })
             })
         }

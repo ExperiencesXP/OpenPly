@@ -1,6 +1,7 @@
 import type { AnalysisPhase, AnalysisProgress, GameQuery, GameSort, LibraryRow, OwnerResult, OwnerSide, Platform, ReviewStatus } from '../data/appTypes';
 import type { Color, GameResult, Speed } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
+import { deepenChoices, isTimeMode, type LimitSettings } from './timedAnalysis';
 import { PERIODS, periodSince, type PeriodKey } from './periods';
 import { formatMediumDate, formatNumber, formatShortDate, t, tn } from '../i18n';
 
@@ -366,11 +367,11 @@ export function formatLibraryCount(n: number): string {
 export type RowAnalysis =
   | { state: 'none' }
   | { state: 'queued' }
-  | { state: 'running'; percent: number; depth: number }
+  | { state: 'running'; percent: number; depth: number; searchMs?: number | null }
   /** A pass is stored and the request's next pass is still to come. */
-  | { state: 'partial'; depth: number | null }
-  /** `deepen`: the stored depth is below the configured maximum, so Deepen is on offer. */
-  | { state: 'complete'; depth: number | null; deepen: boolean }
+  | { state: 'partial'; depth: number | null; searchMs?: number | null }
+  /** `deepen`: the stored analysis is below the configured maximum, so Deepen is on offer. */
+  | { state: 'complete'; depth: number | null; searchMs?: number | null; deepen: boolean }
   | { state: 'failed' };
 
 /** Live progress per game id, as the library keeps it from `analysis-progress` events. */
@@ -382,17 +383,45 @@ export function passPercent(p: AnalysisProgress): number {
   return Math.max(0, Math.min(100, Math.round(((p.index + 1) / p.total) * 100)));
 }
 
-export function rowAnalysis(row: LibraryRow, live: LiveMap, maximum = DEFAULT_DEPTHS.maximum): RowAnalysis {
+export function rowAnalysis(
+  row: LibraryRow,
+  live: LiveMap,
+  maximum = DEFAULT_DEPTHS.maximum,
+  settings?: LimitSettings | null,
+): RowAnalysis {
   const p = live.get(row.id);
   const phase: AnalysisPhase | null = p?.status ?? null;
-  const done = (depth: number | null): RowAnalysis => ({ state: 'complete', depth, deepen: depth != null && depth < maximum });
+  const done = (depth: number | null, searchMs: number | null | undefined): RowAnalysis => ({
+    state: 'complete',
+    depth,
+    ...(searchMs != null ? { searchMs } : {}),
+    deepen: settings && isTimeMode(settings)
+      ? deepenChoices(depth, searchMs, settings).length > 0
+      : depth != null && depth < maximum,
+  });
   if (phase === 'queued') return { state: 'queued' };
-  if (phase === 'running') return { state: 'running', percent: passPercent(p as AnalysisProgress), depth: p?.depth ?? 0 };
+  if (phase === 'running') {
+    return {
+      state: 'running',
+      percent: passPercent(p as AnalysisProgress),
+      depth: p?.depth ?? 0,
+      ...(p?.searchMs != null ? { searchMs: p.searchMs } : {}),
+    };
+  }
   if (phase === 'failed') return { state: 'failed' };
-  if (phase === 'partial') return { state: 'partial', depth: p?.depth ?? row.analysis_depth ?? null };
-  if (phase === 'complete') return done(p?.depth ?? row.analysis_depth ?? null);
+  if (phase === 'partial') {
+    const sm = p?.searchMs ?? row.analysis_search_ms ?? null;
+    return {
+      state: 'partial',
+      depth: p?.depth ?? row.analysis_depth ?? null,
+      ...(sm != null ? { searchMs: sm } : {}),
+    };
+  }
+  if (phase === 'complete') {
+    return done(p?.depth ?? row.analysis_depth ?? null, p?.searchMs ?? row.analysis_search_ms ?? null);
+  }
   if (!row.analysed) return { state: 'none' };
-  return done(row.analysis_depth ?? null);
+  return done(row.analysis_depth ?? null, row.analysis_search_ms ?? null);
 }
 
 /** True when a new progress event finished a pass (the stored analysis changed). */

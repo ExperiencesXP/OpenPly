@@ -957,6 +957,7 @@ mod tests {
                     fen: fen.to_string(),
                     depth,
                     source: None,
+                    search_ms: None,
                     lines: vec![openply_core::Line {
                         uci: "e2e4".into(),
                         score: openply_core::Score::Cp(20),
@@ -1383,6 +1384,7 @@ mod tests {
             fen: fen_before.into(),
             depth: 12,
             source: None,
+            search_ms: None,
             lines: vec![openply_core::Line {
                 uci: "e8e1".into(),
                 score: openply_core::Score::Cp(0),
@@ -1395,6 +1397,7 @@ mod tests {
             fen: fen_after,
             depth: 12,
             source: None,
+            search_ms: None,
             lines: vec![openply_core::Line {
                 uci: "d1e2".into(),
                 score: openply_core::Score::Cp(550),
@@ -1469,6 +1472,7 @@ mod tests {
                     fen: fen.clone(),
                     depth: 12,
                     source: None,
+                    search_ms: None,
                     lines: if idx + 1 == fens.len() {
                         vec![openply_core::Line {
                             uci: "h8g8".into(),
@@ -1575,6 +1579,7 @@ mod tests {
                     fen,
                     depth: 12,
                     source: None,
+                    search_ms: None,
                     lines: vec![openply_core::Line {
                         uci: uci.clone(),
                         score: openply_core::Score::Cp(0),

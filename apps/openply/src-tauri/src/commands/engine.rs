@@ -21,6 +21,8 @@ pub struct EngineReport {
     pub configured_unavailable: bool,
     pub queued: usize,
     pub active: Option<String>,
+    #[serde(default)]
+    pub continuous_active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -177,6 +179,7 @@ impl Backend {
             configured_unavailable,
             queued: state.pending(),
             active: state.active().map(str::to_string),
+            continuous_active: self.continuous.is_active(),
         }
     }
 
@@ -224,6 +227,7 @@ impl Backend {
             .acquire()
             .await
             .map_err(|error| AppError::Engine(error.to_string()))?;
+        let _interactive = self.engine.begin_interactive();
         let (primary, secondary) = tokio::try_join!(
             crate::engine_path::checked_launch(primary, self.data_dir()),
             crate::engine_path::checked_launch(secondary, self.data_dir())
@@ -296,6 +300,7 @@ mod tests {
             depth: 18,
             lines: Vec::new(),
             source: None,
+            search_ms: None,
         };
         let side = |path: &str, name: &str| EngineComparisonSide {
             path: path.to_string(),

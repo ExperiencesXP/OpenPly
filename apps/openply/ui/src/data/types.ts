@@ -280,6 +280,8 @@ export interface GameAnalysis {
   grading: { white_rating: number | null; black_rating: number | null; rules_version: string };
   status: 'partial' | 'complete';
   depth: number;
+  /** Guaranteed time budget per position (ms) when analysed in Time mode. */
+  search_ms?: number | null;
   plies: PlyAnalysis[];
   accuracy: AccuracyReport;
   alt_accuracy: AccuracyReport;
@@ -403,6 +405,7 @@ export const DEFAULT_PAUSE_TYPES = ['brilliant', 'great', 'mistake', 'miss', 'bl
 export const PAUSE_TYPES = [...DEFAULT_PAUSE_TYPES, 'tricky', 'inaccuracy', 'book_end'] as const;
 export type PauseType = (typeof PAUSE_TYPES)[number];
 export type AnalysisDepth = 'fast' | 'deep' | 'maximum';
+export type AnalysisLimitMode = 'depth' | 'time';
 export type ThemeName = 'dark' | 'light';
 export type UpdateChannel = 'stable' | 'prerelease';
 export type UpdateMode = 'releases' | 'branch';
@@ -412,6 +415,12 @@ export type CoachReasoning = 'default' | 'off' | 'low' | 'medium' | 'high' | 'ma
 
 export interface ReviewSettings {
   analysis_depth: AnalysisDepth;
+  /** How game analysis limits each position: fixed depth (default) or time per position with minimum depth. */
+  analysis_limit_mode?: AnalysisLimitMode | null;
+  /** Per-rung time per position (ms) and minimum depth for Time mode. */
+  engine_time_limits?: EngineTimeLimits | null;
+  /** Keep deepening the open game in Review while idle; off by default. */
+  infinite_review?: boolean | null;
   arrows: ArrowMode;
   /** Read through `toArrowStyle`: an absent or unknown value means OpenPly's own style. */
   arrow_style?: ArrowStyle;
@@ -596,8 +605,17 @@ export interface EngineDepths {
   maximum: number;
 }
 
+export interface EngineTimeLimits {
+  fast_ms: number;
+  deep_ms: number;
+  maximum_ms: number;
+  min_depth: number;
+}
+
 export const DEFAULT_SETTINGS: ReviewSettings = {
   analysis_depth: 'deep',
+  analysis_limit_mode: 'depth',
+  infinite_review: false,
   arrows: 'both',
   arrow_style: 'openply',
   board_theme: 'green',
@@ -758,6 +776,7 @@ export interface PlyPosition {
 export interface PositionEvaluation {
   fen: string;
   depth: number;
+  search_ms?: number | null;
   lines: {
     uci: string;
     /** Score from the side to move in `fen`. */

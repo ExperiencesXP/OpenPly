@@ -21,8 +21,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use openply_core::archive::Archive;
-use openply_core::{Backend, EngineProfile, Line, PositionEval};
+use openply_core::{Backend, EngineProfile, Line, PositionEval, TIMED_SUFFICIENT_DEPTH};
 use openply_engine::analyze::position_cache_key;
+use openply_engine::process::SearchLimit;
+use openply_engine::timed::time_ceiling;
 use serde::{Deserialize, Serialize};
 
 /// Maximum entries held in the in-memory L1 cache (~8 MB worst-case).
@@ -38,19 +40,45 @@ struct CachedLocalEval {
     depth: u16,
     multipv: u16,
     lines: Vec<Line>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    search_ms: Option<u64>,
 }
 
 impl CachedLocalEval {
     fn improves(&self, existing: &CachedLocalEval) -> bool {
-        self.depth > existing.depth
-            || (self.depth == existing.depth
-                && (self.multipv > existing.multipv
-                    || (self.multipv == existing.multipv
-                        && self.lines.len() > existing.lines.len())))
+        if self.depth != existing.depth {
+            return self.depth > existing.depth;
+        }
+        let self_ms = self.search_ms.unwrap_or(0);
+        let exist_ms = existing.search_ms.unwrap_or(0);
+        if self_ms != exist_ms {
+            return self_ms > exist_ms;
+        }
+        self.multipv > existing.multipv
+            || (self.multipv == existing.multipv && self.lines.len() > existing.lines.len())
     }
 
-    fn satisfies(&self, min_depth: u16, min_multipv: u16) -> bool {
-        self.depth >= min_depth && self.multipv >= min_multipv && !self.lines.is_empty()
+    fn satisfies_limit(&self, limit: SearchLimit, min_multipv: u16) -> bool {
+        if self.multipv < min_multipv || self.lines.is_empty() {
+            return false;
+        }
+        match limit {
+            SearchLimit::Depth(min_depth) => min_depth > 0 && self.depth >= min_depth,
+            SearchLimit::TimeWithMinDepth { ms, min_depth } => {
+                if self.depth >= TIMED_SUFFICIENT_DEPTH.max(min_depth) {
+                    return true;
+                }
+                let Some(spent) = self.search_ms else {
+                    return false;
+                };
+                if spent >= ms && self.depth >= min_depth {
+                    return true;
+                }
+                let ceiling_ms = time_ceiling(ms).as_millis().min(u128::from(u64::MAX)) as u64;
+                spent >= ceiling_ms
+            }
+            SearchLimit::MoveTimeMs(_) | SearchLimit::Nodes(_) => false,
+        }
     }
 }
 
@@ -149,7 +177,37 @@ impl LocalEvalCache {
         min_depth: u16,
         min_multipv: u16,
     ) -> Vec<PositionEval> {
-        if profile_key.is_empty() || positions.is_empty() || min_depth == 0 {
+        if min_depth == 0 {
+            return Vec::new();
+        }
+        self.lookup_for_limit(
+            archive,
+            profile_key,
+            positions,
+            SearchLimit::Depth(min_depth),
+            min_multipv,
+        )
+    }
+
+    /// Look up cached local evaluations for `positions` that satisfy `(limit, min_multipv)`.
+    ///
+    /// Checks L1 memory first, then performs at most one batched SQLite read for opening/early
+    /// middlegame misses (`ply <= L2_MAX_PLY`).
+    pub fn lookup_for_limit(
+        &self,
+        archive: &Arc<Mutex<Archive>>,
+        profile_key: &str,
+        positions: &[String],
+        limit: SearchLimit,
+        min_multipv: u16,
+    ) -> Vec<PositionEval> {
+        if profile_key.is_empty()
+            || positions.is_empty()
+            || matches!(
+                limit,
+                SearchLimit::Depth(0) | SearchLimit::MoveTimeMs(_) | SearchLimit::Nodes(_)
+            )
+        {
             return Vec::new();
         }
         let min_multipv = min_multipv.max(1);
@@ -196,13 +254,14 @@ impl LocalEvalCache {
         let mut out = Vec::new();
         for (ply, entry) in hits.into_iter().enumerate() {
             if let Some(entry) = entry
-                && entry.satisfies(min_depth, min_multipv)
+                && entry.satisfies_limit(limit, min_multipv)
             {
                 out.push(PositionEval {
                     fen: positions[ply].clone(),
                     depth: entry.depth,
                     lines: entry.lines,
                     source: Some(Backend::Desktop),
+                    search_ms: entry.search_ms,
                 });
             }
         }
@@ -241,6 +300,7 @@ impl LocalEvalCache {
                     depth: eval.depth,
                     multipv,
                     lines: eval.lines.clone(),
+                    search_ms: eval.search_ms,
                 };
                 if store.upsert(mem_key.clone(), entry.clone())
                     && ply <= L2_MAX_PLY
@@ -279,6 +339,7 @@ mod tests {
             depth,
             lines,
             source,
+            search_ms: None,
         }
     }
 
@@ -386,6 +447,7 @@ mod tests {
                 depth: 0,
                 lines: Vec::new(),
                 source: Some(Backend::Desktop),
+                search_ms: None,
             })
             .collect();
         evals.push(eval(fen, 18, 2, Some(Backend::Desktop)));
@@ -425,5 +487,50 @@ mod tests {
         let hits = cache.lookup(&archive, "sf:18:hash1", &[queried_fen.to_string()], 18, 3);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].fen, queried_fen);
+    }
+
+    #[test]
+    fn timed_cache_lookup_checks_search_ms_and_loads_legacy_entries() {
+        let legacy: CachedLocalEval = serde_json::from_str(
+            r#"{"depth":18,"multipv":3,"lines":[{"uci":"e2e4","score":{"kind":"cp","value":20},"pv":["e2e4"],"depth":18}]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.search_ms, None);
+
+        let (_dir, archive) = temp_archive();
+        let cache = LocalEvalCache::new();
+        let mut timed_eval = eval(START_FEN, 14, 3, Some(Backend::Desktop));
+        timed_eval.search_ms = Some(2_000);
+        cache.record(&archive, "sf:18:hash1", &[timed_eval], [0], 3);
+
+        let short = SearchLimit::TimeWithMinDepth {
+            ms: 500,
+            min_depth: 12,
+        };
+        let same = SearchLimit::TimeWithMinDepth {
+            ms: 2_000,
+            min_depth: 12,
+        };
+        let longer = SearchLimit::TimeWithMinDepth {
+            ms: 8_000,
+            min_depth: 12,
+        };
+        assert_eq!(
+            cache
+                .lookup_for_limit(&archive, "sf:18:hash1", &[START_FEN.to_string()], short, 3)
+                .len(),
+            1
+        );
+        assert_eq!(
+            cache
+                .lookup_for_limit(&archive, "sf:18:hash1", &[START_FEN.to_string()], same, 3)
+                .len(),
+            1
+        );
+        assert!(
+            cache
+                .lookup_for_limit(&archive, "sf:18:hash1", &[START_FEN.to_string()], longer, 3)
+                .is_empty()
+        );
     }
 }

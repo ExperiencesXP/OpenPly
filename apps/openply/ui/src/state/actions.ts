@@ -1,7 +1,8 @@
 import { localClock } from '../logic/insightsTime';
 import { writeDeeperPinned } from '../data/coachPrefs';
 import { Chess } from 'chess.js';
-import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, QueueSnapshot, ReviewSeed } from '../data/appTypes';
+import type { AnalysisPartialEvent, AnalysisProgress, AppSource, ArchiveExplorer, ContinuousStatus, QueueSnapshot, ReviewSeed } from '../data/appTypes';
+import { formatSeconds, isTimeMode, targetTimeMs } from '../logic/timedAnalysis';
 import { enrichBranchGrade } from '../data/coachGen';
 import { playUci } from '../data/chessutil';
 import { readReviewBookmarks, writeReviewBookmarks, type NamedBranch, type ReviewBookmark } from '../data/reviewBookmarks';
@@ -187,6 +188,9 @@ export class Controller {
   private unlive: (() => void) | null = null;
   private unqueue: (() => void) | null = null;
   private unpartial: (() => void) | null = null;
+  private uncontinuous: (() => void) | null = null;
+  private reviewActive = false;
+  private lastReviewGameSent: string | null | undefined = undefined;
   private seedInFlight: { gameId: string; token: number } | null = null;
   private seedQueued: { gameId: string; token: number } | null = null;
   private pendingSeed: { token: number; gameId: string; seed: ReviewSeed } | null = null;
@@ -244,6 +248,17 @@ export class Controller {
           else off();
         });
       }
+    }
+    if (typeof source.onContinuousAnalysis === 'function') {
+      void source.onContinuousAnalysis((status) => this.onContinuous(status)).then((off) => {
+        if (this.stopCloudPreview) this.uncontinuous = off;
+        else off();
+      });
+    }
+    if (typeof source.continuousStatus === 'function') {
+      void source.continuousStatus().then((status) => {
+        if (this.stopCloudPreview) this.store.set({ continuous: status });
+      }).catch(() => {});
     }
     void this.refreshAnalysisQueue();
   }
@@ -429,6 +444,10 @@ export class Controller {
     this.unqueue?.();
     this.unpartial?.();
     this.unpartial = null;
+    this.uncontinuous?.();
+    this.uncontinuous = null;
+    this.reviewActive = false;
+    this.syncReviewGame();
     this.clearFocusTimer();
     if (this.toastTimer != null) globalThis.clearTimeout(this.toastTimer);
     for (const timer of this.rewriteTimers) globalThis.clearTimeout(timer);
@@ -513,6 +532,7 @@ export class Controller {
       decisionJournal: null,
       reviewProgress: null,
     });
+    this.syncReviewGame();
     this.requestReviewSeed(id, token);
     try {
       const [bundle, storedProgress] = await Promise.all([
@@ -523,7 +543,8 @@ export class Controller {
       ]);
       if (token !== this.loadToken) return;
       this.showBundle(id, bundle, storedProgress ?? readReviewProgress(id));
-      if (needsContinuing(bundle.analysis, this.chosenDepth())) await this.ensureRefining(id, token);
+      this.syncReviewGame();
+      if (needsContinuing(bundle.analysis, this.chosenDepth(), this.s.settings, this.s.settings.analysis_depth)) await this.ensureRefining(id, token);
     } catch (e) {
       if (token !== this.loadToken) return;
       if (isNotAnalysed(e)) await this.startAnalysis(id, token);
@@ -585,6 +606,7 @@ export class Controller {
       reviewProgress: null,
       ply: 0,
     });
+    this.syncReviewGame();
   }
 
   /** A replay opened before its game was read takes the owner's side once that is known. */
@@ -610,6 +632,7 @@ export class Controller {
       changed: { plies: [], stamp: 0 },
       reviewProgress: progress,
     });
+    this.syncReviewGame();
     void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) {
@@ -847,6 +870,7 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+    this.syncReviewGame();
     if (this.pendingSeed && this.pendingSeed.token === this.loadToken && this.pendingSeed.gameId === id) {
       const pending = this.pendingSeed;
       this.pendingSeed = null;
@@ -1203,15 +1227,48 @@ export class Controller {
     }
   }
 
-  /** The Deepen button: take the open game's analysis down to the depth the user picked. */
+  /** The Deepen button: take the open game's analysis to the chosen rung. */
   async deepen(target: AnalysisDepth): Promise<void> {
     const id = this.s.gameId;
     if (!id) return;
     try {
       const outcome = await this.source.requestAnalysis(id, target);
-      this.toast(outcome === 'queued' ? tr('reviewAction.deepeningToDepth', { depth: targetDepth(target, this.s.settings.engine_depths) }) : tr('reviewAction.alreadyInQueue'));
+      const queuedMsg = isTimeMode(this.s.settings)
+        ? tr('timedAnalysis.deepeningToTime', { time: formatSeconds(targetTimeMs(target, this.s.settings.engine_time_limits)) })
+        : tr('reviewAction.deepeningToDepth', { depth: targetDepth(target, this.s.settings.engine_depths) });
+      this.toast(outcome === 'queued' ? queuedMsg : tr('reviewAction.alreadyInQueue'));
     } catch (e) {
       this.toast(tr('reviewAction.couldNotDeepen', { error: errorText(e) }));
+    }
+  }
+
+  /** Toggle continuous open-game deepening silently (no toast or modal). */
+  toggleContinuousReview(): void {
+    void this.updateSettings({ infinite_review: !this.s.settings.infinite_review });
+  }
+
+  /** Tell the backend whether Review is currently active on screen. */
+  setReviewActive(active: boolean): void {
+    this.reviewActive = active;
+    this.syncReviewGame();
+  }
+
+  private syncReviewGame(): void {
+    if (typeof this.source.setReviewGame !== 'function') return;
+    const bundle = this.s.bundle;
+    const id =
+      this.reviewActive && this.s.gameId && bundle && hasEngineAnalysis(bundle) && !isReplayHidden(this.s)
+        ? this.s.gameId
+        : null;
+    if (id === this.lastReviewGameSent) return;
+    this.lastReviewGameSent = id;
+    void this.source.setReviewGame(id).catch(() => {});
+  }
+
+  private onContinuous(status: ContinuousStatus): void {
+    this.store.set({ continuous: status });
+    if (status.passCompleted && status.gameId && status.gameId === this.s.gameId && this.s.bundle) {
+      void this.refresh();
     }
   }
 
@@ -1251,7 +1308,15 @@ export class Controller {
   onProgress(p: AnalysisProgress): void {
     const s = this.s;
     if (p.gameId !== s.gameId) return;
-    const live = { status: p.status, pass: p.pass, index: p.index ?? null, total: p.total, depth: p.depth, target: p.target };
+    const live = {
+      status: p.status,
+      pass: p.pass,
+      index: p.index ?? null,
+      total: p.total,
+      depth: p.depth,
+      searchMs: p.searchMs ?? null,
+      target: p.target,
+    };
     if (!s.bundle || !hasEngineAnalysis(s.bundle)) {
       const cur = this.pendingOf(p.gameId);
       if (!cur) return;
@@ -1301,6 +1366,7 @@ export class Controller {
             bundle: next,
             pending: !hasEngineAnalysis(prev) && hasEngineAnalysis(next) ? null : this.s.pending,
           });
+          this.syncReviewGame();
           continue;
         }
         const changed = changedPlies(prev.analysis, next.analysis);
@@ -1322,6 +1388,7 @@ export class Controller {
           }
         }
         this.store.set({ bundle: next, gradeChanges, changed: { plies: changed, stamp: Date.now() } });
+        this.syncReviewGame();
       } catch (e) {
         if (token === this.loadToken) this.toast(tr('reviewAction.couldNotRefresh', { error: errorText(e) }));
       }
@@ -2835,6 +2902,7 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       spoilerFree: { side: defaultSide, revealed: false, choices: {} },
     });
+    this.syncReviewGame();
   }
 
   spoilerMove(uci: string): void {
@@ -2858,10 +2926,12 @@ export class Controller {
     const sf = this.s.spoilerFree;
     if (!sf) return;
     this.store.set({ spoilerFree: { ...sf, revealed: true } });
+    this.syncReviewGame();
   }
 
   exitSpoilerFree(): void {
     if (this.s.spoilerFree) this.store.set({ spoilerFree: null, promotion: null });
+    this.syncReviewGame();
   }
 
   /* --------------------------------------------------- saved variation trees */

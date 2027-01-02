@@ -145,6 +145,7 @@ export interface LibraryRow {
   origin?: GameOrigin | null;
   favourite?: boolean;
   analysis_depth?: number | null;
+  analysis_search_ms?: number | null;
   ply_count?: number;
   /** User's review progress state, distinct from engine-analysis coverage. */
   review_status?: ReviewStatus;
@@ -163,6 +164,8 @@ export interface AnalysisProgress {
   /** Positions in the game (moves + 1). */
   total: number;
   depth: number;
+  /** Time budget per position (ms) for this pass in Time mode. */
+  searchMs?: number | null;
   status: AnalysisPhase;
   /** How deep this request goes. `complete` means this target was reached, not the maximum. */
   target?: AnalysisDepth;
@@ -286,6 +289,22 @@ export interface EngineStatus {
   uci_options?: UciOptionSpec[];
   queued: number;
   active: string | null;
+  /** True while continuous open-game deepening is actively searching. */
+  continuous_active?: boolean;
+}
+
+export type ContinuousPhase = 'off' | 'idle' | 'running' | 'yielded' | 'max_reached';
+
+/** Payload of the `continuous-analysis` event and `continuous_status` command. */
+export interface ContinuousStatus {
+  phase: ContinuousPhase;
+  gameId: string | null;
+  currentDepth: number;
+  targetDepth: number | null;
+  targetMs: number | null;
+  index: number | null;
+  total: number;
+  passCompleted: boolean;
 }
 
 export interface EngineCompareSide {
@@ -743,6 +762,12 @@ export interface AppSource extends ReviewSource {
   onAnalysisPartial?(cb: (ev: AnalysisPartialEvent) => void): () => void;
   /** The queue itself changed: games added, started, finished or cancelled; paused or resumed. */
   onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe>;
+  /** Tell continuous open-game deepening which game (if any) is open in Review. */
+  setReviewGame?(id: string | null): Promise<void>;
+  /** Current status of continuous open-game deepening. */
+  continuousStatus?(): Promise<ContinuousStatus>;
+  /** Subscribe to continuous open-game deepening updates. */
+  onContinuousAnalysis?(handler: (status: ContinuousStatus) => void): Promise<Unsubscribe>;
   onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe>;
   onDeepLink(handler: (link: DeepLinkEvent) => void): Promise<Unsubscribe>;
 

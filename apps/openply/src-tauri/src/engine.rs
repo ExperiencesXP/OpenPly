@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use openply_core::{EngineProfile, GameEvals, PositionEval};
 use openply_engine::analyze::{
     GameEngine, Progress, SearchFuture, analyse_game_parallel_with_config,
-    analyse_game_with_config, recheck_positions_parallel,
+    analyse_game_with_config, recheck_positions_parallel_limit,
 };
 pub use openply_engine::budget::{
     HASH_MB, MAX_WORKERS, PoolLayout, default_threads, identity_parts, max_threads,
@@ -96,6 +96,22 @@ pub struct EngineState {
     inner: Mutex<Inner>,
     /// `true` while the startup scan is still looking for engines.
     discovering: watch::Sender<bool>,
+    /// Active interactive engine operations (branch search, practice move, engine comparison).
+    /// Continuous deepening yields immediately while this count is non-zero.
+    interactive_busy: watch::Sender<usize>,
+    /// Bumped whenever the chosen engine binary path changes (discovery, install, or setting).
+    chosen_seq: watch::Sender<u64>,
+}
+
+/// RAII guard marking an interactive engine operation as active on [`EngineState`].
+pub struct InteractiveGuard(Arc<EngineState>);
+
+impl Drop for InteractiveGuard {
+    fn drop(&mut self) {
+        self.0
+            .interactive_busy
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
 }
 
 /// Marks the startup engine scan as running for as long as the value lives, so every way out of
@@ -130,43 +146,88 @@ impl EngineState {
             .await;
     }
 
+    /// Mark an interactive engine operation (branch search, practice, comparison) as active until
+    /// the returned guard is dropped.
+    pub fn begin_interactive(self: &Arc<Self>) -> InteractiveGuard {
+        self.interactive_busy
+            .send_modify(|count| *count = count.saturating_add(1));
+        InteractiveGuard(Arc::clone(self))
+    }
+
+    pub fn subscribe_interactive(&self) -> watch::Receiver<usize> {
+        self.interactive_busy.subscribe()
+    }
+
+    pub fn subscribe_chosen(&self) -> watch::Receiver<u64> {
+        self.chosen_seq.subscribe()
+    }
+
+    fn note_chosen_changed(&self) {
+        self.chosen_seq
+            .send_modify(|seq| *seq = seq.wrapping_add(1));
+    }
+
     pub(crate) fn set_data_dir(&self, data_dir: PathBuf) {
         self.lock().data_dir = Some(data_dir);
     }
 
     pub(crate) fn activate(&self, candidate: Candidate) {
-        let mut inner = self.lock();
-        inner.chosen = Some(candidate.path.clone());
-        inner.candidates.retain(|c| c.path != candidate.path);
-        inner.candidates.insert(0, candidate);
+        let changed = {
+            let mut inner = self.lock();
+            let next = Some(candidate.path.clone());
+            let changed = inner.chosen != next;
+            inner.chosen = next;
+            inner.candidates.retain(|c| c.path != candidate.path);
+            inner.candidates.insert(0, candidate);
+            changed
+        };
+        if changed {
+            self.note_chosen_changed();
+        }
     }
 
     /// Replace the discovered candidates and keep an explicit choice if it is still valid.
     pub fn set_candidates(&self, candidates: Vec<Candidate>) {
-        let mut inner = self.lock();
-        inner.chosen = inner
-            .chosen
-            .clone()
-            .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
-            .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
-        inner.candidates = candidates;
+        let changed = {
+            let mut inner = self.lock();
+            let next = inner
+                .chosen
+                .clone()
+                .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
+                .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
+            let changed = inner.chosen != next;
+            inner.chosen = next;
+            inner.candidates = candidates;
+            changed
+        };
+        if changed {
+            self.note_chosen_changed();
+        }
     }
 
     /// Replace the discovered candidates and record the safe UCI capabilities each one reported.
     pub fn set_discovered(&self, discovered: Vec<DiscoveredCandidate>) {
-        let mut inner = self.lock();
-        for entry in &discovered {
-            inner
-                .capabilities
-                .insert(entry.candidate.path.clone(), entry.capabilities.clone());
+        let changed = {
+            let mut inner = self.lock();
+            for entry in &discovered {
+                inner
+                    .capabilities
+                    .insert(entry.candidate.path.clone(), entry.capabilities.clone());
+            }
+            let candidates: Vec<Candidate> = discovered.into_iter().map(|e| e.candidate).collect();
+            let next = inner
+                .chosen
+                .clone()
+                .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
+                .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
+            let changed = inner.chosen != next;
+            inner.chosen = next;
+            inner.candidates = candidates;
+            changed
+        };
+        if changed {
+            self.note_chosen_changed();
         }
-        let candidates: Vec<Candidate> = discovered.into_iter().map(|e| e.candidate).collect();
-        inner.chosen = inner
-            .chosen
-            .clone()
-            .filter(|chosen| candidates.iter().any(|candidate| &candidate.path == chosen))
-            .or_else(|| candidates.first().map(|candidate| candidate.path.clone()));
-        inner.candidates = candidates;
     }
 
     /// Record the safe UCI capabilities reported by the engine at `path`.
@@ -202,8 +263,16 @@ impl EngineState {
 
     /// Choose an explicit binary (from settings). `None` falls back to the first candidate.
     pub fn choose(&self, path: Option<PathBuf>) {
-        let mut inner = self.lock();
-        inner.chosen = path.or_else(|| inner.candidates.first().map(|c| c.path.clone()));
+        let changed = {
+            let mut inner = self.lock();
+            let next = path.or_else(|| inner.candidates.first().map(|c| c.path.clone()));
+            let changed = inner.chosen != next;
+            inner.chosen = next;
+            changed
+        };
+        if changed {
+            self.note_chosen_changed();
+        }
     }
 
     pub fn chosen(&self) -> Option<PathBuf> {
@@ -1132,6 +1201,7 @@ impl PoolPositionAnalyser {
         &self,
         work: impl for<'e> FnOnce(&'e mut Engine) -> BoxFuture<'e, EngineResult<T>> + Send,
     ) -> EngineResult<T> {
+        let _interactive = self.pool.state.begin_interactive();
         let chosen = self.pool.state.chosen();
         self.pool.reconfigure_if_idle(chosen.as_deref()).await;
         let guard = self.pool.inner.read().await;
@@ -1372,10 +1442,10 @@ impl Runner for EngineRunner {
                 .pool
                 .lease_slots(request.game_id, workers, path.to_path_buf(), &mut cancel)
                 .await?;
-            recheck_positions_parallel(
+            recheck_positions_parallel_limit(
                 leases,
                 request.fens,
-                request.depth,
+                request.limit,
                 request.multipv,
                 cancel,
                 |done| {

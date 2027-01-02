@@ -404,6 +404,36 @@
   outline-offset: 1px;
 }
 
+.an-inf {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  flex: none;
+  margin-right: -4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast);
+}
+.an-inf:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.an-inf.is-on {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: var(--accent-soft);
+  color: var(--primary-text);
+}
+.an-inf.is-running {
+  border-color: var(--primary);
+}
+.an-inf:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 /* ---------------------------------------------------------------- engine threads ---- */
 
 .thr {

@@ -15,6 +15,7 @@ import type {
   BatchReport,
   BranchGrade,
   BranchGradeInput,
+  ContinuousStatus,
   DeepLinkEvent,
   EditablePgn,
   EngineInstallProgress,
@@ -141,6 +142,15 @@ import {
   previewRemoteExplorer,
 } from './previewReview';
 import {
+  effectiveTimeLimits,
+  isTimeMode,
+  ladderTimeMs,
+  MAX_TIME_MS,
+  storedSatisfiesTarget,
+  targetTimeMs,
+  TIMED_SUFFICIENT_DEPTH,
+} from '../logic/timedAnalysis';
+import {
   PREVIEW_BACKUP_KEY,
   PREVIEW_RESTORED_WEB_KEY,
   PREVIEW_RESTORE_KEY,
@@ -217,6 +227,25 @@ export class PreviewSource extends FixtureSource implements AppSource {
   private partialHandlers = new Set<(ev: AnalysisPartialEvent) => void>();
   private liveSeedPlies = new Map<string, Set<number>>();
   private syncHandlers = new Set<(p: SyncProgress) => void>();
+  /** Explicit depth overrides (e.g. from continuous deepening past depth 24). */
+  private depthOverrides = new Map<string, number>();
+  /** Per-game guaranteed search time (ms) in Time mode. */
+  private searchMsDone = new Map<string, number>();
+  /** Monotonic revision stamp bumped when a continuous pass stores deeper evals. */
+  private analysisRevision = new Map<string, number>();
+  private continuousHandlers = new Set<(s: ContinuousStatus) => void>();
+  private continuousOpenGameId: string | null = null;
+  private continuousTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private continuousState: ContinuousStatus = {
+    phase: 'off',
+    gameId: null,
+    currentDepth: 0,
+    targetDepth: null,
+    targetMs: null,
+    index: null,
+    total: 0,
+    passCompleted: false,
+  };
   private deepHandlers = new Set<(l: DeepLinkEvent) => void>();
   private updaterHandlers = new Set<(s: UpdaterStatus) => void>();
   private updaterState: UpdaterStatus = createInitialUpdaterState();
@@ -307,7 +336,8 @@ export class PreviewSource extends FixtureSource implements AppSource {
       time_control_raw: game?.time_control.raw ?? null,
       opening,
       favourite: g.favourite,
-      analysis_depth: g.analysed ? (PASS_DEPTHS[Math.max(0, pass - 1)] ?? 24) : null,
+      analysis_depth: g.analysed ? this.depthOf(g.id, pass) : null,
+      analysis_search_ms: g.analysed ? (this.searchMsDone.get(g.id) ?? null) : null,
       ply_count: game?.moves.length ?? 0,
       review_status: this.reviewProgressMap.get(g.id)?.status ?? 'unreviewed',
       review_examined_count: this.reviewProgressMap.get(g.id)?.examinedPlies.length ?? 0,
@@ -532,8 +562,22 @@ export class PreviewSource extends FixtureSource implements AppSource {
       user_color: this.colourOf(g, options?.ownerOverride),
     };
     const addressing = (await this.getSettings()).coach_addressing ?? 'you';
-    const full: GameAnalysis = { ...tpl.analysis, game_id: id, depth: 24, created_at: g.startedAt };
-    const analysis = done >= 3 ? full : shallower(full, (3 - done) as Level, g.startedAt % 997);
+    const storedDepth = this.depthOf(id, done);
+    const rev = this.analysisRevision.get(id) ?? 0;
+    const searchMs = this.searchMsDone.get(id) ?? null;
+    const full: GameAnalysis = {
+      ...tpl.analysis,
+      game_id: id,
+      depth: storedDepth,
+      ...(searchMs != null ? { search_ms: searchMs } : {}),
+      created_at: g.startedAt + rev,
+    };
+    const analysis = done >= 3 ? full : {
+      ...shallower(full, (3 - done) as Level, g.startedAt % 997),
+      depth: storedDepth,
+      ...(searchMs != null ? { search_ms: searchMs } : {}),
+      created_at: g.startedAt + rev,
+    };
     const coach = buildCoachNotes(game, analysis, tpl.positions, addressing);
     return {
       game,
@@ -807,6 +851,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       engine_threads: threads == null ? null : Math.max(1, Math.min(PREVIEW_MAX_THREADS, Math.round(threads))),
     };
     writeStorageJson(SETTINGS_KEY, this.settingsCache);
+    this.syncContinuous();
     return { ...this.settingsCache };
   }
 
@@ -1264,9 +1309,29 @@ export class PreviewSource extends FixtureSource implements AppSource {
     return Promise.resolve(false);
   }
 
+  private depthOf(id: string, passes?: number): number {
+    const override = this.depthOverrides.get(id);
+    if (override != null) return override;
+    const pass = passes ?? this.passesDone.get(id) ?? 3;
+    return PASS_DEPTHS[Math.max(0, pass - 1)] ?? 24;
+  }
+
   /** Stored rungs of a game's analysis: 0 = none, 1 = fast, 2 = deep, 3 = maximum. */
-  private rungsStored(g: PreviewGame): number {
-    return g.analysed ? (this.passesDone.get(g.id) ?? 3) : 0;
+  private rungsStored(g: PreviewGame, settings?: ReviewSettings): number {
+    if (!g.analysed) return 0;
+    const pass = this.passesDone.get(g.id) ?? 3;
+    const depth = this.depthOf(g.id, pass);
+    if (settings && isTimeMode(settings)) {
+      const limits = effectiveTimeLimits(settings.engine_time_limits);
+      if (depth >= Math.max(TIMED_SUFFICIENT_DEPTH, limits.min_depth)) return 3;
+      if (depth < limits.min_depth) return 0;
+      const spent = this.searchMsDone.get(g.id) ?? 0;
+      const rungs = ladderTimeMs(limits);
+      let count = 0;
+      while (count < rungs.length && spent >= rungs[count]!) count++;
+      return count;
+    }
+    return pass;
   }
 
   private positionsOf(g: PreviewGame): number {
@@ -1274,7 +1339,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   /** Queue one game; no events besides its own `queued`, so a batch can send one queue event. */
-  private enqueue(id: string, target: AnalysisDepth): RequestOutcome {
+  private enqueue(id: string, target: AnalysisDepth, settings?: ReviewSettings): RequestOutcome {
     const g = this.find(id);
     if (this.running?.id === id || this.parked?.id === id) return 'already_running';
     const waiting = this.waiting.find((w) => w.id === id);
@@ -1283,21 +1348,36 @@ export class PreviewSource extends FixtureSource implements AppSource {
       return 'already_queued';
     }
     const last = rungOf(target);
-    const stored = this.rungsStored(g);
-    if (stored > last) {
-      // Already at least as deep as asked: nothing to run.
-      this.emit({ gameId: id, pass: last, total: this.positionsOf(g), depth: PASS_DEPTHS[stored - 1] as number, status: 'complete', target, passes: last + 1 });
+    const stored = this.rungsStored(g, settings);
+    const timeMode = Boolean(settings && isTimeMode(settings));
+    const currentDepth = g.analysed ? this.depthOf(id) : 0;
+    if (
+      stored > last ||
+      (g.analysed && timeMode && storedSatisfiesTarget(currentDepth, this.searchMsDone.get(id), target, settings))
+    ) {
+      // Already meets the requested target: nothing to run.
+      this.emit({
+        gameId: id,
+        pass: last,
+        total: this.positionsOf(g),
+        depth: currentDepth,
+        searchMs: timeMode ? (this.searchMsDone.get(id) ?? targetTimeMs(target, settings?.engine_time_limits)) : null,
+        status: 'complete',
+        target,
+        passes: last + 1,
+      });
       return 'queued';
     }
     this.waiting.push({ id, target, positions: this.positionsOf(g), firstRung: stored });
     this.emit({ gameId: id, pass: 0, total: 0, depth: 0, status: 'queued', target, passes: last + 1 });
+    this.syncContinuous();
     return 'queued';
   }
 
   async requestAnalysis(id: string, target?: AnalysisDepth): Promise<RequestOutcome> {
     await this.ready;
     const settings = await this.getSettings();
-    const outcome = this.enqueue(id, target ?? settings.analysis_depth);
+    const outcome = this.enqueue(id, target ?? settings.analysis_depth, settings);
     this.emitQueue();
     this.pump();
     return outcome;
@@ -1343,7 +1423,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
         report.missing.push(id);
         continue;
       }
-      const outcome = this.enqueue(id, target ?? settings.analysis_depth);
+      const outcome = this.enqueue(id, target ?? settings.analysis_depth, settings);
       if (outcome === 'queued') report.queued++;
       else if (outcome === 'already_queued') report.already_queued++;
       else report.already_running++;
@@ -1377,6 +1457,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       }
       this.emitQueue();
       this.pump();
+      this.syncContinuous();
     });
   }
 
@@ -1391,6 +1472,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
   /** The three-pass replay, from the first missing rung up to the request's target and no further. */
   private async replay(job: RunningJob): Promise<void> {
     const g = this.find(job.id);
+    const settings = await this.getSettings();
+    const timeMode = isTimeMode(settings);
+    const timeRungs = ladderTimeMs(settings.engine_time_limits);
+    const minDepth = effectiveTimeLimits(settings.engine_time_limits).min_depth;
     const total = job.positions;
     const last = rungOf(job.target);
     const passes = last + 1;
@@ -1405,6 +1490,10 @@ export class PreviewSource extends FixtureSource implements AppSource {
     for (let pass = job.firstRung; pass <= last; pass++) {
       const steps = 12;
       const stepMs = pass === 0 ? 90 : 140;
+      const rungMs = timeMode ? (timeRungs[pass] ?? timeRungs[2]) : null;
+      const passDepthVal = timeMode
+        ? Math.max(minDepth, PASS_DEPTHS[pass] ?? minDepth)
+        : (PASS_DEPTHS[pass] as number);
       for (let k = 0; k < steps; k++) {
         if (!(await this.tick(job, stepMs))) return;
         const index = Math.round(((k + 1) / steps) * (total - 1));
@@ -1417,14 +1506,40 @@ export class PreviewSource extends FixtureSource implements AppSource {
           for (let i = 0; i <= index; i++) set.add(i);
           this.emitPartial({ game_id: job.id, evaluated: set.size, total });
         }
-        this.emit({ gameId: job.id, pass, index, total, depth: PASS_DEPTHS[pass] as number, status: 'running', target: job.target, passes });
+        this.emit({
+          gameId: job.id,
+          pass,
+          index,
+          total,
+          depth: passDepthVal,
+          searchMs: rungMs,
+          status: 'running',
+          target: job.target,
+          passes,
+        });
       }
       this.rungMs[pass] = Math.max(1, Math.round((steps * stepMs) / total));
       if (!(await this.tick(job, 80))) return;
       if (pass === 0) this.liveSeedPlies.delete(job.id);
-      this.passesDone.set(job.id, pass + 1);
+      const prevDepth = g.analysed ? this.depthOf(job.id) : 0;
+      const nextDepth = Math.max(prevDepth, passDepthVal);
+      this.passesDone.set(job.id, Math.max(this.passesDone.get(job.id) ?? 0, pass + 1));
+      if (nextDepth !== (PASS_DEPTHS[pass] as number)) this.depthOverrides.set(job.id, nextDepth);
+      if (rungMs != null) {
+        this.searchMsDone.set(job.id, Math.max(this.searchMsDone.get(job.id) ?? 0, rungMs));
+      }
+      this.analysisRevision.set(job.id, (this.analysisRevision.get(job.id) ?? 0) + 1);
       g.analysed = true;
-      this.emit({ gameId: job.id, pass, total, depth: PASS_DEPTHS[pass] as number, status: pass === last ? 'complete' : 'partial', target: job.target, passes });
+      this.emit({
+        gameId: job.id,
+        pass,
+        total,
+        depth: nextDepth,
+        searchMs: rungMs,
+        status: pass === last ? 'complete' : 'partial',
+        target: job.target,
+        passes,
+      });
       if (pass < last && !(await this.tick(job, 300))) return;
     }
   }
@@ -1467,6 +1582,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
       if (this.running && (await this.getSettings()).queue_on_pause === 'finish') this.letThrough.add(this.running.id);
     }
     this.emitQueue();
+    this.syncContinuous();
   }
 
   async resumeAnalysis(): Promise<void> {
@@ -1475,6 +1591,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     this.wake();
     this.emitQueue();
     this.pump();
+    this.syncContinuous();
   }
 
   async analysisQueue(): Promise<QueueSnapshot> {
@@ -1512,7 +1629,12 @@ export class PreviewSource extends FixtureSource implements AppSource {
   }
 
   async engineStatus(): Promise<EngineStatus> {
-    return previewEngineStatus(await this.getSettings(), this.running?.id ?? null, this.waiting.length);
+    return previewEngineStatus(
+      await this.getSettings(),
+      this.running?.id ?? null,
+      this.waiting.length,
+      this.continuousState.phase === 'running',
+    );
   }
 
   async stockfishReleases(): Promise<StockfishRelease[]> {
@@ -1966,6 +2088,165 @@ export class PreviewSource extends FixtureSource implements AppSource {
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
     this.queueHandlers.add(handler);
     return () => this.queueHandlers.delete(handler);
+  }
+
+  async setReviewGame(id: string | null): Promise<void> {
+    await this.ready;
+    this.continuousOpenGameId = id;
+    this.syncContinuous();
+  }
+
+  async continuousStatus(): Promise<ContinuousStatus> {
+    return { ...this.continuousState };
+  }
+
+  async onContinuousAnalysis(handler: (status: ContinuousStatus) => void): Promise<Unsubscribe> {
+    this.continuousHandlers.add(handler);
+    return () => this.continuousHandlers.delete(handler);
+  }
+
+  private emitContinuous(next: ContinuousStatus): void {
+    this.continuousState = next;
+    for (const h of this.continuousHandlers) h({ ...next });
+  }
+
+  private clearContinuousTimer(): void {
+    if (this.continuousTimer != null) {
+      globalThis.clearTimeout(this.continuousTimer);
+      this.continuousTimer = null;
+    }
+  }
+
+  private syncContinuous(): void {
+    this.clearContinuousTimer();
+    const s = this.settingsCache;
+    const enabled = s?.infinite_review === true;
+    const id = this.continuousOpenGameId;
+    if (!enabled) {
+      if (this.continuousState.phase !== 'off') {
+        this.emitContinuous({
+          phase: 'off',
+          gameId: null,
+          currentDepth: 0,
+          targetDepth: null,
+          targetMs: null,
+          index: null,
+          total: 0,
+          passCompleted: false,
+        });
+      }
+      return;
+    }
+    if (!id) {
+      if (this.continuousState.phase !== 'idle' || this.continuousState.gameId !== null) {
+        this.emitContinuous({
+          phase: 'idle',
+          gameId: null,
+          currentDepth: 0,
+          targetDepth: null,
+          targetMs: null,
+          index: null,
+          total: 0,
+          passCompleted: false,
+        });
+      }
+      return;
+    }
+    const g = this.games.find((x) => x.id === id);
+    if (!g || !g.analysed || !g.template) return;
+    const queueBusy = this.paused || this.running != null || this.parked != null || this.waiting.length > 0;
+    const currentDepth = this.depthOf(id);
+    if (queueBusy) {
+      this.emitContinuous({
+        phase: 'yielded',
+        gameId: id,
+        currentDepth,
+        targetDepth: null,
+        targetMs: null,
+        index: null,
+        total: this.positionsOf(g),
+        passCompleted: false,
+      });
+      return;
+    }
+    if (currentDepth >= 40) {
+      this.emitContinuous({
+        phase: 'max_reached',
+        gameId: id,
+        currentDepth,
+        targetDepth: null,
+        targetMs: this.searchMsDone.get(id) ?? null,
+        index: null,
+        total: this.positionsOf(g),
+        passCompleted: false,
+      });
+      return;
+    }
+    const nextDepth = Math.min(40, currentDepth + 2);
+    const timeMode = isTimeMode(s);
+    const storedMs = this.searchMsDone.get(id) ?? 0;
+    const nextMs = timeMode
+      ? Math.min(MAX_TIME_MS, Math.max(1_000, storedMs > 0 ? storedMs * 2 : effectiveTimeLimits(s?.engine_time_limits).fast_ms))
+      : null;
+    const total = this.positionsOf(g);
+    const steps = 4;
+    let step = 0;
+    const advance = (): void => {
+      if (
+        this.continuousOpenGameId !== id ||
+        this.settingsCache?.infinite_review !== true ||
+        this.paused ||
+        this.running != null ||
+        this.parked != null ||
+        this.waiting.length > 0
+      ) {
+        this.syncContinuous();
+        return;
+      }
+      if (step < steps) {
+        const index = Math.min(total - 1, Math.round(((step + 1) / steps) * (total - 1)));
+        step++;
+        this.emitContinuous({
+          phase: 'running',
+          gameId: id,
+          currentDepth,
+          targetDepth: nextDepth,
+          targetMs: nextMs,
+          index,
+          total,
+          passCompleted: false,
+        });
+        this.continuousTimer = globalThis.setTimeout(advance, 80);
+        return;
+      }
+      this.depthOverrides.set(id, nextDepth);
+      if (nextMs != null) this.searchMsDone.set(id, Math.max(this.searchMsDone.get(id) ?? 0, nextMs));
+      this.analysisRevision.set(id, (this.analysisRevision.get(id) ?? 0) + 1);
+      this.emitContinuous({
+        phase: nextDepth >= 40 ? 'max_reached' : 'idle',
+        gameId: id,
+        currentDepth: nextDepth,
+        targetDepth: null,
+        targetMs: nextMs,
+        index: null,
+        total,
+        passCompleted: true,
+      });
+      if (nextDepth < 40) {
+        this.continuousTimer = globalThis.setTimeout(() => this.syncContinuous(), 140);
+      }
+    };
+    this.emitContinuous({
+      phase: 'running',
+      gameId: id,
+      currentDepth,
+      targetDepth: nextDepth,
+      targetMs: nextMs,
+      index: 0,
+      total,
+      passCompleted: false,
+    });
+    this.continuousTimer = globalThis.setTimeout(advance, 80);
   }
 
   async onSyncProgress(handler: (progress: SyncProgress) => void): Promise<Unsubscribe> {

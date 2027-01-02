@@ -1,6 +1,6 @@
 //! Which positions get one more, deeper search because a grade sits on a cutoff.
 
-use openply_core::{GameAnalysis, GameEvals};
+use openply_core::{GameAnalysis, GameEvals, PositionEval};
 
 /// How much deeper than the run's last pass a boundary re-check searches. Ours: six plies is a
 /// clearly deeper look (12 -> 18 is the ladder's own step) at a cost only the few boundary
@@ -14,6 +14,19 @@ pub fn recheck_indices(
     evals: &GameEvals,
     depth: u16,
     check_turning_point: bool,
+) -> Vec<usize> {
+    recheck_indices_where(analysis, evals, check_turning_point, |eval| {
+        eval.depth < depth
+    })
+}
+
+/// Like [`recheck_indices`], selecting positions for which `needs_recheck` returns `true`
+/// (used by both depth-limited and time-limited boundary rechecks).
+pub fn recheck_indices_where(
+    analysis: &GameAnalysis,
+    evals: &GameEvals,
+    check_turning_point: bool,
+    needs_recheck: impl Fn(&PositionEval) -> bool,
 ) -> Vec<usize> {
     let turning_point = if check_turning_point {
         analysis
@@ -35,7 +48,7 @@ pub fn recheck_indices(
         for index in [ply.saturating_sub(1), ply] {
             if let Some(eval) = evals.positions.get(index)
                 && !eval.lines.is_empty()
-                && eval.depth < depth
+                && needs_recheck(eval)
             {
                 out.insert(index);
             }

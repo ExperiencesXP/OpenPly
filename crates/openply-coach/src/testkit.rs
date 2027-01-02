@@ -292,6 +292,7 @@ pub(crate) fn analysis_for(game: &Game, scripts: &[Script]) -> GameAnalysis {
         },
         status: AnalysisStatus::Complete,
         depth: 16,
+        search_ms: None,
         plies,
         accuracy: empty_accuracy(),
         alt_accuracy: empty_accuracy(),
@@ -496,6 +497,7 @@ pub(crate) fn preview_game(number: u8) -> (Game, GameAnalysis, GameEvals) {
                 fen,
                 depth: 16,
                 source: None,
+                search_ms: None,
             }
         })
         .collect();
@@ -512,6 +514,7 @@ pub(crate) fn preview_game(number: u8) -> (Game, GameAnalysis, GameEvals) {
             nodes: None,
         }],
         source: None,
+        search_ms: None,
     });
     let evals = GameEvals {
         game_id: game.id.clone(),

@@ -2,9 +2,13 @@
 
 use std::path::Path;
 
-use openply_analysis::recheck::{BOUNDARY_RECHECK_EXTRA_DEPTH, recheck_indices};
-use openply_core::GameEvals;
+use openply_analysis::recheck::recheck_indices_where;
+use openply_core::{GameEvals, evals_search_ms};
 use openply_engine::EngineError;
+use openply_engine::process::SearchLimit;
+use openply_engine::timed::{
+    boundary_recheck_limit, merge_eval_preserving_depth, satisfies_limit_eval,
+};
 use tokio::sync::{mpsc, watch};
 
 use super::worker::{Context, Run, StoreError, store_pass, stored_depth};
@@ -25,11 +29,21 @@ pub(super) async fn recheck_boundaries(
     let Some(last_pass) = run.plan_len.checked_sub(1) else {
         return false;
     };
-    let base = run.depth_of(last_pass);
-    if base == 0 {
+    let Some(last_limit) = run.limit_of(last_pass) else {
         return false;
-    }
-    let depth = base + BOUNDARY_RECHECK_EXTRA_DEPTH;
+    };
+    let Some(recheck_limit) = boundary_recheck_limit(last_limit) else {
+        return false;
+    };
+    let depth = match recheck_limit {
+        SearchLimit::Depth(depth) => depth,
+        SearchLimit::TimeWithMinDepth { min_depth, .. } => min_depth,
+        _ => 0,
+    };
+    let recheck_ms = match recheck_limit {
+        SearchLimit::TimeWithMinDepth { ms, .. } => Some(ms),
+        _ => None,
+    };
     let multipv = run.multipv_of(last_pass);
     let read = lock(&context.archive).get_analysis(&run.game.id, None);
     let analysis = match read {
@@ -40,7 +54,9 @@ pub(super) async fn recheck_boundaries(
             return false;
         }
     };
-    let indices = recheck_indices(&analysis, &evals, depth, run.check_turning_point);
+    let indices = recheck_indices_where(&analysis, &evals, run.check_turning_point, |eval| {
+        !satisfies_limit_eval(recheck_limit, eval)
+    });
     if indices.is_empty() {
         return false;
     }
@@ -49,8 +65,9 @@ pub(super) async fn recheck_boundaries(
         .iter()
         .map(|&index| evals.positions[index].fen.clone())
         .collect();
-    tracing::info!(game = %id, positions = fens.len(), depth, "re-checking boundary grades");
+    tracing::info!(game = %id, positions = fens.len(), ?recheck_limit, "re-checking boundary grades");
     let mut event = run.event(last_pass, AnalysisPhase::Running, depth);
+    event.search_ms = recheck_ms;
     event.index = Some(0);
     context.emit(event);
 
@@ -59,7 +76,7 @@ pub(super) async fn recheck_boundaries(
         game_id: run.game.id.as_str(),
         fens: &fens,
         max_engines: run.max_engines,
-        depth,
+        limit: recheck_limit,
         multipv,
         engine_path,
     };
@@ -69,6 +86,7 @@ pub(super) async fn recheck_boundaries(
     let report = |done: usize| {
         // Spread the re-check over the game's position count so the UI's percentage reads right.
         let mut event = run.event(last_pass, AnalysisPhase::Running, depth);
+        event.search_ms = recheck_ms;
         event.index = Some(((done + 1) * run.total / count).saturating_sub(1));
         context.emit(event);
     };
@@ -100,7 +118,8 @@ pub(super) async fn recheck_boundaries(
     };
     for (&index, mut eval) in indices.iter().zip(rechecked) {
         eval.fen = evals.positions[index].fen.clone();
-        evals.positions[index] = eval;
+        evals.positions[index] =
+            merge_eval_preserving_depth(Some(&evals.positions[index]), eval, usize::from(multipv));
     }
     let profile_key = crate::local_cache::profile_cache_key(&evals.profile);
     context.local_cache.record(
@@ -111,8 +130,15 @@ pub(super) async fn recheck_boundaries(
         multipv,
     );
     let stored = stored_depth(&evals);
+    let stored_ms = evals_search_ms(&evals.positions);
     match store_pass(context, run.game, run.settings, &evals, stored).await {
-        Ok(()) => context.emit(run.event(last_pass, AnalysisPhase::Complete, stored)),
+        Ok(()) => {
+            let mut event = run.event(last_pass, AnalysisPhase::Complete, stored);
+            if stored_ms.is_some() {
+                event.search_ms = stored_ms;
+            }
+            context.emit(event);
+        }
         Err(StoreError::GameChanged) => return true,
         Err(StoreError::Failed(error)) => {
             tracing::warn!(game = %id, %error, "could not store the boundary re-check");
@@ -131,6 +157,7 @@ mod tests {
     use crate::settings::AnalysisDepth::Maximum;
     use crate::settings::Settings;
     use crate::testing;
+    use openply_analysis::recheck::recheck_indices;
 
     /// The fixture game with no analysis stored: every rung of the ladder is missing.
     #[test]

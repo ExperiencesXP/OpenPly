@@ -104,6 +104,7 @@ fn dummy_analysis(game_id: &GameId) -> GameAnalysis {
         },
         status: AnalysisStatus::Complete,
         depth: 12,
+        search_ms: None,
         plies: vec![],
         accuracy,
         alt_accuracy: AccuracyReport {

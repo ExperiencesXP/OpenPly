@@ -11,6 +11,7 @@ fn evaluation() -> PositionEval {
     };
     PositionEval {
         source: None,
+        search_ms: None,
         fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_string(),
         depth: 20,
         lines: vec![line("e2e4", 80), line("d2d4", 0), line("g1f3", -80)],

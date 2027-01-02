@@ -23,6 +23,7 @@ pub mod bundle;
 pub mod cloud;
 pub mod coach_ai;
 pub mod commands;
+pub mod continuous;
 pub mod deeplink;
 pub mod diagnostics;
 pub mod engine;
@@ -74,6 +75,8 @@ pub const EVENT_ANALYSIS_PROGRESS: &str = "analysis-progress";
 pub const EVENT_ANALYSIS_PARTIAL: &str = "analysis-partial";
 /// Event name for queue changes (`QueueSnapshot`: paused, active, queued, ms per position).
 pub const EVENT_ANALYSIS_QUEUE: &str = "analysis-queue";
+/// Event name for continuous open-game deepening status updates.
+pub const EVENT_CONTINUOUS_ANALYSIS: &str = "continuous-analysis";
 /// Event name for account-sync counts (`{platform, username, fetched, inserted}`).
 pub const EVENT_SYNC_PROGRESS: &str = "sync-progress";
 /// Event name for a validated `openply://` route.
@@ -118,6 +121,12 @@ impl EventSink for WebviewEvents {
     fn sync_progress(&self, progress: &crate::commands::SyncProgress) {
         if let Err(error) = self.app.emit(EVENT_SYNC_PROGRESS, progress) {
             tracing::warn!(%error, "could not emit sync progress");
+        }
+    }
+
+    fn continuous_status(&self, status: &crate::continuous::ContinuousStatus) {
+        if let Err(error) = self.app.emit(EVENT_CONTINUOUS_ANALYSIS, status) {
+            tracing::warn!(%error, "could not emit continuous analysis status");
         }
     }
 }
@@ -419,6 +428,8 @@ pub fn run() {
             ipc::pause_analysis,
             ipc::resume_analysis,
             ipc::analysis_queue,
+            ipc::set_review_game,
+            ipc::continuous_status,
             ipc::analyse_position,
             ipc::position_talk,
             ipc::analyse_position_exact,
@@ -676,6 +687,7 @@ mod tests {
         assert_eq!(EVENT_ANALYSIS_PROGRESS, "analysis-progress");
         assert_eq!(EVENT_ANALYSIS_PARTIAL, "analysis-partial");
         assert_eq!(EVENT_ANALYSIS_QUEUE, "analysis-queue");
+        assert_eq!(EVENT_CONTINUOUS_ANALYSIS, "continuous-analysis");
         assert_eq!(EVENT_SYNC_PROGRESS, "sync-progress");
         assert_eq!(EVENT_DEEP_LINK, "deep-link");
         assert_eq!(EVENT_UPDATER_STATUS, "updater-status");

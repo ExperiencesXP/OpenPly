@@ -4,6 +4,7 @@ import { keepTabInView } from './tabs';
 import type { AppSource, EngineStatus, LinkBrowserId, RemoteBranch, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
 import { DEFAULT_BOUNDARY_MARGIN_PCT, DEFAULT_DEPTHS, MAX_BOUNDARY_MARGIN_PCT, baseName, engineHealth, pastedEnginePath, stockfishSetup, validateBoundaryMargin, validateDepths } from '../logic/engine';
+import { formatSeconds, validateTimeLimits } from '../logic/timedAnalysis';
 import { DEFAULT_MISS_DELAY, validateMissDelay } from '../logic/missDelay';
 import { chromiumInstallId, isLinkBrowserId, knownChromiumExtensionId } from '../logic/linkBrowsers';
 import { currentSection, isAtBottom, isScrollKey, sectionScrollTop } from '../logic/scroll';
@@ -125,6 +126,7 @@ export class SettingsView {
   private engine: EngineStatus | null = null;
   private engineError: string | null = null;
   private engineMsg: { ok: boolean; text: string } | null = null;
+  private analysisMsg: { ok: boolean; text: string } | null = null;
   private engineAdvancedOpen = false;
   private puzzleMsg: { ok: boolean; text: string } | null = null;
   private link: LinkSectionState = emptyLinkState();
@@ -192,7 +194,7 @@ export class SettingsView {
       { id: 'engine', title: tr('engine.dialog'), el: inner('engine'), key: () => JSON.stringify([this.engine, this.engineError, this.engineMsg, this.engineAdvancedOpen, st().engine_path, st().engine_compare_path, st().engine_depths, st().engine_threads, st().engine_syzygy_path, st().engine_uci_options, st().boundary_margin_pct]), html: () => this.engineHtml() },
       { id: 'cloud', title: tr('settings.cloudEvaluations'), el: inner('cloud'), key: () => JSON.stringify([st().cloud_evals, st().cloud_cdb_evals, st().cloud_import_evals, st().opening_wikibooks]), html: () => cloudSection(st()) },
       { id: 'coachai', title: 'Coach AI', el: inner('coachai'), key: () => JSON.stringify([st().coach_ai_provider, st().coach_ai_ollama_url, st().coach_ai_ollama_model, st().coach_ai_base_url, st().coach_ai_model, st().coach_ai_ollama_pinned, st().coach_ai_pinned, Boolean(st().coach_ai_api_key?.trim()), st().coach_ai_rewrite_notes, st().coach_ai_separate, st().coach_ai_reasoning, st().coach_ai_translate_openings, st().coach_ai_translate_model, st().coach_ai_translate_language, this.coachAiMsg, this.coachAiModels, this.coachAiSetup.state]), html: () => coachAiSection(st(), this.coachAiMsg, !!deps.source.coachListModels, this.coachAiModels, this.coachAiSetup.state) },
-      { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => noLabels(st()), html: () => analysisSection(st(), { recompute: false }) + queueSection(st()) },
+      { id: 'analysis', title: tr('nav.analysis'), el: inner('analysis'), key: () => JSON.stringify([noLabels(st()), this.analysisMsg]), html: () => analysisSection(st(), { recompute: false, timeLimitsForm: true, analysisMsg: this.analysisMsg }) + queueSection(st()) },
       { id: 'review', title: tr('nav.review'), el: inner('review'), key: () => noLabels(st()), html: () => boardCoachSection(st()) + layersSection(st()) },
       { id: 'puzzles', title: tr('training.puzzles.puzzles'), el: inner('puzzles'), key: () => JSON.stringify([st().missed_puzzle_delay, this.puzzleMsg]), html: () => this.puzzlesHtml() },
       { id: 'voice', title: tr('settings.voice'), el: inner('voice'), key: () => JSON.stringify([st().voice, st().voice_skip_better, st().voice_options, deps.ctl.voice.voices(voiceSettingsLanguage()).map((v) => v.name), deps.ctl.voice.menu().neural, voicePanelKey()]), html: () => voiceSection(st(), deps.ctl.voice.menu(voiceSettingsLanguage())) },
@@ -641,6 +643,13 @@ export class SettingsView {
     await this.refreshEngine();
   }
 
+  private async saveAnalysisSetting(patch: Partial<ReviewSettings>, okText: string): Promise<void> {
+    const ok = await this.deps.ctl.updateSettings(patch);
+    this.analysisMsg = ok ? { ok: true, text: okText } : { ok: false, text: this.deps.ctl.lastSettingsError ?? tr('settings.saveFailed') };
+    this.keys.delete('analysis');
+    this.render();
+  }
+
   /* -------------------------------------------------------------------- events */
 
   private bind(): void {
@@ -720,6 +729,9 @@ export class SettingsView {
           break;
         case 'resetDepths':
           void this.saveEngine({ engine_depths: null }, tr('settings.depthsResetTo1218'));
+          break;
+        case 'resetTimeLimits':
+          void this.saveAnalysisSetting({ engine_time_limits: null }, tr('timedAnalysis.timeLimitsReset'));
           break;
         case 'installLinkBrowser':
         case 'uninstallLinkBrowser':
@@ -929,6 +941,28 @@ export class SettingsView {
           return;
         }
         void this.saveEngine({ engine_depths: check.depths }, tr('settings.depthsSaved', { fast: check.depths.fast, deep: check.depths.deep, maximum: check.depths.maximum }));
+      } else if (form.dataset['form'] === 'timeLimits') {
+        const check = validateTimeLimits(
+          String(data.get('fast_s') ?? ''),
+          String(data.get('deep_s') ?? ''),
+          String(data.get('maximum_s') ?? ''),
+          String(data.get('min_depth') ?? ''),
+        );
+        if (!check.ok) {
+          this.analysisMsg = { ok: false, text: check.message };
+          this.keys.delete('analysis');
+          this.render();
+          return;
+        }
+        void this.saveAnalysisSetting(
+          { engine_time_limits: check.limits },
+          tr('timedAnalysis.timeLimitsSaved', {
+            fast: formatSeconds(check.limits.fast_ms),
+            deep: formatSeconds(check.limits.deep_ms),
+            maximum: formatSeconds(check.limits.maximum_ms),
+            minDepth: check.limits.min_depth,
+          }),
+        );
       } else if (form.dataset['form'] === 'missDelay') {
         void this.saveMissDelay(String(data.get('days') ?? ''), String(data.get('up_to') ?? ''));
       } else if (form.dataset['form'] === 'boundaryMargin') {

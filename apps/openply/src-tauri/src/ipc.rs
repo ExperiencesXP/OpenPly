@@ -797,6 +797,21 @@ pub async fn analysis_queue(state: Shared<'_>) -> Result<QueueSnapshot, AppError
     Ok(state.analysis_queue())
 }
 
+/// Tell continuous open-game deepening which game (if any) is open in Review.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_review_game(state: Shared<'_>, id: Option<String>) -> Result<(), AppError> {
+    state.set_review_game(id);
+    Ok(())
+}
+
+/// Current status of continuous open-game deepening.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn continuous_status(
+    state: Shared<'_>,
+) -> Result<crate::continuous::ContinuousStatus, AppError> {
+    Ok(state.continuous_status())
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn cancel_analysis(state: Shared<'_>, id: String) -> Result<bool, AppError> {
     Ok(state.cancel_analysis(&id))

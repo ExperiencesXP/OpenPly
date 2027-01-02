@@ -757,6 +757,7 @@ fn build_seed_grades(
         depth: 0,
         lines: Vec::new(),
         source: None,
+        search_ms: None,
     };
     let seed_profile = EngineProfile {
         id: "review-seed".to_string(),
@@ -856,6 +857,7 @@ fn build_seed_grades(
             grading: grade_context(game),
             status: AnalysisStatus::Partial,
             depth: 0,
+            search_ms: None,
             plies: local_plies,
             accuracy: empty_accuracy(AccuracyMethod::Lichess),
             alt_accuracy: empty_accuracy(AccuracyMethod::ChessComStyle),
@@ -970,6 +972,7 @@ mod tests {
                 .to_string(),
             depth: before.depth,
             source: before.source,
+            search_ms: None,
             lines: vec![openply_core::Line {
                 uci: best.pv[1].clone(),
                 score: best.score.negate(),
@@ -1041,6 +1044,7 @@ mod tests {
     fn grade_branch_move_handles_checkmate_stalemate_and_dead_draw_without_after_lines() {
         let (_dir, backend) = backend();
         let before_eval = |fen: &str, uci: &str, score: Score| PositionEval {
+            search_ms: None,
             fen: fen.to_string(),
             depth: 18,
             source: None,
@@ -1053,6 +1057,7 @@ mod tests {
             }],
         };
         let empty_after = |fen: &str| PositionEval {
+            search_ms: None,
             fen: fen.to_string(),
             depth: 0,
             source: None,
@@ -1139,6 +1144,7 @@ mod tests {
             fen: fen.to_string(),
             depth: 20,
             source: Some(openply_core::Backend::Cloud),
+            search_ms: None,
             lines: ucis
                 .iter()
                 .enumerate()
@@ -1265,6 +1271,7 @@ mod tests {
             fen: fen.to_string(),
             depth: 18,
             source: None,
+            search_ms: None,
             lines: vec![Line {
                 uci: uci.to_string(),
                 score: Score::Cp(20),
@@ -1474,6 +1481,7 @@ mod tests {
                     depth,
                     lines,
                     source: Some(openply_core::Backend::Desktop),
+                    search_ms: None,
                 })
             })
         }
@@ -1627,6 +1635,7 @@ mod tests {
                 fen: fen.to_string(),
                 depth,
                 source,
+                search_ms: None,
                 lines: vec![Line {
                     uci: uci.to_string(),
                     score: Score::Cp(25),
@@ -1655,6 +1664,7 @@ mod tests {
                     depth: 0,
                     lines: Vec::new(),
                     source: None,
+                    search_ms: None,
                 })
                 .collect();
             stored_positions[0] = mk_eval(&fens[0], "d2d4", 12, Some(EvalBackend::Desktop));
@@ -1891,6 +1901,7 @@ mod tests {
                 fen: fens[idx].clone(),
                 depth: 18,
                 source: Some(EvalBackend::Desktop),
+                search_ms: None,
                 lines: vec![Line {
                     uci: "d2d4".to_string(),
                     score: Score::Cp(50),

@@ -2,6 +2,7 @@ import { readDeeperPinned } from '../data/coachPrefs';
 import type {
   AnalysisPhase,
   AnalysisProgress,
+  ContinuousStatus,
   PositionLookupResult,
   QueueSnapshot,
   ReviewTablebaseReport,
@@ -170,6 +171,8 @@ export interface AnalysisLive {
   index: number | null;
   total: number;
   depth: number;
+  /** Time budget per position (ms) in Time mode. */
+  searchMs?: number | null;
   /** How deep the running request goes; absent from older shells. */
   target?: AnalysisDepth;
 }
@@ -208,6 +211,8 @@ export interface AppState {
   loadError: string | null;
   pending: PendingGame | null;
   analysis: AnalysisLive | null;
+  /** Continuous open-game deepening status, when supported by the source. */
+  continuous: ContinuousStatus | null;
   /** Latest queue snapshot for the pending-analysis bar; null on older shells. */
   analysisQueue: QueueSnapshot | null;
   changed: ChangedPlies;
@@ -292,6 +297,7 @@ export function initialState(width: number, height: number): AppState {
     loadError: null,
     pending: null,
     analysis: null,
+    continuous: null,
     analysisQueue: null,
     changed: { plies: [], stamp: 0 },
     settings: { ...DEFAULT_SETTINGS },

@@ -1943,6 +1943,7 @@ mod tests {
                         nodes: None,
                     }],
                     source: None,
+                    search_ms: None,
                 })
             })
         }
@@ -2101,6 +2102,7 @@ mod tests {
                     fen,
                     depth: 12,
                     source: None,
+                    search_ms: None,
                     lines: vec![openply_core::Line {
                         uci: uci.clone(),
                         score: openply_core::Score::Cp(20),

@@ -655,6 +655,7 @@ mod tests {
             fen: START.to_string(),
             depth: 12,
             source: None,
+            search_ms: None,
             lines: vec![
                 Line {
                     uci: "e2e4".into(),

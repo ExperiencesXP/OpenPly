@@ -438,6 +438,7 @@ fn eval(fen: &str, depth: u16, lines: &[(&str, Score, &[&str])]) -> PositionEval
             })
             .collect(),
         source: None,
+        search_ms: None,
     }
 }
 

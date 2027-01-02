@@ -180,6 +180,7 @@ fn random_case(number: usize, start: &str) -> Case {
                 depth: 16,
                 lines: lines(board, analysis.plies.get(index), &mut dice),
                 source: None,
+                search_ms: None,
             })
             .collect(),
     };

@@ -34,7 +34,16 @@ import {
   type VirtualWindow,
 } from '../logic/library';
 import { accuracyReportFor } from '../logic/accuracy';
-import { batchDeepenOptions, batchFacts, deepenOptions, formatEta, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
+import { batchDeepenChoices, batchFacts, formatEta, needsAnalysis, rangeIds, targetDepth, toggled, type BatchFacts } from '../logic/queue';
+import {
+  deepenChoices,
+  formatConfiguredTarget,
+  formatDeepenChoice,
+  formatDeepenTargets,
+  formatSeconds,
+  isTimeMode,
+  targetTimeMs,
+} from '../logic/timedAnalysis';
 import { chooseDepth } from './depthMenu';
 import { isPlayerPlatform } from '../logic/player';
 import { formatRoute, type Route } from '../logic/router';
@@ -84,6 +93,7 @@ interface ViewRow {
   title: string;
   analysed: boolean;
   analysis_depth: number | null;
+  analysis_search_ms?: number | null;
   favourite?: boolean;
 }
 
@@ -731,8 +741,8 @@ export class LibraryView {
     if (v === this.version) {
       if (reset && fetched && this.done) {
         this.total = this.items.length;
-        this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, favourite }) => ({
-          id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+        this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, analysis_search_ms, favourite }) => ({
+          id, title, analysed, analysis_depth: analysis_depth ?? null, analysis_search_ms: analysis_search_ms ?? null, favourite,
         }));
         if (activeFilterCount(this.filters) === 0) this.deps.onUnfilteredCount?.(this.items.length);
       }
@@ -765,14 +775,14 @@ export class LibraryView {
     try {
       const rows = await this.deps.source.listLibrary({ ...this.query, limit: 1_000_000 });
       if (version !== this.version) return;
-      this.viewRows = rows.map(({ id, title, analysed, analysis_depth, favourite }) => ({
-        id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+      this.viewRows = rows.map(({ id, title, analysed, analysis_depth, analysis_search_ms, favourite }) => ({
+        id, title, analysed, analysis_depth: analysis_depth ?? null, analysis_search_ms: analysis_search_ms ?? null, favourite,
       }));
     } catch {
       // The page list reports read errors; the batch bar just acts on what is loaded.
       if (version !== this.version) return;
-      this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, favourite }) => ({
-        id, title, analysed, analysis_depth: analysis_depth ?? null, favourite,
+      this.viewRows = this.items.map(({ id, title, analysed, analysis_depth, analysis_search_ms, favourite }) => ({
+        id, title, analysed, analysis_depth: analysis_depth ?? null, analysis_search_ms: analysis_search_ms ?? null, favourite,
       }));
     }
     this.renderBatch();
@@ -882,7 +892,8 @@ export class LibraryView {
 
   private signature(row: LibraryRow, i: number, names: ReadonlySet<string>): string {
     const live = this.deps.live.map.get(row.id);
-    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.pass, names.size, this.compact, i, this.selected.has(row.id), this.maximum(), this.spoilerFree]);
+    const s = this.deps.getSettings();
+    return JSON.stringify([row, live?.status, live?.index, live?.depth, live?.searchMs, live?.pass, names.size, this.compact, i, this.selected.has(row.id), this.maximum(), s.analysis_limit_mode, s.engine_time_limits, this.spoilerFree]);
   }
 
   private renderCount(): void {
@@ -918,20 +929,42 @@ export class LibraryView {
   private statusChip(a: RowAnalysis, row: LibraryRow): string {
     const act = (action: string, label: string, icon: string, menu = false) =>
       `<button class="lr-act" data-action="${action}" data-id="${escapeHtml(row.id)}"${menu ? ' aria-haspopup="menu" aria-expanded="false"' : ''} aria-label="${label}" title="${label}">${icon}</button>`;
+    const settings = this.deps.getSettings();
+    const timeMode = isTimeMode(settings);
     switch (a.state) {
       case 'complete': {
-        const options = a.deepen ? deepenOptions(a.depth, this.deps.getSettings().engine_depths) : [];
-        const max = options.map((option) => option.depth).join(' / ');
-        const title = !a.depth ? tr('insights.analysed') : a.deepen
-          ? tr('libraryView.library.refine', { depth: a.depth, max })
-          : tr('libraryView.library.maxDepth', { depth: a.depth });
-        const chip = `<span class="st st-done${a.deepen ? ' is-shallow' : ''}" title="${title}"><i></i>${a.depth ? tr('libraryView.library.depth', { value: a.depth }) : tr('insights.analysed')}</span>`;
-        return a.deepen ? `${chip}${act('deepenRow', tr('libraryView.library.deepenToDepth', { value: max }), icons.deepen(13), options.length > 1)}` : chip;
+        const options = a.deepen ? deepenChoices(a.depth, a.searchMs, settings) : [];
+        const max = formatDeepenTargets(options);
+        const title = !a.depth
+          ? tr('insights.analysed')
+          : timeMode
+            ? a.deepen
+              ? tr('timedAnalysis.rowRefineTime', { depth: a.depth, max })
+              : a.searchMs != null && a.searchMs > 0
+                ? tr('timedAnalysis.rowMaxTime', { depth: a.depth, time: formatSeconds(a.searchMs) })
+                : tr('libraryView.library.maxDepth', { depth: a.depth })
+            : a.deepen
+              ? tr('libraryView.library.refine', { depth: a.depth, max })
+              : tr('libraryView.library.maxDepth', { depth: a.depth });
+        const chipText = !a.depth
+          ? tr('insights.analysed')
+          : timeMode && a.searchMs != null && a.searchMs > 0
+            ? `${tr('libraryView.library.depth', { value: a.depth })} · ${formatSeconds(a.searchMs)}`
+            : tr('libraryView.library.depth', { value: a.depth });
+        const chip = `<span class="st st-done${a.deepen ? ' is-shallow' : ''}" title="${escapeHtml(title)}"><i></i>${escapeHtml(chipText)}</span>`;
+        const deepenTip = timeMode
+          ? tr('timedAnalysis.deepenTooltipTime', { value: max })
+          : tr('libraryView.library.deepenToDepth', { value: max });
+        return a.deepen ? `${chip}${act('deepenRow', deepenTip, icons.deepen(13), options.length > 1)}` : chip;
       }
       case 'partial':
         return `<span class="st st-part" title="${tr('libraryView.library.aPassIsStoredTheNext')}"><i></i>${a.depth ? tr('libraryView.library.depthRefining', { value: a.depth }) : tr('libraryView.library.refining')}</span>`;
-      case 'running':
-        return `<span class="st st-run" title="${tr('libraryView.library.theEngineIsAnalysingThisGame')}"><i class="an-spin"></i><span>${formatPercentValue(a.percent)} · d${a.depth || '\u2026'}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', tr('libraryView.library.stopTheAnalysis'), icons.close(12))}`;
+      case 'running': {
+        const budget = a.searchMs != null && a.searchMs > 0
+          ? formatSeconds(a.searchMs)
+          : `d${a.depth || '\u2026'}`;
+        return `<span class="st st-run" title="${tr('libraryView.library.theEngineIsAnalysingThisGame')}"><i class="an-spin"></i><span>${formatPercentValue(a.percent)} · ${escapeHtml(budget)}</span><b style="--p:${a.percent}%"></b></span>${act('cancelRow', tr('libraryView.library.stopTheAnalysis'), icons.close(12))}`;
+      }
       case 'queued':
         return `<span class="st st-queue"><i></i>${tr('settings.queued')}</span>${act('cancelRow', tr('libraryView.library.removeFromTheQueue'), icons.close(12))}`;
       case 'failed':
@@ -960,7 +993,7 @@ export class LibraryView {
     const row = hidden ? withoutSpoilers(full) : full;
     const f = rowFacts(row, names);
     const live = this.deps.live.map.get(row.id);
-    const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map(), this.maximum());
+    const a = rowAnalysis(row, live ? new Map([[row.id, live]]) : new Map(), this.maximum(), this.deps.getSettings());
     const opening = row.opening?.name ?? openingFromSubtitle(row.subtitle);
     const eco = row.opening?.eco ?? '';
     const origin = row.origin ?? null;
@@ -1117,6 +1150,36 @@ export class LibraryView {
     if (this.active) this.paintRows();
   }
 
+  /** Update one game's stored analysis metadata in place (e.g. after a continuous deepening pass)
+   * without reloading the list or resetting scroll position and selection. */
+  updateAnalysisInPlace(id: string, depth: number, searchMs?: number | null): void {
+    const v = this.viewRows.find((r) => r.id === id);
+    if (v) {
+      v.analysed = true;
+      v.analysis_depth = depth;
+      if (searchMs != null) v.analysis_search_ms = searchMs;
+    }
+    const i = this.items.findIndex((r) => r.id === id);
+    if (i < 0) {
+      if (this.active) this.renderBatch();
+      return;
+    }
+    const row = this.items[i] as LibraryRow;
+    this.items[i] = {
+      ...row,
+      analysed: true,
+      analysis_depth: depth,
+      analysis_search_ms: searchMs ?? row.analysis_search_ms ?? null,
+    };
+    this.details.delete(row.id);
+    this.stale.add(row.id);
+    this.sigs.delete(row.id);
+    if (this.active) {
+      this.renderBatch();
+      if (this.nodes.has(row.id)) this.paintRows();
+    }
+  }
+
   /** Re-render everything on screen (accounts or settings changed what the rows say). */
   private refreshVisible(): void {
     this.sigs.clear();
@@ -1135,7 +1198,12 @@ export class LibraryView {
     }
     const row = this.items[i] as LibraryRow;
     if (isPassDone(p)) {
-      this.items[i] = { ...row, analysed: true, analysis_depth: p.depth };
+      this.items[i] = {
+        ...row,
+        analysed: true,
+        analysis_depth: p.depth,
+        analysis_search_ms: p.searchMs ?? row.analysis_search_ms ?? null,
+      };
       this.details.delete(row.id);
       this.stale.add(row.id);
     }
@@ -1152,6 +1220,7 @@ export class LibraryView {
     if (v) {
       v.analysed = true;
       v.analysis_depth = p.depth;
+      if (p.searchMs != null) v.analysis_search_ms = p.searchMs;
     }
   }
 
@@ -1293,7 +1362,7 @@ export class LibraryView {
 
   private facts(): BatchFacts {
     const s = this.deps.getSettings();
-    return batchFacts(this.viewRows.length ? this.viewRows : this.items, this.selected, s.analysis_depth, s.engine_depths);
+    return batchFacts(this.viewRows.length ? this.viewRows : this.items, this.selected, s.analysis_depth, s.engine_depths, s);
   }
 
   private allSelectedFavourites(): boolean {
@@ -1388,12 +1457,12 @@ export class LibraryView {
   private chooseBatchDepth(el: HTMLElement): void {
     if (this.busy) return;
     const view = this.viewRows.length ? this.viewRows : this.items;
-    const options = batchDeepenOptions(view, this.selected, this.deps.getSettings().engine_depths);
+    const options = batchDeepenChoices(view, this.selected, this.deps.getSettings());
     const idsOf = (target: AnalysisDepth) => options.find((option) => option.target === target)?.ids ?? [];
     chooseDepth(
       el,
       options,
-      ({ target, depth }) => `${tr('libraryView.library.deepenToDepth', { value: depth })} · ${formatLibraryCount(idsOf(target).length)}`,
+      (option) => `${formatDeepenChoice(option)} · ${formatLibraryCount(idsOf(option.target).length)}`,
       ({ target }) => void this.runBatch('deepen', { target, ids: idsOf(target) }),
     );
   }
@@ -1436,13 +1505,15 @@ export class LibraryView {
   }
 
   private chooseRowDepth(el: HTMLElement, id: string): void {
+    const settings = this.deps.getSettings();
     const row = this.items.find((item) => item.id === id);
-    const stored = row ? rowAnalysis(row, this.deps.live.map, this.maximum()) : null;
+    const stored = row ? rowAnalysis(row, this.deps.live.map, this.maximum(), settings) : null;
     const depth = stored?.state === 'complete' ? stored.depth : null;
+    const searchMs = stored?.state === 'complete' ? stored.searchMs : null;
     chooseDepth(
       el,
-      deepenOptions(depth, this.deps.getSettings().engine_depths),
-      (option) => tr('libraryView.library.deepenToDepth', { value: option.depth }),
+      deepenChoices(depth, searchMs, settings),
+      formatDeepenChoice,
       (option) => void this.deepen(id, option.target),
     );
   }
@@ -1477,14 +1548,16 @@ export class LibraryView {
 
   private renderBatch(): void {
     const s = this.deps.getSettings();
+    const timeMode = isTimeMode(s);
     const rows = this.viewRows.length ? this.viewRows : this.items;
     const chosen = targetDepth(s.analysis_depth, s.engine_depths);
     const max = targetDepth('maximum', s.engine_depths);
+    const chosenLabel = formatConfiguredTarget(s.analysis_depth, s);
+    const maxTimeLabel = formatSeconds(targetTimeMs('maximum', s.engine_time_limits));
     const selected = this.selected;
     const count = selected.size;
     let analyseCount = 0;
     let deepenCount = 0;
-    let shallowest = Infinity;
     let unanalysedCount = 0;
     let selectedInView = 0;
     let selectedFavourites = 0;
@@ -1494,10 +1567,9 @@ export class LibraryView {
       if (count > 0 && selected.has(row.id)) {
         selectedInView++;
         if (row.favourite) selectedFavourites++;
-        if (!row.analysed || (row.analysis_depth != null && row.analysis_depth < chosen)) analyseCount++;
-        if (row.analysed && row.analysis_depth != null && row.analysis_depth < max) {
+        if (needsAnalysis(row, s.analysis_depth, s.engine_depths, s)) analyseCount++;
+        if (row.analysed && deepenChoices(row.analysis_depth, row.analysis_search_ms, s).length > 0) {
           deepenCount++;
-          shallowest = Math.min(shallowest, row.analysis_depth);
         }
       }
     }
@@ -1507,7 +1579,8 @@ export class LibraryView {
     const noSel = count === 0;
     const analyseOff = this.busy || analyseCount === 0;
     const allOff = this.busy || unanalysedCount === 0;
-    const deepenTo = deepenOptions(deepenCount > 0 ? shallowest : null, s.engine_depths).map((option) => option.depth);
+    const batchDeepen = deepenCount > 0 ? batchDeepenChoices(rows, selected, s) : [];
+    const deepenTargets = formatDeepenTargets(batchDeepen);
     const deepenOff = this.busy || deepenCount === 0;
     const source = this.deps.source;
     const favouritesLabel = count > 0 && selectedFavourites === count ? tr('libraryView.library.unfavourite') : tr('libraryView.library.favourite');
@@ -1517,9 +1590,32 @@ export class LibraryView {
       ${btn('batchExport', tr('libraryView.library.exportPGN'), 0, this.busy, tr('libraryView.library.downloadSelectedGamesAsPGN'))}
       ${source.deleteLibraryGames ? btn('batchDelete', tr('libraryView.library.delete'), 0, this.busy, tr('libraryView.library.deleteSelectedGamesFromTheLibrary')) : ''}
     </span>`;
+    const analyseSelectedTip = noSel
+      ? tr('libraryView.library.tickTheGamesYouWantAnalysed')
+      : analyseOff
+        ? timeMode
+          ? tr('timedAnalysis.batchAlreadyAtTarget', { target: chosenLabel })
+          : tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen })
+        : timeMode
+          ? tr('timedAnalysis.batchAnalyseSelectedTime', { value: analyseCount, target: chosenLabel })
+          : tr('libraryView.library.queueSelectedGamesToDepth', { value: analyseCount, value2: chosen });
+    const analyseUnanalysedTip = allOff
+      ? tr('libraryView.library.everyGameInThisViewIs')
+      : timeMode
+        ? tr('timedAnalysis.batchAnalyseUnanalysedTime', { value: unanalysedCount, target: chosenLabel })
+        : tr('libraryView.library.queueTheGamesInThisView', { value: unanalysedCount, value2: chosen });
+    const deepenTip = noSel
+      ? tr('libraryView.library.tickAnalysedGamesToDeepenThem')
+      : deepenOff
+        ? timeMode
+          ? tr('timedAnalysis.batchNoneBelowMaxTime', { max: maxTimeLabel })
+          : tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max })
+        : timeMode
+          ? tr('timedAnalysis.batchDeepenTime', { value: deepenCount, targets: deepenTargets })
+          : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: deepenCount, value2: deepenTargets });
     const html = `<label class="lb-all"><input type="checkbox" class="lb-check" data-action="selectAll" ${all ? 'checked' : ''} ${rows.length === 0 ? 'disabled' : ''} aria-label="${tr('libraryView.library.selectEveryGameInThisView')}" /><i aria-hidden="true">${icons.check(12)}</i><span>${count > 0 ? `<b>${formatCount(count)}</b> ${tr('libraryView.library.selected')}` : tr('libraryView.library.selectAll', { value: rows.length > 0 ? ` <em>${formatCount(rows.length)}</em>` : '' })}</span></label>${count > 0 ? `<button class="link lb-clear" data-action="clearSelection">${tr('libraryView.library.clearSelection')}</button>` : `<span class="lb-hint">${tr('libraryView.library.tickGamesToAnalyseDeepenTag')}</span>`}
       ${organizationActions}
-      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), analyseCount, analyseOff, noSel ? tr('libraryView.library.tickTheGamesYouWantAnalysed') : analyseOff ? tr('libraryView.library.everythingSelectedIsAlreadyAnalysedTo', { value: chosen }) : tr('libraryView.library.queueSelectedGamesToDepth', { value: analyseCount, value2: chosen }), !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `<span>${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span></span>`, unanalysedCount, allOff, allOff ? tr('libraryView.library.everyGameInThisViewIs') : tr('libraryView.library.queueTheGamesInThisView', { value: unanalysedCount, value2: chosen }), noSel && !allOff)}${btn('batchDeepen', tr('libraryView.library.deepenSelected'), deepenCount, deepenOff, noSel ? tr('libraryView.library.tickAnalysedGamesToDeepenThem') : deepenOff ? tr('libraryView.library.noneOfTheSelectedGamesIs', { value: max }) : tr('libraryView.library.takeSelectedGamesDownToDepth', { value: deepenCount, value2: deepenTo.join(' / ') }), false, deepenTo.length > 1)}</span>`;
+      <span class="lb-actions">${btn('batchAnalyseSelected', tr('libraryView.library.analyseSelected'), analyseCount, analyseOff, analyseSelectedTip, !noSel && !analyseOff)}${btn('batchAnalyseUnanalysed', `<span>${tr('libraryView.library.analyseAllUnanalysed')} <span class="lb-long">${tr('libraryView.library.inThisView')}</span></span>`, unanalysedCount, allOff, analyseUnanalysedTip, noSel && !allOff)}${btn('batchDeepen', tr('libraryView.library.deepenSelected'), deepenCount, deepenOff, deepenTip, false, batchDeepen.length > 1)}</span>`;
     // Nothing to select, nothing to offer.
     this.els.batch.hidden = this.done && rows.length === 0 && count === 0;
     if (html === this.batchHtml) {

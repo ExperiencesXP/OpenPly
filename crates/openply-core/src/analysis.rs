@@ -38,6 +38,10 @@ pub struct Line {
     pub nodes: Option<u64>,
 }
 
+/// A position evaluated at least this deep is already deeper than a normal timed pass needs
+/// (e.g. cloud evals, deep endgames, or prior deep searches).
+pub const TIMED_SUFFICIENT_DEPTH: u16 = 30;
+
 /// Engine evaluation of one position (multi-PV, best line first).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PositionEval {
@@ -47,12 +51,38 @@ pub struct PositionEval {
     /// Evaluation producer. `None` is a legacy or ordinary local-engine result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Backend>,
+    /// Time budget / duration searched in milliseconds when produced by a timed search.
+    /// `None` for depth-limited, cloud, or legacy evaluations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_ms: Option<u64>,
 }
 
 impl PositionEval {
     pub fn best(&self) -> Option<&Line> {
         self.lines.first()
     }
+}
+
+/// Guaranteed timed search budget (ms) across non-terminal positions that still depend on a time
+/// budget (those shallower than [`TIMED_SUFFICIENT_DEPTH`]). Returns `None` if any such position
+/// has no `search_ms` (e.g. legacy or depth-only analyses).
+pub fn evals_search_ms(positions: &[PositionEval]) -> Option<u64> {
+    let mut min_active: Option<u64> = None;
+    let mut max_sufficient: Option<u64> = None;
+    for eval in positions {
+        if eval.best().is_none() {
+            continue;
+        }
+        if eval.depth >= TIMED_SUFFICIENT_DEPTH {
+            if let Some(ms) = eval.search_ms {
+                max_sufficient = Some(max_sufficient.map_or(ms, |cur| cur.max(ms)));
+            }
+            continue;
+        }
+        let ms = eval.search_ms?;
+        min_active = Some(min_active.map_or(ms, |cur| cur.min(ms)));
+    }
+    min_active.or(max_sufficient)
 }
 
 /// Raw engine output for a whole game: `positions[0]` is the start position, `positions[i]` the
@@ -306,6 +336,10 @@ pub struct GameAnalysis {
     pub status: AnalysisStatus,
     /// Lowest search depth across positions (the guaranteed depth).
     pub depth: u16,
+    /// Guaranteed timed search budget (ms) across timed positions, if analysed in time mode.
+    /// `None` for depth-limited or legacy analyses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_ms: Option<u64>,
     pub plies: Vec<PlyAnalysis>,
     pub accuracy: AccuracyReport,
     /// The other accuracy method, so the UI can switch without recomputing.
@@ -326,5 +360,25 @@ mod tests {
         assert_eq!(Score::Cp(i32::MIN).negate(), Score::Cp(i32::MAX));
         assert_eq!(Score::Mate(-3).negate(), Score::Mate(3));
         assert_eq!(Score::Cp(25).negate(), Score::Cp(-25));
+    }
+
+    #[test]
+    fn legacy_position_eval_without_search_ms_loads_as_none() {
+        let legacy = serde_json::json!({
+            "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "depth": 18,
+            "lines": [{
+                "uci": "e2e4",
+                "score": { "kind": "cp", "value": 25 },
+                "pv": ["e2e4"],
+                "depth": 18,
+                "nodes": null
+            }]
+        });
+        let eval: super::PositionEval = serde_json::from_value(legacy).unwrap();
+        assert_eq!(eval.depth, 18);
+        assert_eq!(eval.search_ms, None);
+        let reserialized = serde_json::to_value(&eval).unwrap();
+        assert!(reserialized.get("search_ms").is_none());
     }
 }

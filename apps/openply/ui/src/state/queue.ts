@@ -1,5 +1,6 @@
 import type { AppSource, QueueSnapshot, Unsubscribe } from '../data/appTypes';
 import { activeEntries, queueView, type QueueView } from '../logic/queue';
+import type { LimitSettings } from '../logic/timedAnalysis';
 import type { LiveModel } from './live';
 
 type Listener = (snapshot: QueueSnapshot | null) => void;
@@ -25,6 +26,7 @@ export class QueueModel {
   constructor(
     private readonly source: QueueSource,
     private readonly live: LiveModel,
+    private readonly getSettings?: () => LimitSettings,
   ) {
     this.unlive = live.on((p) => {
       // A pass-level event with the target reached, or a failure, closes one game of the run.
@@ -63,7 +65,7 @@ export class QueueModel {
 
   /** What the panel shows; null when the queue is idle. */
   view(): QueueView | null {
-    return queueView(this.snapshot, this.live.map, this.finished);
+    return queueView(this.snapshot, this.live.map, this.finished, this.getSettings?.());
   }
 
   /** Games running or waiting. */
