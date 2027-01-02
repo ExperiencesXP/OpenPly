@@ -373,7 +373,7 @@ es "{m} {m:te|se} {m:hundías|hundía} tras {san} en la jugada {n2}, ¡y mira ah
 de "Nach {san} im {n2}. Zug {m:warst|war} {m} am Untergehen, und schau jetzt!"
 
 en "Never count {m} out: this was losing after {san} on move {n2}!"
-es "Nunca hay que dar por perdida la partida {m:de}: ¡esto estaba perdido tras {san} en la jugada {n2}!"
+es "Nunca hay que dar por perdida {m:tu partida|la partida {m:de}|la partida {m:de}}: ¡esto estaba perdido tras {san} en la jugada {n2}!"
 de "Schreib {m:acc} nie ab: Nach {san} im {n2}. Zug war das verloren!"
 
 en "The losing position after {san} on move {n2} has been repaired, and {m} {m:have|has} a playable game."
@@ -946,7 +946,7 @@ de "Nach {san} im {n2}. Zug war es für {m:acc} eine Verluststellung, und dabei 
 
 en "{M} came back from a losing position, the one after {san} on move {n2}."
 es "{m} {m:remontaste|remontó|remontaron} una posición perdedora, la de después de {san} en la jugada {n2}."
-de "{m} {m:bist|ist} aus einer Verluststellung zurückgekommen, der nach {san} im {n2}. Zug."
+de "{m} {m:bist|ist} aus der Verluststellung nach {san} im {n2}. Zug zurückgekommen."
 
 en "There was a comeback in it: {m} {m:were|was} losing after {san} on move {n2}."
 es "Hubo una remontada: {m} {m:estabas|estaba} perdiendo tras {san} en la jugada {n2}."

@@ -1693,7 +1693,7 @@ es "{p0} atrae {p1:el} a {s0}, donde {p3} puede hacer un ataque doble desde {s2}
 de "{p0} lockt {p1:den} nach {s0}, wo {p3} {p1:ihn|sie} von {s2} aus mit {p4:dem} gabeln kann."
 
 en "taking on {s0} puts {p1} on the wrong square: {p3} then hits it and {p4} from {s2}."
-es "capturar en {s0} deja {p1:el} en mala casilla: {p3} golpea desde {s2} ahí y {p4:al}."
+es "capturar en {s0} deja {p1:el} en mala casilla: {p3} {p1:lo|la} ataca entonces desde {s2}, y también {p4:al}."
 de "das Schlagen auf {s0} stellt {p1:den} auf das falsche Feld: {p3} trifft {p1:ihn|sie} und {p4:den} dann von {s2} aus."
 
 en "{p0} stands between {p1} and {p2}, which has lost its only defender."

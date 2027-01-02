@@ -222,7 +222,7 @@ de "die Drohung ist Matt auf {sq2} mit {piece:dem} auf {sq}."
 
 en "{o} must account for mate on {sq2} from the {piece} on {sq}."
 es "{o} {o:debes|debe} contar con el mate en {sq2} {piece:del} de {sq}."
-de "{o} {o:musst|muss} mit dem Matt {piece:des} auf {sq} rechnen, auf {sq2}."
+de "{o} {o:musst|muss} mit dem Matt auf {sq2} durch {piece:den} auf {sq} rechnen."
 
 en "if the threat is ignored, the {piece} on {sq} can mate on {sq2}."
 es "si se ignora la amenaza, {piece} de {sq} puede dar mate en {sq2}."
@@ -1229,7 +1229,7 @@ es "{o:a} {o:te|le} queda ahora mate en una en el tablero."
 de "Matt in einem Zug steht jetzt für {o:acc} auf dem Brett."
 
 en "One move from {o} ends the game: {san2}."
-es "Una jugada {o:de} termina la partida: {san2}."
+es "Una jugada {o:tuya|{o:de}|{o:de}} termina la partida: {san2}."
 de "Ein Zug {o:gen} beendet die Partie: {san2}."
 
 en "Next comes {san2}, mate."
@@ -1305,7 +1305,7 @@ es "{m} {m:eras quien presionaba|era quien presionaba|eran quienes presionaban} 
 de "{m} {m:machtest|machte} bis zu diesem Zug den Druck."
 
 en "The game was going {mp} way until here."
-es "La partida iba a favor {m:de} hasta aquí."
+es "La partida iba {m:a tu favor|a favor {m:de}|a favor {m:de}} hasta aquí."
 de "Die Partie lief bis hierher für {m:acc}."
 
 en "A move ago the advantage was {m_yours}."
@@ -1437,7 +1437,7 @@ es "{m} {m:tenías|tenía} la mejor partida, y ahora es mate en {n} para {o:obj}
 de "{m} {m:hattest|hatte} das bessere Spiel, und jetzt ist es Matt in {n} für {o:acc}."
 
 en "The better side a move ago, and now facing mate in {n}."
-es "El mejor bando hace una jugada, y ahora frente a mate en {n}."
+es "De tener ventaja hace una jugada a afrontar ahora un mate en {n}."
 de "Vor einem Zug noch die bessere Seite, und jetzt Matt in {n} vor Augen."
 
 en "{Mp} advantage is worth nothing against a forced mate in {n}."
@@ -1697,7 +1697,7 @@ es "{m} {m:sigues|sigue} mejor, pero no por tanto."
 de "{m} {m:stehst|steht} noch besser, aber nicht mehr so deutlich."
 
 en "The position stays in {mp} favour, just less so."
-es "La posición sigue a favor {m:de}, solo que menos."
+es "La posición sigue {m:a tu favor|a favor {m:de}|a favor {m:de}}, solo que menos."
 de "Die Stellung spricht weiter für {m:acc}, nur weniger."
 
 en "Some of {mp} advantage goes, though not all of it."
@@ -1761,7 +1761,7 @@ es "No rompe el equilibrio."
 de "Das kippt das Gleichgewicht nicht."
 
 en "The game is as open as before, with a small plus point for {o}."
-es "La partida está tan abierta como antes, con un pequeño punto a favor {o:de}."
+es "La partida está tan abierta como antes, con un pequeño punto {o:a tu favor|a favor {o:de}|a favor {o:de}}."
 de "Die Partie ist so offen wie vorher, mit einem kleinen Pluspunkt für {o:acc}."
 
 en "An even position stays even, by a narrower margin."
@@ -1909,7 +1909,7 @@ es "{o:Te|Le} entrega la iniciativa {o:a}."
 de "Der Zug gibt {o:dat} die Oberhand."
 
 en "The position swings against {m}."
-es "La posición se vuelve en contra {m:de}."
+es "La posición se vuelve {m:en tu contra|en contra {m:de}|en contra {m:de}}."
 de "Die Stellung wendet sich gegen {m:acc}."
 
 en "{O} {o:take|takes} over the better side of the board."
@@ -1969,7 +1969,7 @@ es "La victoria pasa de {m:obj} a {o:obj}."
 de "Der Sieg geht von {m:dat} zu {o:dat}."
 
 en "The balance tips against {m}."
-es "La balanza se inclina en contra {m:de}."
+es "La balanza se inclina {m:en tu contra|en contra {m:de}|en contra {m:de}}."
 de "Die Waage neigt sich gegen {m:acc}."
 
 en "The game was level, and now {o} {o:are|is} better."
@@ -2029,7 +2029,7 @@ es "La posición aguantaba, y ahora está casi perdida."
 de "Die Stellung hielt, und jetzt ist sie fast verloren."
 
 en "That decides an even game in {op} favour."
-es "Eso decide una partida igualada a favor {o:de}."
+es "Eso decide una partida igualada {o:a tu favor|a favor {o:de}|a favor {o:de}}."
 de "Das entscheidet eine ausgeglichene Partie {o:zu deinen Gunsten|zugunsten {o:gen}}."
 
 en "{M} {m:go|goes} from an even game to a losing one."

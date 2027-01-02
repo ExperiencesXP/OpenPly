@@ -118,7 +118,7 @@ cargo test --workspace --locked
 
 1. Keep pull requests focused on one change and explain the motivation and testing performed.
 2. Add or update unit tests for new behaviour; pin specified thresholds and formulas explicitly.
-3. Confirm CI passes (`.github/workflows/checks.yml` runs `rustfmt`, `ui`, `desktop` on Windows, `desktop-linux` on Ubuntu 24.04 including Clippy, axe-core a11y and debug `.deb` verification, `python` including `benchmark.py --check`, and optional `desktop-macos` when `OPENPLY_MACOS=true`). Changes to Markdown or images only automatically skip the heavier build jobs while still running `rustfmt` and release-asset tests.
+3. Confirm CI passes (`.github/workflows/checks.yml` runs `rustfmt`, `ui`, `desktop` on Windows, `desktop-linux` on Ubuntu 24.04 including Clippy, axe-core a11y and debug `.deb` verification, `python` including `benchmark.py --check`, and optional `desktop-macos` when `OPENPLY_MACOS=true`). Pull requests that change only Markdown or images under `docs/` automatically skip the heavier build jobs while still running `rustfmt` and release-asset tests. Changes to `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md` or `docs/grading-parity.md` run the full workflow, as checks read them.
 4. Do not commit secrets, personal paths, raw API caches, or private game exports.
 5. By submitting a pull request, you agree that your contribution is licensed under [AGPL-3.0-or-later](LICENSE).
 

@@ -693,7 +693,7 @@ es "{m} {m:hiciste|hizo|hicieron} {n} jugadas fuertes de {n2} una vez acabado el
 de "{m} {m:hast|hat} nach dem Ende des Buchs {n} von {n2} Zügen stark gespielt."
 
 en "{Mp} steadiest part was the {phrase}, where the moves gave away the least."
-es "Lo más firme {m:de} fue {phrase}, donde las jugadas cedieron menos."
+es "{m:Tu parte más firme|La parte más firme {m:de}|La parte más firme {m:de}} fue {phrase}, donde las jugadas cedieron menos."
 de "Am sichersten lief für {m:acc} {phrase}, dort gaben die Züge am wenigsten her."
 
 en "The {phrase} went best: that is where {m} gave away the least."
@@ -1205,7 +1205,7 @@ es "Desde {san} en la jugada {n} {m} {m:tenías|tenía} menos de medio minuto, y
 de "Ab {san} im {n}. Zug {m:hattest|hatte} {m} weniger als eine halbe Minute, und das macht jede Entscheidung schwerer."
 
 en "The clock was down to less than half a minute at {san} on move {n}, so judge {mp} later moves kindly."
-es "El reloj estaba por debajo de medio minuto con {san} en la jugada {n}, así que juzga con indulgencia las jugadas posteriores {m:de}."
+es "El reloj estaba por debajo de medio minuto con {san} en la jugada {n}, así que juzga con indulgencia {m:tus jugadas posteriores|las jugadas posteriores {m:de}|las jugadas posteriores {m:de}}."
 de "Die Uhr stand bei {san} im {n}. Zug unter einer halben Minute, also beurteile {mp:die späteren Züge} nachsichtig."
 
 en "At {san} on move {n} there was under half a minute left for {m}. That is when simple moves help most."
@@ -1573,7 +1573,7 @@ es "Perdiendo tras {san} en la jugada {n2}, con vida otra vez con {san2} en la j
 de "Auf Verlust nach {san} im {n2}. Zug, wieder da mit {san2} im {n}. Zug: {m} {m:hast|hat} weitergekämpft!"
 
 en "Never count {m} out! Down after {san} on move {n2}, back with {san2} on move {n}."
-es "¡Nunca hay que dar por acabada la lucha {m:de}! Abajo tras {san} en la jugada {n2}, de vuelta con {san2} en la jugada {n}."
+es "¡Nunca hay que dar por acabada {m:tu lucha|la lucha {m:de}|la lucha {m:de}}! Abajo tras {san} en la jugada {n2}, de vuelta con {san2} en la jugada {n}."
 de "Schreib {m:acc} nie ab! Unten nach {san} im {n2}. Zug, zurück mit {san2} im {n}. Zug."
 
 en "On fire! {M} played {count} strong moves in a row, {san} on move {n2} through {san2} on move {n}."

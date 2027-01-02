@@ -54,7 +54,7 @@ es "Aquí ya has hecho la jugada más fuerte del motor."
 de "Du hast hier schon den stärksten Zug der Engine gespielt."
 
 en "{first} defends against the threat and holds the position."
-es "{first} defiende de la amenaza y sostiene la posición."
+es "{first} defiende contra la amenaza y mantiene la posición."
 de "{first} wehrt die Drohung ab und hält die Stellung."
 
 en "The engine finds no significantly better defence than the played move."

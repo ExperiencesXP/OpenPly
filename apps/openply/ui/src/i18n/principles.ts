@@ -101,6 +101,18 @@ function readers(): Record<string, Reader> {
   };
 }
 
+type PieceForm = 'a' | 'the' | 'with';
+
+/** Where a template names a piece as an object, the article and case it takes there. */
+const PIECE_FORMS: Partial<Record<MessageKey, { role?: PieceForm; captured?: PieceForm }>> = {
+  'principleText.why.secondMove': { role: 'the' },
+  'principleText.why.pieceLosesRoom': { role: 'the' },
+  'principleText.why.captureLosesMaterial': { captured: 'the', role: 'with' },
+  'principleText.why.tradingDownBehind': { role: 'the', captured: 'a' },
+  'principleText.advice.develop': { role: 'the' },
+  'principleText.advice.activity': { role: 'the' },
+};
+
 interface Template { key: MessageKey; holes: string[]; pattern: RegExp }
 let known: Record<string, Reader> | null = null;
 let templates: Template[] = [];
@@ -137,7 +149,9 @@ function fillIn(text: string): string | null {
     const params: Record<string, string> = {};
     let ok = true;
     holes.forEach((hole, i) => {
-      const value = all[hole]!.read(match[i + 1]!);
+      const word = match[i + 1]!;
+      const form = hole === 'role' || hole === 'captured' ? PIECE_FORMS[key]?.[hole] : undefined;
+      const value = form ? t(`pieceForm.${form}.${word as 'pawn'}`) : all[hole]!.read(word);
       if (value === null) ok = false;
       else params[hole] = value;
     });

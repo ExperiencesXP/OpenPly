@@ -3005,7 +3005,7 @@ es "el puesto de {sq} no aguanta: {san2} gana {piece:el}."
 de "der Posten auf {sq} hält nicht: {san2} gewinnt {piece:den}."
 
 en "{sq} belongs to {o} here, and {san2} takes the {piece}."
-es "{sq} está aquí en manos {o:de}, y {san2} captura {piece:el}."
+es "{sq} está aquí {o:en tus manos|en manos {o:de}|en manos {o:de}}, y {san2} captura {piece:el}."
 de "{o} {o:beherrschst|beherrscht} hier {sq}, und {san2} schlägt {piece:den}."
 
 en "a good-looking square is no use to the {piece} if {san2} takes it on {sq}."
@@ -4109,7 +4109,7 @@ es "{o} {o:ofreciste|ofreció|ofrecieron} algo gratis, y quedó sin reclamar."
 de "{o} {o:hast|hat} etwas umsonst angeboten, und niemand hat es abgeholt."
 
 en "a gift from {o}, returned unopened."
-es "un regalo {o:de}, devuelto sin abrir."
+es "un regalo {o:tuyo|{o:de}|{o:de}}, devuelto sin abrir."
 de "ein Geschenk {o:gen}, ungeöffnet zurückgeschickt."
 
 en "{op} mistake was worth points, and nobody collected them."
@@ -4725,7 +4725,7 @@ es "El déficit se vuelve decisivo."
 de "Der Rückstand wird entscheidend."
 
 en "Saving this now takes help from {o}."
-es "Salvar esto necesita ahora la ayuda {o:de}."
+es "Salvar esto necesita ahora {o:tu ayuda|la ayuda {o:de}|la ayuda {o:de}}."
 de "Um das zu retten, braucht es jetzt Hilfe von {o:dat}."
 
 en "{O} {o:turn|turns} a lead into a winning one."
