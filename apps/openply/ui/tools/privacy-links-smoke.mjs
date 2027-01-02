@@ -50,7 +50,7 @@ try {
   await page.evaluate(() => { location.hash = '#/settings?section=about'; });
   const own = page.locator('#set-about a[target=_blank]');
   await own.first().waitFor();
-  assert.equal(await own.count(), 3);
+  assert.equal(await own.count(), 4);
   for (const link of await own.all()) {
     assert.ok(approved.includes(`"${await link.getAttribute('href')}"`), 'the desktop opens this page');
     await delegated(link);
