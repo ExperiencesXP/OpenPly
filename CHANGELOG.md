@@ -51,6 +51,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **German and Spanish wording:** Fixed many grammar mistakes, missing articles and wrong terms in the interface and coach notes, including
+  the line study, principle explanations and the promotion hints.
+- **Documentation:** Corrected the notes on review links, Stockfish 16 on Apple silicon, the voice list, CI and file names, and added the
+  board recognition model to the third-party notices.
 - **Positions stay on your computer until you ask:** The Analysis board no longer looks positions up in Lichess's
   opening database by itself. A button in the opening explorer turns that on, and OpenPly remembers your choice.
 - **Removing an account during a sync:** OpenPly now asks you to wait until the sync has finished, so the games you
@@ -415,7 +419,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only when you click it and stops at games still being played. It is not in the browser stores yet.
 - **Ply Link in Settings:** Install, repair or remove the browser connection, and check it. Each
   problem comes with its cause and what to do.
-- **Log files and Diagnostics:** OpenPly now writes redacted log files in the data folder: `openply.log`
+- **Log files and Diagnostics:** OpenPly now writes redacted log files in the `logs` folder inside the data folder: `openply.log`
   for the app and `openply-link.log` for the browser connection, each three files of at most 1 MiB. Panics
   on any thread are recorded with their place and message, and the old `link.log` is removed at the next
   start. Settings → Diagnostics opens the log folder and shows the diagnostics text, with the version,
@@ -519,7 +523,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Insights:** It now opens on up to three things to work on and whether you are improving. Openings,
   Tactics and mistakes, Time and conversion, and Progress have their own views and addresses. Each
   finding appears once, and the details of how it was measured and tested open on request.
-- **Faster Insights:** Insights keeps a cache of per-game facts in a disposable `.insights-cache` file
+- **Faster Insights:** Insights keeps a cache of per-game facts in a disposable `openply.sqlite.insights-cache` file
   beside the archive, so later visits and unchanged reports open much faster, including after a restart.
   It shows how many games it has read while it works. Deleted games are dropped from the cache, and an
   old or damaged cache is rebuilt from scratch.
