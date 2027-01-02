@@ -139,7 +139,12 @@ try {
   );
   await page.locator('[data-nav-route=library]').click();
   assert.equal(await page.evaluate(() => document.querySelectorAll('.lb-all b')[0]?.textContent), '1', 'selection lost after a pass');
-  assert.ok(Math.abs(await scroller.evaluate((el) => el.scrollTop) - before) <= 2, 'Library scroll jumped after a pass');
+  // The browser puts the scroll position back once the list is laid out again.
+  await page.waitForFunction(
+    (top) => Math.abs((document.querySelector('#libScroll')?.scrollTop ?? 0) - top) <= 2,
+    before,
+    { timeout: 5_000 },
+  );
 
   assert.deepEqual(errors, []);
   console.log('timed & continuous analysis smoke passed');
