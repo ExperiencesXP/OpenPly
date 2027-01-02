@@ -581,6 +581,13 @@ mod tests {
                         }
                     }
                     let mut next_evals = deep_evals_timed(request.game, depth, search_ms);
+                    if let Some(key) = &self.profile_key {
+                        let opts = openply_engine::options::eval_fingerprint_of(key);
+                        if !opts.is_empty() {
+                            next_evals.profile.weights_hash =
+                                format!("{}+opts:{opts}", next_evals.profile.weights_hash);
+                        }
+                    }
                     for position in &mut next_evals.positions {
                         if let Some(seeded) = request
                             .seed

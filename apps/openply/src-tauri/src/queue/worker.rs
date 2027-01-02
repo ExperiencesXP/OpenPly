@@ -596,10 +596,14 @@ async fn run_job(
             .map(|position| position.depth)
             .min()
             .unwrap_or(0);
+        let seed_search_ms = openply_core::evals_search_ms(&seed);
         let read = {
             let archive = lock(&context.archive);
             archive.get_analysis(&game.id, None).and_then(|stored| {
-                let stored = stored.filter(|stored| stored.depth >= seed_depth);
+                let stored = stored.filter(|stored| {
+                    stored.depth >= seed_depth
+                        && stored.search_ms.unwrap_or(0) >= seed_search_ms.unwrap_or(0)
+                });
                 // Older rules than the app's: grade the stored evals again. An analysis without
                 // its evals goes on below, where the seed that covers the target is graded and
                 // stored.
@@ -2275,5 +2279,108 @@ mod tests {
             1,
             "switching back to Depth mode must recognise preserved depth 24"
         );
+    }
+
+    #[tokio::test]
+    async fn timed_mode_completes_cleanly_after_option_change_and_with_lichess_server_evals() {
+        use openply_engine::ladder::{AnalysisLimitMode, EngineTimeLimits};
+
+        let timed_settings = Settings {
+            analysis_limit_mode: Some(AnalysisLimitMode::Time),
+            engine_time_limits: Some(EngineTimeLimits {
+                fast_ms: 500,
+                deep_ms: 2_000,
+                maximum_ms: 8_000,
+                min_depth: 12,
+            }),
+            cloud_import_evals: Some(true),
+            ..Settings::default()
+        };
+
+        // 1. Lichess game carrying [%eval ...] annotations (depth 18, 1 line, score-only).
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Arc::new(Mutex::new(
+            Archive::open(&dir.path().join("openply.sqlite")).unwrap(),
+        ));
+        let pgn = "[Event \"Test\"]\n[Site \"https://lichess.org/abcd1234\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"0-1\"]\n\n1. f3 { [%eval -0.60] } 1... e5 { [%eval -0.55] } 2. g4 { [%eval #-1] } 2... Qh4# 0-1\n";
+        let mut game =
+            openply_import::pgn::parse_pgn(pgn, Some(openply_core::Platform::Lichess), 1_000)
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap();
+        game.id = openply_core::GameId("lichess:abcd1234".into());
+        lock(&archive).upsert_game(&game).unwrap();
+
+        // Pre-store old Depth-24 evals under old options so we test BOTH option change (Point 6)
+        // AND Lichess server evals (Point 7) together.
+        let mut old_evals = testing::analysed_fixture().1;
+        old_evals.game_id = game.id.clone();
+        old_evals.profile.weights_hash = "old-opts".into();
+        for pos in &mut old_evals.positions {
+            if !pos.lines.is_empty() {
+                pos.depth = 24;
+                pos.search_ms = None;
+            }
+        }
+        let old_analysis = openply_analysis::grade_game(
+            &game,
+            &old_evals,
+            &crate::commands::grade_context(&game),
+            &GradeOptions::default(),
+            crate::now_ms(),
+        )
+        .unwrap();
+        lock(&archive)
+            .put_evals_and_analysis(&old_evals, &old_analysis)
+            .unwrap();
+
+        let new_profile_key = format!(
+            "{}+opts:abcdef1234567890",
+            crate::local_cache::profile_cache_key(&testing::profile())
+        );
+        let (runner, log) = FakeRunner::with_workers(None, 1, Some(new_profile_key));
+        let sink = Arc::new(Sink::default());
+        let (queue, jobs, state) = AnalysisQueue::new(sink.clone());
+        let worker = tokio::spawn(
+            Worker {
+                archive: archive.clone(),
+                runner: Box::new(runner),
+                events: sink.clone(),
+                settings: Arc::new(FixedSettings(timed_settings)),
+                state,
+                engine: Arc::new(EngineState::new()),
+            }
+            .run(jobs),
+        );
+
+        // First Maximum (8 s) run under new options searches once and stores agreeing evals +
+        // analysis (depth 12..16 with search_ms = 8000), replacing the stale d24 old-options row.
+        queue.request(game.id.as_str(), AnalysisDepth::Maximum);
+        wait_for(AnalysisPhase::Complete, &sink).await;
+        assert_eq!(log.games.lock().unwrap().len(), 1);
+        let stored_analysis = lock(&archive)
+            .get_analysis(&game.id, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored_analysis.search_ms, Some(8_000));
+        let stored_evals = lock(&archive).get_evals(&game.id, None).unwrap().unwrap();
+        assert_eq!(
+            openply_core::evals_search_ms(&stored_evals.positions),
+            Some(8_000)
+        );
+
+        // Repeating the same Maximum (8 s) request must do ZERO search even with
+        // cloud_import_evals enabled and [%eval] annotations in the PGN.
+        queue.request(game.id.as_str(), AnalysisDepth::Maximum);
+        wait_for_n(AnalysisPhase::Complete, 2, &sink).await;
+        assert_eq!(
+            log.games.lock().unwrap().len(),
+            1,
+            "repeat Time-mode request must not re-search after option change or with Lichess server evals"
+        );
+
+        drop(queue);
+        let _ = worker.await;
     }
 }

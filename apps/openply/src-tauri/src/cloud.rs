@@ -17,7 +17,7 @@ use openply_cloud::{
 use openply_core::archive::Archive;
 use openply_core::{Game, PositionEval};
 use openply_engine::analyze::game_positions;
-use openply_engine::timed::satisfies_limit_eval;
+use openply_engine::timed::{merge_eval_preserving_depth, satisfies_limit_eval};
 
 use crate::settings::Settings;
 
@@ -317,17 +317,39 @@ fn log_stats(game: &Game, provider: &str, stats: &SeedStats, seeded: usize, miss
     );
 }
 
-/// Merge cloud evals into a game's seed, keeping the deeper eval for a position.
+/// Merge additional seed evals into a game's seed, keeping the strongest eval for each FEN.
 ///
-/// The runner seeds a position from the last eval in the slice that matches its FEN, so the list is
-/// sorted shallowest first and the deepest eval of each position wins.
-pub fn merge_seed(mut seed: Vec<PositionEval>, cloud: Vec<PositionEval>) -> Vec<PositionEval> {
+/// A score-only imported server annotation (`uci == ""`) never displaces a real engine or cloud
+/// evaluation with moves: it would hide work the local engine already did, and every request would
+/// do it again. Otherwise the deeper one wins, as in [`merge_eval_preserving_depth`].
+pub fn merge_seed(seed: Vec<PositionEval>, cloud: Vec<PositionEval>) -> Vec<PositionEval> {
     if cloud.is_empty() {
         return seed;
     }
-    seed.extend(cloud);
-    seed.sort_by_key(|eval| (eval.depth, eval.search_ms.unwrap_or(0)));
-    seed
+    let mut by_fen: HashMap<String, PositionEval> = HashMap::new();
+    for eval in seed.into_iter().chain(cloud) {
+        match by_fen.get_mut(&eval.fen) {
+            Some(existing) => merge_seed_position(existing, eval),
+            None => {
+                by_fen.insert(eval.fen.clone(), eval);
+            }
+        }
+    }
+    let mut merged: Vec<PositionEval> = by_fen.into_values().collect();
+    merged.sort_by_key(|eval| (eval.depth, eval.search_ms.unwrap_or(0)));
+    merged
+}
+
+fn has_real_pv(eval: &PositionEval) -> bool {
+    eval.lines.iter().any(|line| !line.uci.is_empty())
+}
+
+fn merge_seed_position(existing: &mut PositionEval, candidate: PositionEval) {
+    *existing = match (has_real_pv(existing), has_real_pv(&candidate)) {
+        (true, false) => return,
+        (false, true) => candidate,
+        _ => merge_eval_preserving_depth(Some(existing), candidate, 1),
+    };
 }
 
 #[cfg(test)]
@@ -386,9 +408,69 @@ mod tests {
             last_a.depth, 60,
             "the cloud eval is deeper than the stored one"
         );
-        assert_eq!(merged.len(), 4);
+        assert_eq!(merged.len(), 3);
         assert_eq!(merged.first().unwrap().depth, 12, "shallowest first");
         assert_eq!(merged.last().unwrap().depth, 60);
+    }
+
+    #[test]
+    fn score_only_server_eval_never_displaces_stored_timed_eval() {
+        let timed = PositionEval {
+            fen: "pos".to_string(),
+            depth: 15,
+            lines: vec![
+                Line {
+                    uci: "e2e4".to_string(),
+                    score: Score::Cp(15),
+                    pv: vec!["e2e4".to_string()],
+                    depth: 15,
+                    nodes: None,
+                },
+                Line {
+                    uci: "d2d4".to_string(),
+                    score: Score::Cp(10),
+                    pv: vec!["d2d4".to_string()],
+                    depth: 15,
+                    nodes: None,
+                },
+                Line {
+                    uci: "c2c4".to_string(),
+                    score: Score::Cp(5),
+                    pv: vec!["c2c4".to_string()],
+                    depth: 15,
+                    nodes: None,
+                },
+            ],
+            source: Some(openply_core::Backend::Desktop),
+            search_ms: Some(8_000),
+        };
+        let server = PositionEval {
+            fen: "pos".to_string(),
+            depth: 18,
+            lines: vec![Line {
+                uci: String::new(),
+                score: Score::Cp(12),
+                pv: Vec::new(),
+                depth: 18,
+                nodes: None,
+            }],
+            source: Some(openply_core::Backend::Cloud),
+            search_ms: None,
+        };
+        let merged = merge_seed(vec![timed.clone()], vec![server]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].depth, 15);
+        assert_eq!(merged[0].lines.len(), 3);
+        assert_eq!(merged[0].search_ms, Some(8_000));
+    }
+
+    #[test]
+    fn a_deeper_untimed_seed_replaces_a_timed_one_and_keeps_its_time() {
+        let mut timed = eval("pos", 12);
+        timed.search_ms = Some(500);
+        let merged = merge_seed(vec![timed], vec![eval("pos", 24)]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!((merged[0].depth, merged[0].search_ms), (24, Some(500)));
     }
 
     #[test]

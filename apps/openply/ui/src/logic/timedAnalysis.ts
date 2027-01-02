@@ -21,6 +21,12 @@ export const MAX_TIME_MIN_DEPTH = 30;
 /** Positions already this deep (or deeper) count as covered in Time mode without re-searching. */
 export const TIMED_SUFFICIENT_DEPTH = 30;
 
+/** Hard safety ceiling (ms) matching `crates/openply-engine/src/timed.rs#time_ceiling`. */
+export function timeCeilingMs(ms: number): number {
+  const scaled = Math.min(120_000, Math.max(30_000, ms * 6));
+  return Math.max(scaled, ms + 10_000);
+}
+
 export type LimitSettings = Pick<
   ReviewSettings,
   'analysis_limit_mode' | 'engine_depths' | 'engine_time_limits'
@@ -138,8 +144,10 @@ export function storedSatisfiesTarget(
   }
   const limits = effectiveTimeLimits(settings?.engine_time_limits);
   if (storedDepth >= Math.max(TIMED_SUFFICIENT_DEPTH, limits.min_depth)) return true;
-  if (storedDepth < limits.min_depth) return false;
-  return (storedSearchMs ?? 0) >= targetTimeMs(target, limits);
+  const spent = storedSearchMs ?? 0;
+  const wantMs = targetTimeMs(target, limits);
+  if (storedDepth >= limits.min_depth && spent >= wantMs) return true;
+  return spent >= timeCeilingMs(wantMs);
 }
 
 export interface DeepenChoice {
@@ -171,11 +179,14 @@ export function deepenChoices(
   }
   const limits = effectiveTimeLimits(settings?.engine_time_limits);
   if (storedDepth >= Math.max(TIMED_SUFFICIENT_DEPTH, limits.min_depth)) return [];
-  const spent = storedDepth >= limits.min_depth ? (storedSearchMs ?? 0) : 0;
+  const spent = storedSearchMs ?? 0;
   const choices: DeepenChoice[] = [];
   for (const target of ['deep', 'maximum'] as const) {
     const ms = targetTimeMs(target, limits);
-    if (ms > spent && !choices.some((c) => c.searchMs === ms)) {
+    const covered =
+      (storedDepth >= limits.min_depth && spent >= ms) ||
+      spent >= timeCeilingMs(ms);
+    if (!covered && !choices.some((c) => c.searchMs === ms)) {
       choices.push({ target, mode: 'time', depth: limits.min_depth, searchMs: ms });
     }
   }

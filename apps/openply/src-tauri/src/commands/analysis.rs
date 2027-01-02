@@ -396,9 +396,13 @@ impl Backend {
             AnalysisLimitMode::Depth => stored.depth >= settings.ladder_depths().maximum,
             AnalysisLimitMode::Time => {
                 let limits = settings.ladder_time_limits();
+                let spent = stored.search_ms.unwrap_or(0);
+                let max_ceiling = openply_engine::timed::time_ceiling(limits.maximum_ms)
+                    .as_millis()
+                    .min(u128::from(u64::MAX)) as u64;
                 stored.depth >= TIMED_SUFFICIENT_DEPTH.max(limits.min_depth)
-                    || (stored.depth >= limits.min_depth
-                        && stored.search_ms.unwrap_or(0) >= limits.maximum_ms)
+                    || (stored.depth >= limits.min_depth && spent >= limits.maximum_ms)
+                    || spent >= max_ceiling
             }
         };
         Some(match stored.status {
@@ -429,13 +433,15 @@ fn first_rung(settings: &Settings, stored: Option<u16>, stored_search_ms: Option
             if stored >= TIMED_SUFFICIENT_DEPTH.max(limits.min_depth) {
                 return 3;
             }
-            if stored < limits.min_depth {
-                return 0;
-            }
             let spent = stored_search_ms.unwrap_or(0);
             [limits.fast_ms, limits.deep_ms, limits.maximum_ms]
                 .iter()
-                .take_while(|ms| spent >= **ms)
+                .take_while(|&&ms| {
+                    let ceiling = openply_engine::timed::time_ceiling(ms)
+                        .as_millis()
+                        .min(u128::from(u64::MAX)) as u64;
+                    (stored >= limits.min_depth && spent >= ms) || spent >= ceiling
+                })
                 .count()
         }
     }
@@ -726,6 +732,35 @@ mod tests {
         assert_eq!(first_rung(&timed, Some(12), Some(2_000)), 2);
         assert_eq!(first_rung(&timed, Some(12), Some(8_000)), 3);
         assert_eq!(first_rung(&timed, Some(30), None), 3);
+
+        // Ceiling-capped positions below min_depth still satisfy rungs whose ceiling was reached.
+        let fast_ceiling = openply_engine::timed::time_ceiling(500).as_millis() as u64;
+        let max_ceiling = openply_engine::timed::time_ceiling(8_000).as_millis() as u64;
+        assert_eq!(first_rung(&timed, Some(10), Some(8_000)), 0);
+        assert_eq!(first_rung(&timed, Some(10), Some(fast_ceiling)), 2);
+        assert_eq!(first_rung(&timed, Some(10), Some(max_ceiling)), 3);
+    }
+
+    #[test]
+    fn ceiling_capped_timed_analysis_below_min_depth_counts_as_complete() {
+        let (_dir, backend, game) = with_fixture_game();
+        let mut settings = backend.get_settings();
+        settings.analysis_limit_mode = Some(AnalysisLimitMode::Time);
+        backend.set_settings(settings, None).unwrap();
+
+        let max_ceiling = openply_engine::timed::time_ceiling(8_000).as_millis() as u64;
+        {
+            let archive = lock(&backend.archive);
+            let mut stored = archive.get_analysis(&game.id, None).unwrap().unwrap();
+            stored.depth = 10;
+            stored.search_ms = Some(max_ceiling);
+            stored.status = openply_core::AnalysisStatus::Complete;
+            archive.put_analysis(&stored).unwrap();
+        }
+        assert_eq!(
+            backend.analysis_status(game.id.as_str()),
+            Some(AnalysisPhase::Complete)
+        );
     }
 
     #[test]
