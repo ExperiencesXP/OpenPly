@@ -600,8 +600,8 @@ mod tests {
             .unwrap();
         let mut old: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         // A valid checksum and matching game revisions must not revive facts
-        // from the previous coach motif detector.
-        old[0]["rules_version"] = 3.into();
+        // of the previous rules: they are read from the archive again.
+        old[0]["rules_version"] = (crate::FACTS_RULES_VERSION - 1).into();
         let bytes = serde_json::to_vec(&old).unwrap();
         let digest = Sha256::digest(&bytes);
         db.execute(

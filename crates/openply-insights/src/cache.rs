@@ -25,7 +25,9 @@ use crate::model::{GameFacts, InsightsFilter, InsightsReport};
 /// share, enforces the game-count gate on descriptive claims, retains the latest point on trend
 /// downsampling, aligns conversion fallback with win rate, excludes unknown results from thrown
 /// games, and carries per-split example ids.
-pub const FACTS_RULES_VERSION: u32 = 5;
+/// Version 6 re-reads facts stored before the finer blunder causes, takes the even-pace budget from
+/// the same line as Review, and rewords the centre principle.
+pub const FACTS_RULES_VERSION: u32 = 6;
 
 /// Reports kept for repeated filter/report combinations (the filters a user flips between).
 pub(crate) const MAX_REPORTS: usize = 8;

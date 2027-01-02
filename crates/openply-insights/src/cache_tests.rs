@@ -235,7 +235,7 @@ fn a_reader_without_revisions_is_never_served_from_the_cache() {
 fn cache_rules_version_is_bumped_and_legacy_v1_reports_deserialize_with_defaults() {
     const {
         assert!(
-            crate::FACTS_RULES_VERSION >= 2,
+            crate::FACTS_RULES_VERSION >= 6,
             "FACTS_RULES_VERSION must be bumped when derived facts or report schema change"
         );
     }
