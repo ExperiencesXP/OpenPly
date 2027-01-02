@@ -26,7 +26,7 @@ HALF = (
 SIDE = (
     "M132.25 52V54C135 56 136.8 60 137.4 66C142.6 71 150.4 72 155.6 78C159.7 84 159.7 95 156.6 104"
     "C152.4 116 146.4 126 141.4 141C148.5 141.6 151.4 145 151.4 149.6C151.4 155 148.5 160 143 164"
-    "C146.2 176 150.9 190 157.6 198C163.9 202 166 210 166 222C166 236 162.3 240 154 244.6"
+    "C146.2 176 150.9 190 157.6 198C163.9 202 166 210 166 222C166 236 162.3 240 154 245"
 )
 # The crown's shadow on the collar and the collar's on the body, from corner to corner of the outline.
 CONTACT = (
@@ -64,8 +64,8 @@ def reverse_half(path, mirror):
 
 
 KING = HALF + reverse_half(HALF, True) + "Z"
-# The outline without its bottom centre, so that the shade stops at its own edge there.
-SIDE_SHADE = SIDE + "L180 242" + reverse_half(HALF[: HALF.index("Q")], False) + "Z"
+# The foot's bottom edge from where the shade meets it (half of the outline's last curve), then the outline back up.
+SIDE_SHADE = SIDE + "Q167 244 180 242" + reverse_half(HALF[: HALF.index("Q")], False) + "Z"
 
 
 def cross(post, arm, top=13.0, middle=34.5, depth=5.5, bar=None):
