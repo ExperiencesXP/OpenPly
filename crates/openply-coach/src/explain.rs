@@ -2640,12 +2640,12 @@ mod tests {
         let rows = deeper_text(&game, &[], 3);
         assert!(
             rows.iter()
-                .any(|r| r.starts_with("winning chances for you")),
+                .any(|r| r.starts_with("Winning chances for you")),
             "{rows:?}"
         );
         assert!(
             rows.iter()
-                .any(|r| r.starts_with("material") && says(r, &["39", "level|even|both"])),
+                .any(|r| r.starts_with("Material") && says(r, &["39", "level|even|both"])),
             "{rows:?}"
         );
         assert!(
@@ -2654,7 +2654,7 @@ mod tests {
             "{rows:?}"
         );
         assert!(
-            rows.iter().any(|r| r.starts_with("development")),
+            rows.iter().any(|r| r.starts_with("Development")),
             "{rows:?}"
         );
     }
