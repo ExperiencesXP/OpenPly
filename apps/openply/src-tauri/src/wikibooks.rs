@@ -536,8 +536,9 @@ fn external_page(raw: &str) -> Option<reqwest::Url> {
 }
 
 /// OpenPly's own pages, as Settings links to them (`aboutSection.ts`).
-const OWN_PAGES: [&str; 3] = [
+const OWN_PAGES: [&str; 4] = [
     "https://openply.app/",
+    "https://openply.app/discord",
     "https://github.com/ExperiencesXP/OpenPly",
     "https://github.com/ExperiencesXP/OpenPly/issues",
 ];

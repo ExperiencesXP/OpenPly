@@ -615,6 +615,8 @@ export const de = {
 
   'about.title': "Über OpenPly",
   'about.open': "Öffnen",
+  'about.discord': "Community",
+  'about.discordHint': "Stelle Fragen, teile Partien und erfahre von neuen Versionen.",
   'about.report': "Problem melden",
   'about.reportHint': "Öffnet die Liste bekannter Probleme auf GitHub. Dort kannst du deines ergänzen.",
   'about.source': "Quellcode",
