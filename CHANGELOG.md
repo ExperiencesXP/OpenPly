@@ -8,6 +8,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **In-app updates:** Updates will keep working when OpenPly moves to its own GitHub organization,
+  alongside the current repository address.
 - **A steadier Game Review:** In the Wide layout the panels beside the board keep their place and size from move
   to move. The coach card shows all its details without a More button, and a smaller "Why this grade?" stays at the
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
