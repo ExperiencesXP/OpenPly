@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cpToWinPct, evalBarModel, formatScore, toWhitePov } from './evalmath';
+import { cpToWinPct, evalBarModel, formatScore, scoreToEp, scoreToWinPct, toWhitePov, whiteWinPct } from './evalmath';
 
 describe('cpToWinPct', () => {
   it('is 50 at zero and symmetric', () => {
@@ -11,6 +11,19 @@ describe('cpToWinPct', () => {
   });
   it('clamps beyond +-1000 cp', () => {
     expect(cpToWinPct(5000)).toBeCloseTo(cpToWinPct(1000), 9);
+  });
+});
+
+describe('scoreToWinPct', () => {
+  // The values of `win_percent` in crates/openply-analysis/src/winprob.rs.
+  it.each([[5, 97.5447], [1, 97.5447], [0, 2.4553], [-1, 2.4553]])('grades mate %i like Rust', (value, pct) => {
+    expect(scoreToWinPct({ kind: 'mate', value })).toBeCloseTo(pct, 3);
+    expect(scoreToEp({ kind: 'mate', value })).toBeCloseTo(pct / 100, 5);
+  });
+  it('keeps a full evaluation bar for a mate', () => {
+    expect(whiteWinPct({ kind: 'mate', value: 3 })).toBe(100);
+    expect(whiteWinPct({ kind: 'mate', value: -3 })).toBe(0);
+    expect(evalBarModel({ kind: 'mate', value: 3 }).valueNow).toBe(100);
   });
 });
 

@@ -6,9 +6,13 @@ export function cpToWinPct(cp: number): number {
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * c)) - 1);
 }
 
-/** Score -> win percent for the side the score is expressed for. Mate = 100 / 0. */
+/**
+ * Score -> win percent for the side the score is expressed for, as `win_percent` in
+ * `crates/openply-analysis/src/winprob.rs`: a mate counts as 10 pawns, and a mate in 0 is against
+ * the side to move.
+ */
 export function scoreToWinPct(s: Score): number {
-  if (s.kind === 'mate') return s.value > 0 ? 100 : s.value < 0 ? 0 : 50;
+  if (s.kind === 'mate') return cpToWinPct(s.value > 0 ? 1000 : -1000);
   return cpToWinPct(s.value);
 }
 
@@ -49,7 +53,7 @@ export interface EvalBarModel {
 }
 
 export function evalBarModel(white: Score): EvalBarModel {
-  const pct = scoreToWinPct(white);
+  const pct = whiteWinPct(white);
   const valueNow = Math.max(0, Math.min(100, Math.round(pct)));
   const whiteShare = Math.max(3, Math.min(97, pct));
   let leader: 'w' | 'b' | 'even';
@@ -75,7 +79,8 @@ export function evalBarModel(white: Score): EvalBarModel {
   return { whiteShare, valueNow, valueMin: 0, valueMax: 100, valueText, label, leader };
 }
 
-/** Value used for graph plotting: white win percent 0..100. */
+/** White's share of an evaluation bar, 0..100: the win percent, but a mate fills the bar. */
 export function whiteWinPct(white: Score): number {
+  if (white.kind === 'mate') return white.value > 0 ? 100 : white.value < 0 ? 0 : 50;
   return scoreToWinPct(white);
 }
