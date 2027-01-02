@@ -22,8 +22,8 @@ use openply_engine::EngineError;
 use openply_engine::analyze::{AnalysisOrderConfig, Pass, PassOrder, Progress};
 use openply_engine::ladder::{AnalysisLimitMode, MAX_TIME_MS};
 use openply_engine::process::SearchLimit;
-use openply_engine::timed::merge_eval_preserving_depth;
-use serde::Serialize;
+use openply_engine::timed::{merge_eval_preserving_depth, time_ceiling};
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
 use crate::engine::EngineState;
@@ -33,6 +33,9 @@ use crate::settings::Settings;
 
 /// Sane upper depth bound so continuous deepening does not spin indefinitely.
 pub const CONTINUOUS_MAX_DEPTH: u16 = 40;
+/// Time budget (ms) of the second attempt at positions a depth pass could not finish. Its ceiling
+/// is the longest a position is ever searched.
+const DEPTH_RETRY_MS: u64 = 20_000;
 /// Minimum depth step per continuous pass.
 const DEPTH_STEP: u16 = 2;
 /// MultiPV width used by continuous deepening (full 3-line review depth).
@@ -40,27 +43,89 @@ const CONTINUOUS_MULTIPV: u16 = 3;
 /// Throttle interval for mid-pass position progress updates.
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(120);
 
-/// Live status of continuous deepening, emitted on the `continuous-analysis` event.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+/// Phase of continuous open-game deepening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuousPhase {
+    #[default]
+    Off,
+    Idle,
+    Running,
+    Yielded,
+    MaxReached,
+}
+
+/// Live status of continuous deepening, emitted on the `continuous-analysis` event and returned by
+/// `continuous_status`. Matches `spec/continuous-status-contract.json` and
+/// `apps/openply/ui/src/data/appTypes.ts#ContinuousStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContinuousStatus {
-    pub active: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: ContinuousPhase,
     pub game_id: Option<String>,
-    /// Current target depth of the pass in progress, or stored depth once completed/at max.
-    pub depth: u16,
-    /// Completed positions in the current pass.
-    pub index: usize,
-    /// Total positions in the game.
+    /// Stored guaranteed depth of the open game (or 0 when none).
+    pub current_depth: u16,
+    /// Target depth of the pass currently running, or `None` when not running.
+    pub target_depth: Option<u16>,
+    /// Time budget per position (ms) of the pass currently running in Time mode; on
+    /// `pass_completed` and `max_reached` the stored `search_ms`, if any. `None` otherwise.
+    pub target_ms: Option<u64>,
+    /// 0-based index of the position just completed in the current pass, or `None` when not running.
+    pub index: Option<usize>,
+    /// Total positions in the open game (0 when none).
     pub total: usize,
-    /// Time budget per position (ms) of the pass in Time mode.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_ms: Option<u64>,
-    /// True once the open game has reached [`CONTINUOUS_MAX_DEPTH`].
-    pub reached_max: bool,
     /// True on the single event announcing that a pass finished and was stored in the archive.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pass_completed: bool,
+}
+
+impl ContinuousStatus {
+    pub fn off() -> Self {
+        Self::default()
+    }
+
+    pub fn idle(game_id: Option<String>, current_depth: u16, total: usize) -> Self {
+        Self {
+            phase: ContinuousPhase::Idle,
+            game_id,
+            current_depth,
+            target_depth: None,
+            target_ms: None,
+            index: None,
+            total,
+            pass_completed: false,
+        }
+    }
+
+    pub fn yielded(game_id: String, current_depth: u16, total: usize) -> Self {
+        Self {
+            phase: ContinuousPhase::Yielded,
+            game_id: Some(game_id),
+            current_depth,
+            target_depth: None,
+            target_ms: None,
+            index: None,
+            total,
+            pass_completed: false,
+        }
+    }
+
+    pub fn max_reached(
+        game_id: String,
+        current_depth: u16,
+        target_ms: Option<u64>,
+        total: usize,
+    ) -> Self {
+        Self {
+            phase: ContinuousPhase::MaxReached,
+            game_id: Some(game_id),
+            current_depth,
+            target_depth: None,
+            target_ms,
+            index: None,
+            total,
+            pass_completed: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -89,7 +154,11 @@ impl ContinuousDeepener {
         };
         Arc::new(ContinuousDeepener {
             control: watch::Sender::new(initial),
-            status: Mutex::new(ContinuousStatus::default()),
+            status: Mutex::new(if enabled {
+                ContinuousStatus::idle(None, 0, 0)
+            } else {
+                ContinuousStatus::off()
+            }),
             running: watch::Sender::new(false),
         })
     }
@@ -117,10 +186,23 @@ impl ContinuousDeepener {
         });
     }
 
-    /// Wake the continuous loop after settings (e.g. limit mode or time limits) changed.
+    /// Wake the continuous loop after settings (e.g. limit mode, time limits, or engine options)
+    /// changed.
     pub fn notify_settings_changed(&self) {
         self.control.send_modify(|state| {
             state.generation = state.generation.wrapping_add(1);
+        });
+    }
+
+    /// Wake the continuous loop when `game_id` changed in the archive (e.g. a PGN edit or
+    /// regrade), if it is the game currently open in Review.
+    pub fn notify_game_changed(&self, game_id: &str) {
+        self.control.send_if_modified(|state| {
+            if state.open_game.as_deref() != Some(game_id) {
+                return false;
+            }
+            state.generation = state.generation.wrapping_add(1);
+            true
         });
     }
 
@@ -139,7 +221,7 @@ impl ContinuousDeepener {
     }
 
     pub fn is_active(&self) -> bool {
-        self.status.lock().unwrap_or_else(|e| e.into_inner()).active
+        self.status.lock().unwrap_or_else(|e| e.into_inner()).phase == ContinuousPhase::Running
     }
 
     pub async fn wait_stopped(&self) {
@@ -230,8 +312,10 @@ impl Unfinished {
 /// True when a finished pass got the game further. A position that cannot reach the next depth
 /// within the longest time would otherwise make the same empty pass run again at once, forever.
 fn made_progress(before: &[PositionEval], after: &[PositionEval]) -> bool {
-    guaranteed_depth(after) > guaranteed_depth(before)
-        || evals_search_ms(after) > evals_search_ms(before)
+    before
+        .iter()
+        .zip(after)
+        .any(|(old, new)| new.depth > old.depth || new.search_ms > old.search_ms)
 }
 
 struct RunningGuard(watch::Sender<bool>);
@@ -242,35 +326,41 @@ impl Drop for RunningGuard {
     }
 }
 
-/// Compute the next pass strictly deeper than what `evals` already guarantees (and in Time mode
-/// also longer than the stored time budget), or `None` once [`CONTINUOUS_MAX_DEPTH`] is reached.
+/// Compute the next pass: deeper than the shallowest position that can still get further (and in
+/// Time mode also longer than the stored time budget). `None` once every position reached
+/// [`CONTINUOUS_MAX_DEPTH`] or used up the longest time, so one hard position never holds back the
+/// rest and the passes always come to an end.
 pub fn next_continuous_pass(evals: &GameEvals, settings: &Settings) -> Option<Pass> {
-    let current_depth = guaranteed_depth(&evals.positions);
-    if current_depth >= CONTINUOUS_MAX_DEPTH {
-        return None;
-    }
-    let next_depth = current_depth
-        .saturating_add(DEPTH_STEP)
-        .min(CONTINUOUS_MAX_DEPTH);
-    let limit = match settings.effective_limit_mode() {
-        AnalysisLimitMode::Depth => SearchLimit::Depth(next_depth),
+    let budgets = match settings.effective_limit_mode() {
+        // Without a time of their own, depth passes stop a position at the ceiling (30 s, then
+        // 120 s), which keeps its best completed result.
+        AnalysisLimitMode::Depth => [0, DEPTH_RETRY_MS],
         AnalysisLimitMode::Time => {
             let stored_ms = evals_search_ms(&evals.positions).unwrap_or(0);
-            let base = settings.ladder_time_limits().fast_ms;
             let next_ms = if stored_ms == 0 {
-                base.max(1_000)
+                settings.ladder_time_limits().fast_ms.max(1_000)
             } else {
                 stored_ms.saturating_mul(2).clamp(1_000, MAX_TIME_MS)
             };
-            SearchLimit::TimeWithMinDepth {
-                ms: next_ms,
-                min_depth: next_depth,
-            }
+            [next_ms, MAX_TIME_MS]
         }
     };
-    Some(Pass {
-        limit,
-        multipv: CONTINUOUS_MULTIPV,
+    budgets.into_iter().find_map(|ms| {
+        let ceiling_ms = time_ceiling(ms).as_millis() as u64;
+        let shallowest = evals
+            .positions
+            .iter()
+            .filter(|p| !p.lines.is_empty() && p.depth < CONTINUOUS_MAX_DEPTH)
+            .filter(|p| p.search_ms.unwrap_or(0) < ceiling_ms)
+            .map(|p| p.depth)
+            .min()?;
+        Some(Pass {
+            limit: SearchLimit::TimeWithMinDepth {
+                ms,
+                min_depth: (shallowest + DEPTH_STEP).min(CONTINUOUS_MAX_DEPTH),
+            },
+            multipv: CONTINUOUS_MULTIPV,
+        })
     })
 }
 
@@ -293,7 +383,7 @@ fn pass_target_depth(pass: &Pass) -> u16 {
 
 fn pass_search_ms(pass: &Pass) -> Option<u64> {
     match pass.limit {
-        SearchLimit::TimeWithMinDepth { ms, .. } => Some(ms),
+        SearchLimit::TimeWithMinDepth { ms, .. } if ms > 0 => Some(ms),
         _ => None,
     }
 }
@@ -315,15 +405,17 @@ pub async fn run(ctx: ContinuousContext) {
     let mut queue_rx = lock(&ctx.queue_state).subscribe_activity();
     let mut live_rx = ctx.live_search.clone();
     let mut interactive_rx = ctx.engine.subscribe_interactive();
+    let mut chosen_rx = ctx.engine.subscribe_chosen();
 
     tokio::select! {
         () = ctx.engine.discovery_finished() => {}
         _ = control_rx.wait_for(|state| state.closing) => return,
     }
 
-    // Track a game + generation pair we cannot deepen further (missing, unanalysed, max depth,
-    // or engine error) so we sleep cleanly until something changes instead of spinning.
-    let mut settled_for: Option<(String, u64)> = None;
+    // Track (game_id, control generation, queue activity, engine choice sequence) we cannot deepen
+    // further (missing, unanalysed, max depth, stuck, or engine error) so we sleep cleanly without
+    // spinning, yet wake at once on queue completion, PGN edits, settings or engine changes.
+    let mut settled_for: Option<(String, u64, u64, u64)> = None;
     let mut unfinished = Unfinished::default();
 
     loop {
@@ -331,46 +423,76 @@ pub async fn run(ctx: ContinuousContext) {
         queue_rx.mark_unchanged();
         live_rx.mark_unchanged();
         interactive_rx.mark_unchanged();
+        chosen_rx.mark_unchanged();
 
         let ctrl = control_rx.borrow().clone();
+        let queue_activity = *queue_rx.borrow();
+        let chosen_seq = *chosen_rx.borrow();
         if ctrl.closing {
-            ctx.deepener
-                .publish(&ctx.events, ContinuousStatus::default());
+            ctx.deepener.publish(&ctx.events, ContinuousStatus::off());
             return;
         }
 
-        let eligible_game = if ctrl.enabled
-            && queue_idle(&ctx.queue_state)
-            && live_rx.borrow().is_none()
-            && *interactive_rx.borrow() == 0
-        {
-            ctrl.open_game.clone()
-        } else {
-            None
-        };
-
-        let Some(game_id) = eligible_game else {
-            ctx.deepener
-                .publish(&ctx.events, ContinuousStatus::default());
+        if !ctrl.enabled {
+            ctx.deepener.publish(&ctx.events, ContinuousStatus::off());
             wait_for_change(
                 &mut control_rx,
                 &mut queue_rx,
                 &mut live_rx,
                 &mut interactive_rx,
+                &mut chosen_rx,
+            )
+            .await;
+            continue;
+        }
+
+        let Some(game_id) = ctrl.open_game.clone() else {
+            ctx.deepener
+                .publish(&ctx.events, ContinuousStatus::idle(None, 0, 0));
+            wait_for_change(
+                &mut control_rx,
+                &mut queue_rx,
+                &mut live_rx,
+                &mut interactive_rx,
+                &mut chosen_rx,
             )
             .await;
             continue;
         };
 
-        if settled_for
-            .as_ref()
-            .is_some_and(|(id, generation)| id == &game_id && *generation == ctrl.generation)
-        {
+        let busy_elsewhere = !queue_idle(&ctx.queue_state)
+            || live_rx.borrow().is_some()
+            || *interactive_rx.borrow() > 0;
+        if busy_elsewhere {
+            let prev = ctx.deepener.status();
+            let (prev_depth, prev_total) = if prev.game_id.as_deref() == Some(game_id.as_str()) {
+                (prev.current_depth, prev.total)
+            } else {
+                (0, 0)
+            };
+            ctx.deepener.publish(
+                &ctx.events,
+                ContinuousStatus::yielded(game_id, prev_depth, prev_total),
+            );
             wait_for_change(
                 &mut control_rx,
                 &mut queue_rx,
                 &mut live_rx,
                 &mut interactive_rx,
+                &mut chosen_rx,
+            )
+            .await;
+            continue;
+        }
+
+        let settle_key = (game_id.clone(), ctrl.generation, queue_activity, chosen_seq);
+        if settled_for.as_ref() == Some(&settle_key) {
+            wait_for_change(
+                &mut control_rx,
+                &mut queue_rx,
+                &mut live_rx,
+                &mut interactive_rx,
+                &mut chosen_rx,
             )
             .await;
             continue;
@@ -380,44 +502,39 @@ pub async fn run(ctx: ContinuousContext) {
         let loaded = load_game_and_evals(&ctx.archive, &game_id).await;
         let Some((game, evals)) = loaded else {
             ctx.deepener
-                .publish(&ctx.events, ContinuousStatus::default());
-            settled_for = Some((game_id, ctrl.generation));
-            continue;
-        };
-
-        let Some(next_pass) = next_continuous_pass(&evals, &settings) else {
-            let depth = guaranteed_depth(&evals.positions);
-            let search_ms = evals_search_ms(&evals.positions);
-            ctx.deepener.publish(
-                &ctx.events,
-                ContinuousStatus {
-                    active: false,
-                    game_id: Some(game_id.clone()),
-                    depth,
-                    index: evals.positions.len(),
-                    total: evals.positions.len(),
-                    search_ms,
-                    reached_max: true,
-                    pass_completed: false,
-                },
-            );
-            settled_for = Some((game_id, ctrl.generation));
+                .publish(&ctx.events, ContinuousStatus::idle(Some(game_id), 0, 0));
+            settled_for = Some(settle_key);
             continue;
         };
 
         let total = game.moves.len() + 1;
+        let current_depth = guaranteed_depth(&evals.positions);
+        let Some(next_pass) = next_continuous_pass(&evals, &settings) else {
+            let search_ms = evals_search_ms(&evals.positions);
+            ctx.deepener.publish(
+                &ctx.events,
+                ContinuousStatus::max_reached(game_id, current_depth, search_ms, total),
+            );
+            settled_for = Some(settle_key);
+            continue;
+        };
+
         let target_depth = pass_target_depth(&next_pass);
-        let target_ms = pass_search_ms(&next_pass);
+        // A depth pass has no time of its own to show.
+        let target_ms = match settings.effective_limit_mode() {
+            AnalysisLimitMode::Time => pass_search_ms(&next_pass),
+            AnalysisLimitMode::Depth => None,
+        };
         ctx.deepener.publish(
             &ctx.events,
             ContinuousStatus {
-                active: true,
+                phase: ContinuousPhase::Running,
                 game_id: Some(game_id.clone()),
-                depth: target_depth,
-                index: 0,
+                current_depth,
+                target_depth: Some(target_depth),
+                target_ms,
+                index: None,
                 total,
-                search_ms: target_ms,
-                reached_max: false,
                 pass_completed: false,
             },
         );
@@ -462,16 +579,17 @@ pub async fn run(ctx: ContinuousContext) {
                     Some(Progress::Position { index, total, .. }) => {
                         if !*cancel_rx.borrow() && last_emit.elapsed() >= PROGRESS_THROTTLE {
                             last_emit = Instant::now();
+                            let clamped = if total > 0 { index.min(total - 1) } else { 0 };
                             ctx.deepener.publish(
                                 &ctx.events,
                                 ContinuousStatus {
-                                    active: true,
+                                    phase: ContinuousPhase::Running,
                                     game_id: Some(game_id.clone()),
-                                    depth: target_depth,
-                                    index: index.saturating_add(1).min(total),
+                                    current_depth,
+                                    target_depth: Some(target_depth),
+                                    target_ms,
+                                    index: Some(clamped),
                                     total,
-                                    search_ms: target_ms,
-                                    reached_max: false,
                                     pass_completed: false,
                                 },
                             );
@@ -523,44 +641,68 @@ pub async fn run(ctx: ContinuousContext) {
                         ctx.deepener.publish(
                             &ctx.events,
                             ContinuousStatus {
-                                active: !reached_max && !stuck,
+                                phase: if reached_max {
+                                    ContinuousPhase::MaxReached
+                                } else {
+                                    ContinuousPhase::Idle
+                                },
                                 game_id: Some(game_id.clone()),
-                                depth: new_depth,
-                                index: total,
+                                current_depth: new_depth,
+                                target_depth: None,
+                                target_ms: new_ms,
+                                index: None,
                                 total,
-                                search_ms: new_ms,
-                                reached_max,
                                 pass_completed: true,
                             },
                         );
                         if reached_max || stuck {
-                            settled_for = Some((game_id, ctrl.generation));
+                            settled_for = Some(settle_key);
                         }
                     }
                     Ok(false) => {
                         // Game was edited underneath; stop cleanly until something changes.
-                        ctx.deepener
-                            .publish(&ctx.events, ContinuousStatus::default());
-                        settled_for = Some((game_id, ctrl.generation));
+                        ctx.deepener.publish(
+                            &ctx.events,
+                            ContinuousStatus::idle(Some(game_id), current_depth, total),
+                        );
+                        settled_for = Some(settle_key);
                     }
                     Err(error) => {
                         tracing::warn!(game = %game_id, %error, "continuous deepening could not store pass");
-                        ctx.deepener
-                            .publish(&ctx.events, ContinuousStatus::default());
-                        settled_for = Some((game_id, ctrl.generation));
+                        ctx.deepener.publish(
+                            &ctx.events,
+                            ContinuousStatus::idle(Some(game_id), current_depth, total),
+                        );
+                        settled_for = Some(settle_key);
                     }
                 }
             }
             Ok(_) | Err(EngineError::Cancelled) => {
                 unfinished.keep(&game_id, finished);
-                ctx.deepener
-                    .publish(&ctx.events, ContinuousStatus::default());
+                let now_ctrl = control_rx.borrow().clone();
+                let next_status = if !now_ctrl.enabled || now_ctrl.closing {
+                    ContinuousStatus::off()
+                } else if now_ctrl.open_game.as_deref() == Some(game_id.as_str())
+                    && (!queue_idle(&ctx.queue_state)
+                        || live_rx.borrow().is_some()
+                        || *interactive_rx.borrow() > 0)
+                {
+                    ContinuousStatus::yielded(game_id, current_depth, total)
+                } else {
+                    ContinuousStatus::idle(now_ctrl.open_game, 0, 0)
+                };
+                ctx.deepener.publish(&ctx.events, next_status);
             }
             Err(error) => {
+                // Keep whatever positions finished before the engine error so the next attempt
+                // picks up from them instead of throwing the work away.
+                unfinished.keep(&game_id, finished);
                 tracing::debug!(game = %game_id, %error, "continuous deepening stopped on engine error");
-                ctx.deepener
-                    .publish(&ctx.events, ContinuousStatus::default());
-                settled_for = Some((game_id, ctrl.generation));
+                ctx.deepener.publish(
+                    &ctx.events,
+                    ContinuousStatus::idle(Some(game_id), current_depth, total),
+                );
+                settled_for = Some(settle_key);
             }
         }
     }
@@ -571,12 +713,14 @@ async fn wait_for_change(
     queue_rx: &mut watch::Receiver<u64>,
     live_rx: &mut watch::Receiver<Option<Arc<u32>>>,
     interactive_rx: &mut watch::Receiver<usize>,
+    chosen_rx: &mut watch::Receiver<u64>,
 ) {
     tokio::select! {
         _ = control_rx.changed() => {}
         _ = queue_rx.changed() => {}
         _ = live_rx.changed() => {}
         _ = interactive_rx.changed() => {}
+        _ = chosen_rx.changed() => {}
     }
 }
 
@@ -676,6 +820,7 @@ mod tests {
     use crate::testing;
     use openply_core::{Line, PositionEval, Score};
     use openply_engine::analyze::game_positions;
+    use openply_engine::timed::satisfies_limit_eval;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct FixedSettings(Mutex<Settings>);
@@ -798,7 +943,16 @@ mod tests {
         let _ = game;
         let depth_settings = Settings::default();
         let pass = next_continuous_pass(&evals, &depth_settings).unwrap();
-        assert_eq!(pass.limit, SearchLimit::Depth(14));
+        // Depth-mode continuous passes use a zero-ms bounded limit so a single stuck position
+        // hits the safety ceiling instead of stalling or failing the whole pass.
+        assert_eq!(
+            pass.limit,
+            SearchLimit::TimeWithMinDepth {
+                ms: 0,
+                min_depth: 14,
+            }
+        );
+        assert_eq!(pass_search_ms(&pass), None);
         assert_eq!(pass.multipv, 3);
 
         // In Time mode, advances both min_depth AND search time.
@@ -828,6 +982,47 @@ mod tests {
         }
         assert!(next_continuous_pass(&evals, &depth_settings).is_none());
         assert!(next_continuous_pass(&evals, &time_settings).is_none());
+    }
+
+    #[test]
+    fn positions_out_of_time_do_not_hold_back_the_others_and_the_passes_end() {
+        for mode in [AnalysisLimitMode::Depth, AnalysisLimitMode::Time] {
+            let settings = Settings {
+                analysis_limit_mode: Some(mode),
+                ..Settings::default()
+            };
+            let (_, mut evals) = testing::analysed_fixture();
+            let mut passes = 0;
+            // Position 0 never gets past depth 20 and always runs into the ceiling.
+            while let Some(pass) = next_continuous_pass(&evals, &settings) {
+                passes += 1;
+                assert!(passes < 60, "{mode:?} passes must end");
+                let SearchLimit::TimeWithMinDepth { ms, min_depth } = pass.limit else {
+                    panic!("unexpected limit");
+                };
+                let before = evals.positions.clone();
+                for (index, p) in evals.positions.iter_mut().enumerate() {
+                    if p.lines.is_empty() || satisfies_limit_eval(pass.limit, p) {
+                        continue;
+                    }
+                    if index == 0 && min_depth > 20 {
+                        p.search_ms = Some(time_ceiling(ms).as_millis() as u64);
+                    } else {
+                        p.depth = min_depth;
+                        p.search_ms = (ms > 0).then_some(ms);
+                    }
+                }
+                assert!(made_progress(&before, &evals.positions), "{mode:?}");
+            }
+            assert_eq!(evals.positions[0].depth, 20);
+            assert_eq!(evals.positions[0].search_ms, Some(120_000));
+            assert!(
+                evals.positions[1..]
+                    .iter()
+                    .all(|p| p.lines.is_empty() || p.depth == CONTINUOUS_MAX_DEPTH),
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -921,19 +1116,20 @@ mod tests {
 
         // Cancelling the queued game lets continuous deepening resume and finish a pass.
         queue.cancel("other:game");
+        let stored_depth = || {
+            lock(&archive)
+                .get_analysis(&game.id, None)
+                .unwrap()
+                .unwrap()
+                .depth
+        };
         tokio::time::timeout(Duration::from_secs(3), async {
-            while runner.completed.load(Ordering::SeqCst) == 0 {
+            while stored_depth() < 14 {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
-        .expect("resumed and completed a pass");
-        let stored_depth = lock(&archive)
-            .get_analysis(&game.id, None)
-            .unwrap()
-            .unwrap()
-            .depth;
-        assert!(stored_depth >= 14, "stored depth advanced: {stored_depth}");
+        .expect("resumed, completed and stored a pass");
 
         // Live board search also yields immediately.
         let _ = live_tx.send(Some(Arc::new(1)));
@@ -962,5 +1158,275 @@ mod tests {
         deepener.close();
         handle.await.unwrap();
         let _ = AnalysisPhase::Complete;
+    }
+
+    #[test]
+    fn continuous_status_matches_shared_contract_fixture() {
+        let raw = include_str!("../../../../spec/continuous-status-contract.json");
+        let fixture: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(raw).expect("valid contract JSON");
+        let cases: [(&str, ContinuousStatus); 7] = [
+            ("off", ContinuousStatus::off()),
+            ("idle", ContinuousStatus::idle(None, 0, 0)),
+            (
+                "runningDepth",
+                ContinuousStatus {
+                    phase: ContinuousPhase::Running,
+                    game_id: Some("lichess:abc123".into()),
+                    current_depth: 18,
+                    target_depth: Some(20),
+                    target_ms: None,
+                    index: Some(14),
+                    total: 40,
+                    pass_completed: false,
+                },
+            ),
+            (
+                "runningTime",
+                ContinuousStatus {
+                    phase: ContinuousPhase::Running,
+                    game_id: Some("lichess:abc123".into()),
+                    current_depth: 15,
+                    target_depth: Some(17),
+                    target_ms: Some(4000),
+                    index: Some(19),
+                    total: 40,
+                    pass_completed: false,
+                },
+            ),
+            (
+                "yielded",
+                ContinuousStatus::yielded("lichess:abc123".into(), 18, 40),
+            ),
+            (
+                "passCompletedTime",
+                ContinuousStatus {
+                    phase: ContinuousPhase::Idle,
+                    game_id: Some("lichess:abc123".into()),
+                    current_depth: 17,
+                    target_depth: None,
+                    target_ms: Some(4000),
+                    index: None,
+                    total: 40,
+                    pass_completed: true,
+                },
+            ),
+            (
+                "maxReached",
+                ContinuousStatus::max_reached("lichess:abc123".into(), 40, Some(8000), 40),
+            ),
+        ];
+        assert_eq!(fixture.len(), cases.len(), "every contract case covered");
+        for (name, status) in cases {
+            let expected = fixture
+                .get(name)
+                .unwrap_or_else(|| panic!("missing contract case {name}"));
+            let serialized = serde_json::to_value(&status).unwrap();
+            assert_eq!(&serialized, expected, "contract mismatch for {name}");
+            let roundtrip: ContinuousStatus = serde_json::from_value(expected.clone()).unwrap();
+            assert_eq!(roundtrip, status, "deserialization mismatch for {name}");
+        }
+    }
+
+    struct FailOnceRunner {
+        attempts: AtomicUsize,
+        seen_seed_depths: Mutex<Vec<Vec<u16>>>,
+    }
+
+    impl Runner for FailOnceRunner {
+        fn analyse<'a>(
+            &'a self,
+            request: AnalyseRequest<'a>,
+            progress: mpsc::UnboundedSender<Progress>,
+            _cancel: watch::Receiver<bool>,
+        ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
+            Box::pin(async move {
+                let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+                let depths: Vec<u16> = request.seed.iter().map(|p| p.depth).collect();
+                lock(&self.seen_seed_depths).push(depths);
+                let fens = game_positions(request.game).unwrap();
+                let target_depth = pass_target_depth(&request.passes[0]);
+                let make_eval = |index: usize, fen: &str, depth: u16| {
+                    let next = request.game.moves.get(index).map(|m| m.uci.clone());
+                    let lines = next
+                        .map(|uci| {
+                            vec![Line {
+                                uci: uci.clone(),
+                                score: Score::Cp(20),
+                                pv: vec![uci],
+                                depth,
+                                nodes: None,
+                            }]
+                        })
+                        .unwrap_or_default();
+                    let empty = lines.is_empty();
+                    PositionEval {
+                        fen: fen.to_string(),
+                        depth: if empty { 0 } else { depth },
+                        lines,
+                        source: Some(openply_core::Backend::Desktop),
+                        search_ms: None,
+                    }
+                };
+                if attempt == 0 {
+                    // Finish position 0 and report it via Progress::Eval before failing with an
+                    // engine timeout.
+                    let _ = progress.send(Progress::Eval {
+                        pass: 0,
+                        index: 0,
+                        eval: make_eval(0, &fens[0], target_depth),
+                    });
+                    return Err(EngineError::Timeout(1_000));
+                }
+                let positions: Vec<PositionEval> = fens
+                    .iter()
+                    .enumerate()
+                    .map(|(i, fen)| make_eval(i, fen, target_depth))
+                    .collect();
+                let evals = GameEvals {
+                    game_id: request.game.id.clone(),
+                    profile: testing::profile(),
+                    positions,
+                };
+                let _ = progress.send(Progress::PassDone {
+                    pass: 0,
+                    evals: evals.clone(),
+                    searched: (0..fens.len()).collect(),
+                });
+                Ok(evals)
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn engine_error_keeps_finished_positions_and_wakes_on_queue_pgn_and_engine_change() {
+        let (_dir, archive, game, _analysis) = testing::archive_with_analysis();
+        let archive = Arc::new(Mutex::new(archive));
+        let sink = Arc::new(RecordingSink::default());
+        let (queue, _jobs, queue_state) = AnalysisQueue::new(sink.clone());
+        let engine = Arc::new(EngineState::new());
+        let runner = Arc::new(FailOnceRunner {
+            attempts: AtomicUsize::new(0),
+            seen_seed_depths: Mutex::new(Vec::new()),
+        });
+        let deepener = ContinuousDeepener::new(true);
+        let (_live_tx, live_rx) = watch::channel(None);
+        let local_cache = queue.local_cache();
+        let settings = Arc::new(FixedSettings(Mutex::new(Settings {
+            infinite_review: Some(true),
+            ..Settings::default()
+        })));
+
+        let handle = tokio::spawn(run(ContinuousContext {
+            deepener: deepener.clone(),
+            archive: archive.clone(),
+            runner: runner.clone(),
+            events: sink.clone(),
+            settings,
+            queue_state: queue_state.clone(),
+            engine: engine.clone(),
+            local_cache,
+            live_search: live_rx,
+        }));
+
+        // Attempt 0 fails with Timeout after emitting Progress::Eval for position 0, then settles.
+        deepener.set_open_game(Some(game.id.as_str().to_string()));
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while runner.attempts.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("initial attempt started");
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(
+            runner.attempts.load(Ordering::SeqCst),
+            1,
+            "settled cleanly after error without spinning"
+        );
+
+        // Waking via a PGN/game notification retries and passes the finished depth-14 position 0
+        // from the failed attempt in the seed (same engine path).
+        deepener.notify_game_changed(game.id.as_str());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while runner.attempts.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("woke on game change notification");
+        let second_seed = lock(&runner.seen_seed_depths)[1].clone();
+        assert_eq!(
+            second_seed[0], 14,
+            "position finished before engine error must be preserved in Unfinished"
+        );
+
+        // Now settle on an unanalysed game, then store its analysis and trigger a queue activity
+        // bump (queue completion) -> must wake and run without touching control generation.
+        let mut unanalysed = testing::game();
+        unanalysed.id = GameId("lichess:unanalysed-wake".into());
+        lock(&archive).upsert_game(&unanalysed).unwrap();
+        deepener.set_open_game(Some(unanalysed.id.as_str().to_string()));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let attempts_before_queue = runner.attempts.load(Ordering::SeqCst);
+
+        // Store analysis for the unanalysed game and simulate queue activity completion.
+        let (_, mut evals_for_new) = testing::analysed_fixture();
+        evals_for_new.game_id = unanalysed.id.clone();
+        let options = GradeOptions::default();
+        let graded = grade_game(
+            &unanalysed,
+            &evals_for_new,
+            &crate::commands::grade_context(&unanalysed),
+            &options,
+            crate::now_ms(),
+        )
+        .unwrap();
+        lock(&archive)
+            .put_evals_and_analysis(&evals_for_new, &graded)
+            .unwrap();
+        queue.request(unanalysed.id.as_str(), AnalysisDepth::Fast);
+        queue.cancel(unanalysed.id.as_str());
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while runner.attempts.load(Ordering::SeqCst) <= attempts_before_queue {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("settled unanalysed game woke when queue finished");
+
+        // Finally, verify a settled game wakes on engine path change (EngineState::choose).
+        let mut unanalysed2 = testing::game();
+        unanalysed2.id = GameId("lichess:engine-wake".into());
+        lock(&archive).upsert_game(&unanalysed2).unwrap();
+        deepener.set_open_game(Some(unanalysed2.id.as_str().to_string()));
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        let attempts_before_engine = runner.attempts.load(Ordering::SeqCst);
+        let mut evals_for_new2 = evals_for_new.clone();
+        evals_for_new2.game_id = unanalysed2.id.clone();
+        let graded2 = grade_game(
+            &unanalysed2,
+            &evals_for_new2,
+            &crate::commands::grade_context(&unanalysed2),
+            &options,
+            crate::now_ms(),
+        )
+        .unwrap();
+        lock(&archive)
+            .put_evals_and_analysis(&evals_for_new2, &graded2)
+            .unwrap();
+        engine.choose(Some(PathBuf::from("/fake/stockfish-new")));
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while runner.attempts.load(Ordering::SeqCst) <= attempts_before_engine {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("settled game woke when engine path changed");
+
+        deepener.close();
+        handle.await.unwrap();
     }
 }

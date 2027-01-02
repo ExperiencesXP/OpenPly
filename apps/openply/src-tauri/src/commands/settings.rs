@@ -261,6 +261,9 @@ impl Backend {
         if stored.analysis_limit_mode != current.analysis_limit_mode
             || stored.engine_time_limits != current.engine_time_limits
             || stored.engine_depths != current.engine_depths
+            || stored.engine_path != current.engine_path
+            || stored.engine_threads != current.engine_threads
+            || options_changed
         {
             self.continuous.notify_settings_changed();
         }

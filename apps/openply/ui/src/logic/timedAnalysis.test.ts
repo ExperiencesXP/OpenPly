@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TIME_LIMITS,
@@ -5,6 +7,7 @@ import {
   formatDeepenChoice,
   formatSeconds,
   storedSatisfiesTarget,
+  timeCeilingMs,
   validateTimeLimits,
 } from './timedAnalysis';
 import { batchDeepenChoices, batchFacts, etaMs, needsAnalysis, queueView } from './queue';
@@ -149,5 +152,84 @@ describe('timedAnalysis helpers', () => {
     );
     expect(needsContinuing({ status: 'partial', depth: 14, search_ms: 500 }, 18, s, 'fast')).toBe(false);
     expect(needsContinuing({ status: 'partial', depth: 14, search_ms: 500 }, 18, s, 'deep')).toBe(true);
+  });
+
+  it('recognises ceiling-capped positions below min_depth as covered', () => {
+    const s = timeSettings();
+    expect(timeCeilingMs(500)).toBe(30_000);
+    expect(timeCeilingMs(2000)).toBe(30_000);
+    expect(timeCeilingMs(8000)).toBe(48_000);
+
+    // Below min_depth (12) and below ceiling: not satisfied.
+    expect(storedSatisfiesTarget(10, 8000, 'fast', s)).toBe(false);
+    // Hit 30 s ceiling: satisfies fast (0.5 s) and deep (2 s), still offers maximum (8 s / 48 s ceiling).
+    expect(storedSatisfiesTarget(10, 30_000, 'fast', s)).toBe(true);
+    expect(storedSatisfiesTarget(10, 30_000, 'deep', s)).toBe(true);
+    expect(storedSatisfiesTarget(10, 30_000, 'maximum', s)).toBe(false);
+    expect(deepenChoices(10, 30_000, s).map((c) => c.target)).toEqual(['maximum']);
+    // Hit maximum ceiling (48 s): satisfies maximum and offers no redundant deepen options.
+    expect(storedSatisfiesTarget(10, 48_000, 'maximum', s)).toBe(true);
+    expect(deepenChoices(10, 48_000, s)).toEqual([]);
+  });
+
+  it('parses the shared Rust/TypeScript ContinuousStatus wire contract verbatim', () => {
+    const raw = readFileSync(
+      resolve(__dirname, '../../../../../spec/continuous-status-contract.json'),
+      'utf8',
+    );
+    const fixture = JSON.parse(raw) as Record<string, ContinuousStatus>;
+    const expectedKeys = [
+      'currentDepth',
+      'gameId',
+      'index',
+      'passCompleted',
+      'phase',
+      'targetDepth',
+      'targetMs',
+      'total',
+    ];
+    expect(Object.keys(fixture).sort()).toEqual([
+      'idle',
+      'maxReached',
+      'off',
+      'passCompletedTime',
+      'runningDepth',
+      'runningTime',
+      'yielded',
+    ]);
+    for (const [name, entry] of Object.entries(fixture)) {
+      expect(Object.keys(entry).sort(), `keys of ${name}`).toEqual(expectedKeys);
+    }
+
+    const depthSum = analysisSummary(
+      null,
+      { status: 'complete', depth: 18, search_ms: null },
+      24,
+      18,
+      DEFAULT_SETTINGS,
+      fixture['runningDepth']!,
+      'deep',
+    );
+    expect(depthSum.busy).toBe(true);
+    expect(depthSum.continuousBusy).toBe(true);
+    expect(depthSum.text).toBe('Deepening to d20 · 38%');
+
+    const timeSum = analysisSummary(
+      null,
+      { status: 'complete', depth: 15, search_ms: 2000 },
+      24,
+      18,
+      timeSettings(),
+      fixture['runningTime']!,
+      'deep',
+    );
+    expect(timeSum.busy).toBe(true);
+    expect(timeSum.continuousBusy).toBe(true);
+    expect(timeSum.text).toBe('Deepening to d17 (4 s) · 50%');
+
+    expect(fixture['passCompletedTime']!.passCompleted).toBe(true);
+    expect(fixture['passCompletedTime']!.targetMs).toBe(4000);
+    expect(fixture['maxReached']!.phase).toBe('max_reached');
+    expect(fixture['yielded']!.phase).toBe('yielded');
   });
 });

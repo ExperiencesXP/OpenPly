@@ -259,6 +259,7 @@ impl Backend {
             self.regrade_from_stored_evals(&saved, profile.as_deref())
                 .is_some()
         });
+        self.continuous.notify_game_changed(game.id.as_str());
         Ok(PgnEditOutcome {
             analysis_invalidated: edit.invalidated && !analysis_regraded,
             original_pgn: original

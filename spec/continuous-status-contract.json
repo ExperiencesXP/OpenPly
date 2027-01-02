@@ -1,0 +1,72 @@
+{
+  "off": {
+    "phase": "off",
+    "gameId": null,
+    "currentDepth": 0,
+    "targetDepth": null,
+    "targetMs": null,
+    "index": null,
+    "total": 0,
+    "passCompleted": false
+  },
+  "idle": {
+    "phase": "idle",
+    "gameId": null,
+    "currentDepth": 0,
+    "targetDepth": null,
+    "targetMs": null,
+    "index": null,
+    "total": 0,
+    "passCompleted": false
+  },
+  "runningDepth": {
+    "phase": "running",
+    "gameId": "lichess:abc123",
+    "currentDepth": 18,
+    "targetDepth": 20,
+    "targetMs": null,
+    "index": 14,
+    "total": 40,
+    "passCompleted": false
+  },
+  "runningTime": {
+    "phase": "running",
+    "gameId": "lichess:abc123",
+    "currentDepth": 15,
+    "targetDepth": 17,
+    "targetMs": 4000,
+    "index": 19,
+    "total": 40,
+    "passCompleted": false
+  },
+  "yielded": {
+    "phase": "yielded",
+    "gameId": "lichess:abc123",
+    "currentDepth": 18,
+    "targetDepth": null,
+    "targetMs": null,
+    "index": null,
+    "total": 40,
+    "passCompleted": false
+  },
+  "passCompletedTime": {
+    "phase": "idle",
+    "gameId": "lichess:abc123",
+    "currentDepth": 17,
+    "targetDepth": null,
+    "targetMs": 4000,
+    "index": null,
+    "total": 40,
+    "passCompleted": true
+  },
+  "maxReached": {
+    "phase": "max_reached",
+    "gameId": "lichess:abc123",
+    "currentDepth": 40,
+    "targetDepth": null,
+    "targetMs": 8000,
+    "index": null,
+    "total": 40,
+    "passCompleted": false
+  }
+}
