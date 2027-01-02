@@ -78,6 +78,9 @@ describe('clockTrainer', () => {
     expect(pressureForClock(14_000, 180_000, 2_000)).toBe('scramble');
     expect(pressureForClock(45_000, 300_000, 0)).toBe('low');
     expect(pressureForClock(250_000, 300_000, 0)).toBe('comfortable');
+    // Three even-pace budgets of 90+30, as in Rust.
+    expect(pressureForClock(490_000, 5_400_000, 30_000)).toBe('moderate');
+    expect(pressureForClock(490_500, 5_400_000, 30_000)).toBe('comfortable');
   });
 
   it('computes tighter ideal budget windows in time trouble than in comfortable critical positions', () => {

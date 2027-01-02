@@ -163,9 +163,25 @@ fn centre_flags_a_flank_move_while_the_opponent_holds_the_centre() {
     assert_eq!(v[0].ply, 3);
     assert_eq!(
         v[0].explanation,
-        "2. h3 moves h2-h3 away from the centre: you aim at 0 centre squares, they aim at 3; their pawns hold e5, and none of your pawns stands on d4, e4, d5 or e5."
+        "2. h3 moves h2-h3 away from the centre: you cover 0 of the four centre squares, they cover 2; their pawns hold e5, and none of your pawns stands on d4, e4, d5 or e5."
     );
     assert!(v[0].advice.contains("was available"), "{}", v[0].advice);
+}
+
+#[test]
+fn centre_never_counts_more_squares_than_the_centre_has() {
+    let p = Scenario::opening(&["Nf3", "d5", "d3", "e5", "h3"])
+        .mark(5, MoveClass::Inaccuracy)
+        .run();
+    let v = &rule(&p, W, PrincipleId::Centre).violations;
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(
+        v[0].explanation.contains(
+            "you cover 3 of the four centre squares, they cover 4; their pawns hold d5 and e5"
+        ),
+        "{}",
+        v[0].explanation
+    );
 }
 
 #[test]

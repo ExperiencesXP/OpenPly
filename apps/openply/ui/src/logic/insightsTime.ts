@@ -35,6 +35,16 @@ export function clockHistory(start: number, end: number, offset: (t: number) => 
   return { tz_offset_min: initial, tz_transitions: transitions };
 }
 
+/** A start at midnight UTC means that only the date of the game is known. */
+export const isDateOnly = (t: number): boolean => t % 86_400_000 === 0;
+
+/** Whether a game started in the filter's period. */
+export function inPeriod(t: number, f: InsightsFilterWire): boolean {
+  const from = isDateOnly(t) ? f.date_only_from ?? f.since_ms : f.since_ms;
+  const to = isDateOnly(t) ? f.date_only_to ?? f.until_ms : f.until_ms;
+  return (from == null || t >= from) && (to == null || t <= to);
+}
+
 /** Use the same offset as the report, including for saved reports from another zone. */
 export function hourKey(t: number, clock: Clock): string {
   const changes = clock.tz_transitions ?? [];

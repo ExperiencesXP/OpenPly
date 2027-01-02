@@ -66,32 +66,34 @@ export function describeTimeControl(
   return parts.join(' ');
 }
 
+type Pace = Pick<TimeControl, 'initial_ms' | 'increment_ms'>;
+
 const CUSHION_MS = 60_000;
 const REFERENCE_MOVES = 40;
 
+/** Time the even pace keeps in hand at move 40: 60 s, or half the initial time in a shorter control. */
+const evenPaceCushion = (initialMs: number): number => Math.min(CUSHION_MS, initialMs * 0.5);
+
 /**
- * Even-pace reference (R4 A.6): linear spend from the initial time to a 60 s cushion at move 40,
+ * Even-pace reference (R4 A.6): linear spend from the initial time to the cushion at move 40,
  * increment included. `ply` is the number of plies played; returns the remaining ms a player
  * spending evenly would have.
  */
 export function evenPaceRemaining(game: Game, ply: number): number {
   const { initial_ms } = game.time_control;
-  const cushion = Math.min(CUSHION_MS, initial_ms * 0.5);
-  const netSpendPerMove = (initial_ms - cushion) / REFERENCE_MOVES; // increments are earned back
+  const netSpendPerMove = (initial_ms - evenPaceCushion(initial_ms)) / REFERENCE_MOVES; // increments are earned back
   return Math.max(0, initial_ms - netSpendPerMove * (ply / 2));
 }
 
-/** Per-move budget (ms) under the even-pace line. */
-export function evenPaceBudget(game: Game): number {
-  const { initial_ms } = game.time_control;
-  const cushion = Math.min(CUSHION_MS, initial_ms * 0.5);
-  return (initial_ms - cushion) / REFERENCE_MOVES + game.time_control.increment_ms;
+/** Per-move budget (ms) under the even-pace line, as `even_pace_budget_ms` in `openply-analysis`. */
+export function evenPaceBudget({ initial_ms, increment_ms }: Pace): number {
+  return (initial_ms - evenPaceCushion(initial_ms)) / REFERENCE_MOVES + increment_ms;
 }
 
 /** Think time minus the even-pace budget (positive = slower than even pace). */
 export function paceDelta(game: Game, thinkMs: number | null): number | null {
   if (thinkMs == null) return null;
-  return thinkMs - evenPaceBudget(game);
+  return thinkMs - evenPaceBudget(game.time_control);
 }
 
 /** Signed seconds against the budget, one decimal: "+12.4", "\u22124.0", "\u00b10.0". */

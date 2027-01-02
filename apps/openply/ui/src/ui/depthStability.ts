@@ -210,7 +210,7 @@ export class DepthStabilityPanel {
     if (!node.parent || !after) return null;
     const before = await this.fetchEval(node.parent.fen, depth);
     if (!before || this.cancelled) return null;
-    const feedback = makeBranchFeedback({
+    const input = {
       game: boardGame(this.deps.rootFen()),
       ply: node.ply,
       uci: node.uci,
@@ -218,8 +218,11 @@ export class DepthStabilityPanel {
       fenBefore: node.parent.fen,
       before,
       after,
-    });
-    return feedback.analysis?.class ?? null;
+    };
+    const ask = this.deps.source.gradeBranchMove;
+    if (!ask) return makeBranchFeedback(input).analysis?.class ?? null;
+    // The grade shown must be the one the rest of the board shows: none rather than a guess.
+    return ask.call(this.deps.source, input).then((result) => result.analysis.class, () => null);
   }
 
   private markerMap(): Map<string, StabilityStatus> {

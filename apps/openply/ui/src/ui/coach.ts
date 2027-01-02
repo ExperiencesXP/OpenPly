@@ -382,7 +382,7 @@ export function renderCoach(
       let main = '';
       let moreMenu = '';
       if (r.status === 'try') {
-        body = `<p>${tr('coach.youPlayed')} <span class="sp sp-move">${escapeHtml(p.san)}</span>${tr('coach.retryPrompt', { value: resolveClassTokens('{a:class}', p.class, s.settings), side })}</p>`;
+        body = `<p>${tr('coach.youPlayed')} <span class="sp sp-move">${escapeHtml(p.san)}</span>${tr('coach.retryPrompt', { value: escapeHtml(resolveClassTokens('{a:class}', p.class, s.settings)), side })}</p>`;
         body += `<p class="hint">${practicePrompt(p)}</p>`;
         if (r.hintShown) {
           body += `<p class="hint">${tr('coach.hintSquare', { value: escapeHtml(p.best_uci?.slice(0, 2) ?? '') })}</p>`;

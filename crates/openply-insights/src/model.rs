@@ -27,6 +27,12 @@ pub struct InsightsFilter {
     pub since_ms: Option<i64>,
     /// Inclusive end of a calendar month or year, in Unix milliseconds.
     pub until_ms: Option<i64>,
+    /// The first and last day of a calendar period as midnight UTC, for games of which only the
+    /// date is known (see `GameQuery::date_only_from`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_only_from: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_only_to: Option<i64>,
     /// Minutes WEST of UTC (JavaScript's `getTimezoneOffset()`), so time-of-day splits use the
     /// player's clock. Defaults to UTC.
     pub tz_offset_min: Option<i32>,
@@ -337,6 +343,10 @@ pub struct SeriesPoint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Series {
     pub speed: String,
+    /// The platform a rating line belongs to, named only when the speed was played on several: their
+    /// rating scales do not compare.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
     pub points: Vec<SeriesPoint>,
 }
 
@@ -472,7 +482,8 @@ pub struct Summary {
     pub peak_rating: Option<u16>,
     pub current_rating: Option<u16>,
     pub mean_accuracy: Option<f64>,
-    /// Mean accuracy of the most recent 20 analysed games and of the 20 before them.
+    /// Mean accuracy of the most recent 20 analysed games (from 5 on), and of the 20 before them
+    /// once there are that many.
     pub recent_accuracy: Option<f64>,
     pub previous_accuracy: Option<f64>,
     pub first_game_at: Option<i64>,

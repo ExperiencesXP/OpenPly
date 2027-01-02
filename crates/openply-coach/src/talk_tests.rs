@@ -593,3 +593,86 @@ fn a_brilliant_move_starts_a_conversation_under_every_personality() {
         }
     }
 }
+
+#[test]
+fn the_clock_answer_counts_only_moves_after_the_clock_ran_low() {
+    let sans = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6"];
+    for persona in CoachPersona::ALL {
+        for (later, told) in [(false, None), (true, Some("1 "))] {
+            let mut game = testkit::game_from_san("pgn:clock-low", &sans);
+            game.time_control.initial_ms = 300_000;
+            let mut scripts = vec![
+                Script::new(1, MoveClass::Good, 0.55, 0.54).clock(10_000, 290_000),
+                Script::new(3, MoveClass::Mistake, 0.54, 0.40).clock(265_000, 25_000),
+                Script::new(5, MoveClass::Good, 0.40, 0.39).clock(2_000, 23_000),
+            ];
+            if later {
+                scripts.push(Script::new(7, MoveClass::Mistake, 0.40, 0.25).clock(2_000, 21_000));
+            }
+            testkit::apply_clocks(&mut game, &scripts);
+            let analysis = testkit::analysis_for(&game, &scripts);
+            let voice = CoachVoice {
+                persona,
+                ..CoachVoice::default()
+            };
+            let mut answers = Vec::new();
+            testkit::walk(
+                &game_talk_with_voice(&game, &analysis, voice),
+                &mut |reply, _| {
+                    answers.push(plain(&reply.answer));
+                },
+            );
+            let all = answers.join("\n");
+            let clock = answers
+                .iter()
+                .find(|a| a.contains("half a minute"))
+                .unwrap_or_else(|| panic!("{persona:?}: no clock answer in {all}"));
+            let counted = [
+                "came after that.",
+                "came with the clock",
+                "After that point came",
+            ]
+            .iter()
+            .any(|part| clock.contains(part))
+                && clock.contains(char::is_numeric)
+                && !clock.contains("no costly move came after it");
+            match told {
+                Some(count) => assert!(counted && clock.contains(count), "{clock}"),
+                None => {
+                    assert!(
+                        clock.contains("costly") || clock.contains("cost something"),
+                        "{clock}"
+                    );
+                    assert!(
+                        !clock.contains("1 of the") && !clock.contains("came 1"),
+                        "{clock}"
+                    );
+                    assert!(!clock.contains("nothing costly"), "{clock}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_promoted_piece_that_is_taken_is_not_called_a_pawn() {
+    let fen = "q5k1/4P3/8/8/8/8/8/3Q2K1 w - - 0 1";
+    let game = testkit::game_from_fen_san("pgn:promotion", fen, &["e8=Q+", "Qxe8"]);
+    let scripts = [
+        Script::new(1, MoveClass::Mistake, 0.6, 0.4).best("d1d8", &["d1d8"]),
+        Script::new(2, MoveClass::Best, 0.6, 0.6).best("a8e8", &["a8e8"]),
+    ];
+    let analysis = testkit::analysis_for(&game, &scripts);
+    for persona in CoachPersona::ALL {
+        let voice = CoachVoice {
+            persona,
+            ..CoachVoice::default()
+        };
+        let why = plain(&coach_notes_with_evals(&game, &analysis, None, voice)[0].why);
+        assert!(
+            !why.contains("pawn on e8") && !why.contains("pawn goes to e8"),
+            "{why}"
+        );
+        assert!(why.contains("queen"), "{why}");
+    }
+}

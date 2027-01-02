@@ -51,6 +51,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **Truer coach notes:** The coach no longer calls a recaptured piece left hanging, calls a promoted queen a pawn,
+  shows Black's score with the wrong sign, or says "level" and "opens lines" where that is not so.
+- **No guessed grades:** A move you try shows no grade until OpenPly has worked out the real one, instead of a quick
+  estimate that could change.
+- **One even pace:** Review, the Summary clock line, Insights and the clock trainer now mean the same by even pace: a
+  steady spend that leaves a minute, or half the clock in bullet, at move 40.
+- **Ratings from two sites in Insights:** chess.com and Lichess ratings in the same time control now get a line each,
+  instead of one line that jumps between them.
+- **Games with only a date in Insights:** They now count in the right month and year, and no longer count as night
+  games.
+- **Fair comparisons in Insights:** "The 20 before" now needs 20 games, and fewer than five games are no longer
+  compared with other players.
+- **Principle notes about the centre:** They now count the centre squares each side covers, never more than four.
+- **Custom grade names:** A grade name with HTML in it now shows as plain text on the Retry card.
 - **German and Spanish wording:** Fixed many grammar mistakes, missing articles and wrong terms in the interface and coach notes, including
   the line study, principle explanations and the promotion hints.
 - **Documentation:** Corrected the notes on review links, Stockfish 16 on Apple silicon, the voice list, CI and file names, and added the

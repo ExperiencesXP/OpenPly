@@ -1,4 +1,4 @@
-import { hourKey } from '../logic/insightsTime';
+import { hourKey, inPeriod, isDateOnly } from '../logic/insightsTime';
 import type {
   BrilliantMove,
   Claim,
@@ -9,6 +9,7 @@ import type {
   GameBrief,
   GameQualityBand,
   InsightsFilterWire,
+  InsightsPlatform,
   InsightsReport,
   MoveClassCounts,
   OpeningRow,
@@ -150,8 +151,7 @@ export function buildPreviewInsights(
   const facts = all
     .filter((f) => !filter.speed || f.speed === filter.speed)
     .filter((f) => !filter.color || f.color === filter.color)
-    .filter((f) => filter.since_ms == null || f.t >= filter.since_ms)
-    .filter((f) => filter.until_ms == null || f.t <= filter.until_ms)
+    .filter((f) => inPeriod(f.t, filter))
     .map((f) => (mode === 'unanalysed' ? { ...f, analysed: false } : f))
     .sort((a, b) => b.t - a.t || a.id.localeCompare(b.id));
   if (mode === 'few') {
@@ -424,7 +424,14 @@ export function buildPreviewInsights(
       });
   };
   const accuracy = series((f) => accOf.get(f.id) ?? null, analysedFacts);
-  const rating = series((f) => f.rating, facts);
+  // Ratings of different platforms do not compare: a speed played on several gets a line for each.
+  const ratingSpeeds = [...new Set(facts.filter((f) => f.rating != null).map((f) => f.speed))];
+  const rating = ratingSpeeds.flatMap((speed) => {
+    const games = facts.filter((f) => f.speed === speed && f.rating != null);
+    const platforms = [...new Set(games.map((f) => f.platform))] as InsightsPlatform[];
+    return platforms.flatMap((platform) => series((f) => f.rating, games.filter((f) => f.platform === platform))
+      .map((line) => (platforms.length > 1 ? { ...line, platform } : line)));
+  });
 
   /* ---- splits (real aggregates) --------------------------------------------------------- */
   const splitRow = (dimension: string, key: string, label: string, list: PreviewFact[]): SplitRow | null => {
@@ -449,7 +456,7 @@ export function buildPreviewInsights(
   push(splitRow('color', 'w', 'White', facts.filter((f) => f.color === 'w')));
   push(splitRow('color', 'b', 'Black', facts.filter((f) => f.color === 'b')));
   for (const sp of [...new Set(facts.map((f) => f.speed).filter(Boolean))] as string[]) push(splitRow('speed', sp, sp, facts.filter((f) => f.speed === sp)));
-  for (const k of ['night', 'morning', 'afternoon', 'evening']) push(splitRow('hour', k, k, facts.filter((f) => hourKey(f.t, filter) === k)));
+  for (const k of ['night', 'morning', 'afternoon', 'evening']) push(splitRow('hour', k, k, facts.filter((f) => !isDateOnly(f.t) && hourKey(f.t, filter) === k)));
   for (const p of [...new Set(facts.map((f) => f.platform))]) push(splitRow('platform', p, p === 'chesscom' ? 'chess.com' : p === 'lichess' ? 'Lichess' : p, facts.filter((f) => f.platform === p)));
 
   const meanAcc = nA ? [...accOf.values()].reduce((a, b) => a + b, 0) / nA : null;
@@ -458,7 +465,9 @@ export function buildPreviewInsights(
   const avg = (v: number[]): number | null => (v.length >= 5 ? v.reduce((a, b) => a + b, 0) / v.length : null);
 
   /* ---- preview cross-game intelligence (5-axis profile, cohort, motifs, ladders, bands, brief) */
+  const ratedPlatform = facts.find((f) => f.rating != null)?.platform;
   const ratedValues = facts
+    .filter((f) => f.platform === ratedPlatform)
     .map((f) => f.rating)
     .filter((v): v is number => v != null)
     .slice(0, 20)
@@ -604,7 +613,7 @@ export function buildPreviewInsights(
             higher_is_better: true,
             unit: 'percent',
             sample_n: nA,
-            status: meanAcc == null ? 'insufficient_data' : meanAcc - band.acc > 1.5 ? 'above' : meanAcc - band.acc < -1.5 ? 'below' : 'on_par',
+            status: meanAcc == null || nA < 5 ? 'insufficient_data' : meanAcc - band.acc > 1.5 ? 'above' : meanAcc - band.acc < -1.5 ? 'below' : 'on_par',
           },
           {
             id: 'blunder_rate',
@@ -615,7 +624,7 @@ export function buildPreviewInsights(
             higher_is_better: false,
             unit: 'per_game',
             sample_n: nA,
-            status: 1.45 - band.blunders < -0.2 ? 'above' : 1.45 - band.blunders > 0.2 ? 'below' : 'on_par',
+            status: nA < 5 ? 'insufficient_data' : 1.45 - band.blunders < -0.2 ? 'above' : 1.45 - band.blunders > 0.2 ? 'below' : 'on_par',
           },
           {
             id: 'conversion',
@@ -626,7 +635,7 @@ export function buildPreviewInsights(
             higher_is_better: true,
             unit: 'percent',
             sample_n: plus3?.games ?? 0,
-            status: !plus3 || plus3.games === 0 ? 'insufficient_data' : plus3.win_rate * 100 - band.conv > 4 ? 'above' : plus3.win_rate * 100 - band.conv < -4 ? 'below' : 'on_par',
+            status: !plus3 || plus3.games < 5 ? 'insufficient_data' : plus3.win_rate * 100 - band.conv > 4 ? 'above' : plus3.win_rate * 100 - band.conv < -4 ? 'below' : 'on_par',
           },
           {
             id: 'clock_trouble',
@@ -637,7 +646,7 @@ export function buildPreviewInsights(
             higher_is_better: false,
             unit: 'percent',
             sample_n: nA,
-            status: 34.0 - band.clock < -4 ? 'above' : 34.0 - band.clock > 4 ? 'below' : 'on_par',
+            status: nA < 5 ? 'insufficient_data' : 34.0 - band.clock < -4 ? 'above' : 34.0 - band.clock > 4 ? 'below' : 'on_par',
           },
         ],
       }
@@ -719,7 +728,7 @@ export function buildPreviewInsights(
       current_rating: facts.find((f) => f.rating != null)?.rating ?? null,
       mean_accuracy: meanAcc,
       recent_accuracy: avg(recent),
-      previous_accuracy: avg(previous),
+      previous_accuracy: previous.length === 20 ? avg(previous) : null,
       first_game_at: dates.length ? Math.min(...dates) : null,
       last_game_at: dates.length ? Math.max(...dates) : null,
     },

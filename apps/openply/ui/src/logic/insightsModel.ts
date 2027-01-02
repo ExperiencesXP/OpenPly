@@ -1,4 +1,4 @@
-import { hourKey, localClock } from './insightsTime';
+import { hourKey, isDateOnly, localClock } from './insightsTime';
 import type { AnalysisProgress, RequestOutcome } from '../data/appTypes';
 import type {
   Claim,
@@ -64,6 +64,8 @@ export function wireFilter(f: InsightsFilters, now: number, tzOffsetMin?: number
   const range = kind === 'year' || kind === 'month' ? {
     since_ms: new Date(+year, month ? +month - 1 : 0, 1).getTime(),
     until_ms: new Date(+year, month ? +month : 12, 1).getTime() - 1,
+    date_only_from: Date.UTC(+year, month ? +month - 1 : 0, 1),
+    date_only_to: Date.UTC(+year, month ? +month : 12, 0),
   } : { since_ms: periodSince(f.period, now) };
   return {
     speed: f.speed || null,
@@ -305,7 +307,7 @@ export function splitGames(
       case 'speed':
         return g.speed === key;
       case 'hour':
-        return g.started_at != null && hourKey(g.started_at, r.filter) === key;
+        return g.started_at != null && !isDateOnly(g.started_at) && hourKey(g.started_at, r.filter) === key;
       case 'platform':
         if (g.platform != null) return g.platform === key;
         // Older reports lack a platform field. The report names a platform (`chess.com`); a game id starts with its code (`chesscom:`).

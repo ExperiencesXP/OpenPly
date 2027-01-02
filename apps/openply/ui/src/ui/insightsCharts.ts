@@ -48,6 +48,8 @@ const SPEED_COLOR: Record<string, string> = {
   other: 'var(--c-forced)',
 };
 
+/** What a line is chosen by: its speed, and its platform where the speed has one line for each. */
+export const seriesKey = (s: Pick<Series, 'speed' | 'platform'>): string => (s.platform ? `${s.speed}:${s.platform}` : s.speed);
 export const speedColor = (speed: string): string => SPEED_COLOR[speed] ?? 'var(--c-forced)';
 
 /**
@@ -56,11 +58,11 @@ export const speedColor = (speed: string): string => SPEED_COLOR[speed] ?? 'var(
  * reader's choice to highlight none, so it is kept.
  */
 export function pickHighlight(series: Series[], current: string | null): string {
-  if (current === '' || (current != null && series.some((s) => s.speed === current))) return current;
-  return [...series].sort((a, b) => b.points.length - a.points.length)[0]?.speed ?? '';
+  if (current === '' || (current != null && series.some((s) => seriesKey(s) === current))) return current;
+  return [...series].sort((a, b) => b.points.length - a.points.length).map(seriesKey)[0] ?? '';
 }
 
-/** Choosing the highlighted speed again clears the highlight. */
+/** Choosing the highlighted line again clears the highlight. */
 export const toggleHighlight = (current: string | null, speed: string): string => (current === speed ? '' : speed);
 
 /** Round-number ticks covering `[min, max]`, at most `count` of them. */
@@ -160,9 +162,11 @@ export function drawLineChart(series: Series[], o: ChartOptions): ChartDraw {
   }
 
   const points: ChartPoint[] = [];
-  const ordered = [...series].sort((a, b) => Number(a.speed === o.active) - Number(b.speed === o.active));
+  const ordered = [...series].sort((a, b) => Number(seriesKey(a) === o.active) - Number(seriesKey(b) === o.active));
   for (const s of ordered) {
-    const emphasised = !o.active || s.speed === o.active;
+    // Lines of one speed share its colour: those after the first are dashed.
+    const dash = s.platform && series.find((x) => x.speed === s.speed) !== s ? ' stroke-dasharray="6 4"' : '';
+    const emphasised = !o.active || seriesKey(s) === o.active;
     const color = speedColor(s.speed);
     const dots = s.points.length > 700 ? 0 : 1;
     let line = '';
@@ -171,9 +175,9 @@ export function drawLineChart(series: Series[], o: ChartOptions): ChartDraw {
       const x = xAt(p.t);
       line += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${yAt(p.rolling).toFixed(1)}`;
       if (dots && emphasised) dotMarkup += `<circle class="ch-dot" cx="${x.toFixed(1)}" cy="${yAt(p.value).toFixed(1)}" r="2.2" fill="${color}"/>`;
-      if (emphasised) points.push({ x, y: yAt(p.rolling), gameId: p.game_id, t: p.t, value: p.value, rolling: p.rolling, series: s.speed });
+      if (emphasised) points.push({ x, y: yAt(p.rolling), gameId: p.game_id, t: p.t, value: p.value, rolling: p.rolling, series: seriesKey(s) });
     });
-    out += `<g class="ch-series${emphasised ? '' : ' is-muted'}" data-series="${esc(s.speed)}">${dotMarkup}<path class="ch-line" d="${line}" stroke="${color}"/></g>`;
+    out += `<g class="ch-series${emphasised ? '' : ' is-muted'}" data-series="${esc(seriesKey(s))}">${dotMarkup}<path class="ch-line" d="${line}" stroke="${color}"${dash}/></g>`;
   }
   out += `<g class="ch-cursor" hidden><line class="ch-cursor-line" y1="${plot.top}" y2="${plot.bottom}"/><circle class="ch-cursor-dot" r="4.5"/></g></svg>`;
   points.sort((a, b) => a.x - b.x);

@@ -18,7 +18,7 @@ import {
   type PositionEvaluation,
   type Score,
 } from '../data/types';
-import { positionEvaluationAt } from '../logic/branch';
+import { positionEvaluationAt, terminalScore } from '../logic/branch';
 import { clocksAtPly } from '../logic/clock';
 import { toWhitePov } from '../logic/evalmath';
 import { activeCandidate } from '../logic/compare';
@@ -330,8 +330,8 @@ export function displayedScore(s: AppState): Score | null {
   if (s.explore) {
     const p = s.explore.feedback?.analysis;
     if (p) return toWhitePov(p.score_after, p.color);
-    const line = s.explore.evaluation?.lines[0];
-    return line ? toWhitePov(line.score, turnOf(s.explore.fen)) : null;
+    const score = s.explore.evaluation?.lines[0]?.score ?? terminalScore(s.explore.fen);
+    return score ? toWhitePov(score, turnOf(s.explore.fen)) : null;
   }
   const plies = s.bundle.analysis.plies;
   if (!hasEngineAnalysis(s.bundle)) return whiteScore(visiblePreview(s)?.evaluation);

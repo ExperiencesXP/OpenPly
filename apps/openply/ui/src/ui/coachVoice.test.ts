@@ -110,6 +110,17 @@ describe('coach card dialogue', () => {
     expect(html).toContain('Nochmal versuchen');
   });
 
+  it('shows a custom class name as text on the Retry card', async () => {
+    const s = await setup();
+    const html = renderCoach({
+      ...s,
+      settings: { ...s.settings, class_labels: { blunder: '<img src=x onerror=alert(1)>' } },
+      retry: { ply: s.ply, status: 'try', attempts: 0, hintShown: false, lastWrong: null, solvedWith: null },
+    }).html;
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x');
+  });
+
   it('prioritises Retry on errors, Best on sound moves with a better move, and Show on best moves', async () => {
     const base = await setup();
     const footerOf = (html: string) => html.split('<footer class="coach-actions">')[1]?.split('</footer>')[0] ?? '';

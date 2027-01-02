@@ -110,8 +110,8 @@ describe('an open game when the language changes', () => {
     await ctl.languageChanged();
     expect(plain(note(1).why)).toBe('why es');
     expect(store.state.coachChat.messages.map((m) => m.text)).toEqual([t('coachVoice.ask.why'), 'answer es']);
-    // Nothing English stands in for the one still to come.
-    expect(note(2).why).toEqual([]);
+    // Nothing stands in for the one still to come.
+    expect(store.state.cloudGrades[2]).toBeUndefined();
     late();
     await vi.waitFor(() => expect(plain(note(2).why)).toBe('why es'));
     expect(cloud.mock.calls.length).toBeLessThanOrEqual(asked + 1);

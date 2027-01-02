@@ -150,6 +150,17 @@ pub(crate) fn centre_control(board: &Board, color: Color) -> i32 {
         .sum()
 }
 
+/// How many of the four central squares a side attacks or holds with a pawn.
+pub(crate) fn centre_covered(board: &Board, color: Color) -> usize {
+    CENTRE
+        .iter()
+        .filter(|&&sq| {
+            board.attacks_to(sq, color, board.occupied()).any()
+                || board.piece_at(sq) == Some(pawn(color))
+        })
+        .count()
+}
+
 fn pawn(color: Color) -> Piece {
     Piece {
         color,

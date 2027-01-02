@@ -63,6 +63,9 @@ const samples: [english: string, german: string][] = [
     '9 deiner 20 Niederlagen (45\u00a0%) endeten durch Zeitüberschreitung. In 3 der 4 analysierten war die Bewertung bei deinem letzten Zug noch mindestens ausgeglichen.'],
   ['9 of your 20 losses (45%) ended on time.', '9 deiner 20 Niederlagen (45\u00a0%) endeten durch Zeitüberschreitung.'],
   ['Your blitz rating is down 45', 'Deine Wertung ist um 45 gefallen (Blitz)'],
+  ['Your rapid rating on Lichess is up 60', 'Deine Wertung bei Lichess ist um 60 gestiegen (Schnellschach)'],
+  ['Over 30 rapid games on chess.com (90 days) your rating moved from about 1500 to about 1560.',
+    'In 30 Partien bei chess.com (Schnellschach, 90 Tage) ging deine Wertung von etwa 1.500 auf etwa 1.560.'],
 ];
 
 it('writes findings in the interface language with their own figures', () => {

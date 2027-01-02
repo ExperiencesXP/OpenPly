@@ -48,6 +48,21 @@ function game(initial: number, inc: number, clocks: (number | null)[]): Game {
   };
 }
 
+describe('even pace', () => {
+  // The same table as `the_budget_is_the_slope_of_the_reference` in crates/openply-analysis.
+  it.each([
+    [60_000, 0, 750, 30_000],
+    [180_000, 0, 3_000, 60_000],
+    [180_000, 2_000, 5_000, 60_000],
+    [600_000, 0, 13_500, 60_000],
+  ])('%i + %i: the budget is the slope of the line', (initial, increment, budget, atMove40) => {
+    const g = game(initial, increment, []);
+    expect(evenPaceBudget(g.time_control)).toBe(budget);
+    expect(evenPaceRemaining(g, 80)).toBe(atMove40);
+    expect(evenPaceRemaining(g, 2)).toBe(initial + increment - budget);
+  });
+});
+
 describe('clocksAtPly', () => {
   const g = game(600_000, 0, [599_000, 598_000, 590_000, 580_000]);
   it('starts at the initial time', () => {
@@ -100,7 +115,7 @@ describe('even pace', () => {
   it('spends linearly to a 60 s cushion at move 40', () => {
     expect(evenPaceRemaining(g, 0)).toBe(600_000);
     expect(evenPaceRemaining(g, 80)).toBe(60_000);
-    expect(evenPaceBudget(g)).toBe(13_500);
+    expect(evenPaceBudget(g.time_control)).toBe(13_500);
   });
   it('detects missing clock data', () => {
     expect(hasClockData(g)).toBe(true);

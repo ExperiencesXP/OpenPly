@@ -66,7 +66,7 @@ import { formatPlayed } from '../logic/library';
 import { moveLabel } from '../logic/insights';
 import { formatRoute, INSIGHTS_VIEWS, insightsRoute, type InsightsViewName } from '../logic/router';
 import { classLabel } from './format';
-import { drawSkillRadar, intervalBar, speedColor } from './insightsCharts';
+import { drawSkillRadar, intervalBar, seriesKey, speedColor } from './insightsCharts';
 import { escapeHtml as esc, classBadge, icons } from './icons';
 import { formatDecimal, formatNumber, formatPercent, formatPercentValue, t as tr, tn } from '../i18n';
 import { findingText, insightsLabel, ladderLabel, platformLabel } from '../i18n/findings';
@@ -450,13 +450,19 @@ export function renderPrinciples(r: InsightsReport, s: RenderState): string {
 
 /* --------------------------------------------------------------------- progress */
 
+/** "Rapid", or "Rapid · Lichess" for a speed with a line for each platform. */
+function seriesLabel(s: Series): string {
+  const speed = speedLabel(s.speed) || s.speed;
+  return s.platform ? `${speed} · ${insightsLabel('platform', s.platform, s.platform)}` : speed;
+}
+
 /** Toggle buttons: the pressed speed is highlighted in the chart; pressing it again clears the highlight. */
 function speedToggles(series: Series[], active: string, action: string): string {
   if (series.length < 2) return '';
   return `<div class="ins-tabs" role="group" aria-label="${tr('insights.speed')}">${series
     .map(
       (sr) =>
-        `<button type="button" class="ins-tab" data-action="${action}" data-speed="${esc(sr.speed)}" aria-pressed="${sr.speed === active}"><i style="background:${speedColor(sr.speed)}"></i>${esc(speedLabel(sr.speed) || sr.speed)}<small>${sr.points.length}</small></button>`,
+        `<button type="button" class="ins-tab" data-action="${action}" data-series="${esc(seriesKey(sr))}" aria-pressed="${seriesKey(sr) === active}"><i style="background:${speedColor(sr.speed)}"></i>${esc(seriesLabel(sr))}<small>${sr.points.length}</small></button>`,
     )
     .join('')}</div>`;
 }
@@ -892,7 +898,7 @@ export function renderBetter(r: InsightsReport, s: RenderState): string {
     const d = last - rs.points[0]!.value;
     const trend = rs.points.length < 2 || d === 0 ? '' : d > 0 ? 'up' : 'down';
     const count = plural(rs.points.length, tr('insights.game'), tr('insights.games'));
-    tile(tr('insights.speedRating', { label: esc(speedLabel(rs.speed) || rs.speed) }), String(Math.round(last)), trend ? tr('insights.trendOverPeriod', { value: signed(d), value2: count }) : tr('insights.over', { value: count }), trend);
+    tile(tr('insights.speedRating', { label: esc(seriesLabel(rs)) }), String(Math.round(last)), trend ? tr('insights.trendOverPeriod', { value: signed(d), value2: count }) : tr('insights.over', { value: count }), trend);
   } else {
     tile(tr('insights.rating'), '\u2013', tr('insights.noRatedGamesWithDates'));
   }

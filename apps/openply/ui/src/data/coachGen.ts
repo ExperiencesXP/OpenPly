@@ -31,7 +31,25 @@ import type { Square } from 'chess.js';
 const t = (text: string): Span => ({ kind: 'text', text });
 const mv = (san: string, uci: string): Span => ({ kind: 'move', san, uci });
 const sq = (text: string, square: string): Span => ({ kind: 'square', text, square });
+/** An evaluation on its own, from White's side like everywhere else in the app. */
 const ev = (s: Score, color: 'w' | 'b'): Span => ({ kind: 'eval', text: formatScore(toWhitePov(s, color)) });
+/** A score the sentence gives to the mover ("Black's score"): plus means the mover is ahead. */
+const moverEv = (s: Score): Span => ({ kind: 'eval', text: formatScore(s) });
+const isLevel = (s: Score): boolean => s.kind === 'cp' && Math.abs(s.value) <= 50;
+const isAhead = (s: Score): boolean => s.value > 0 && !isLevel(s);
+
+const EXCHANGE_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const exchangeValue = (captured?: string): number => (captured ? EXCHANGE_VALUES[captured] ?? 0 : 0);
+
+/** The one piece the move leaves for the opponent to take, or null when that is not clear. */
+function offeredPiece(chess: Chess): { name: string; square: Square } | null {
+  const offers = new Map<Square, string>();
+  for (const reply of chess.moves({ verbose: true })) {
+    if (reply.captured && reply.captured !== 'p') offers.set(reply.to, PIECE_NAMES[reply.captured]!);
+  }
+  const [only] = offers;
+  return offers.size === 1 && only ? { square: only[0], name: only[1] } : null;
+}
 
 /** Deterministic variety: same inputs, same text; neighbouring plies pick different templates. */
 function pick<T>(items: readonly T[], ply: number, salt = 0): T {
@@ -227,11 +245,16 @@ export function bookWhy(
 
   if (played.move.piece === 'p') {
     if (played.move.captured) {
+      const flankForCentre = played.move.captured === 'p' && central && !['d', 'e'].includes(from[0] as string);
+      const leftPawn = played.chess.board().flat()
+        .some((piece) => piece?.type === 'p' && piece.color === p.color && piece.square[0] === from[0]);
+      const theirPawn = played.chess.board().flat()
+        .some((piece) => piece?.type === 'p' && piece.color !== p.color && piece.square[0] === from[0]);
       why.push(
         t(`The ${from[0]}-pawn captures the ${played.capturedName} on `),
         sq(to, to),
-        t(central && !['d', 'e'].includes(from[0] as string) ? ', trading a flank pawn for a central pawn' : ', changing the pawn structure'),
-        t(` and leaving the ${from[0]}-file half-open for ${side}.`),
+        t(flankForCentre ? ', trading a flank pawn for a central pawn' : ', changing the pawn structure'),
+        t(leftPawn ? '.' : theirPawn ? ` and leaving the ${from[0]}-file half-open for ${side}.` : ` and opening the ${from[0]}-file.`),
       );
       return done();
     }
@@ -239,15 +262,21 @@ export function bookWhy(
     why.push(t(`The ${from[0]}-pawn ${central ? 'occupies the centre on ' : 'takes space on '}`), sq(to, to));
     if (controls.length) why.push(t(' and controls '), ...squareSpans(controls));
     why.push(t('.'));
-    const queen = p.color === 'w' ? 'd1' : 'd8';
+    // Only the first step off the home square opens a line, and only for a piece still at home.
+    const firstStep = from[1] === (p.color === 'w' ? '2' : '7');
+    const back = p.color === 'w' ? '1' : '8';
+    const atHome = (file: string, type: 'q' | 'b') => {
+      const piece = played.chess.get(`${file}${back}` as Square);
+      return firstStep && piece?.type === type && piece.color === p.color;
+    };
+    const queen = atHome('d', 'q');
     if (from[0] === 'e') {
-      const bishop = p.color === 'w' ? 'f1' : 'f8';
-      why.push(t(` Moving off ${from} opens lines for the ${queen} queen and ${bishop}-bishop.`));
-    } else if (from[0] === 'd') {
-      const bishop = p.color === 'w' ? 'c1' : 'c8';
-      why.push(t(` Moving off ${from} opens the ${bishop}-bishop’s diagonal.`));
-    } else if (from[0] === 'c') {
-      why.push(t(` Moving off ${from} opens the ${queen} queen’s queenside diagonal.`));
+      const opened = [queen ? `d${back} queen` : '', atHome('f', 'b') ? `f${back}-bishop` : ''].filter(Boolean);
+      if (opened.length) why.push(t(` Moving off ${from} opens lines for the ${opened.join(' and ')}.`));
+    } else if (from[0] === 'd' && atHome('c', 'b')) {
+      why.push(t(` Moving off ${from} opens the c${back}-bishop’s diagonal.`));
+    } else if (from[0] === 'c' && queen) {
+      why.push(t(` Moving off ${from} opens the d${back} queen’s queenside diagonal.`));
     }
     return done();
   }
@@ -264,12 +293,18 @@ export function bookWhy(
     return done();
   }
 
+  const back = p.color === 'w' ? '1' : '8';
+  const verb = from[1] === back ? 'develops' : 'moves';
+  const rights = played.chess.getCastlingRights(p.color);
+  const shortSideClear = rights.k && !played.chess.get(`f${back}` as Square) && !played.chess.get(`g${back}` as Square);
   if (played.move.piece === 'n') {
-    why.push(t('The knight develops from '), sq(from, from), t(' to '), sq(to, to), t(', contesting '), ...squareSpans(knightControls(to)), t('.'));
-    if (from === 'g1' || from === 'g8') why.push(t(` Clearing ${from} also makes room for the king to castle.`));
+    why.push(t(`The knight ${verb} from `), sq(from, from), t(' to '), sq(to, to), t(', contesting '), ...squareSpans(knightControls(to)), t('.'));
+    if (from === `g${back}` && rights.k) why.push(t(` Clearing ${from} also makes room for the king to castle.`));
   } else if (played.move.piece === 'b') {
-    why.push(t('The bishop develops from '), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'b')), t('.'));
-    if (from === 'f1' || from === 'f8') why.push(t(` Clearing ${from} also makes castling possible.`));
+    why.push(t(`The bishop ${verb} from `), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'b')), t('.'));
+    if (from === `f${back}` && rights.k) {
+      why.push(t(shortSideClear ? ` Clearing ${from} also makes castling possible.` : ` Clearing ${from} also makes room for the king to castle.`));
+    }
   } else if (played.move.piece === 'r') {
     const filePieces = played.chess.board().flat().filter((piece) => piece?.square[0] === to[0]);
     const ownPawn = filePieces.some((piece) => piece?.type === 'p' && piece.color === p.color);
@@ -277,7 +312,7 @@ export function bookWhy(
     const fileKind = anyPawn ? (ownPawn ? `the ${to[0]}-file` : `a half-open ${to[0]}-file`) : `an open ${to[0]}-file`;
     why.push(t('The rook moves from '), sq(from, from), t(' to '), sq(to, to), t(`, taking ${fileKind} and controlling `), ...squareSpans(rayControls(played.chess, to, 'r')), t('.'));
   } else if (played.move.piece === 'q') {
-    why.push(t('The queen develops from '), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'q')), t('.'));
+    why.push(t(`The queen ${verb} from `), sq(from, from), t(' to '), sq(to, to), t(', controlling '), ...squareSpans(rayControls(played.chess, to, 'q')), t('.'));
   } else if (played.move.flags.includes('k') || played.move.flags.includes('q')) {
     const kingside = played.move.flags.includes('k');
     const rookFrom = `${kingside ? 'h' : 'a'}${from[1]}`;
@@ -405,7 +440,7 @@ function noteFor(
     nextAn && nextPos && nextAn.best_uci ? describeMove(nextAn.best_uci, nextPos.fen_before, nextAn.best_uci) : null;
 
   const toSq = p.uci.slice(2, 4);
-  const movedPiece = played ? PIECE_NAMES[played.move.piece] : 'piece';
+  const movedPiece = played ? PIECE_NAMES[played.move.promotion ?? played.move.piece] : 'piece';
   const bestMoveSpan = best && bestUci ? mv(best.san, bestUci) : null;
   const replySpan = reply && nextAn?.best_uci ? mv(reply.san, nextAn.best_uci) : null;
   const afterScore = p.score_after;
@@ -426,9 +461,12 @@ function noteFor(
     !!reply &&
     reply.move.captured !== undefined &&
     reply.chess.moves({ verbose: true }).some((m) => m.to === reply.move.to && m.captured !== undefined);
-  const lostPieceAnswer = !!reply && reply.move.captured !== undefined && !canRecapture;
+  const answerTakes = !!reply && reply.move.captured !== undefined && !canRecapture;
+  // Taking something first makes the answer a trade; it costs material only when it takes more.
+  const tradeAnswer = answerTakes && played?.move.captured !== undefined;
+  const lostPieceAnswer = answerTakes && exchangeValue(reply!.move.captured) > exchangeValue(played?.move.captured);
   const reCapturesMoved = lostPieceAnswer && reply!.move.to === toSq;
-  const swingPawns = (Math.abs(p.score_before.value - p.score_after.value) / 100).toFixed(1);
+  const swingPawns = p.score_before.kind !== 'cp' || p.score_after.kind !== 'cp' ? null : (Math.abs(p.score_before.value - p.score_after.value) / 100).toFixed(1);
 
   const isCheckmate = played?.chess.isCheckmate() ?? false;
   const isStalemate = played?.chess.isStalemate() ?? false;
@@ -452,6 +490,12 @@ function noteFor(
           p.ply,
         ),
       );
+    } else if (tradeAnswer && reply && replySpan) {
+      why.push(
+        ...(exchangeValue(reply.move.captured) === exchangeValue(played!.move.captured) ? [t('This is a trade: ')] : []),
+        mv(p.san, p.uci), t(` takes the ${played!.capturedName}, and `), replySpan,
+        t(reply.move.to === toSq ? ` recaptures, taking the ${reply.capturedName}.` : ` takes the ${reply.capturedName}.`),
+      );
     } else if (reCapturesMoved && reply) {
       why.push(
         ...pick(
@@ -474,7 +518,7 @@ function noteFor(
         ),
       );
     } else if (reply && reply.isCheck && replySpan && p.ep_loss >= 0.1) {
-      why.push(t('It walks into '), replySpan, t(', and the initiative changes hands.'));
+      why.push(t('It walks into '), replySpan, t(reply.isMate ? ', which is checkmate.' : `, a check that helps ${o.obj}.`));
     } else if (cls === 'inaccuracy') {
       why.push(
         ...pick(
@@ -490,7 +534,8 @@ function noteFor(
         ...pick(
           [
             [t(`This hands over a large part of ${m.poss} position: `), ev(p.score_before, mover), t(' becomes '), ev(afterScore, mover), t('.')],
-            [t(`The evaluation swings ${swingPawns} pawns against ${m.obj}, from `), ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
+            [t(swingPawns ? `The evaluation swings ${swingPawns} pawns against ${m.obj}, from ` : `The evaluation swings against ${m.obj}, from `),
+              ev(p.score_before, mover), t(' to '), ev(afterScore, mover), t('.')],
             ...(replySpan
               ? [[t(`It gives ${o.obj} `), replySpan, t(', and the position turns sharply: '), ev(afterScore, mover), t('.')]]
               : []),
@@ -500,17 +545,15 @@ function noteFor(
       );
     }
     if (!alternative && bestMoveSpan && best) {
-      const reason = best.capturedName
-        ? ` wins the ${best.capturedName}`
-        : best.isMate
-          ? ' delivers mate'
+      const reason = best.isMate
+        ? ' delivers mate'
+        : best.capturedName
+          ? ` takes the ${best.capturedName}`
           : best.isCheck
             ? ' comes with check'
-            : best.move.flags.includes('k') || best.move.flags.includes('q')
-              ? ' gets the king to safety'
-              : ' keeps things under control';
+            : ' was the engine’s choice';
       better.push(bestMoveSpan, t(`${reason}`));
-      if (ifBest) better.push(t(`; ${m.poss} score would have been `), ev(ifBest, mover));
+      if (ifBest) better.push(t(`; ${m.poss} score would have been `), moverEv(ifBest));
       better.push(t('.'));
     }
   } else if (isStalemate) {
@@ -520,14 +563,19 @@ function noteFor(
   } else if (idea && cls !== 'book' && cls !== 'brilliant') {
     why.push(...idea.why);
   } else if (cls === 'brilliant') {
-    const given = played?.move.piece ? PIECE_NAMES[played.move.piece] : 'piece';
-    const got = played?.capturedName ?? 'nothing yet';
+    const offered = played ? offeredPiece(played.chess) : null;
     const stand = m.secondPerson ? 'stand' : 'stands';
+    const offer: Span[] = offered
+      ? [t(` offers the ${offered.name} on `), sq(offered.square, offered.square)]
+      : [t(' leaves material on offer')];
+    const given: Span[] = offered && played?.capturedName && offered.square === toSq
+      ? [t(`A sound sacrifice: the ${offered.name} is given up for the ${played.capturedName}, and the engine keeps `)]
+      : [t('A sound sacrifice: '), mv(p.san, p.uci), ...offer, t(', and the engine keeps ')];
     why.push(
       ...pick(
         [
-          [mv(p.san, p.uci), t(` offers the ${given}, but the line works: after it ${m.subj} still ${stand} at `), ev(afterScore, mover), t('.')],
-          [t(`A sound sacrifice: the ${given} is given up for the ${got}, and the engine keeps `), ev(afterScore, mover), t(` for ${m.obj}.`)],
+          [mv(p.san, p.uci), ...offer, t(`, but the line works: after it ${m.subj} ${stand} at `), moverEv(afterScore), t('.')],
+          [...given, moverEv(afterScore), t(` for ${m.obj}.`)],
         ] as Span[][],
         p.ply,
       ),
@@ -537,19 +585,21 @@ function noteFor(
     why.push(
       ...pick(
         [
-          [t('The move the position demands.'), ...(second ? [t(' The next-best option falls to '), ev(second.score, mover), t('.')] : [])],
-          [t(`Hard to find: this one move keeps ${m.poss} edge`), ...(second ? [t(', while the alternatives drop to '), ev(second.score, mover)] : []), t('.')],
+          [t('The move the position demands.'), ...(second ? [t(` The next-best option leaves ${m.obj} at `), moverEv(second.score), t('.')] : [])],
+          [t(isAhead(afterScore) ? `Hard to find: this one move keeps ${m.poss} edge` : 'Hard to find: this is clearly the best move here'),
+            ...(second ? [t(`, while the next-best option leaves ${m.obj} at `), moverEv(second.score)] : []), t('.')],
         ] as Span[][],
         p.ply,
       ),
     );
   } else if (cls === 'best' && wasInCheck) {
+    const level = isLevel(afterScore);
     why.push(
       ...pick(
         [
-          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(' answers the check and keeps the balance.')],
-          [t(`This meets the check with the ${movedPiece} on `), sq(toSq, toSq), t(' and holds the position together.')],
-          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(' is the engine’s defensive choice, keeping the game level.')],
+          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(level ? ' answers the check and keeps the balance.' : ' answers the check.')],
+          [t(`This meets the check with the ${movedPiece} on `), sq(toSq, toSq), t(level ? ' and holds the position together.' : '; the engine has nothing better.')],
+          [t(`The ${movedPiece} on `), sq(toSq, toSq), t(level ? ' is the engine’s defensive choice, keeping the game level.' : ' is the engine’s choice against the check.')],
         ] as Span[][],
         p.ply,
       ),
@@ -590,7 +640,7 @@ function noteFor(
   if (cls === 'brilliant' && idea) why.push(t(' '), ...idea.why);
   if (alternative && bestMoveSpan) {
     better.push(bestMoveSpan, t(' was better. '), ...alternative.why);
-    if (ifBest) better.push(t(` ${m.Poss} score would have been `), ev(ifBest, mover), t('.'));
+    if (ifBest) better.push(t(` ${m.Poss} score would have been `), moverEv(ifBest), t('.'));
   } else if (cls === 'good' && bestMoveSpan && bestUci !== p.uci) {
     better.push(t('The engine preferred '), bestMoveSpan, t('.'));
   }

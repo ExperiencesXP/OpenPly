@@ -85,6 +85,7 @@ import type {
 import type { GradingStatus, RegradeReport } from './appTypes';
 import type { GetBundleOptions, SetSettingsOptions } from './source';
 import { rungOf } from '../logic/queue';
+import { inPeriod } from '../logic/insightsTime';
 import { normaliseFen, pgnTags } from '../logic/analysisTree';
 import { previewOpeningAt, previewOpeningHistory } from '../logic/opening';
 import {
@@ -1079,8 +1080,7 @@ export class PreviewSource extends FixtureSource implements AppSource {
     const scoped = this.games.filter((g) =>
       (!filter.platform || g.platform === filter.platform) &&
       (!filter.speed || this.speedOf(g) === filter.speed) &&
-      (filter.since_ms == null || g.startedAt >= filter.since_ms) &&
-      (filter.until_ms == null || g.startedAt <= filter.until_ms) &&
+      inPeriod(g.startedAt, filter) &&
       (!filter.color || this.colourOf(g) === filter.color),
     );
     const attributed = scoped.filter((g) => this.colourOf(g) !== null);

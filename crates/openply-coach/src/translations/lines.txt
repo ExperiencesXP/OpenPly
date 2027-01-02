@@ -812,6 +812,18 @@ en "Of the costly moves, {count} came with the clock that low."
 es "De las jugadas costosas, {count} {count:#llegó|llegaron} con el reloj así de bajo."
 de "Von den teuren Zügen {count:#kam|kamen} {count} bei so knapper Uhr."
 
+en "That move cost something, but no costly move came after it."
+es "Esa jugada costó algo, pero después no hubo ninguna otra costosa."
+de "Dieser Zug kostete etwas, danach kam aber kein teurer Zug mehr."
+
+en "It was a costly move itself. The ones after it held up."
+es "Esa misma jugada fue costosa. Las siguientes aguantaron."
+de "Der Zug selbst war teuer. Die Züge danach hielten stand."
+
+en "That one was costly, and it was the last costly move."
+es "Esa fue costosa, y fue la última jugada costosa."
+de "Der war teuer, und es war der letzte teure Zug."
+
 en "No costly move came after that, so the clock did not decide anything."
 es "Después no hubo ninguna jugada costosa, así que el reloj no decidió nada."
 de "Danach kam kein teurer Zug mehr, die Uhr hat also nichts entschieden."

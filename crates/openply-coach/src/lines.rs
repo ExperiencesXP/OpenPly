@@ -73,6 +73,7 @@ pub(crate) const KEYS: &[&str] = &[
     "talk_same_moment",
     "talk_clock",
     "talk_clock_after",
+    "talk_clock_there",
     "talk_clock_clean",
     "talk_long_think",
     "talk_comeback",
@@ -420,6 +421,11 @@ fn shared(key: &str) -> Pool {
             "{count} of the moves that cost something came after that.",
             "After that point came {count} of the costly moves.",
             "Of the costly moves, {count} came with the clock that low.",
+        ],
+        "talk_clock_there" => &[
+            "That move cost something, but no costly move came after it.",
+            "It was a costly move itself. The ones after it held up.",
+            "That one was costly, and it was the last costly move.",
         ],
         "talk_clock_clean" => &[
             "No costly move came after that, so the clock did not decide anything.",

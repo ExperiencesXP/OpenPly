@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { playUci } from './chessutil';
 import { FixtureSource } from './fixtureSource';
 import { spansToText, withBookExplanations, buildCoachNotes, headlineWithClass } from './coachGen';
-import { DEFAULT_SETTINGS, retryEligible, type ReviewBundle, type MoveClass } from './types';
+import { DEFAULT_SETTINGS, retryEligible, type ReviewBundle, type MoveClass, type Score } from './types';
 import { spansToPlain } from '../ui/format';
 
 const source = new FixtureSource();
@@ -321,6 +321,78 @@ describe('position-aware move ideas', () => {
     expect(spansToText(pinnedBishop.why)).not.toMatch(/relative pin/i);
     const exchange = await noteFor('r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', 'b5c6', 'book');
     expect(spansToText(exchange.why)).not.toMatch(/pin/i);
+  });
+});
+
+describe('what a note says about the position', () => {
+  const cp = (value: number): Score => ({ kind: 'cp', value });
+  /** One graded move, with the best line and the best answer when the note needs them. */
+  async function noteOn(fen: string, uci: string, cls: MoveClass, o: {
+    ply?: number; best?: string; lines?: Score[]; after?: Score; reply?: string; userColor?: 'w' | 'b' | null;
+  } = {}) {
+    const b = await source.getBundle('game-1');
+    const ply = o.ply ?? 1;
+    const played = playUci(fen, uci)!;
+    const plies = [{
+      ...b.analysis.plies[0]!, ply, color: played.move.color, san: played.move.san, uci, class: cls, ep_loss: 0.2,
+      best_uci: o.best ?? uci, best_pv: [o.best ?? uci], score_before: o.lines?.[0] ?? cp(0), score_after: o.after ?? cp(0),
+    }];
+    const positions = [{
+      ...b.positions[0]!, fen_before: fen, fen_after: played.chess.fen(),
+      lines: (o.lines ?? []).map((score, index) => ({ ...b.positions[0]!.lines[0]!, multipv: index + 1, score })),
+    }];
+    if (o.reply) {
+      const answer = playUci(played.chess.fen(), o.reply)!;
+      plies.push({ ...b.analysis.plies[1]!, ply: ply + 1, color: answer.move.color, san: answer.move.san, uci: o.reply, class: 'best', best_uci: o.reply, best_pv: [o.reply] });
+      positions.push({ ...b.positions[1]!, fen_before: played.chess.fen(), fen_after: answer.chess.fen(), lines: [] });
+    }
+    const game = { ...b.game, initial_fen: fen, user_color: o.userColor ?? null };
+    return buildCoachNotes(game, { ...b.analysis, plies }, positions)[0]!;
+  }
+
+  it('gives Black a plus when the sentence names Black as the one who is ahead', async () => {
+    const fen = 'r3k3/6P1/8/8/8/8/8/6K1 b - - 0 1';
+    const options = { best: 'e8f7', lines: [cp(500)], after: cp(0) };
+    expect(spansToText((await noteOn(fen, 'a8a2', 'mistake', options)).better)).toContain("Black’s score would have been +5.0");
+    expect(spansToText((await noteOn(fen, 'a8a2', 'mistake', { ...options, userColor: 'b' })).better)).toContain('your score would have been +5.0');
+    for (const ply of [1, 2]) {
+      const great = spansToText((await noteOn(fen, 'e8f7', 'great', { ply, lines: [cp(500), cp(-120)], after: cp(500) })).why);
+      expect(great).toContain('leaves Black at \u22121.2');
+      const brilliant = spansToText((await noteOn(fen, 'e8f7', 'brilliant', { ply, after: cp(500) })).why);
+      expect(brilliant).toContain('+5.0');
+    }
+  });
+
+  it('calls a recapture a trade, not a hanging queen', async () => {
+    for (const ply of [1, 2, 3]) {
+      const note = await noteOn('3qk3/7p/8/8/8/8/8/3QK3 w - - 0 1', 'd1d8', 'mistake', { ply, best: 'e1e2', reply: 'e8d8' });
+      const why = spansToText(note.why);
+      expect(why).toContain('This is a trade: Qxd8+ takes the queen, and Kxd8 recaptures, taking the queen.');
+      expect(why).not.toMatch(/hang|wins it|winning/);
+    }
+  });
+
+  it('claims balance for a check evasion only in a level position', async () => {
+    for (const ply of [1, 3, 6]) {
+      const fen = '4k3/8/8/8/8/8/5q2/4KQ2 w - - 0 1';
+      expect(spansToText((await noteOn(fen, 'f1f2', 'best', { ply, after: cp(900) })).why)).not.toMatch(/balance|level|together/);
+      expect(spansToText((await noteOn(fen, 'f1f2', 'best', { ply, after: cp(0) })).why)).toMatch(/balance|level|together/);
+    }
+  });
+
+  it('says a pawn opens lines only when it leaves its home square', async () => {
+    const advance = spansToText((await noteOn('rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3', 'e4e5', 'book')).why);
+    expect(advance).toContain('occupies the centre on e5');
+    expect(advance).not.toContain('opens');
+  });
+
+  it('names the piece a quiet brilliant move leaves on offer', async () => {
+    const fen = 'r4rk1/4qppp/p1p2b2/2Pp1b2/1P1P4/P1N1P3/3QB1PP/R4RK1 b - - 0 17';
+    for (const ply of [1, 2]) {
+      const why = spansToText((await noteOn(fen, 'f6g5', 'brilliant', { ply, after: cp(-1) })).why);
+      expect(why).toContain('offers the bishop on f5');
+      expect(why).not.toContain('nothing yet');
+    }
   });
 });
 

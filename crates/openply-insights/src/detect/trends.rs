@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use openply_core::Speed;
+use openply_core::{Platform, Speed};
 
 use super::*;
 use crate::stats::Sample;
@@ -46,11 +46,36 @@ fn per_speed(
     map
 }
 
-fn build_series(ctx: &Ctx<'_>, value: impl Fn(&GameFacts) -> Option<f64>) -> Vec<Series> {
-    per_speed(ctx, value)
+/// Ratings per speed and platform, because the platforms' rating scales do not compare. The platform
+/// is named only for a speed played on several.
+fn ratings(ctx: &Ctx<'_>) -> Vec<(&'static str, Option<Platform>, Vec<Pt>)> {
+    let mut out = Vec::new();
+    for ((_, name), pts) in per_speed(ctx, |g| g.user_rating.map(f64::from)) {
+        let mut by: Vec<(Platform, Vec<Pt>)> = Vec::new();
+        for pt in pts {
+            let platform = ctx.games[pt.0].platform;
+            match by.iter_mut().find(|(p, _)| *p == platform) {
+                Some((_, own)) => own.push(pt),
+                None => by.push((platform, vec![pt])),
+            }
+        }
+        let several = by.len() > 1;
+        out.extend(
+            by.into_iter()
+                .map(|(p, pts)| (name, several.then_some(p), pts)),
+        );
+    }
+    out
+}
+
+fn build_series(
+    ctx: &Ctx<'_>,
+    lines: impl IntoIterator<Item = (&'static str, Option<Platform>, Vec<Pt>)>,
+) -> Vec<Series> {
+    lines
         .into_iter()
-        .filter(|(_, pts)| pts.len() >= 3)
-        .map(|((_, name), pts)| {
+        .filter(|(_, _, pts)| pts.len() >= 3)
+        .map(|(name, platform, pts)| {
             let mut out: Vec<SeriesPoint> = Vec::with_capacity(pts.len());
             let mut window: std::collections::VecDeque<f64> = Default::default();
             let mut sum = 0.0;
@@ -76,6 +101,7 @@ fn build_series(ctx: &Ctx<'_>, value: impl Fn(&GameFacts) -> Option<f64>) -> Vec
             }
             Series {
                 speed: name.to_string(),
+                platform,
                 points: out,
             }
         })
@@ -83,11 +109,15 @@ fn build_series(ctx: &Ctx<'_>, value: impl Fn(&GameFacts) -> Option<f64>) -> Vec
 }
 
 pub fn accuracy_series(ctx: &Ctx<'_>) -> Vec<Series> {
-    build_series(ctx, |g| g.analysis.as_ref()?.accuracy)
+    let lines = per_speed(ctx, |g| g.analysis.as_ref()?.accuracy);
+    build_series(
+        ctx,
+        lines.into_iter().map(|((_, name), pts)| (name, None, pts)),
+    )
 }
 
 pub fn rating_series(ctx: &Ctx<'_>) -> Vec<Series> {
-    build_series(ctx, |g| g.user_rating.map(f64::from))
+    build_series(ctx, ratings(ctx))
 }
 
 struct TrendClaim {
@@ -236,14 +266,21 @@ pub fn detect_accuracy(ctx: &Ctx<'_>) -> Vec<Candidate> {
     out
 }
 
-/// Rating drift per speed: the median of the latest ten games against the median of the first ten.
+/// Rating drift per speed and platform: the median of the latest ten games against the median of the first ten.
 /// Descriptive; ratings are a random walk, so no significance test is claimed.
 pub fn detect_rating(ctx: &Ctx<'_>) -> Vec<Candidate> {
     let mut out = Vec::new();
-    for ((_, name), pts) in per_speed(ctx, |g| g.user_rating.map(f64::from)) {
+    for (name, platform, pts) in ratings(ctx) {
         if pts.len() < 10 {
             continue;
         }
+        let id = match platform {
+            None => format!("trends:rating:{name}"),
+            Some(Platform::ChessCom) => format!("trends:rating:{name}:chesscom"),
+            Some(Platform::Lichess) => format!("trends:rating:{name}:lichess"),
+            // Games from files can mix rating lists, so they get no claim beside a platform's own.
+            Some(_) => continue,
+        };
         let k = 10.min(pts.len() / 2);
         let first = stats::median(&pts[..k].iter().map(|p| p.2).collect::<Vec<_>>()).unwrap_or(0.0);
         let last = stats::median(&pts[pts.len() - k..].iter().map(|p| p.2).collect::<Vec<_>>())
@@ -255,28 +292,32 @@ pub fn detect_rating(ctx: &Ctx<'_>) -> Vec<Candidate> {
         let up = delta > 0.0;
         let n = pts.len();
         let span_days = (pts[pts.len() - 1].1 - pts[0].1) / 86_400_000;
-        let (title, body, action) = if up {
-            (
-                format!("Your {name} rating is up {:.0}", delta),
-                format!(
-                    "Over {n} {name} games ({span_days} days) your rating moved from about {first:.0} to about {last:.0}."
-                ),
-                String::new(),
-            )
+        let site = platform.map(super::splits::platform_word);
+        let points = delta.abs();
+        let title = match (site, up) {
+            (None, true) => format!("Your {name} rating is up {points:.0}"),
+            (None, false) => format!("Your {name} rating is down {points:.0}"),
+            (Some(site), true) => format!("Your {name} rating on {site} is up {points:.0}"),
+            (Some(site), false) => format!("Your {name} rating on {site} is down {points:.0}"),
+        };
+        let body = match site {
+            None => format!(
+                "Over {n} {name} games ({span_days} days) your rating moved from about {first:.0} to about {last:.0}."
+            ),
+            Some(site) => format!(
+                "Over {n} {name} games on {site} ({span_days} days) your rating moved from about {first:.0} to about {last:.0}."
+            ),
+        };
+        let action = if up {
+            String::new()
         } else {
-            (
-                format!("Your {name} rating is down {:.0}", -delta),
-                format!(
-                    "Over {n} {name} games ({span_days} days) your rating moved from about {first:.0} to about {last:.0}."
-                ),
-                "A drop of this size is usually a handful of avoidable losses, not a loss of strength. Check the weaknesses above and the games behind them.".to_string(),
-            )
+            "A drop of this size is usually a handful of avoidable losses, not a loss of strength. Check the weaknesses above and the games behind them.".to_string()
         };
         let ranked: Vec<usize> = pts.iter().rev().map(|p| p.0).collect();
         out.push(finish(
             ctx,
             TrendClaim {
-                id: format!("trends:rating:{name}"),
+                id,
                 kind: if up { Kind::Strength } else { Kind::Weakness },
                 basis: Basis::Descriptive,
                 unit: Unit::RatingPoints,

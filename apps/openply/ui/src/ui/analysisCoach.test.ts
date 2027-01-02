@@ -147,6 +147,23 @@ describe('AnalysisView coach card and grading', () => {
     expect(drawCase.inside.whiteScore(undefined, drawNode.fen)).toEqual({ kind: 'cp', value: 0 });
   });
 
+  it('says a move is being graded, not a guess, and asks a failing backend once per search', async () => {
+    const gradeBranchMove = vi.fn(async (): Promise<BranchGrade> => { throw new Error('backend unavailable'); });
+    const { inside, coachEl, badge } = makeView(gradeBranchMove);
+    const e4 = inside.tree.play('e2e4')!;
+    inside.setEval(inside.tree.root.fen, { evaluation: makeEval(inside.tree.root.fen, 'd2d4', { kind: 'cp', value: 80 }), source: 'local' });
+    inside.setEval(e4.fen, { evaluation: makeEval(e4.fen, 'e7e5', { kind: 'cp', value: 20 }), source: 'local' });
+    inside.renderCoach();
+    expect(coachEl.innerHTML).toContain('Grading e4');
+    expect(badge).toHaveBeenLastCalledWith(null);
+    await new Promise((r) => setTimeout(r, 10));
+    inside.renderCoach();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(gradeBranchMove).toHaveBeenCalledTimes(1);
+    expect(coachEl.dataset['cls']).toBeUndefined();
+    expect(coachEl.innerHTML).toContain('backend unavailable');
+  });
+
   it('keeps an earlier backend grade when a deeper gradeBranchMove request fails', async () => {
     let fail = false;
     const gradeBranchMove = vi.fn(async (input: BranchGradeInput): Promise<BranchGrade> => {

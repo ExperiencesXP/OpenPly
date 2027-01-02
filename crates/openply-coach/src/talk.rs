@@ -457,13 +457,16 @@ impl Talk<'_> {
         if let Some(at) = low {
             let slots = self.slots_at(side, at);
             let mut answer = self.say("talk_clock", &slots)?;
-            let after = self.errors(side).into_iter().filter(|e| *e >= at).count();
+            // The move the clock ran low on was not played "after that".
+            let after = self.errors(side).into_iter().filter(|e| *e > at).count();
             let slots = Slots {
                 count: number(after),
                 ..self.slots(side)
             };
             let key = if after > 0 {
                 "talk_clock_after"
+            } else if self.errors(side).contains(&at) {
+                "talk_clock_there"
             } else {
                 "talk_clock_clean"
             };

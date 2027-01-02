@@ -656,3 +656,31 @@ fn principles_come_from_the_owners_games_and_exclude_practice() {
     );
     assert!(black.principles.is_empty());
 }
+
+#[test]
+fn a_calendar_month_keeps_games_of_which_only_the_date_is_known() {
+    let archive = archive_of(0, 6);
+    let midnight = (T0 / DAY + 40) * DAY;
+    for (i, at) in [midnight, midnight + 30 * DAY].into_iter().enumerate() {
+        let game = real_game(
+            i,
+            Color::White,
+            GameResult::WhiteWins,
+            "won by checkmate",
+            "Italian Game",
+            at,
+        );
+        archive.upsert_game(&game).unwrap();
+    }
+    // Five hours west of UTC the month starts at 05:00 UTC of its first day, and the next one too.
+    let month = InsightsFilter {
+        since_ms: Some(midnight + 5 * 3_600_000),
+        until_ms: Some(midnight + 30 * DAY + 5 * 3_600_000 - 1),
+        date_only_from: Some(midnight),
+        date_only_to: Some(midnight + 29 * DAY),
+        ..InsightsFilter::default()
+    };
+    let report = report_for(&archive, &month);
+    assert_eq!(report.games_considered, 1);
+    assert_eq!(report.summary.first_game_at, Some(midnight));
+}

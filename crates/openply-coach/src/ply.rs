@@ -939,6 +939,10 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
             }
         }
         Situation::Error(cause) => match cause {
+            // A promoted piece never travelled: only say what stands on the square and is taken.
+            Cause::Material if promoted(ctx).is_some() => {
+                ("why_promoted_taken", copy::WHY_PROMOTED_TAKEN, slots)
+            }
             Cause::Material => ("why_material", copy::WHY_MATERIAL, slots),
             Cause::Hung => {
                 if let Some((role, square, _)) = ctx.own_loose {
@@ -985,12 +989,23 @@ fn why_pool(ctx: &PlyCtx, situation: Situation) -> (&'static str, &'static [&'st
     }
 }
 
-/// Slots for wording about the move that was played: the piece and the square it went to.
+/// The piece a pawn became with this move.
+fn promoted(ctx: &PlyCtx) -> Option<Role> {
+    crate::brilliant::move_in(&ctx.before, &ctx.uci)?.promotion()
+}
+
+/// Slots for wording about the move that was played: the piece that stands on the square it went
+/// to. A promoted piece did not come from the pawn's square, so wordings with `{sq2}` are left out.
 fn base_slots(ctx: &PlyCtx) -> Slots {
+    let promoted = promoted(ctx);
     Slots {
-        piece: piece_name(ctx.moved.role),
+        piece: piece_name(promoted.unwrap_or(ctx.moved.role)),
         sq: ctx.to.to_string(),
-        sq2: ctx.from.to_string(),
+        sq2: if promoted.is_some() {
+            String::new()
+        } else {
+            ctx.from.to_string()
+        },
         san: ctx.best.clone(),
         san2: ctx.punish.clone(),
         eval: better_eval_text(ctx),

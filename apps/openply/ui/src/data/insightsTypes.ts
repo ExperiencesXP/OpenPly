@@ -15,6 +15,9 @@ export interface InsightsFilterWire {
   /** Only games that started at or after this Unix-ms instant. */
   since_ms?: number | null;
   until_ms?: number | null;
+  /** First and last day of a calendar period as midnight UTC, for games of which only the date is known. */
+  date_only_from?: number | null;
+  date_only_to?: number | null;
   /** JavaScript's `getTimezoneOffset()` (minutes west of UTC), so hour-of-day splits use local time. */
   tz_offset_min?: number | null;
   /** Sorted [effective Unix ms, minutes west of UTC] pairs from the local time zone. */
@@ -87,6 +90,8 @@ export interface SeriesPoint {
 
 export interface Series {
   speed: string;
+  /** Named only on a rating line of a speed played on several platforms: their ratings do not compare. */
+  platform?: InsightsPlatform;
   points: SeriesPoint[];
 }
 

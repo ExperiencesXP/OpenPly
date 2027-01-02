@@ -57,38 +57,33 @@ pub fn pressure(clock_ms: u64, tc: &TimeControl) -> Pressure {
     }
 }
 
-/// Even-pace per-move budget in ms: `(initial + 40 x increment) / 40`, chess.com's and Lichess's
-/// 40-move game-length assumption (R4 §1.1/§1.2). Zero when the control is unknown or daily.
+/// The time the even pace keeps in hand at move [`REFERENCE_MOVES`]: 60 s, or half the initial time
+/// in a control too short to keep that much.
+fn even_pace_cushion_ms(tc: &TimeControl) -> u64 {
+    REFERENCE_CUSHION_MS.min(tc.initial_ms / 2)
+}
+
+/// Even-pace per-move budget in ms: what a player spends per move to reach move 40 with the cushion
+/// left, `(initial - cushion) / 40 + increment`. It is the slope of [`reference_remaining_ms`], and
+/// the one definition the app uses (`evenPaceBudget` in `apps/openply/ui/src/logic/clock.ts`). Zero
+/// when the control is unknown or daily.
 pub fn even_pace_budget_ms(tc: &TimeControl) -> u64 {
     if tc.is_correspondence() {
         return 0;
     }
-    (tc.initial_ms + REFERENCE_MOVES.saturating_mul(tc.increment_ms)) / REFERENCE_MOVES
+    (tc.initial_ms - even_pace_cushion_ms(tc)) / REFERENCE_MOVES + tc.increment_ms
 }
 
 /// Even-pace reference: remaining clock (ms) a player "should" have after their `move_number`-th
-/// move, spending linearly from the initial time to a 60 s cushion at move 40, increment included.
-///
-/// `reference(n) = initial + n x inc - n x spend`, with
-/// `spend = (initial + 40 x inc - cushion) / 40` floored at zero. When the initial time is already
-/// at or below the cushion (bullet), nothing is prescribed and the reference is the initial time
-/// plus accumulated increment. Daily/correspondence has no trajectory and returns 0.
+/// move, spending [`even_pace_budget_ms`] per move: `initial - n x (initial - cushion) / 40`, as the
+/// increments are earned back. Daily/correspondence has no trajectory and returns 0.
 pub fn reference_remaining_ms(tc: &TimeControl, move_number: u16) -> u64 {
     if tc.is_correspondence() {
         return 0;
     }
-    let moves = i128::from(move_number);
-    let initial = i128::from(tc.initial_ms);
-    let increment = i128::from(tc.increment_ms);
-    let total = initial + i128::from(REFERENCE_MOVES) * increment;
-    let cushion = i128::from(REFERENCE_CUSHION_MS);
-    let spend = if total > cushion {
-        (total - cushion) / i128::from(REFERENCE_MOVES)
-    } else {
-        0
-    };
-    let remaining = initial + moves * increment - moves * spend;
-    u64::try_from(remaining.max(0)).unwrap_or(0)
+    let spent = (tc.initial_ms - even_pace_cushion_ms(tc)).saturating_mul(u64::from(move_number))
+        / REFERENCE_MOVES;
+    tc.initial_ms.saturating_sub(spent)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,12 +189,12 @@ mod tests {
 
     #[test]
     fn budget_relative_bands_sit_above_the_absolute_ones() {
-        // 90+30: budget = (5400 + 1200) / 40 = 165 s.
+        // 90+30: budget = (5400 - 60) / 40 + 30 = 163.5 s.
         let classical = tc("5400+30");
-        assert_eq!(even_pace_budget_ms(&classical), 165_000);
+        assert_eq!(even_pace_budget_ms(&classical), 163_500);
         assert_eq!(pressure(61_000, &classical), Pressure::Moderate);
-        assert_eq!(pressure(494_000, &classical), Pressure::Moderate);
-        assert_eq!(pressure(495_000, &classical), Pressure::Comfortable);
+        assert_eq!(pressure(490_000, &classical), Pressure::Moderate);
+        assert_eq!(pressure(490_500, &classical), Pressure::Comfortable);
     }
 
     #[test]
@@ -233,18 +228,36 @@ mod tests {
     }
 
     #[test]
-    fn reference_for_bullet_is_the_initial_time_when_it_is_already_below_the_cushion() {
-        // 1+0: 60 s initial is the cushion, so nothing is prescribed and the clock does not move.
+    fn reference_for_bullet_keeps_half_the_initial_time() {
+        // 1+0 cannot keep 60 s: half the clock is the cushion.
         let one_plus_zero = tc("60+0");
         assert_eq!(reference_remaining_ms(&one_plus_zero, 0), 60_000);
-        assert_eq!(reference_remaining_ms(&one_plus_zero, 40), 60_000);
-        // With an increment the line spends exactly the increment, so it stays at the cushion.
+        assert_eq!(reference_remaining_ms(&one_plus_zero, 40), 30_000);
         let one_plus_one = tc("60+1");
-        assert_eq!(reference_remaining_ms(&one_plus_one, 40), 60_000);
+        assert_eq!(reference_remaining_ms(&one_plus_one, 40), 30_000);
         // A longer initial time with the same increment prescribes a real spend.
         let five_plus_one = tc("300+1");
         assert_eq!(reference_remaining_ms(&five_plus_one, 40), 60_000);
         assert_eq!(reference_remaining_ms(&five_plus_one, 20), 180_000);
+    }
+
+    /// The same table as `even pace` in `apps/openply/ui/src/logic/clock.test.ts`.
+    #[test]
+    fn the_budget_is_the_slope_of_the_reference() {
+        for (raw, budget, at_move_40) in [
+            ("60+0", 750, 30_000),
+            ("180+0", 3_000, 60_000),
+            ("180+2", 5_000, 60_000),
+            ("600+0", 13_500, 60_000),
+        ] {
+            let control = tc(raw);
+            assert_eq!(even_pace_budget_ms(&control), budget, "{raw}");
+            assert_eq!(reference_remaining_ms(&control, 40), at_move_40, "{raw}");
+            let after_one = control.initial_ms + control.increment_ms - budget;
+            assert_eq!(reference_remaining_ms(&control, 1), after_one, "{raw}");
+        }
+        // Review and Insights now call the same 3+0 move of 1.4 s fast and the one of 2.5 s not.
+        assert_eq!(even_pace_budget_ms(&tc("180+0")) / 2, 1_500);
     }
 
     #[test]
