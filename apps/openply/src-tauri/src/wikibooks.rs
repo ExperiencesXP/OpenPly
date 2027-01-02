@@ -535,8 +535,16 @@ fn external_page(raw: &str) -> Option<reqwest::Url> {
     .then_some(url)
 }
 
+/// OpenPly's own pages, as Settings links to them (`aboutSection.ts`).
+const OWN_PAGES: [&str; 3] = [
+    "https://openply.app/",
+    "https://github.com/ExperiencesXP/OpenPly",
+    "https://github.com/ExperiencesXP/OpenPly/issues",
+];
+
 fn allowed_link(raw: &str) -> Option<reqwest::Url> {
     if raw == "https://lichess.org/api#tag/Opening-Explorer"
+        || OWN_PAGES.contains(&raw)
         || crate::voice_models::catalog()
             .iter()
             .any(|model| model.source == raw || model.model_card.as_deref() == Some(raw))
@@ -854,6 +862,22 @@ mod tests {
             ),
             "https://en.wikibooks.org/wiki/Chess_Opening_Theory/1._e4/1...c5"
         );
+    }
+
+    #[test]
+    fn only_openplys_exact_own_pages_open() {
+        for page in OWN_PAGES {
+            assert_eq!(allowed_link(page).unwrap().as_str(), page);
+            assert!(allowed_link(&format!("{page}?next=x")).is_none());
+        }
+        for other in [
+            "http://openply.app/",
+            "https://openply.app.example.com/",
+            "https://openply.app@example.com/",
+            "https://github.com/ExperiencesXP/Other",
+        ] {
+            assert!(allowed_link(other).is_none(), "{other}");
+        }
     }
 
     #[test]

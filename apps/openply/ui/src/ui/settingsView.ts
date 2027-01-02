@@ -35,6 +35,7 @@ import {
   queueSection,
   voiceSection,
 } from './settings';
+import { aboutSection } from './aboutSection';
 import { formatBytes, updaterSection, validateBranchName, type UpdateSectionState } from './updateSettings';
 import { engineAdvancedSection, validateEngineUciForm, validateSyzygyFolderInput } from './engineOptionsSettings';
 import { lichessTokenSection, validateLichessSyncToken, type LichessTokenSectionState } from './lichessTokenSettings';
@@ -84,6 +85,7 @@ const sections = (): [string, string][] => [
   ['backup', tr('settings.backup')],
   ['updates', tr('settings.updates')],
   ['diagnostics', tr('diagnostics.title')],
+  ['about', tr('about.title')],
 ];
 
 /** The manual engine and comparison-engine path fields. Browsing only fills the field. */
@@ -225,6 +227,7 @@ export class SettingsView {
         after: () => this.scrollUpdateLog(),
       },
       { id: 'diagnostics', title: tr('diagnostics.title'), el: inner('diagnostics'), key: () => JSON.stringify(this.diagnostics.state), html: () => this.diagnostics.html() },
+      { id: 'about', title: tr('about.title'), el: inner('about'), key: () => 'static', html: aboutSection },
     ];
     onLocaleChange(() => {
       host.querySelector('#setTitle')!.textContent = tr('nav.settings');
