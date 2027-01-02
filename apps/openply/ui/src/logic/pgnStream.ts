@@ -1,6 +1,8 @@
 const BATCH_CHARS = 256 * 1024;
 const MAX_GAME_CHARS = 8 * 1024 * 1024;
 const TAG = /^\s*\[\s*[A-Za-z0-9_]+\s*"/;
+/** Nothing but whole tag pairs. */
+const TAG_LINE = /^\s*(?:\[\s*[A-Za-z0-9_]+\s*"(?:[^"\\]|\\.)*"\s*\]\s*)+$/;
 
 type PgnBatch = { text: string } | { error: string };
 
@@ -13,6 +15,7 @@ export async function* pgnBatches(file: Blob, batchChars = BATCH_CHARS): AsyncGe
   let game = '';
   let batch = '';
   let inComment = false;
+  let afterBlank = false;
   let inMoves = false;
   let oversized = false;
   let index = 0;
@@ -37,6 +40,9 @@ export async function* pgnBatches(file: Blob, batchChars = BATCH_CHARS): AsyncGe
 
   function* line(text: string): Generator<PgnBatch> {
     if (text.startsWith('%')) return;
+    // A comment that is never closed must not swallow the games after it, as in the importer.
+    if (inComment && afterBlank && TAG_LINE.test(text)) inComment = false;
+    afterBlank = !text.trim();
     const tagged = !inComment && TAG.test(text);
     if (tagged && inMoves) yield* endGame();
     if (!tagged && text.trim()) {

@@ -24,4 +24,12 @@ describe('PGN streaming', () => {
       { text: second + '\n\n' },
     ]);
   });
+
+  it('ends a comment that is never closed at the next game', async () => {
+    const first = '[Event "first"]\n\n1. e4 {never closed\n\n';
+    const second = '[Event "second"]\n[Result "*"]\n\n1. d4 *\n';
+    const batches = [];
+    for await (const batch of pgnBatches(slicedBlob(first + second), 1)) batches.push(batch);
+    expect(batches).toEqual([{ text: first + '\n' }, { text: second + '\n' }]);
+  });
 });
