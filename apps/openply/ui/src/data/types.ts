@@ -608,7 +608,7 @@ export const DEFAULT_SETTINGS: ReviewSettings = {
   highlight_key_moves_for: 'both',
   pause_on_move_types: DEFAULT_PAUSE_TYPES,
   show_time_per_move: true,
-  eval_bar_location: 'auto',
+  eval_bar_location: 'left',
   review_layout: 'wide',
   analysis_layout: 'wide',
   coach_avatar: true,

@@ -562,7 +562,7 @@ impl Default for Settings {
             show_time_per_move: true,
             review_layout: ColumnLayout::default(),
             analysis_layout: ColumnLayout::default(),
-            eval_bar_location: EvalBarLocation::Auto,
+            eval_bar_location: EvalBarLocation::Left,
             coach_avatar: true,
             coach_addressing: CoachAddressing::You,
             coach_persona: CoachPersona::default(),
@@ -1256,7 +1256,7 @@ mod tests {
         assert!(settings.show_class_on_board);
         assert_eq!(settings.highlight_key_moves_for, KeyMoveFor::Both);
         assert!(settings.show_time_per_move);
-        assert_eq!(settings.eval_bar_location, EvalBarLocation::Auto);
+        assert_eq!(settings.eval_bar_location, EvalBarLocation::Left);
         assert!(settings.coach_avatar);
         assert_eq!(settings.coach_addressing, CoachAddressing::You);
         assert_eq!(settings.game_owner_scope, GameOwnerScope::Archive);
