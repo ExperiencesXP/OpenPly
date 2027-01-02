@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use openply_core::{EngineProfile, GameEvals, PositionEval};
 use openply_engine::analyze::{
     GameEngine, Progress, SearchFuture, analyse_game_parallel_with_config,
-    analyse_game_with_config, recheck_positions_parallel,
+    analyse_game_with_config, recheck_positions_parallel_limit,
 };
 pub use openply_engine::budget::{
     HASH_MB, MAX_WORKERS, PoolLayout, default_threads, identity_parts, max_threads,
@@ -96,6 +96,20 @@ pub struct EngineState {
     inner: Mutex<Inner>,
     /// `true` while the startup scan is still looking for engines.
     discovering: watch::Sender<bool>,
+    /// Active interactive engine operations (branch search, practice move, engine comparison).
+    /// Continuous deepening yields immediately while this count is non-zero.
+    interactive_busy: watch::Sender<usize>,
+}
+
+/// RAII guard marking an interactive engine operation as active on [`EngineState`].
+pub struct InteractiveGuard(Arc<EngineState>);
+
+impl Drop for InteractiveGuard {
+    fn drop(&mut self) {
+        self.0
+            .interactive_busy
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
 }
 
 /// Marks the startup engine scan as running for as long as the value lives, so every way out of
@@ -128,6 +142,18 @@ impl EngineState {
             .subscribe()
             .wait_for(|running| !running)
             .await;
+    }
+
+    /// Mark an interactive engine operation (branch search, practice, comparison) as active until
+    /// the returned guard is dropped.
+    pub fn begin_interactive(self: &Arc<Self>) -> InteractiveGuard {
+        self.interactive_busy
+            .send_modify(|count| *count = count.saturating_add(1));
+        InteractiveGuard(Arc::clone(self))
+    }
+
+    pub fn subscribe_interactive(&self) -> watch::Receiver<usize> {
+        self.interactive_busy.subscribe()
     }
 
     pub(crate) fn set_data_dir(&self, data_dir: PathBuf) {
@@ -1132,6 +1158,7 @@ impl PoolPositionAnalyser {
         &self,
         work: impl for<'e> FnOnce(&'e mut Engine) -> BoxFuture<'e, EngineResult<T>> + Send,
     ) -> EngineResult<T> {
+        let _interactive = self.pool.state.begin_interactive();
         let chosen = self.pool.state.chosen();
         self.pool.reconfigure_if_idle(chosen.as_deref()).await;
         let guard = self.pool.inner.read().await;
@@ -1372,10 +1399,10 @@ impl Runner for EngineRunner {
                 .pool
                 .lease_slots(request.game_id, workers, path.to_path_buf(), &mut cancel)
                 .await?;
-            recheck_positions_parallel(
+            recheck_positions_parallel_limit(
                 leases,
                 request.fens,
-                request.depth,
+                request.limit,
                 request.multipv,
                 cancel,
                 |done| {

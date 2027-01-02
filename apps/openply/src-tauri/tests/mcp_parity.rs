@@ -54,6 +54,7 @@ fn evals(game: &Game) -> GameEvals {
                 depth: 12,
                 lines: vec![line],
                 source: None,
+                search_ms: None,
             }
         })
         .collect();

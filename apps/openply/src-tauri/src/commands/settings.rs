@@ -129,6 +129,11 @@ impl Backend {
         next.cloud_import_evals = next.cloud_import_evals.or(current.cloud_import_evals);
         next.opening_wikibooks = next.opening_wikibooks.or(current.opening_wikibooks);
         next.missed_puzzle_delay = next.missed_puzzle_delay.or(current.missed_puzzle_delay);
+        next.analysis_limit_mode = next.analysis_limit_mode.or(current.analysis_limit_mode);
+        if let Some(limits) = next.engine_time_limits {
+            limits.validate().map_err(AppError::Settings)?;
+        }
+        next.infinite_review = next.infinite_review.or(current.infinite_review);
         // Same for the boundary margin; a value is kept inside the range the grader accepts.
         next.boundary_margin_pct = next
             .boundary_margin_pct
@@ -250,6 +255,14 @@ impl Backend {
         );
         if options_changed {
             self.queue.local_cache().clear_profile_keys();
+        }
+        self.continuous
+            .set_enabled(stored.infinite_review_enabled());
+        if stored.analysis_limit_mode != current.analysis_limit_mode
+            || stored.engine_time_limits != current.engine_time_limits
+            || stored.engine_depths != current.engine_depths
+        {
+            self.continuous.notify_settings_changed();
         }
         Ok(stored)
     }

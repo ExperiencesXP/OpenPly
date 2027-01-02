@@ -13,19 +13,23 @@ use openply_analysis::grade::boundary_margin_ep;
 use openply_coach::{CoachAddressing, CoachDetail, CoachLanguage, CoachPersona, CoachVoice};
 use openply_core::archive::Archive;
 pub use openply_core::setting_keys::{
-    KEY_ACCURACY_METHOD, KEY_BOUNDARY_MARGIN, KEY_COACH_ADDRESSING, KEY_COACH_DETAIL,
-    KEY_COACH_PERSONA, KEY_ENGINE_DEPTHS, KEY_ENGINE_PATH, KEY_ENGINE_THREADS,
-    KEY_TURNING_POINT_LAYER,
+    KEY_ACCURACY_METHOD, KEY_ANALYSIS_LIMIT_MODE, KEY_BOUNDARY_MARGIN, KEY_COACH_ADDRESSING,
+    KEY_COACH_DETAIL, KEY_COACH_PERSONA, KEY_ENGINE_DEPTHS, KEY_ENGINE_PATH, KEY_ENGINE_THREADS,
+    KEY_ENGINE_TIME_LIMITS, KEY_TURNING_POINT_LAYER,
 };
 use openply_core::{AccuracyMethod, MoveClass};
 use openply_engine::analyze::Pass;
-use openply_engine::ladder::ladder;
-pub use openply_engine::ladder::{AnalysisDepth, EngineDepths};
+use openply_engine::ladder::ladder_for;
+pub use openply_engine::ladder::{
+    AnalysisDepth, AnalysisLimitMode, EngineDepths, EngineTimeLimits,
+};
 use openply_puzzles::model::MissDelay;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub const KEY_ANALYSIS_DEPTH: &str = "analysis_depth";
+/// Opt-in: keep deepening the game currently open in Review while the engine is otherwise idle.
+pub const KEY_INFINITE_REVIEW: &str = "analysis.infinite_review";
 pub const KEY_QUEUE_ON_PAUSE: &str = "queue.on_pause";
 pub const KEY_QUEUE_PRIORITISE_PAUSED: &str = "queue.prioritise_paused";
 pub const KEY_QUEUE_ON_OPEN: &str = "queue.on_open";
@@ -424,6 +428,15 @@ pub struct Settings {
     pub engine_compare_path: Option<String>,
     #[serde(default)]
     pub engine_depths: Option<EngineDepths>,
+    /// Whether game analysis limits positions by fixed depth (default) or time per position.
+    #[serde(default)]
+    pub analysis_limit_mode: Option<AnalysisLimitMode>,
+    /// Per-rung time limits (ms) and minimum depth when `analysis_limit_mode` is `Time`.
+    #[serde(default)]
+    pub engine_time_limits: Option<EngineTimeLimits>,
+    /// Opt-in: keep deepening the game open in Review while the engine is otherwise idle.
+    #[serde(default)]
+    pub infinite_review: Option<bool>,
     /// Search threads for the engine process. `None` = the conservative default (see
     /// [`crate::engine::resolve_threads`]); a stored value is clamped to the machine on use.
     #[serde(default)]
@@ -584,6 +597,9 @@ impl Default for Settings {
             engine_path: None,
             engine_compare_path: None,
             engine_depths: None,
+            analysis_limit_mode: Some(AnalysisLimitMode::Depth),
+            engine_time_limits: None,
+            infinite_review: Some(false),
             engine_threads: None,
             engine_syzygy_path: None,
             engine_uci_options: BTreeMap::new(),
@@ -655,6 +671,9 @@ impl std::fmt::Debug for Settings {
             .field("engine_path", &self.engine_path)
             .field("engine_compare_path", &self.engine_compare_path)
             .field("engine_depths", &self.engine_depths)
+            .field("analysis_limit_mode", &self.analysis_limit_mode)
+            .field("engine_time_limits", &self.engine_time_limits)
+            .field("infinite_review", &self.infinite_review)
             .field("engine_threads", &self.engine_threads)
             .field("engine_syzygy_path", &self.engine_syzygy_path)
             .field("engine_uci_options", &self.engine_uci_options)
@@ -791,6 +810,11 @@ impl Settings {
         settings.engine_path = read(archive, KEY_ENGINE_PATH);
         settings.engine_compare_path = read(archive, KEY_ENGINE_COMPARE_PATH);
         settings.engine_depths = read(archive, KEY_ENGINE_DEPTHS);
+        settings.analysis_limit_mode =
+            Some(read(archive, KEY_ANALYSIS_LIMIT_MODE).unwrap_or_default());
+        settings.engine_time_limits = read::<EngineTimeLimits>(archive, KEY_ENGINE_TIME_LIMITS)
+            .map(EngineTimeLimits::sanitized);
+        settings.infinite_review = Some(read(archive, KEY_INFINITE_REVIEW).unwrap_or(false));
         settings.engine_threads = read(archive, KEY_ENGINE_THREADS);
         settings.engine_syzygy_path = non_empty(read(archive, KEY_ENGINE_SYZYGY_PATH));
         settings.engine_uci_options = read(archive, KEY_ENGINE_UCI_OPTIONS).unwrap_or_default();
@@ -942,6 +966,18 @@ impl Settings {
             (KEY_ENGINE_PATH, serde_json::to_value(&self.engine_path)?),
             (KEY_ENGINE_DEPTHS, serde_json::to_value(self.engine_depths)?),
             (
+                KEY_ANALYSIS_LIMIT_MODE,
+                serde_json::to_value(self.effective_limit_mode())?,
+            ),
+            (
+                KEY_ENGINE_TIME_LIMITS,
+                serde_json::to_value(self.engine_time_limits)?,
+            ),
+            (
+                KEY_INFINITE_REVIEW,
+                serde_json::to_value(self.infinite_review_enabled())?,
+            ),
+            (
                 KEY_ENGINE_THREADS,
                 serde_json::to_value(self.engine_threads)?,
             ),
@@ -1081,9 +1117,19 @@ impl Settings {
     }
 
     /// The ladder up to `target` and no further: fast is one pass, deep two, maximum all three.
-    /// A request never searches deeper than the depth it was asked for.
+    /// A request never searches deeper than the target it was asked for.
     pub fn passes_to(&self, target: AnalysisDepth) -> Vec<Pass> {
-        ladder(self.engine_depths.unwrap_or_default(), target)
+        ladder_for(
+            self.effective_limit_mode(),
+            self.ladder_depths(),
+            self.ladder_time_limits(),
+            target,
+        )
+    }
+
+    /// Whether game analysis limits positions by fixed depth (default) or time per position.
+    pub fn effective_limit_mode(&self) -> AnalysisLimitMode {
+        self.analysis_limit_mode.unwrap_or_default()
     }
 
     /// The depth each rung of the ladder searches to (`fast`, `deep`, `maximum`).
@@ -1091,10 +1137,26 @@ impl Settings {
         self.engine_depths.unwrap_or_default()
     }
 
+    /// Per-rung time limits (ms) and minimum depth when running in Time mode.
+    pub fn ladder_time_limits(&self) -> EngineTimeLimits {
+        self.engine_time_limits.unwrap_or_default().sanitized()
+    }
+
     /// The depth a request with `target` (the `analysis_depth` setting when `None`) ends at.
     pub fn target_depth(&self, target: Option<AnalysisDepth>) -> u16 {
         self.ladder_depths()
             .for_analysis_depth(target.unwrap_or(self.analysis_depth))
+    }
+
+    /// The time per position (ms) a request with `target` ends at in Time mode.
+    pub fn target_time_ms(&self, target: Option<AnalysisDepth>) -> u64 {
+        self.ladder_time_limits()
+            .for_analysis_depth(target.unwrap_or(self.analysis_depth))
+    }
+
+    /// Whether opt-in continuous deepening of the open review game is enabled (default off).
+    pub fn infinite_review_enabled(&self) -> bool {
+        self.infinite_review.unwrap_or(false)
     }
 
     /// Whether sealed live analysis is on (default off).

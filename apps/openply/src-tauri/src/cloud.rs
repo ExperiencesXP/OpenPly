@@ -17,7 +17,7 @@ use openply_cloud::{
 use openply_core::archive::Archive;
 use openply_core::{Game, PositionEval};
 use openply_engine::analyze::game_positions;
-use openply_engine::process::SearchLimit;
+use openply_engine::timed::satisfies_limit_eval;
 
 use crate::settings::Settings;
 
@@ -104,19 +104,6 @@ fn cdb_seeder() -> &'static tokio::sync::Mutex<CloudSeeder> {
             CloudSeeder::new(CdbClient::new()).with_policy(SeedPolicy::default()),
         )
     })
-}
-
-/// The depth of the deepest pass: a position already analysed to it needs no seed at all.
-fn deepest_pass(settings: &Settings) -> u16 {
-    settings
-        .passes()
-        .iter()
-        .filter_map(|pass| match pass.limit {
-            SearchLimit::Depth(depth) => Some(depth),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(0)
 }
 
 /// Read already-cached cloud evaluations for `game` from SQLite `position_cache` without making
@@ -267,12 +254,12 @@ pub async fn seed_for_game_with_positions(
     if !matches!(local_only, Ok(false)) {
         return Vec::new();
     }
-    let deepest = deepest_pass(settings);
+    let last_limit = settings.passes().pop().map(|pass| pass.limit);
     // Positions the local engine still has to search. `game_positions` and the stored evals both
     // come from the same FEN writer, so the strings compare directly.
     let covered: HashSet<&str> = stored
         .iter()
-        .filter(|eval| eval.depth >= deepest)
+        .filter(|eval| last_limit.is_some_and(|limit| satisfies_limit_eval(limit, eval)))
         .map(|eval| eval.fen.as_str())
         .collect();
     let missing: Vec<String> = positions
@@ -339,7 +326,7 @@ pub fn merge_seed(mut seed: Vec<PositionEval>, cloud: Vec<PositionEval>) -> Vec<
         return seed;
     }
     seed.extend(cloud);
-    seed.sort_by_key(|eval| eval.depth);
+    seed.sort_by_key(|eval| (eval.depth, eval.search_ms.unwrap_or(0)));
     seed
 }
 
@@ -360,6 +347,7 @@ mod tests {
                 nodes: None,
             }],
             source: None,
+            search_ms: None,
         }
     }
 
@@ -377,8 +365,15 @@ mod tests {
 
     #[test]
     fn the_deepest_pass_is_the_last_configured_depth() {
-        assert_eq!(deepest_pass(&Settings::default()), 24);
-        assert_eq!(deepest_pass(&settings(true, 20)), 20);
+        use openply_engine::process::SearchLimit;
+        assert_eq!(
+            Settings::default().passes().last().map(|p| p.limit),
+            Some(SearchLimit::Depth(24))
+        );
+        assert_eq!(
+            settings(true, 20).passes().last().map(|p| p.limit),
+            Some(SearchLimit::Depth(20))
+        );
     }
 
     #[test]

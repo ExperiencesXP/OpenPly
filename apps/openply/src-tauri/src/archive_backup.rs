@@ -173,6 +173,18 @@ const PORTABLE_SETTINGS: &[SettingField] = &[
         key: settings::KEY_ENGINE_DEPTHS,
     },
     SettingField {
+        field: "analysis_limit_mode",
+        key: settings::KEY_ANALYSIS_LIMIT_MODE,
+    },
+    SettingField {
+        field: "engine_time_limits",
+        key: settings::KEY_ENGINE_TIME_LIMITS,
+    },
+    SettingField {
+        field: "infinite_review",
+        key: settings::KEY_INFINITE_REVIEW,
+    },
+    SettingField {
         field: "engine_threads",
         key: settings::KEY_ENGINE_THREADS,
     },

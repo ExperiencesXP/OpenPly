@@ -106,6 +106,7 @@ async fn why_not_uses_blacks_archived_rating_for_a_black_candidate() {
         depth: 12,
         lines,
         source: Some(EvalBackend::Desktop),
+        search_ms: None,
     };
     let backend = backend_with_fake(
         &path,
@@ -160,6 +161,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             depth: 12,
             lines: vec![line("b8c6", Score::Cp(10), &["b8c6", "f1c4"])],
             source: Some(EvalBackend::Desktop),
+            search_ms: None,
         },
     );
     evals.insert(
@@ -169,6 +171,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             depth: 12,
             lines: vec![line("h5e5", Score::Cp(520), &["h5e5", "f8e7", "e5h8"])],
             source: Some(EvalBackend::Desktop),
+            search_ms: None,
         },
     );
     evals.insert(
@@ -178,6 +181,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             depth: 12,
             lines: vec![line("h5e5", Score::Cp(500), &["h5e5", "f8e7"])],
             source: Some(EvalBackend::Desktop),
+            search_ms: None,
         },
     );
 
@@ -217,6 +221,7 @@ async fn threat_report_demonstrates_null_move_threat_punishment_and_supported_de
             depth: 12,
             lines: vec![line("f1c4", Score::Cp(-10), &["f1c4"])],
             source: Some(EvalBackend::Desktop),
+            search_ms: None,
         },
     );
     let backend2 = backend_with_fake(&dir.path().join("second.sqlite"), evals);
@@ -482,6 +487,7 @@ fn annotated_pgn_export_includes_selected_grades_variations_notes_and_reimports(
                 &[game.moves.get(i).map(|m| m.uci.as_str()).unwrap_or("a2a3")],
             )],
             source: Some(EvalBackend::Desktop),
+            search_ms: None,
         })
         .collect();
     let evals = GameEvals {

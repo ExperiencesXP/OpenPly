@@ -1035,6 +1035,7 @@ fn attach_unanalysed_game_facts(
                 depth: 0,
                 lines: Vec::new(),
                 source: None,
+                search_ms: None,
             })
         });
     let (Some(before_eval), Some(after_eval)) = (before_eval, after_eval) else {

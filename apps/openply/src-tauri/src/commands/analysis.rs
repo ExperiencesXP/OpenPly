@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use openply_coach::{CoachLanguage, PositionReply, TriedMove, position_talk};
 use openply_core::archive::GameQuery;
-use openply_core::{GameId, PositionEval};
+use openply_core::{GameId, PositionEval, TIMED_SUFFICIENT_DEPTH};
+use openply_engine::ladder::AnalysisLimitMode;
 use openply_engine::process::{Engine, EngineConfig, SearchLimit, Strength, StrengthRanges};
 use serde::Serialize;
 use shakmaty::fen::Fen;
@@ -50,10 +51,14 @@ impl Backend {
         let settings = self.settings.get();
         let stored = lock(&self.archive)
             .get_analysis(&game.id, None)?
-            .map(|analysis| analysis.depth);
+            .map(|analysis| (analysis.depth, analysis.search_ms));
         let size = Size {
             positions: game.moves.len() + 1,
-            first_rung: first_rung(&settings, stored),
+            first_rung: first_rung(
+                &settings,
+                stored.map(|(depth, _)| depth),
+                stored.and_then(|(_, search_ms)| search_ms),
+            ),
         };
         Ok(self
             .queue
@@ -96,25 +101,30 @@ impl Backend {
         target: Option<AnalysisDepth>,
     ) -> Result<BatchReport, AppError> {
         let settings = self.settings.get();
-        let known: std::collections::HashMap<String, (usize, Option<u16>)> = lock(&self.archive)
-            .list_games(&GameQuery::default())?
-            .into_iter()
-            .map(|summary| {
-                (
-                    summary.id.as_str().to_string(),
-                    (usize::from(summary.ply_count) + 1, summary.analysis_depth),
-                )
-            })
-            .collect();
+        let known: std::collections::HashMap<String, (usize, Option<u16>, Option<u64>)> =
+            lock(&self.archive)
+                .list_games(&GameQuery::default())?
+                .into_iter()
+                .map(|summary| {
+                    (
+                        summary.id.as_str().to_string(),
+                        (
+                            usize::from(summary.ply_count) + 1,
+                            summary.analysis_depth,
+                            summary.analysis_search_ms,
+                        ),
+                    )
+                })
+                .collect();
         let mut items = Vec::with_capacity(ids.len());
         let mut report = BatchReport::default();
         for id in ids {
             match known.get(id) {
-                Some((positions, stored)) => items.push(BatchItem {
+                Some((positions, stored, stored_ms)) => items.push(BatchItem {
                     id: id.clone(),
                     size: Size {
                         positions: *positions,
-                        first_rung: first_rung(&settings, *stored),
+                        first_rung: first_rung(&settings, *stored, *stored_ms),
                     },
                 }),
                 None => report.missing.push(id.clone()),
@@ -158,6 +168,16 @@ impl Backend {
     /// What the queue holds right now (also pushed as the `analysis-queue` event on every change).
     pub fn analysis_queue(&self) -> QueueSnapshot {
         self.queue.snapshot()
+    }
+
+    /// Tell the continuous open-game deepener which game (if any) is currently open in Review.
+    pub fn set_review_game(&self, id: Option<String>) {
+        self.continuous.set_open_game(id);
+    }
+
+    /// Current status of continuous open-game deepening.
+    pub fn continuous_status(&self) -> crate::continuous::ContinuousStatus {
+        self.continuous.status()
     }
 
     /// Analyse one branch position through the app's shared engine, with scores from the side to move.
@@ -371,16 +391,18 @@ impl Backend {
             .get_analysis(&GameId(id.to_string()), None)
             .ok()
             .flatten()?;
-        let maximum = self
-            .settings
-            .get()
-            .engine_depths
-            .unwrap_or_default()
-            .maximum;
-        Some(match stored.status {
-            openply_core::AnalysisStatus::Complete if stored.depth >= maximum => {
-                AnalysisPhase::Complete
+        let settings = self.settings.get();
+        let reached_max = match settings.effective_limit_mode() {
+            AnalysisLimitMode::Depth => stored.depth >= settings.ladder_depths().maximum,
+            AnalysisLimitMode::Time => {
+                let limits = settings.ladder_time_limits();
+                stored.depth >= TIMED_SUFFICIENT_DEPTH.max(limits.min_depth)
+                    || (stored.depth >= limits.min_depth
+                        && stored.search_ms.unwrap_or(0) >= limits.maximum_ms)
             }
+        };
+        Some(match stored.status {
+            openply_core::AnalysisStatus::Complete if reached_max => AnalysisPhase::Complete,
             openply_core::AnalysisStatus::Complete | openply_core::AnalysisStatus::Partial => {
                 AnalysisPhase::Partial
             }
@@ -388,16 +410,35 @@ impl Backend {
     }
 }
 
-/// First rung of the pass ladder a game with an analysis stored at depth `stored` still has to run.
-fn first_rung(settings: &Settings, stored: Option<u16>) -> usize {
+/// First rung of the pass ladder a game with an analysis stored at depth `stored` (and optional
+/// timed budget `stored_search_ms`) still has to run.
+fn first_rung(settings: &Settings, stored: Option<u16>, stored_search_ms: Option<u64>) -> usize {
     let Some(stored) = stored else {
         return 0;
     };
-    let depths = settings.ladder_depths();
-    [depths.fast, depths.deep, depths.maximum]
-        .iter()
-        .take_while(|depth| stored >= **depth)
-        .count()
+    match settings.effective_limit_mode() {
+        AnalysisLimitMode::Depth => {
+            let depths = settings.ladder_depths();
+            [depths.fast, depths.deep, depths.maximum]
+                .iter()
+                .take_while(|depth| stored >= **depth)
+                .count()
+        }
+        AnalysisLimitMode::Time => {
+            let limits = settings.ladder_time_limits();
+            if stored >= TIMED_SUFFICIENT_DEPTH.max(limits.min_depth) {
+                return 3;
+            }
+            if stored < limits.min_depth {
+                return 0;
+            }
+            let spent = stored_search_ms.unwrap_or(0);
+            [limits.fast_ms, limits.deep_ms, limits.maximum_ms]
+                .iter()
+                .take_while(|ms| spent >= **ms)
+                .count()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -670,11 +711,21 @@ mod tests {
     #[test]
     fn the_first_rung_follows_the_stored_depth() {
         let settings = Settings::default();
-        assert_eq!(first_rung(&settings, None), 0);
-        assert_eq!(first_rung(&settings, Some(8)), 0);
-        assert_eq!(first_rung(&settings, Some(12)), 1);
-        assert_eq!(first_rung(&settings, Some(18)), 2);
-        assert_eq!(first_rung(&settings, Some(24)), 3);
+        assert_eq!(first_rung(&settings, None, None), 0);
+        assert_eq!(first_rung(&settings, Some(8), None), 0);
+        assert_eq!(first_rung(&settings, Some(12), None), 1);
+        assert_eq!(first_rung(&settings, Some(18), None), 2);
+        assert_eq!(first_rung(&settings, Some(24), None), 3);
+
+        let timed = Settings {
+            analysis_limit_mode: Some(AnalysisLimitMode::Time),
+            ..Settings::default()
+        };
+        assert_eq!(first_rung(&timed, Some(12), None), 0);
+        assert_eq!(first_rung(&timed, Some(12), Some(500)), 1);
+        assert_eq!(first_rung(&timed, Some(12), Some(2_000)), 2);
+        assert_eq!(first_rung(&timed, Some(12), Some(8_000)), 3);
+        assert_eq!(first_rung(&timed, Some(30), None), 3);
     }
 
     #[test]

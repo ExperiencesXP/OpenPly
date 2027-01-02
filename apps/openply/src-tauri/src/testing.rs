@@ -144,6 +144,7 @@ pub fn evals(game: &Game) -> GameEvals {
                 depth: if terminal { 0 } else { 12 },
                 lines,
                 source: None,
+                search_ms: None,
             }
         })
         .collect();
