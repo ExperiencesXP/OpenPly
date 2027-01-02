@@ -1391,6 +1391,7 @@ export const en = {
   'boardView.analysis.flipTheBoard': "Flip the board",
   'boardView.analysis.flipTheBoardToChooseThe': "Flip the board to choose the side that plays this line",
   'boardView.analysis.fromScreenshotPasteImage': "From screenshot / paste image",
+  'boardView.analysis.gradeBadges': "Grade badges on the board",
   'boardView.analysis.gradeTheMovesAndShowThe': "Grade the moves and show the reviewer's comments",
   'boardView.analysis.gradingBothPositionsNeedAnEvaluation': "Grading {value}… both positions need an evaluation.",
   'boardView.analysis.infinite': "Infinite",

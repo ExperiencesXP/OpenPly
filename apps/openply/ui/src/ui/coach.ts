@@ -1,3 +1,4 @@
+import { deeperHtml, missedHtml } from './coachParts';
 import { hasExploreLine } from '../logic/exploreLine';
 import { renderVariationDock } from './variationDock';
 import { t as tr, tn } from '../i18n';
@@ -174,15 +175,6 @@ function avatar(s: AppState): string {
 
 function collapseBtn(s: AppState): string {
   return `<button class="icon-btn coach-collapse" data-action="coachCollapse" aria-expanded="${!s.coachCollapsed}" aria-label="${s.coachCollapsed ? tr('coach.expandCoach') : tr('coach.collapseCoach')}">${s.coachCollapsed ? icons.chevronDown(18) : icons.chevronUp(18)}</button>`;
-}
-
-function missedHtml(s: AppState, note: CoachNote): string {
-  const label = classLabel(s.settings, 'great');
-  return `<p class="missed is-great">${classBadge('great', 18, label)}<span>${spansToHtml(note.missed ?? [], 'great', s.settings)}</span></p>`;
-}
-
-function deeperHtml(s: AppState, p: PlyAnalysis, note: CoachNote): string {
-  return `<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`;
 }
 
 /** The button that opens the details, and the pin that keeps them open. */
@@ -544,12 +536,12 @@ export function renderCoach(
     if (f.message) parts.push(`<p>${escapeHtml(f.message)}</p>`);
     if (p && note) {
       if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
-      if (note.missed?.length && p.best_class === 'great') parts.push(missedHtml(s, note));
+      if (note.missed?.length && p.best_class === 'great') parts.push(missedHtml(s.settings, note));
       if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
       if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
       const roomy = s.layout.moves > 0;
       if (note.deeper.length && !roomy) parts.push(`<div class="coach-disclosures">${moreRow(s)}</div>`);
-      if (note.deeper.length && (roomy || s.deeperOpen)) parts.push(deeperHtml(s, p, note));
+      if (note.deeper.length && (roomy || s.deeperOpen)) parts.push(deeperHtml(s.settings, p, note));
     }
     return shell(s, p?.class ?? 'explore', head, parts.join(''), { main, askMenu: combinedAsk }, evalChip(s), key, '', dock);
   }
@@ -650,7 +642,7 @@ function renderNote(
   if (rich.body) parts.push(rich.body);
   if (note.why.length && !rich.body) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
   if (!rich.body && note.missed?.length && p.best_class === 'great') {
-    parts.push(missedHtml(s, note));
+    parts.push(missedHtml(s.settings, note));
   }
   if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (rich.footer) parts.push(rich.footer);
@@ -705,7 +697,7 @@ function renderNote(
     parts.push(`<div class="coach-disclosures">${disclosures.join('')}</div>`);
   }
   if (note.deeper.length && deeperShown) {
-    parts.push(deeperHtml(s, p, note));
+    parts.push(deeperHtml(s.settings, p, note));
   }
   if (!roomy && gradeExplainShown(s)) {
     parts.push(renderGradeExplainCard(s));

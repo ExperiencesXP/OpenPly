@@ -1391,6 +1391,7 @@ export const es = {
   'boardView.analysis.flipTheBoard': "Girar el tablero",
   'boardView.analysis.flipTheBoardToChooseThe': "Gira el tablero para elegir el bando que juega esta línea",
   'boardView.analysis.fromScreenshotPasteImage': "Desde una captura o pegar imagen",
+  'boardView.analysis.gradeBadges': "Insignias de calificación en el tablero",
   'boardView.analysis.gradeTheMovesAndShowThe': "Evaluar las jugadas y mostrar los comentarios de la revisión",
   'boardView.analysis.gradingBothPositionsNeedAnEvaluation': "Valorando {value}… Se necesita una evaluación de ambas posiciones.",
   'boardView.analysis.infinite': "Infinito",

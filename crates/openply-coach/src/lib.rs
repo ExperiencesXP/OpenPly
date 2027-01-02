@@ -55,7 +55,9 @@ pub use actor::CoachAddressing;
 pub use lang::CoachLanguage;
 pub use panel::{PanelFact, panel_sentence, panel_text};
 pub use persona::{CoachDetail, CoachPersona, CoachVoice};
-pub use position::{PositionMove, PositionQuestion, PositionReply, TriedMove, position_talk};
+pub use position::{
+    PositionMove, PositionQuestion, PositionReply, TriedMove, board_game, position_talk,
+};
 pub use replies::{CoachAbout, CoachQuestion, CoachReply};
 
 #[cfg(test)]
