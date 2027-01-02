@@ -105,7 +105,7 @@ export function pressureForClock(clockMs: number, initialMs: number, incrementMs
   if (clockMs <= FORCED_MS) return 'forced';
   if (clockMs <= scrambleMs) return 'scramble';
   if (clockMs <= LOW_MS) return 'low';
-  const budget = (initialMs + 40 * incrementMs) / 40;
+  const budget = evenPaceBudget({ initial_ms: initialMs, increment_ms: incrementMs });
   if (budget > 0 && clockMs < 3 * budget) return 'moderate';
   return 'comfortable';
 }
@@ -240,8 +240,7 @@ function curatedClockDrill(spec: {
   coachingHint: string;
 }): ClockDrill {
   const sideToMove = (spec.fen.split(' ')[1] === 'b' ? 'b' : 'w') as Color;
-  const cushion = Math.min(60_000, spec.initialMs * 0.5);
-  const evenPaceBudgetMs = (spec.initialMs - cushion) / 40 + spec.incrementMs;
+  const evenPaceBudgetMs = evenPaceBudget({ initial_ms: spec.initialMs, increment_ms: spec.incrementMs });
   const pressure = pressureForClock(spec.userClockBeforeMs, spec.initialMs, spec.incrementMs);
   const idealBudgetRangeMs = computeIdealBudgetRange({
     clockBeforeMs: spec.userClockBeforeMs,
@@ -643,7 +642,7 @@ export async function scoreClockDecision(
  */
 export function mineClockDrillsFromGame(game: Game, analysis: GameAnalysis): ClockDrill[] {
   if (!hasClockData(game)) return [];
-  const pace = evenPaceBudget(game);
+  const pace = evenPaceBudget(game.time_control);
   if (pace <= 0) return [];
 
   const drills: ClockDrill[] = [];

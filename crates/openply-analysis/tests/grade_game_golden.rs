@@ -233,7 +233,7 @@ fn clocks_come_from_the_game() {
         analysis.plies[0].pressure,
         Some(fixture.expected.pressure_first_ply)
     );
-    // 600+0: an even-pace budget of 15 s and no pressure in a 60 s reference game.
+    // 600+0: an even-pace budget of 13.5 s and no pressure in a 60 s reference game.
     assert!(!fixture.game.time_control.is_correspondence());
     assert_eq!(
         clock::pressure(560_000, &fixture.game.time_control),
