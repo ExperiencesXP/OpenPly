@@ -572,7 +572,8 @@ impl Engine {
             lines.iter().map(|l| l.depth).min().unwrap_or(0)
         };
         let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let search_ms = if target_ms == 0 {
+        let search_ms = if ms == 0 {
+            // A bounded depth pass: only a capped position depends on its time.
             ceiling_hit.then(|| elapsed_ms.max(ceiling_ms))
         } else if ceiling_hit {
             Some(elapsed_ms.max(ceiling_ms))
@@ -1995,6 +1996,37 @@ pub(crate) mod tests {
         assert_eq!(eval.lines.len(), 1);
         assert_eq!(eval.search_ms, Some(time_ceiling(500).as_millis() as u64));
         assert!(!engine.is_poisoned());
+        script.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bounded_depth_pass_stops_at_its_depth_and_records_no_time() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "go infinite" {}
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 12 multipv 1 score cp 12 pv e2e4",
+                )))
+                .unwrap();
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "e2e4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+        let limit = SearchLimit::TimeWithMinDepth {
+            ms: 0,
+            min_depth: 12,
+        };
+        let eval = engine
+            .analyse(openply_core::START_FEN, limit, 1)
+            .await
+            .unwrap();
+        assert_eq!((eval.depth, eval.search_ms), (12, None));
         script.await.unwrap();
     }
 

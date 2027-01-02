@@ -141,6 +141,25 @@ pub fn merge_eval_preserving_depth(
     incoming
 }
 
+/// [`merge_eval_preserving_depth`] for a position just searched to `limit`. Keeping wider lines must
+/// not leave the position short of the limit, or every later request would search it again.
+pub(crate) fn merge_search_result(
+    existing: Option<&PositionEval>,
+    mut incoming: PositionEval,
+    limit: SearchLimit,
+    multipv: u16,
+    legal_moves: usize,
+) -> PositionEval {
+    let needed = usize::from(multipv.max(1)).min(legal_moves.max(1));
+    let merged = merge_eval_preserving_depth(existing, incoming.clone(), needed);
+    let done = |eval: &PositionEval| satisfies_limit(limit, eval, legal_moves, multipv, false);
+    if !done(&merged) && done(&incoming) {
+        incoming.search_ms = merged.search_ms;
+        return incoming;
+    }
+    merged
+}
+
 /// True when `candidate` is at least as good as `existing` for in-game transposition reuse.
 pub(crate) fn eval_is_better_or_equal(candidate: &PositionEval, existing: &PositionEval) -> bool {
     if candidate.depth != existing.depth {
@@ -295,6 +314,22 @@ mod tests {
             3,
             true
         ));
+    }
+
+    #[test]
+    fn keeping_wider_lines_never_leaves_a_searched_position_short_of_its_limit() {
+        let wide = eval(16, 3, None);
+        let depth = SearchLimit::Depth(18);
+        let merged = merge_search_result(Some(&wide), eval(18, 2, None), depth, 2, 20);
+        assert_eq!((merged.depth, merged.lines.len()), (18, 2));
+
+        let timed = SearchLimit::TimeWithMinDepth {
+            ms: 500,
+            min_depth: 12,
+        };
+        let merged = merge_search_result(Some(&wide), eval(18, 2, Some(500)), timed, 2, 20);
+        assert_eq!((merged.depth, merged.lines.len()), (16, 3), "still covered");
+        assert_eq!(merged.search_ms, Some(500));
     }
 
     #[test]

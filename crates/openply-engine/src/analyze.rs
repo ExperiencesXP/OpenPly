@@ -26,7 +26,7 @@ use crate::Result;
 use crate::board::{self, TerminalOutcome};
 use crate::process::{Engine, EngineHandle, SearchLimit};
 use crate::timed::{
-    eval_is_better_or_equal, merge_eval_preserving_depth, satisfies_limit, satisfies_limit_eval,
+    eval_is_better_or_equal, merge_search_result, satisfies_limit, satisfies_limit_eval,
 };
 
 pub use crate::board::position_cache_key;
@@ -296,10 +296,12 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     &mut cancel,
                 )
                 .await?;
-                let eval = merge_eval_preserving_depth(
+                let eval = merge_search_result(
                     current[index].as_ref(),
                     eval,
-                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    pass.limit,
+                    pass.multipv,
+                    meta[index].legal_moves,
                 );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
@@ -370,10 +372,12 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     &mut cancel,
                 )
                 .await?;
-                let eval = merge_eval_preserving_depth(
+                let eval = merge_search_result(
                     current[index].as_ref(),
                     eval,
-                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    pass.limit,
+                    pass.multipv,
+                    meta[index].legal_moves,
                 );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
@@ -402,10 +406,12 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                         &mut cancel,
                     )
                     .await?;
-                    let eval = merge_eval_preserving_depth(
+                    let eval = merge_search_result(
                         current[index].as_ref(),
                         eval,
-                        usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                        pass.limit,
+                        pass.multipv,
+                        meta[index].legal_moves,
                     );
                     searched.push(index);
                     remember_eval(&mut known, &meta[index].cache_key, &eval);
@@ -626,10 +632,12 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                     &mut cancel,
                 )
                 .await?;
-                let eval = merge_eval_preserving_depth(
+                let eval = merge_search_result(
                     current[index].as_ref(),
                     eval,
-                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    pass.limit,
+                    pass.multipv,
+                    meta[index].legal_moves,
                 );
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 emit_eval(&progress, pass_index, index, eval.clone());
@@ -764,10 +772,12 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
 
             let searched = std::mem::take(&mut *results.lock().unwrap_or_else(|e| e.into_inner()));
             for (index, eval) in searched {
-                let eval = merge_eval_preserving_depth(
+                let eval = merge_search_result(
                     current[index].as_ref(),
                     eval,
-                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    pass.limit,
+                    pass.multipv,
+                    meta[index].legal_moves,
                 );
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 current[index] = Some(eval);
@@ -803,10 +813,12 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                     &mut cancel,
                 )
                 .await?;
-                let eval = merge_eval_preserving_depth(
+                let eval = merge_search_result(
                     current[index].as_ref(),
                     eval,
-                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    pass.limit,
+                    pass.multipv,
+                    meta[index].legal_moves,
                 );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
@@ -917,7 +929,7 @@ fn derive_forced_eval(
 ) -> Option<PositionEval> {
     let (target_depth, timed_ms) = match limit {
         SearchLimit::Depth(target_depth) => (target_depth, None),
-        SearchLimit::TimeWithMinDepth { ms, min_depth } => (min_depth, Some(ms)),
+        SearchLimit::TimeWithMinDepth { ms, min_depth } => (min_depth, (ms > 0).then_some(ms)),
         _ => return None,
     };
     if index + 1 >= meta.len() || meta[index].legal_moves != 1 {
