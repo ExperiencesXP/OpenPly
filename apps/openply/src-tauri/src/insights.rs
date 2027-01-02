@@ -1,7 +1,7 @@
 //! Insights uses separate read-only connections. No report work holds the queue's archive lock.
 
 use crate::{commands::Backend, error::AppError};
-use openply_core::GameId;
+use openply_core::{GameId, archive::Archive};
 use openply_insights::{InsightsFilter, InsightsReport};
 
 impl Backend {
@@ -19,6 +19,15 @@ impl Backend {
     }
 
     pub(crate) fn delete_with_insights(&self, ids: &[GameId]) -> Result<usize, AppError> {
+        self.delete_games_by(ids, Archive::delete_games)
+    }
+
+    /// Delete with one of the archive's two ways and drop what is derived from the games.
+    pub(crate) fn delete_games_by(
+        &self,
+        ids: &[GameId],
+        delete: impl FnOnce(&Archive, &[GameId]) -> openply_core::Result<usize>,
+    ) -> Result<usize, AppError> {
         let archive = self.archive();
         let (deleted, primary) = {
             let archive = archive.lock().unwrap_or_else(|e| e.into_inner());
@@ -29,7 +38,7 @@ impl Backend {
                     primary.push(id);
                 }
             }
-            (archive.delete_games(&primary)?, primary)
+            (delete(&archive, &primary)?, primary)
         };
         if deleted > 0 {
             self.insights_cache.forget(&primary);
@@ -44,7 +53,7 @@ impl Backend {
 mod tests {
     use super::*;
     use crate::testing;
-    use openply_core::{AccuracyMethod, Color, Platform, archive::Archive};
+    use openply_core::{AccuracyMethod, Color, Platform};
     use openply_insights::FileInsights;
 
     #[test]

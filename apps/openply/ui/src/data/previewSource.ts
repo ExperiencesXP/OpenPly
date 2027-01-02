@@ -1,10 +1,12 @@
 import { Chess } from 'chess.js';
 import type {
   Account,
+  AccountGameCounts,
   AccountPlatform,
   AnalysisPartialEvent,
   AnalysisProgress,
   AppSource,
+  RemoveGames,
   ArchiveBackupStatus,
   ArchiveCopyFailure,
   BackupInfo,
@@ -939,10 +941,32 @@ export class PreviewSource extends FixtureSource implements AppSource {
     writeStorageJson(ACCOUNTS_KEY, this.accounts);
   }
 
-  async removeAccount(platform: string, username: string): Promise<void> {
+  private async accountGames(platform: string, username: string): Promise<{ own: string[]; shared: string[] }> {
+    await this.ready;
+    const user = username.toLowerCase();
+    const others = new Set((await this.listAccounts()).filter((a) => a.platform === platform).map((a) => a.username.toLowerCase()).filter((name) => name !== user));
+    const games: { own: string[]; shared: string[] } = { own: [], shared: [] };
+    for (const g of this.games) {
+      const players = [g.white.name.toLowerCase(), g.black.name.toLowerCase()];
+      if (g.platform !== platform || !players.includes(user)) continue;
+      games[players.some((name) => others.has(name)) ? 'shared' : 'own'].push(g.id);
+    }
+    return games;
+  }
+
+  async accountGameCounts(platform: string, username: string): Promise<AccountGameCounts> {
+    const { own, shared } = await this.accountGames(platform, username);
+    return { own: own.length, shared: shared.length };
+  }
+
+  async removeAccount(platform: string, username: string, remove: RemoveGames): Promise<string[]> {
+    const games = await this.accountGames(platform, username);
+    const ids = remove === 'none' ? [] : remove === 'own' ? games.own : [...games.own, ...games.shared];
+    if (ids.length > 0) await this.deleteLibraryGames(ids);
     const list = await this.listAccounts();
     this.accounts = list.filter((a) => !(a.platform === platform && a.username.toLowerCase() === username.toLowerCase()));
     writeStorageJson(ACCOUNTS_KEY, this.accounts);
+    return ids;
   }
 
   async syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome> {

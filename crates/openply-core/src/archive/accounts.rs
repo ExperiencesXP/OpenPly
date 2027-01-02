@@ -7,7 +7,7 @@ use rusqlite::{OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
 use super::{Archive, enum_from_text, enum_text};
-use crate::{CoreError, LinkedAccount, Platform, Result};
+use crate::{CoreError, GameId, LinkedAccount, Platform, Result};
 
 /// Provider-specific progress, committed only after an entire successful sync.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +21,43 @@ pub struct AccountSyncCheckpoint {
     pub absent_since: BTreeMap<String, i64>,
 }
 
+/// The games in the library one linked account played.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountGames {
+    /// No other linked account played these.
+    pub own: Vec<GameId>,
+    /// Another linked account sat on the other side.
+    pub shared: Vec<GameId>,
+}
+
 impl Archive {
+    /// Every game `username` played on `platform`, split by whether another linked account
+    /// played it too.
+    pub fn account_games(&self, platform: Platform, username: &str) -> Result<AccountGames> {
+        let mut statement = self.conn.prepare(
+            "SELECT g.id, EXISTS (
+                 SELECT 1 FROM accounts a
+                 WHERE a.platform = g.platform AND a.username != ?2 COLLATE NOCASE
+                   AND lower(a.username) IN (g.white_l, g.black_l))
+             FROM games g
+             WHERE g.platform = ?1 AND lower(?2) IN (g.white_l, g.black_l)",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![enum_text(&platform)?, username], |row| {
+                Ok((GameId(row.get(0)?), row.get::<_, bool>(1)?))
+            })?;
+        let mut games = AccountGames::default();
+        for row in rows {
+            let (id, shared) = row?;
+            if shared {
+                games.shared.push(id);
+            } else {
+                games.own.push(id);
+            }
+        }
+        Ok(games)
+    }
+
     pub fn list_accounts(&self) -> Result<Vec<LinkedAccount>> {
         let mut statement = self.conn.prepare(
             "SELECT platform, username, synced_until, last_sync_at, enabled, is_owner

@@ -758,6 +758,48 @@ button.fchip:hover {
   accent-color: var(--primary);
   flex: none;
 }
+.modal-choices {
+  margin: 0;
+  padding: 0 var(--sp-5);
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.modal-choices legend {
+  padding: 0;
+  margin-bottom: var(--sp-2);
+  color: var(--text-muted);
+}
+.modal-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.modal-choice:has(input:checked) {
+  border-color: var(--primary);
+}
+.modal-choice input {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--primary);
+}
+.modal-choice span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.modal-note {
+  margin: 0;
+}
+.modal-note,
+.modal-choice small {
+  color: var(--text-muted);
+}
 .modal-err {
   margin: var(--sp-3) var(--sp-5) 0;
   color: var(--loss);

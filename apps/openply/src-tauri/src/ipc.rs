@@ -12,7 +12,7 @@ use openply_core::archive::{
     AnalysisStudy, DecisionEntry, GameQuery, OwnerSide, ReviewBookmark, ReviewProgress,
     TrainingBaseline, TrainingResult, TrainingSection, TrainingTotals,
 };
-use openply_core::{Game, GameAnalysis, LinkedAccount, Platform, PositionEval};
+use openply_core::{Game, GameAnalysis, GameId, LinkedAccount, Platform, PositionEval};
 use openply_insights::{InsightsFilter, InsightsReport};
 use openply_puzzles::generate::ShieldDrill;
 use openply_puzzles::model::{Puzzle, PuzzleQuery};
@@ -24,9 +24,9 @@ use tauri::State;
 
 use crate::bundle::ReviewBundle;
 use crate::commands::{
-    AccountView, Backend, BatchReport, BranchGrade, EditablePgn, EngineComparison, EngineReport,
-    GameListItem, ImportOutcome, LinkCheckReport, LinkHostReport, PgnEditOutcome,
-    PositionValidation, ReviewSeed, SyncOutcome,
+    AccountGameCounts, AccountView, Backend, BatchReport, BranchGrade, EditablePgn,
+    EngineComparison, EngineReport, GameListItem, ImportOutcome, LinkCheckReport, LinkHostReport,
+    PgnEditOutcome, PositionValidation, RemoveGames, ReviewSeed, SyncOutcome,
 };
 use crate::error::AppError;
 use crate::library_export::{
@@ -710,13 +710,26 @@ pub async fn set_account_owner(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn account_game_counts(
+    state: Shared<'_>,
+    platform: Platform,
+    username: String,
+) -> Result<AccountGameCounts, AppError> {
+    blocking(state.inner(), move |backend| {
+        backend.account_game_counts(platform, &username)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn remove_account(
     state: Shared<'_>,
     platform: Platform,
     username: String,
-) -> Result<(), AppError> {
+    games: RemoveGames,
+) -> Result<Vec<GameId>, AppError> {
     blocking(state.inner(), move |backend| {
-        backend.remove_account(platform, &username)
+        backend.remove_account(platform, &username, games)
     })
     .await
 }

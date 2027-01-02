@@ -6,6 +6,7 @@ import { autoSyncLabel, autoSyncMinutes, autoSyncOptions } from '../logic/autoSy
 import { formatAgo, formatCount, formatPlayed } from '../logic/library';
 import { accountKey, type AccountsModel, type AccountsState } from '../state/accounts';
 import { escapeHtml, icons } from './icons';
+import { openRemoveAccountModal } from './removeAccount';
 
 /**
  * Link chess.com / Lichess accounts and sync them. Shared by the Import and Settings screens: both
@@ -15,7 +16,6 @@ import { escapeHtml, icons } from './icons';
  */
 export class AccountsPanel {
   private platform: AccountPlatform = 'chesscom';
-  private confirmRemove: string | null = null;
   private lastHtml = '';
   private tick: number | null = null;
   private form!: HTMLFormElement;
@@ -96,17 +96,10 @@ export class AccountsPanel {
           void this.model.sync(platform as AccountPlatform, user);
           break;
         case 'remove':
-          this.confirmRemove = key;
-          this.render(this.model.state);
-          this.list.querySelector<HTMLElement>('[data-act="confirmRemove"]')?.focus();
-          break;
-        case 'cancelRemove':
-          this.confirmRemove = null;
-          this.render(this.model.state);
-          break;
-        case 'confirmRemove':
-          this.confirmRemove = null;
-          void this.model.remove(platform, user);
+          this.showError('');
+          void this.model.gameCounts(platform, user)
+            .then((counts) => openRemoveAccountModal({ username: user, counts, onConfirm: async (games) => { await this.model.remove(platform, user, games); } }))
+            .catch((err: unknown) => this.showError(localizeError(err)));
           break;
         case 'library':
           this.deps.goLibrary();
@@ -204,11 +197,9 @@ export class AccountsPanel {
       const parts = [tr('accounts.new', { value: formatCount(o.inserted) }), o.updated ? tr('accounts.updated', { value: formatCount(o.updated) }) : '', o.duplicates ? tr('accounts.alreadyInTheArchive', { value: formatCount(o.duplicates) }) : ''].filter(Boolean);
       detail = `<span class="acct-res is-ok" role="status">${icons.check(14)}<span><b>${o.inserted > 0 ? tn('accounts.imported', o.inserted) : tr('updateSettings.upToDate')}</b> · ${escapeHtml(parts.join(' \u00b7 '))}</span>${o.inserted > 0 ? `<button class="link" data-act="library">${tr('accounts.viewInLibrary')}</button>` : ''}</span>`;
     }
-    const confirming = this.confirmRemove === key;
-    const actions = confirming
-      ? `<span class="acct-confirm">${tr('accounts.removeThisAccountYourGames')}</span><button class="chip-btn" data-act="cancelRemove" ${data}>${tr('accounts.keep')}</button><button class="chip-btn is-danger" data-act="confirmRemove" ${data}>${icons.trash(14)}<span>${tr('accounts.confirmRemoval')}</span></button>`
-      : `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="${tr('accounts.countGamesFromThisAccount')}"><span>${tr('summary.thisIsMe')}</span></button>${this.autoSyncHtml(a, data)}<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? tr('accounts.syncing') : tr('accounts.syncNow')}</span></button>`;
-    const remove = confirming ? '' : `<button class="icon-btn acct-remove" data-act="remove" ${data} aria-label="${tr('accounts.remove', { username: escapeHtml(a.username) })}" title="${tr('accounts.removeAccount')}">${icons.trash(16)}</button>`;
+    const actions = `<button class="tgl acct-owner" data-act="owner" ${data} aria-pressed="${a.is_owner}" title="${tr('accounts.countGamesFromThisAccount')}"><span>${tr('summary.thisIsMe')}</span></button>${this.autoSyncHtml(a, data)}<button class="chip-btn" data-act="sync" ${data} ${sync ? 'disabled' : ''}>${sync ? '<i class="an-spin"></i>' : icons.retry(14)}<span>${sync ? tr('accounts.syncing') : tr('accounts.syncNow')}</span></button>`;
+    // Games still arriving would outlive the account they belong to.
+    const remove = `<button class="icon-btn acct-remove" data-act="remove" ${data} ${sync ? 'disabled' : ''} aria-label="${tr('accounts.remove', { username: escapeHtml(a.username) })}" title="${tr('accounts.removeAccount')}">${icons.trash(16)}</button>`;
     return `<li class="acct-item${minutes != null ? ' is-auto' : ''}">
       <span class="acct-plat plat-${escapeHtml(a.platform)}" aria-hidden="true">${escapeHtml(label.slice(0, 1).toUpperCase())}</span>
       <div class="acct-main"><div class="acct-name"><b>${escapeHtml(a.username)}</b><span class="tag">${escapeHtml(label)}</span></div><div class="acct-detail">${detail}</div></div>

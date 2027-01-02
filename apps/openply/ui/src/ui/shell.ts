@@ -188,6 +188,12 @@ export class Shell {
       this.opening.refresh();
       void this.checklist.refreshArchive();
     };
+    this.accounts.onGamesRemoved = (ids) => {
+      const open = this.review.openGameId ?? this.review.store.state.bundle?.game.id;
+      if (open && ids.includes(open)) this.review.close();
+      gamesChanged();
+      toast(tn('accounts.removal.done', ids.length));
+    };
     this.importView = new ImportView(this.view('import'), {
       source,
       accounts: this.accounts,

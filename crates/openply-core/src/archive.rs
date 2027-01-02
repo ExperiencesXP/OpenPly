@@ -23,7 +23,7 @@ mod review;
 mod schema;
 mod training;
 
-pub use accounts::AccountSyncCheckpoint;
+pub use accounts::{AccountGames, AccountSyncCheckpoint};
 pub use analysis::StaleAnalysisRow;
 pub use games::{ImportMode, OwnerResult, OwnerSide, PgnEditAnalysis, UpsertOutcome, UpsertResult};
 pub use provenance::{LOCAL_ONLY_PGN_MARKER, mark_pgn_local_only, pgn_is_local_only};

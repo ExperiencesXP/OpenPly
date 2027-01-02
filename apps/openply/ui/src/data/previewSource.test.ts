@@ -674,7 +674,7 @@ describe('PreviewSource import and accounts', () => {
     const a = await src.addAccount('chesscom', ' hikaru ');
     expect(a.username).toBe('hikaru');
     expect((await src.listAccounts()).length).toBe(before.length + 1);
-    await src.removeAccount('chesscom', 'hikaru');
+    await src.removeAccount('chesscom', 'hikaru', 'none');
     expect((await src.listAccounts()).length).toBe(before.length);
     await expect(src.addAccount('chesscom', '  ')).rejects.toThrow(/username/);
   });
