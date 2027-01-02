@@ -572,17 +572,19 @@ impl Engine {
             lines.iter().map(|l| l.depth).min().unwrap_or(0)
         };
         let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let recorded_ms = if ceiling_hit {
-            elapsed_ms.max(ceiling_ms)
+        let search_ms = if target_ms == 0 {
+            ceiling_hit.then(|| elapsed_ms.max(ceiling_ms))
+        } else if ceiling_hit {
+            Some(elapsed_ms.max(ceiling_ms))
         } else {
-            elapsed_ms.max(target_ms)
+            Some(elapsed_ms.max(target_ms))
         };
         Ok(PositionEval {
             fen: fen.to_string(),
             depth,
             lines,
             source: Some(openply_core::Backend::Desktop),
-            search_ms: Some(recorded_ms),
+            search_ms,
         })
     }
 

@@ -10,7 +10,9 @@ use shakmaty::{CastlingMode, Chess, Position};
 
 use super::games::PositionEdit;
 use super::{Archive, BEST_ANALYSIS_ORDER, BEST_ANALYSIS_ORDER_A2, RULES_VERSION_SQL, enum_text};
-use crate::{CoreError, Game, GameAnalysis, GameEvals, GameId, PositionEval, Result};
+use crate::{
+    CoreError, Game, GameAnalysis, GameEvals, GameId, PositionEval, Result, evals_search_ms,
+};
 
 /// One game whose best stored analysis predates the current grading rules version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,36 +42,58 @@ impl Archive {
             .ok_or_else(|| CoreError::NotFound(evals.game_id.0.clone()))?;
         let mut stored = evals.clone();
         stored.game_id = primary.clone();
-        // Earlier versions stored depth 0 for every game that ends in mate or stalemate.
-        let zero: Option<String> = conn
+        let new_depth = evals_depth(&stored.positions);
+        let existing: Option<(u16, i64, String)> = conn
             .prepare_cached(
-                "SELECT json FROM evals WHERE game_id = ?1 AND profile_id = ?2 AND depth = 0",
+                "SELECT depth, updated_at, json FROM evals WHERE game_id = ?1 AND profile_id = ?2",
             )?
             .query_row(
                 rusqlite::params![primary.as_str(), stored.profile.id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        if let Some(json) = zero {
+        let (should_write, next_updated_at) = match &existing {
+            None => (true, 1i64),
+            Some((raw_depth, updated_at, existing_json)) => {
+                // Earlier versions stored depth 0 for every game that ends in mate or stalemate.
+                let existing_depth = if *raw_depth == 0 {
+                    depth_of_json(existing_json)
+                } else {
+                    *raw_depth
+                };
+                let fingerprint_changed = weights_hash_of_json(existing_json)
+                    .is_some_and(|prev_hash| prev_hash != stored.profile.weights_hash);
+                let replace = new_depth >= existing_depth || fingerprint_changed;
+                (replace, updated_at.saturating_add(1))
+            }
+        };
+        if should_write {
+            let json = serde_json::to_string(&stored)?;
+            conn.execute(
+                "INSERT INTO evals (game_id, profile_id, depth, json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(game_id, profile_id) DO UPDATE SET
+                     json = excluded.json,
+                     depth = excluded.depth,
+                     updated_at = excluded.updated_at",
+                rusqlite::params![
+                    primary.as_str(),
+                    stored.profile.id,
+                    new_depth,
+                    json,
+                    next_updated_at
+                ],
+            )?;
+        } else if let Some((0, _, existing_json)) = existing {
             conn.execute(
                 "UPDATE evals SET depth = ?3 WHERE game_id = ?1 AND profile_id = ?2",
-                rusqlite::params![primary.as_str(), stored.profile.id, depth_of_json(&json)],
+                rusqlite::params![
+                    primary.as_str(),
+                    stored.profile.id,
+                    depth_of_json(&existing_json)
+                ],
             )?;
         }
-        let json = serde_json::to_string(&stored)?;
-        conn.execute(
-            "INSERT INTO evals (game_id, profile_id, depth, json) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(game_id, profile_id) DO UPDATE SET
-                 json = excluded.json,
-                 depth = excluded.depth
-             WHERE excluded.depth >= evals.depth",
-            rusqlite::params![
-                primary.as_str(),
-                stored.profile.id,
-                evals_depth(&stored.positions),
-                json
-            ],
-        )?;
         // Full evals for the current moves supersede anything kept from before an edit.
         conn.execute(
             "DELETE FROM retained_evals WHERE game_id = ?1",
@@ -95,21 +119,30 @@ impl Archive {
                 })
                 .optional()?,
             None => {
-                let mut rows: Vec<(u16, String)> = self
+                let mut rows: Vec<(u16, u64, i64, String)> = self
                     .conn
                     .prepare_cached(
-                        "SELECT depth, json FROM evals WHERE game_id = ?1 ORDER BY depth DESC",
+                        "SELECT depth, updated_at, json FROM evals WHERE game_id = ?1
+                         ORDER BY depth DESC, updated_at DESC",
                     )?
-                    .query_map([primary.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .query_map([primary.as_str()], |row| {
+                        Ok((row.get(0)?, 0u64, row.get(1)?, row.get(2)?))
+                    })?
                     .collect::<rusqlite::Result<_>>()?;
                 if rows.len() > 1 {
-                    // A depth of 0 may only mean that the game ends in mate (see `write_evals`).
-                    for (depth, json) in rows.iter_mut().filter(|(depth, _)| *depth == 0) {
-                        *depth = depth_of_json(json);
+                    for (depth, search_ms, _, json) in &mut rows {
+                        if let Ok(parsed) = serde_json::from_str::<GameEvals>(json) {
+                            if *depth == 0 {
+                                *depth = evals_depth(&parsed.positions);
+                            }
+                            *search_ms = evals_search_ms(&parsed.positions).unwrap_or(0);
+                        }
                     }
-                    rows.sort_by_key(|(depth, _)| std::cmp::Reverse(*depth));
+                    rows.sort_by_key(|(depth, search_ms, updated_at, _)| {
+                        std::cmp::Reverse((*depth, *search_ms, *updated_at))
+                    });
                 }
-                rows.into_iter().next().map(|(_, json)| json)
+                rows.into_iter().next().map(|(_, _, _, json)| json)
             }
         };
         match json {
@@ -380,6 +413,12 @@ fn evals_depth(positions: &[PositionEval]) -> u16 {
 /// [`evals_depth`] of a stored row. A row that cannot be read is worth nothing.
 fn depth_of_json(json: &str) -> u16 {
     serde_json::from_str::<GameEvals>(json).map_or(0, |evals| evals_depth(&evals.positions))
+}
+
+fn weights_hash_of_json(json: &str) -> Option<String> {
+    serde_json::from_str::<GameEvals>(json)
+        .ok()
+        .map(|evals| evals.profile.weights_hash)
 }
 
 fn is_game_end(fen: &str) -> bool {

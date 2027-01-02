@@ -279,12 +279,22 @@ async fn analyse_game_reuses_deep_enough_seeds() {
     let fens = game_positions(&game).unwrap();
     let seed: Vec<_> = fens
         .iter()
-        .map(|fen| openply_core::PositionEval {
-            fen: fen.clone(),
-            depth: 30,
-            lines: Vec::new(),
-            source: None,
-            search_ms: None,
+        .enumerate()
+        .map(|(index, fen)| {
+            let uci = TEN_PLIES.get(index).copied().unwrap_or("g1f3");
+            openply_core::PositionEval {
+                fen: fen.clone(),
+                depth: 30,
+                lines: vec![openply_core::Line {
+                    uci: uci.to_string(),
+                    score: Score::Cp(15),
+                    pv: vec![uci.to_string()],
+                    depth: 30,
+                    nodes: None,
+                }],
+                source: None,
+                search_ms: None,
+            }
         })
         .collect();
 
@@ -476,7 +486,7 @@ async fn timed_search_keeps_its_budget_reaches_the_minimum_depth_and_leaves_a_cl
         min_depth: 10,
     };
     // A quiet start, a forced mate and a position with one legal move.
-    for fen in [START_FEN, MATE_IN_ONE, "7k/8/8/8/8/8/5q2/7K w - - 0 1"] {
+    for fen in [START_FEN, MATE_IN_ONE, "7k/8/8/8/8/8/6q1/7K w - - 0 1"] {
         let started = std::time::Instant::now();
         let eval = engine.analyse(fen, limit, 3).await.expect("timed search");
         let spent = started.elapsed();

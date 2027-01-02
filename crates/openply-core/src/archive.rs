@@ -71,13 +71,16 @@ pub(super) const OWNER_SIDE_SQL: &str = "CASE \
         ELSE 'neither' END \
     END";
 
-/// Which stored analysis is a game's best: complete before partial, then deepest, then by
-/// profile id so the game list and [`Archive::get_analysis`] always agree on the row (the list's
-/// accuracy and revision describe the analysis a review or report reads).
-pub(super) const BEST_ANALYSIS_ORDER: &str =
-    "(status = 'complete') DESC, depth DESC, profile_id ASC";
-pub(super) const BEST_ANALYSIS_ORDER_A2: &str =
-    "(a2.status = 'complete') DESC, a2.depth DESC, a2.profile_id ASC";
+/// Which stored analysis is a game's best: complete before partial, then deepest, then longer
+/// timed search budget, then newest, then by profile id so the game list and
+/// [`Archive::get_analysis`] always agree on the row (the list's accuracy and revision describe
+/// the analysis a review or report reads).
+pub(super) const BEST_ANALYSIS_ORDER: &str = "(status = 'complete') DESC, depth DESC, \
+    COALESCE(CASE WHEN json_valid(json) THEN json_extract(json, '$.search_ms') END, 0) DESC, \
+    created_at DESC, profile_id ASC";
+pub(super) const BEST_ANALYSIS_ORDER_A2: &str = "(a2.status = 'complete') DESC, a2.depth DESC, \
+    COALESCE(CASE WHEN json_valid(a2.json) THEN json_extract(a2.json, '$.search_ms') END, 0) DESC, \
+    a2.created_at DESC, a2.profile_id ASC";
 
 /// The few facts whole-archive queries need from the stored JSON, answered from the indexes
 /// [`ensure_summary_indexes`] builds so they never read the JSON itself (tens of kilobytes per

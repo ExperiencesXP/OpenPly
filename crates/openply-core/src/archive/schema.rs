@@ -433,10 +433,31 @@ pub(super) fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
     let search_ms = SEARCH_MS_SQL.replace("as2.", "");
     let origin = ORIGIN_SQL.replace("og.", "");
     if table_exists(conn, "analyses")? {
+        let summary_sql = format!(
+            "CREATE INDEX idx_analyses_summary ON analyses(\n\
+                 game_id, status, depth, {search_ms}, created_at, profile_id, {accuracy}, {rules_version})"
+        );
+        let summary_matches = |conn: &Connection| -> Result<bool> {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_analyses_summary'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(existing.as_deref() == Some(summary_sql.as_str()))
+        };
+        if !summary_matches(conn)? {
+            let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if !summary_matches(&tx)? {
+                tx.execute_batch(&format!(
+                    "DROP INDEX IF EXISTS idx_analyses_summary;\n{summary_sql};"
+                ))?;
+            }
+            tx.commit()?;
+        }
         conn.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS idx_analyses_summary ON analyses(
-                 game_id, status, depth, profile_id, {accuracy}, {rules_version});
-             CREATE INDEX IF NOT EXISTS idx_analyses_search_ms ON analyses(
+            "CREATE INDEX IF NOT EXISTS idx_analyses_search_ms ON analyses(
                  game_id, profile_id, {search_ms})
              WHERE {search_ms} IS NOT NULL;"
         ))?;

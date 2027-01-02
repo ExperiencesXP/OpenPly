@@ -70,13 +70,17 @@ pub fn satisfies_limit(
             if eval.depth >= TIMED_SUFFICIENT_DEPTH.max(min_depth) {
                 return true;
             }
+            let ceiling_ms = time_ceiling(ms).as_millis().min(u128::from(u64::MAX)) as u64;
+            if ms == 0 {
+                return eval.depth >= min_depth
+                    || eval.search_ms.is_some_and(|spent| spent >= ceiling_ms);
+            }
             let Some(spent) = eval.search_ms else {
                 return false;
             };
             if spent >= ms && eval.depth >= min_depth {
                 return true;
             }
-            let ceiling_ms = time_ceiling(ms).as_millis().min(u128::from(u64::MAX)) as u64;
             spent >= ceiling_ms
         }
         SearchLimit::MoveTimeMs(_) | SearchLimit::Nodes(_) => false,
@@ -92,10 +96,14 @@ pub fn satisfies_limit_eval(limit: SearchLimit, eval: &PositionEval) -> bool {
     satisfies_limit(limit, eval, usize::MAX, 1, false)
 }
 
+/// Minimum depth advantage (in plies) a narrower incoming evaluation must have before it may
+/// replace a wider existing evaluation that already carries more MultiPV lines.
+const NARROWER_REPLACE_MIN_DEPTH_GAIN: u16 = 4;
+
 /// Combine a newly computed evaluation with an existing one for the same position without
-/// downgrading depth (for example when switching from deep depth-mode or cloud evaluations into a
-/// short timed pass). Preserves the maximum recorded `search_ms` so repeated requests recognise the
-/// position as covered.
+/// downgrading depth or losing MultiPV lines that an earlier pass already computed (unless the new
+/// result is clearly deeper). Preserves the maximum recorded `search_ms` so repeated requests
+/// recognise the position as covered.
 pub fn merge_eval_preserving_depth(
     existing: Option<&PositionEval>,
     mut incoming: PositionEval,
@@ -108,9 +116,22 @@ pub fn merge_eval_preserving_depth(
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
     };
-    let prev_wide_enough = !prev.lines.is_empty()
-        && (prev.lines.len() >= needed_lines.max(1) || prev.lines.len() >= incoming.lines.len());
-    if prev.depth > incoming.depth && prev_wide_enough {
+    if prev.lines.is_empty() {
+        incoming.search_ms = merged_ms;
+        return incoming;
+    }
+    if incoming.lines.is_empty() {
+        let mut kept = prev.clone();
+        kept.fen = incoming.fen;
+        kept.search_ms = merged_ms;
+        return kept;
+    }
+    let prev_wide_enough =
+        prev.lines.len() >= needed_lines.max(1) || prev.lines.len() >= incoming.lines.len();
+    let loses_lines = prev.lines.len() > incoming.lines.len();
+    let clearly_deeper =
+        incoming.depth >= prev.depth.saturating_add(NARROWER_REPLACE_MIN_DEPTH_GAIN);
+    if (prev.depth > incoming.depth && prev_wide_enough) || (loses_lines && !clearly_deeper) {
         let mut kept = prev.clone();
         kept.fen = incoming.fen;
         kept.search_ms = merged_ms;
@@ -238,16 +259,77 @@ mod tests {
     }
 
     #[test]
-    fn merge_eval_preserving_depth_never_downgrades_and_keeps_max_search_ms() {
+    fn satisfies_limit_handles_zero_ms_bounded_depth_passes() {
+        let bounded_depth = SearchLimit::TimeWithMinDepth {
+            ms: 0,
+            min_depth: 16,
+        };
+        assert!(!satisfies_limit(
+            bounded_depth,
+            &eval(14, 3, None),
+            20,
+            3,
+            true
+        ));
+        assert!(satisfies_limit(
+            bounded_depth,
+            &eval(16, 3, None),
+            20,
+            3,
+            true
+        ));
+        let ceiling_ms = time_ceiling(0).as_millis() as u64;
+        assert!(satisfies_limit(
+            bounded_depth,
+            &eval(14, 3, Some(ceiling_ms)),
+            20,
+            3,
+            true
+        ));
+        // A regular timed search shorter than the ceiling does not prematurely satisfy a deeper
+        // bounded depth pass.
+        assert!(!satisfies_limit(
+            bounded_depth,
+            &eval(14, 3, Some(8_000)),
+            20,
+            3,
+            true
+        ));
+    }
+
+    #[test]
+    fn merge_eval_preserving_depth_never_downgrades_or_drops_lines_casually() {
         let existing = eval(24, 3, None);
         let shallower_timed = eval(18, 3, Some(500));
         let merged = merge_eval_preserving_depth(Some(&existing), shallower_timed, 3);
         assert_eq!(merged.depth, 24);
+        assert_eq!(merged.lines.len(), 3);
         assert_eq!(merged.search_ms, Some(500));
+
+        // Dropping from 3 lines to 2 at equal or marginally higher depth must keep the 3 lines.
+        let narrower_equal = eval(24, 2, Some(1_000));
+        let kept_equal = merge_eval_preserving_depth(Some(&merged), narrower_equal, 2);
+        assert_eq!(kept_equal.lines.len(), 3);
+        assert_eq!(kept_equal.depth, 24);
+        assert_eq!(kept_equal.search_ms, Some(1_000));
+
+        let narrower_slightly_deeper = eval(26, 2, Some(2_000));
+        let kept_slight = merge_eval_preserving_depth(Some(&merged), narrower_slightly_deeper, 2);
+        assert_eq!(kept_slight.lines.len(), 3);
+        assert_eq!(kept_slight.depth, 24);
+        assert_eq!(kept_slight.search_ms, Some(2_000));
+
+        // A clearly deeper result (+4 plies) is allowed to replace, as is an equally wide deeper
+        // result.
+        let clearly_deeper_narrow = eval(28, 2, Some(4_000));
+        let upgraded_narrow = merge_eval_preserving_depth(Some(&merged), clearly_deeper_narrow, 2);
+        assert_eq!(upgraded_narrow.depth, 28);
+        assert_eq!(upgraded_narrow.lines.len(), 2);
 
         let deeper_timed = eval(26, 3, Some(8_000));
         let upgraded = merge_eval_preserving_depth(Some(&merged), deeper_timed, 3);
         assert_eq!(upgraded.depth, 26);
+        assert_eq!(upgraded.lines.len(), 3);
         assert_eq!(upgraded.search_ms, Some(8_000));
     }
 
