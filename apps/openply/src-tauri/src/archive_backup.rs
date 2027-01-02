@@ -1001,6 +1001,26 @@ fn write_restored_web_preferences(archive: &Path, web: &Map<String, Value>) {
     }
 }
 
+/// Analysis during games needs the Fair Play acknowledgement given on this computer. A backup cannot
+/// bring it along, so it only stays on where it is on now.
+fn keep_live_analysis_acknowledged(
+    conn: &Connection,
+    current: &BTreeMap<String, String>,
+) -> Result<(), AppError> {
+    let on = current
+        .get(settings::KEY_SEALED_LIVE)
+        .is_some_and(|value| value.trim() == "true");
+    if on {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM settings WHERE key = ?1 AND value <> 'false'",
+        params![settings::KEY_SEALED_LIVE],
+    )
+    .map_err(sql_error)?;
+    Ok(())
+}
+
 /// What [`prepare_preferences`] decided, for the result shown in Settings.
 struct PreparedPreferences {
     used: Option<bool>,
@@ -1048,6 +1068,7 @@ fn prepare_preferences(
             }
         }
     };
+    keep_live_analysis_acknowledged(&tx, current)?;
     tx.commit().map_err(sql_error)?;
     Ok(prepared)
 }
@@ -1882,6 +1903,43 @@ mod tests {
                 .as_deref(),
             Some("C:/old/stockfish.exe")
         );
+    }
+
+    #[test]
+    fn a_restore_never_turns_on_live_analysis_without_the_acknowledgement() {
+        for (legacy, on_here) in [(false, false), (false, true), (true, false), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let archive = dir.path().join("openply.sqlite");
+            archive_with(&archive, 1);
+            let with_live = |on: bool| Settings {
+                sealed_live: Some(on),
+                ..Settings::default()
+            };
+            let backup = dir.path().join("backup.sqlite");
+            if legacy {
+                with_live(true)
+                    .save(&Archive::open(&backup).unwrap())
+                    .unwrap();
+            } else {
+                with_live(true)
+                    .save(&Archive::open(&archive).unwrap())
+                    .unwrap();
+                write_backup_with(&archive, &backup, true, None).unwrap();
+            }
+            with_live(on_here)
+                .save(&Archive::open(&archive).unwrap())
+                .unwrap();
+            stage_restore(&archive, &backup).unwrap();
+            if !legacy {
+                set_restore_preferences(&archive, true).unwrap();
+            }
+            assert!(apply_staged_restore(&archive, 1).unwrap().ok);
+            assert_eq!(
+                Settings::load(&Archive::open(&archive).unwrap()).sealed_live_enabled(),
+                on_here,
+                "legacy {legacy}, on here {on_here}"
+            );
+        }
     }
 
     #[test]

@@ -183,6 +183,39 @@ describe('AccountsModel', () => {
     expect(model.state.results[accountKey('lichess', 'thibault')]).toBeUndefined();
   });
 
+  it('does not remove an account while it syncs, nor sync it while it is removed', async () => {
+    const { source } = fakeAccounts();
+    const model = new AccountsModel(source);
+    await model.link('lichess', 'thibault', false);
+    let release!: (o: SyncOutcome) => void;
+    source.syncAccount.mockImplementationOnce(() => new Promise<SyncOutcome>((resolve) => { release = resolve; }));
+    const run = model.sync('lichess', 'thibault');
+    await expect(model.remove('lichess', 'Thibault', 'own')).rejects.toThrow('syncing');
+    expect(source.removeAccount).not.toHaveBeenCalled();
+    release(outcome);
+    await run;
+
+    let removed!: (ids: never[]) => void;
+    source.removeAccount.mockImplementationOnce(() => new Promise<never[]>((resolve) => { removed = resolve; }));
+    const removal = model.remove('lichess', 'thibault', 'own');
+    await vi.waitFor(() => expect(source.removeAccount).toHaveBeenCalled());
+    await expect(model.sync('lichess', 'thibault')).resolves.toBeNull();
+    expect(source.syncAccount).toHaveBeenCalledTimes(1);
+    removed([]);
+    await removal;
+  });
+
+  it('reloads the library when a removal stops halfway', async () => {
+    const { source } = fakeAccounts();
+    const model = new AccountsModel(source);
+    await model.link('lichess', 'thibault', false);
+    const changed = vi.fn();
+    model.onGamesChanged = changed;
+    source.removeAccount.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(model.remove('lichess', 'thibault', 'all')).rejects.toThrow('locked');
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   it('stores the auto-sync interval and syncs a newly enabled account that is due', async () => {
     const { source } = fakeAccounts();
     const model = new AccountsModel(source, { autoSync: false });
