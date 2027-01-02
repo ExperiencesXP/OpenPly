@@ -279,7 +279,8 @@ fn summarise(games: &[GameFacts]) -> Summary {
         current_rating: games.iter().find_map(|g| g.started_at.and(g.user_rating)),
         mean_accuracy: stats::mean(&accs),
         recent_accuracy: (recent.len() >= 5).then(|| stats::mean(&recent)).flatten(),
-        previous_accuracy: (previous.len() >= 5)
+        // The screens call these "the 20 before".
+        previous_accuracy: (previous.len() == 20)
             .then(|| stats::mean(&previous))
             .flatten(),
         first_game_at: dates.clone().min(),

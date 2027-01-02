@@ -467,7 +467,7 @@ export class InsightsView {
 
   /** Redraw after a speed toggle and keep focus on it, so the keyboard can press it again. */
   private renderSpeedToggle(trigger: HTMLElement): void {
-    const selector = `.ins-tab[data-action="${trigger.dataset['action']}"][data-speed="${CSS.escape(trigger.dataset['speed'] ?? '')}"]`;
+    const selector = `.ins-tab[data-action="${trigger.dataset['action']}"][data-series="${CSS.escape(trigger.dataset['series'] ?? '')}"]`;
     this.render();
     this.els.body.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   }
@@ -606,7 +606,7 @@ export class InsightsView {
     line?.setAttribute('x2', String(p.x));
     dot?.setAttribute('cx', String(p.x));
     dot?.setAttribute('cy', String(p.y));
-    dot?.setAttribute('fill', speedColor(p.series));
+    dot?.setAttribute('fill', speedColor(p.series.split(':')[0]!));
     const brief = this.report?.games[p.gameId];
     const game = brief ? briefLabel(brief, p.gameId) : p.gameId;
     const accuracy = chart.id === 'accuracy';
@@ -743,11 +743,11 @@ export class InsightsView {
         void this.changeAccuracyMethod(el.dataset['method'] as AccuracyMethod);
         break;
       case 'accuracy-tab':
-        this.speedTab = toggleHighlight(this.speedTab, el.dataset['speed'] ?? '');
+        this.speedTab = toggleHighlight(this.speedTab, el.dataset['series'] ?? '');
         this.renderSpeedToggle(el);
         break;
       case 'rating-tab':
-        this.ratingTab = toggleHighlight(this.ratingTab, el.dataset['speed'] ?? '');
+        this.ratingTab = toggleHighlight(this.ratingTab, el.dataset['series'] ?? '');
         this.renderSpeedToggle(el);
         break;
       case 'train-claim': {

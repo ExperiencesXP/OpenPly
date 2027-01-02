@@ -413,11 +413,26 @@ describe('requested insights UX', () => {
   it('marks the highlighted speed as pressed, and none once the highlight is cleared', () => {
     const r = report(40);
     const on = renderProgress(r, state(r));
-    expect(on).toMatch(/data-action="accuracy-tab" data-speed="blitz" aria-pressed="true"/);
-    expect(on).toMatch(/data-action="rating-tab" data-speed="blitz" aria-pressed="true"/);
+    expect(on).toMatch(/data-action="accuracy-tab" data-series="blitz" aria-pressed="true"/);
+    expect(on).toMatch(/data-action="rating-tab" data-series="blitz" aria-pressed="true"/);
     const off = renderProgress(r, state(r, { speedTab: '', ratingTab: '' }));
     expect(off).toContain('data-action="accuracy-tab"');
     expect(off).not.toContain('aria-pressed="true"');
+  });
+
+  it('names the platform of a rating line when a speed was played on several', () => {
+    const r = report(40);
+    const line = r.trends.rating[0]!;
+    const rating = [{ ...line, platform: 'chesscom' as const }, { ...line, platform: 'lichess' as const, points: line.points.slice(0, 5) }];
+    const html = renderProgress({ ...r, trends: { ...r.trends, rating } }, state(r));
+    expect(html).toContain('data-series="rapid:chesscom"');
+    expect(html).toContain('Rapid · chess.com');
+    expect(html).toContain('Rapid · Lichess');
+  });
+
+  it('compares the last 20 games only with 20 full games before them', () => {
+    expect(report(39).summary.previous_accuracy).toBeNull();
+    expect(report(4).cohort!.metrics.every((m) => m.status === 'insufficient_data')).toBe(true);
   });
 
   it('labels the accuracy method and switches every preview accuracy figure and trend', () => {

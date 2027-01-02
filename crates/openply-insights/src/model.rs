@@ -343,6 +343,10 @@ pub struct SeriesPoint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Series {
     pub speed: String,
+    /// The platform a rating line belongs to, named only when the speed was played on several: their
+    /// rating scales do not compare.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
     pub points: Vec<SeriesPoint>,
 }
 
@@ -478,7 +482,8 @@ pub struct Summary {
     pub peak_rating: Option<u16>,
     pub current_rating: Option<u16>,
     pub mean_accuracy: Option<f64>,
-    /// Mean accuracy of the most recent 20 analysed games and of the 20 before them.
+    /// Mean accuracy of the most recent 20 analysed games (from 5 on), and of the 20 before them
+    /// once there are that many.
     pub recent_accuracy: Option<f64>,
     pub previous_accuracy: Option<f64>,
     pub first_game_at: Option<i64>,

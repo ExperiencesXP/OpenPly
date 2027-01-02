@@ -97,6 +97,15 @@ describe('speed highlight', () => {
     expect(pickHighlight([], null)).toBe('');
   });
 
+  it('keeps the lines of two platforms in one speed apart', () => {
+    const both = [{ ...series('rapid', 30), platform: 'chesscom' as const }, { ...series('rapid', 12, 80), platform: 'lichess' as const }];
+    expect(pickHighlight(both, null)).toBe('rapid:chesscom');
+    expect(pickHighlight(both, 'rapid:lichess')).toBe('rapid:lichess');
+    const draw = drawLineChart(both, { width: 600, height: 220, fmtY: String, label: 'x', active: 'rapid:lichess' });
+    expect(new Set(draw.points.map((p) => p.series))).toEqual(new Set(['rapid:lichess']));
+    expect(draw.svg.match(/stroke-dasharray/g)).toHaveLength(1);
+  });
+
   it('choosing the highlighted speed again clears it, and a reload keeps it cleared', () => {
     expect(toggleHighlight('blitz', 'rapid')).toBe('rapid');
     const cleared = toggleHighlight('rapid', 'rapid');

@@ -90,6 +90,8 @@ export interface SeriesPoint {
 
 export interface Series {
   speed: string;
+  /** Named only on a rating line of a speed played on several platforms: their ratings do not compare. */
+  platform?: InsightsPlatform;
   points: SeriesPoint[];
 }
 

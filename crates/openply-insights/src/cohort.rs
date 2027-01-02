@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+use crate::MIN_PROFILE_GAMES;
 use crate::model::{
     CohortBenchmark, CohortDeltaStatus, CohortMetricComparison, ConversionLadder, GameFacts,
     TimeProfile,
@@ -140,9 +141,15 @@ pub fn resolve_band(
     games: &[GameFacts],
     mean_accuracy: Option<f64>,
 ) -> Option<(&'static CohortBand, Option<u16>, bool)> {
-    // Games are ordered newest-first; take up to the 20 most recent rated games.
+    // Games are ordered newest-first; take up to the 20 most recent rated games of the platform
+    // played last, as ratings of different platforms do not compare.
+    let platform = games
+        .iter()
+        .find(|g| g.user_rating.is_some())
+        .map(|g| g.platform);
     let ratings: Vec<f64> = games
         .iter()
+        .filter(|g| Some(g.platform) == platform)
         .filter_map(|g| g.user_rating.map(f64::from))
         .take(20)
         .collect();
@@ -206,7 +213,7 @@ pub fn benchmark(
                 tol: f64| {
         let delta = player.map(|p| ((p - cohort) * 100.0).round() / 100.0);
         let status = match delta {
-            Some(d) if sample_n > 0 => classify_delta(d, higher_is_better, tol),
+            Some(d) if sample_n >= MIN_PROFILE_GAMES => classify_delta(d, higher_is_better, tol),
             _ => CohortDeltaStatus::InsufficientData,
         };
         CohortMetricComparison {

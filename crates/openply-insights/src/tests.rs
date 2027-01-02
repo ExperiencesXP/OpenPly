@@ -1,6 +1,6 @@
 //! Detector and engine tests over synthetic archives.
 
-use openply_core::Color;
+use openply_core::{Color, Platform};
 
 use crate::model::*;
 use crate::testkit::*;
@@ -1313,4 +1313,124 @@ fn split_rows_carry_capped_example_ids_and_game_briefs_without_claims() {
             assert!(report.games.contains_key(id), "missing brief for {id}");
         }
     }
+}
+
+/// The same speed on two platforms, 300 points apart, each rising by about 40.
+fn two_platform_games() -> Vec<GameFacts> {
+    (0..40)
+        .map(|i| {
+            let mut g = game(
+                &format!("g{i}"),
+                i,
+                Color::White,
+                Outcome::Win,
+                "Italian Game",
+            );
+            // First chess.com, then Lichess.
+            let (platform, base) = if i < 20 {
+                (Platform::ChessCom, 1500)
+            } else {
+                (Platform::Lichess, 1800)
+            };
+            g.platform = platform;
+            g.user_rating = Some(base + (i % 20) as u16 * 4);
+            analysed(g, &mut Rng(i as u64 + 1), &Profile::default())
+        })
+        .collect()
+}
+
+#[test]
+fn ratings_of_two_platforms_are_never_one_line() {
+    let report = compute_default(two_platform_games());
+    let lines: Vec<_> = report
+        .trends
+        .rating
+        .iter()
+        .map(|s| (s.speed.as_str(), s.platform, s.points.len()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("blitz", Some(Platform::ChessCom), 20),
+            ("blitz", Some(Platform::Lichess), 20)
+        ]
+    );
+    assert!(claim(&report, "trends:rating:blitz").is_none());
+    for (id, title) in [
+        (
+            "trends:rating:blitz:chesscom",
+            "Your blitz rating on chess.com is up 40",
+        ),
+        (
+            "trends:rating:blitz:lichess",
+            "Your blitz rating on Lichess is up 40",
+        ),
+    ] {
+        let c = claim(&report, id).expect(id);
+        assert_eq!(c.title, title);
+        assert!(c.effect < 50.0);
+    }
+    // The peer group goes by the platform played last.
+    assert!(report.cohort.unwrap().player_rating.unwrap() >= 1800);
+
+    // One platform keeps its plain line and claim.
+    let mut games = two_platform_games();
+    games.truncate(20);
+    let report = compute_default(games);
+    assert_eq!(report.trends.rating[0].platform, None);
+    assert!(claim(&report, "trends:rating:blitz").is_some());
+}
+
+#[test]
+fn a_game_with_only_a_date_has_no_time_of_day() {
+    let mut games = opening_games("g", "Italian Game", Color::White, 10, 5, 0);
+    for (i, g) in games.iter_mut().enumerate() {
+        g.started_at = Some((T0 / DAY + i as i64) * DAY);
+    }
+    games[0].started_at = games[0].started_at.map(|t| t + 3_600_000);
+    let report = compute_default(games);
+    let hours: Vec<_> = report
+        .trends
+        .splits
+        .iter()
+        .filter(|row| row.dimension == "hour")
+        .map(|row| (row.key.as_str(), row.games))
+        .collect();
+    assert_eq!(hours, [("night", 1)]);
+}
+
+#[test]
+fn the_twenty_games_before_are_twenty_games() {
+    let report = |n: i64| {
+        let mut rng = Rng(3);
+        compute_default(
+            (0..n)
+                .map(|i| {
+                    let g = game(
+                        &format!("g{i}"),
+                        i,
+                        Color::White,
+                        Outcome::Win,
+                        "Italian Game",
+                    );
+                    analysed(g, &mut rng, &Profile::default())
+                })
+                .collect(),
+        )
+    };
+    let short = report(39);
+    assert!(short.summary.recent_accuracy.is_some());
+    assert_eq!(short.summary.previous_accuracy, None);
+    assert!(report(40).summary.previous_accuracy.is_some());
+    // Fewer than five games are no profile, and no verdict against the peers either.
+    let statuses = |n| {
+        let cohort = report(n).cohort.expect("cohort");
+        cohort
+            .metrics
+            .iter()
+            .filter(|m| m.status != CohortDeltaStatus::InsufficientData)
+            .count()
+    };
+    assert_eq!(statuses(4), 0);
+    assert!(statuses(5) > 0);
 }
