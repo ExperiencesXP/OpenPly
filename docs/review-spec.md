@@ -60,7 +60,7 @@ The Principles extra replaces the old boolean checklist: it is produced by `crat
 | **Coach card** | Top of the rail (landscape) or directly above the board (portrait). Header: class badge + "`Nf3` is a mistake" + eval after the move (right-aligned). Body: 1–3 sentences (§4). Footer: action buttons. Collapsible to one line; it never overlays the board | R1 §3, §6; R6 A.1–A.2 |
 | Coach actions (inside the card) | `Show` (play the continuation after your move, with its notation in the card), `Best` (play the best move, show "your score would have been …"), named visual buttons (`Show fork`, `Show lost piece`, `Show mate`, `Show idea`), `Retry` (only for Inaccuracy/Mistake/Miss/Blunder with a strictly better move; hint after a failed try), `Explore` | R1 §5, R3 §10.8 |
 | Board | Class badge on the destination square; last-move highlight; arrows with chess.com's colour contract: green = better/good option, red = threat or loss, orange = main idea / forced line, blue = opponent's plan; the best-move arrow is a separate green arrow and can be toggled | R1 §4 |
-| Eval bar | Flush to the board: right in landscape, left in portrait (chess.com app); location is a setting; mate shown as M#; correct accessibility values | R1 §3, R6 A, R7 |
+| Eval bar | Flush to the board: left by default; the location is a setting (left, right, or auto: right in landscape, left in portrait); mate shown as M#; correct accessibility values | R1 §3, R6 A, R7 |
 | Eval graph | Under the board, board width; class dots; shared cursor with the board; **clock strip** (56 px) attached below it, collapsing to a 28 px sparkline in portrait | R6 A.1, R4 B.1 |
 | Players + clocks | Above and below the board, clock right-aligned, clock at that ply | R6 A.1 |
 | Move list | Landscape: two-column move pairs with class icons and a time column (think time and delta against the even-pace budget). Portrait: horizontal strip with arrows either side and an inline time badge | R1 §3, R4 B.2 |
@@ -688,7 +688,7 @@ R6 Appendix A is the starting point for the design lane.
 - **Rail vs stack**: use the rail layout when `(width − 320) ≥ 420 and height ≥ 480`, otherwise
   stack. A width test, not an aspect-ratio test: a near-square window keeps the rail while the board
   can still be at least 420 px (R6 A.3).
-- **Landscape**: board column (players and clocks above and below, eval bar flush right, graph +
+- **Landscape**: board column (players and clocks above and below, eval bar flush left by default, graph +
   clock strip under it) | rail 320–440 px (coach card at the top, move list filling the middle,
   controls pinned at the bottom).
 - **Move list column**: when a rail of at least 320 px and a list of at least 300 px both fit beside

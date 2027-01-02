@@ -12,6 +12,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   engine is still working, it plays the move as soon as there is one.
 
 ### Changed
+- **Evaluation bar on the left:** The bar now starts on the left of the board at every window size. If you already
+  saved settings, your choice stays; change it under Eval bar location in Settings.
 - **New app icon:** OpenPly's icon is now a white king on a dark green chessboard, in the app, the installers,
   the taskbar and the browser extension.
 - **Move sequence, arrows, and graded playback in Calculation drills:** The optional board-entry switch in
