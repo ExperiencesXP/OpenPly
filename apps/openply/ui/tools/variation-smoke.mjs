@@ -58,6 +58,38 @@ async function check([width, height]) {
       return row.height > 20 && row.bottom <= card.bottom + 1;
     });
     assert.ok(inside, `${name}: the card's buttons are cut off`);
+    const linesVisible = await page.evaluate(() => {
+      const body = document.querySelector('#coach .coach-body').getBoundingClientRect();
+      const card = document.querySelector('#coach .coach-card').getBoundingClientRect();
+      return [...document.querySelectorAll('#coach .vd-lines li')].map(el => {
+        const r = el.getBoundingClientRect();
+        const box = el.closest('.coach-body') ? body : card;
+        return Math.max(0, Math.round(Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top))) >= Math.round(r.height);
+      });
+    });
+    assert.deepEqual(linesVisible, [true, true], `${name}: both engine lines must be completely visible`);
+    // Keyboard Enter on dock move, Undo, and Engine lines must keep focus inside the card.
+    await page.locator('#coach .vd-moves button').nth(2).focus();
+    await page.keyboard.press('Enter');
+    await on('d5');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.action), 'exploreStep', `${name}: focus left move button`);
+    await page.locator('#coach [data-action=exploreUndo]').focus();
+    await page.keyboard.press('Enter');
+    await on('d4');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.action), 'exploreUndo', `${name}: focus left undo button`);
+    await page.locator('#coach [data-action=toggleVariationLines]').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.action), 'toggleVariationLines', `${name}: focus left engine lines button`);
+    await page.keyboard.press('Enter');
+    await lines.nth(1).locator('button').first().waitFor();
+    await lines.nth(1).locator('button').first().focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.matches('#coach .vd-moves [aria-current]'));
+    for (const uci of ['d7d5', 'c2c4', 'e7e6', 'b1c3', 'g8f6']) {
+      if (uci === 'd7d5') await call('exploreStep', 1);
+      await call('exploreMove', uci);
+    }
+    await on('Nf6');
     await page.evaluate(() => document.activeElement?.blur());
     for (const san of ['Nc3', 'e6', 'c4']) {
       await page.keyboard.press('ArrowLeft');
@@ -103,7 +135,7 @@ async function check([width, height]) {
 }
 
 try {
-  await Promise.all([[1600, 900], [1280, 800], [390, 750]].map(check));
+  await Promise.all([[1600, 900], [1280, 800], [420, 800], [390, 750]].map(check));
   console.log('Variation steps, other moves and engine lines passed.');
 } catch (error) {
   await saveFailure(browser, error).catch(() => {});
