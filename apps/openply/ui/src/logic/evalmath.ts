@@ -19,7 +19,7 @@ export function scoreToEp(s: Score): number {
 
 /** Convert a mover-POV score to white's POV. */
 export function toWhitePov(s: Score, mover: Color): Score {
-  return mover === 'w' ? s : { kind: s.kind, value: -s.value };
+  return mover === 'w' ? s : { kind: s.kind, value: 0 - s.value };
 }
 
 /** "+1.4", "−0.3", "0.0", "M3", "−M3" (white POV). U+2212 minus for typography. */

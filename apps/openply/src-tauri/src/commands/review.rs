@@ -1041,6 +1041,93 @@ mod tests {
     }
 
     #[test]
+    fn grade_branch_move_handles_checkmate_stalemate_and_dead_draw_without_after_lines() {
+        let (_dir, backend) = backend();
+        let before_eval = |fen: &str, uci: &str, score: Score| PositionEval {
+            fen: fen.to_string(),
+            depth: 18,
+            source: None,
+            lines: vec![Line {
+                uci: uci.to_string(),
+                score,
+                pv: vec![uci.to_string()],
+                depth: 18,
+                nodes: None,
+            }],
+        };
+        let empty_after = |fen: &str| PositionEval {
+            fen: fen.to_string(),
+            depth: 0,
+            source: None,
+            lines: Vec::new(),
+        };
+
+        // 1. Checkmate (Scholar's mate: 4. Qxf7#).
+        let mate_before = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+        let mate_after = "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4";
+        let mate = backend
+            .grade_branch_move(
+                ANALYSIS_BOARD_GAME,
+                mate_before.to_string(),
+                "h5f7".to_string(),
+                "Qxf7#".to_string(),
+                before_eval(mate_before, "h5f7", Score::Mate(1)),
+                empty_after(mate_after),
+                Some(7),
+                CoachLanguage::En,
+            )
+            .expect("checkmate must grade without after lines");
+        assert_eq!(mate.analysis.class, MoveClass::Best);
+        assert_eq!(mate.analysis.score_after, Score::Mate(1));
+        assert!(mate.note.is_some());
+
+        // 2. Stalemate from a winning position (7k/5Q2/8/6K1/8/8/8/8 w - - 0 1, Qg6 stalemate).
+        let stale_before = "7k/5Q2/8/6K1/8/8/8/8 w - - 0 1";
+        let stale_after = "7k/8/6Q1/6K1/8/8/8/8 b - - 1 1";
+        let stale = backend
+            .grade_branch_move(
+                ANALYSIS_BOARD_GAME,
+                stale_before.to_string(),
+                "f7g6".to_string(),
+                "Qg6".to_string(),
+                before_eval(stale_before, "f7f8", Score::Mate(2)),
+                empty_after(stale_after),
+                Some(1),
+                CoachLanguage::En,
+            )
+            .expect("stalemate must grade without after lines");
+        assert_eq!(stale.analysis.score_after, Score::Cp(0));
+        assert!(
+            matches!(
+                stale.analysis.class,
+                MoveClass::Blunder | MoveClass::Miss | MoveClass::Mistake
+            ),
+            "throwing away mate into stalemate should be an error, got {:?}",
+            stale.analysis.class
+        );
+        assert!(stale.note.is_some());
+
+        // 3. Dead draw (insufficient material: K vs K after Kxe5).
+        let draw_before = "4k3/8/8/4n3/4K3/8/8/8 w - - 0 1";
+        let draw_after = "4k3/8/8/4K3/8/8/8/8 b - - 0 1";
+        let draw = backend
+            .grade_branch_move(
+                ANALYSIS_BOARD_GAME,
+                draw_before.to_string(),
+                "e4e5".to_string(),
+                "Kxe5".to_string(),
+                before_eval(draw_before, "e4e5", Score::Cp(0)),
+                empty_after(draw_after),
+                Some(1),
+                CoachLanguage::En,
+            )
+            .expect("dead draw must grade without after lines");
+        assert_eq!(draw.analysis.score_after, Score::Cp(0));
+        assert_eq!(draw.analysis.class, MoveClass::Best);
+        assert!(draw.note.is_some());
+    }
+
+    #[test]
     fn branch_grade_with_matched_ply_preserves_opening_last_book_clocks_multipv_and_ply() {
         let (_dir, backend) = backend();
         let pgn = "[Event \"Opening Test\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[TimeControl \"180+0\"]\n\n\

@@ -413,9 +413,20 @@
     radial-gradient(circle at 30% 25%, #9ccc65, #5f8d34);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18);
 }
+.app[data-layout='stack'] .coach-head {
+  min-height: 34px;
+  padding: 2px 8px 2px 12px;
+}
 .app[data-layout='stack'] .coach-avatar {
   width: 28px;
   height: 28px;
+}
+.app[data-layout='stack'] .coach-body {
+  padding: 1px 12px 2px;
+}
+.app[data-layout='stack'] .coach-actions {
+  min-height: 38px;
+  padding: 3px 10px 3px 12px;
 }
 .app[data-tight='yes'] .coach-head {
   min-height: 30px;

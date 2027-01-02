@@ -82,4 +82,78 @@ describe('ReviewApp studyLines on cloud-graded moves', () => {
       }),
     );
   });
+
+  it('updates the opening header from the explored position instead of the game mainline', async () => {
+    const bundle = await new FixtureSource().getBundle('game-3');
+    const store = new Store({
+      ...initialState(1280, 800),
+      bundle,
+      gameId: bundle.game.id,
+      screen: 'review',
+      ply: 0,
+    });
+    const updates: Array<{ history: readonly (import('../data/types').Opening | null)[] | undefined; ply: number }> = [];
+    const lookupOpenings = vi.fn(async (fens: readonly string[]) => {
+      const { previewOpeningAt } = await import('../logic/opening');
+      return fens.map((fen) => previewOpeningAt(fen));
+    });
+    const fakeApp = {
+      store,
+      source: { lookupOpenings },
+      exploreOpenings: new Map(),
+      exploreOpeningKey: '',
+      openingHeader: {
+        update(state: { history: readonly (import('../data/types').Opening | null)[] | undefined; ply: number }) {
+          updates.push(state);
+        },
+      },
+      syncOpeningHeader: (ReviewApp.prototype as unknown as { syncOpeningHeader(s: unknown, open: boolean): void }).syncOpeningHeader,
+    };
+
+    // Explore 1. d4 d5 2. c4 (Queen's Gambit) from ply 0 of a 1. e4 game.
+    const { playUci } = await import('../data/chessutil');
+    const startFen = bundle.game.initial_fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const d4 = playUci(startFen, 'd2d4')!;
+    const d5 = playUci(d4.chess.fen(), 'd7d5')!;
+    const c4 = playUci(d5.chess.fen(), 'c2c4')!;
+    store.set({
+      explore: {
+        from: 0,
+        fen: c4.chess.fen(),
+        lastMove: ['c2', 'c4'],
+        evaluation: null,
+        feedback: null,
+        history: [
+          { fen: startFen, lastMove: null, evaluation: null, feedback: null },
+          { fen: d4.chess.fen(), lastMove: ['d2', 'd4'], evaluation: null, feedback: null },
+          { fen: d5.chess.fen(), lastMove: ['d7', 'd5'], evaluation: null, feedback: null },
+          { fen: c4.chess.fen(), lastMove: ['c2', 'c4'], evaluation: null, feedback: null },
+        ],
+      },
+    });
+    fakeApp.syncOpeningHeader(store.state, false);
+    await new Promise((r) => setTimeout(r, 10));
+    const latest = updates.at(-1)!;
+    expect(latest.history?.[latest.ply]?.name).toBe("Queen's Gambit");
+
+    // Explore an unknown first move (1. g4): must show no opening, never the game's first move opening.
+    const g4 = playUci(startFen, 'g2g4')!;
+    store.set({
+      explore: {
+        from: 0,
+        fen: g4.chess.fen(),
+        lastMove: ['g2', 'g4'],
+        evaluation: null,
+        feedback: null,
+        history: [
+          { fen: startFen, lastMove: null, evaluation: null, feedback: null },
+          { fen: g4.chess.fen(), lastMove: ['g2', 'g4'], evaluation: null, feedback: null },
+        ],
+      },
+    });
+    fakeApp.syncOpeningHeader(store.state, false);
+    await new Promise((r) => setTimeout(r, 10));
+    const afterUnknown = updates.at(-1)!;
+    expect(afterUnknown.history?.[afterUnknown.ply]).toBeNull();
+  });
 });

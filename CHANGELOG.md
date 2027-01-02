@@ -65,6 +65,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a capital letter. Exported notes and read-aloud text use the same wording.
 - **Move list starts at the top:** Starting a review could show the move list still scrolled down from the last
   game or visit. It now starts at the first move, and going back to the start position scrolls it up too.
+- **Spoiler-free trial moves:** Trying a move during a spoiler-free replay no longer reveals its grade badge,
+  best-move arrow, or the game's opening.
+- **Game-ending moves on the Analysis board:** Checkmate, stalemate, and draws by insufficient material now get
+  grades and notes in Review mode and in explored variations instead of staying ungraded.
+- **Fast moves while exploring:** Playing moves faster than the engine can evaluate each position no longer
+  leaves the last move ungraded, and the fallback notice now appears in German and Spanish too.
+- **Steadier coach card and opening header:** On moves with a principle lesson in smaller landscape windows,
+  the coach card now keeps its height and scrolls its content instead of running under the controls. While
+  exploring a variation, the opening header shows the explored position's opening rather than the game's.
+- **Keyboard focus while exploring:** Pressing Enter on Undo in the coach card keeps the focus there instead of
+  losing it.
 
 ## [0.3.0-6] - 2027-01-01
 

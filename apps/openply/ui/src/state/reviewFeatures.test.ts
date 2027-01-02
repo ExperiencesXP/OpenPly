@@ -12,6 +12,7 @@ import { activeFen, displayedScore, gradeExplainShown, isSpoilerHidden } from '.
 import { initialState, Store } from './store';
 import { hasEngineAnalysis, unanalysedBundle } from '../logic/unanalysed';
 import { renderCoach } from '../ui/coach';
+import { renderControls } from '../ui/controls';
 import { renderAnnotatedPgn } from '../logic/pgnExport';
 import { classifyTablebaseResponse } from '../logic/tablebase';
 import { createBranchFromUcis, updateNodeNote } from '../logic/variationTree';
@@ -111,6 +112,35 @@ describe('Review 10 features end-to-end through Controller', () => {
       await settle();
     }
     expect(exploreSteps(store.state.explore!).slice(1).map((step) => step.feedback?.graded)).toEqual([true, true, true]);
+  });
+
+  it('evaluates the missing parent when moves are played faster than the search or via a multi-move engine line', async () => {
+    const { source, store, ctl } = await explored();
+    const baseAnalyse = source.analysePosition.bind(source);
+    // Delay searches so fast moves cancel intermediate ones before they finish.
+    source.analysePosition = vi.fn((fen: string, depth: number) =>
+      new Promise<Awaited<ReturnType<typeof baseAnalyse>>>((resolve) => setTimeout(() => resolve(baseAnalyse(fen, depth)), 20)),
+    );
+    const waitReady = async () => {
+      for (let i = 0; i < 40; i += 1) {
+        if (store.state.explore?.feedback?.status === 'ready' && store.state.explore?.feedback?.graded) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+
+    for (const uci of ['a2a3', 'a7a6', 'h2h3']) ctl.exploreMove(uci);
+    await waitReady();
+    expect(store.state.explore?.feedback?.analysis?.san).toBe('h3');
+    expect(store.state.explore?.feedback?.graded).toBe(true);
+    expect(store.state.explore?.history.at(-2)?.evaluation).not.toBeNull();
+
+    // Multi-move engine line click whose moves are not in the shallow cached PV.
+    const nextMoves = ['h7h6', 'b2b3', 'b7b6', 'c2c3'];
+    ctl.exploreLine(nextMoves);
+    await waitReady();
+    expect(store.state.explore?.feedback?.analysis?.san).toBe('c3');
+    expect(store.state.explore?.feedback?.graded).toBe(true);
+    expect(store.state.explore?.history.at(-2)?.evaluation).not.toBeNull();
   });
 
   it('shows the whole coach note of an explored move', async () => {
@@ -276,6 +306,38 @@ describe('Review 10 features end-to-end through Controller', () => {
     ctl.revealSpoilerFree();
     expect(isSpoilerHidden(store.state)).toBe(false);
     expect(displayedScore(store.state)).not.toBeNull();
+  });
+
+  it('4b. Exploring in spoiler-free replay hides spoilers and lets Next / ArrowRight return to the game', async () => {
+    const { store, ctl, settle } = await explored();
+    ctl.startSpoilerFree('b');
+    ctl.exploreMove('g2g4');
+    await settle();
+
+    // No grade badge, no best-move or coach arrows, no eval score.
+    const bm = boardModel(store.state);
+    expect(bm.badge).toBeNull();
+    expect(bm.shapes).toEqual([]);
+    expect(displayedScore(store.state)).toBeNull();
+
+    // Controls keep Next enabled with a "Back to game" label and coach explains how to leave.
+    const controls = renderControls(store.state);
+    const nextBtn = controls.match(/<button[^>]*data-action="next"[^>]*>/)?.[0] ?? '';
+    expect(nextBtn).not.toContain('disabled');
+    expect(nextBtn).toContain('Back to game position');
+    const coachHtml = renderCoach(store.state).html;
+    expect(coachHtml).toContain('return to the game');
+
+    // Stepping back stays inside the explored line; stepping forward to the end and once more exits explore.
+    ctl.handleKey('prev');
+    expect(store.state.explore?.history).toHaveLength(1);
+    expect(store.state.explore?.future).toHaveLength(1);
+    ctl.handleKey('next');
+    expect(store.state.explore?.history).toHaveLength(2);
+    expect(store.state.explore?.future).toHaveLength(0);
+    ctl.handleKey('next');
+    expect(store.state.explore).toBeNull();
+    expect(isSpoilerHidden(store.state)).toBe(true);
   });
 
   it('5. Save variation tree attaches named branches with notes and reloads them into Explore', async () => {

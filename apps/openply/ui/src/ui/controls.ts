@@ -30,10 +30,11 @@ export function renderControls(s: AppState): string {
   const atStart = line ? line.history.length <= 1 : s.ply <= 0;
   const atEnd = line ? !line.future?.length : s.ply >= total;
   if (isSpoilerHidden(s)) {
+    const nextExitsLine = Boolean(line && atEnd);
     return `<div class="ctl-row">
       ${ib('first', icons.first(20), tr('reviewControls.first'), atStart)}
       ${ib('prev', icons.prev(20), tr('reviewControls.previous'), atStart)}
-      ${ib('next', icons.next(20), tr('reviewControls.nextMove'), atEnd)}
+      ${ib('next', icons.next(20), nextExitsLine ? tr('reviewControls.backToGame') : tr('reviewControls.nextMove'), nextExitsLine ? false : atEnd)}
       ${ib('flip', icons.flip(20), tr('reviewControls.flip'))}
       <button class="btn-primary" data-action="revealSpoilerFree">${icons.eye(16)}<span>${tr('reviewControls.reveal')}</span></button>
       ${ib('exitSpoilerFree', icons.close(20), tr('reviewControls.exitSpoilerFree'))}
