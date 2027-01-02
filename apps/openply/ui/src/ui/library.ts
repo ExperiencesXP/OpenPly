@@ -1150,6 +1150,36 @@ export class LibraryView {
     if (this.active) this.paintRows();
   }
 
+  /** Update one game's stored analysis metadata in place (e.g. after a continuous deepening pass)
+   * without reloading the list or resetting scroll position and selection. */
+  updateAnalysisInPlace(id: string, depth: number, searchMs?: number | null): void {
+    const v = this.viewRows.find((r) => r.id === id);
+    if (v) {
+      v.analysed = true;
+      v.analysis_depth = depth;
+      if (searchMs != null) v.analysis_search_ms = searchMs;
+    }
+    const i = this.items.findIndex((r) => r.id === id);
+    if (i < 0) {
+      if (this.active) this.renderBatch();
+      return;
+    }
+    const row = this.items[i] as LibraryRow;
+    this.items[i] = {
+      ...row,
+      analysed: true,
+      analysis_depth: depth,
+      analysis_search_ms: searchMs ?? row.analysis_search_ms ?? null,
+    };
+    this.details.delete(row.id);
+    this.stale.add(row.id);
+    this.sigs.delete(row.id);
+    if (this.active) {
+      this.renderBatch();
+      if (this.nodes.has(row.id)) this.paintRows();
+    }
+  }
+
   /** Re-render everything on screen (accounts or settings changed what the rows say). */
   private refreshVisible(): void {
     this.sigs.clear();

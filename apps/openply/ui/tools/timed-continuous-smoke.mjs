@@ -123,6 +123,24 @@ try {
   await page.locator('[data-nav-route=library]').click();
   await page.locator('#navEngine[data-health=ready]').waitFor({ state: 'attached', timeout: 10_000 });
 
+  // A pass that finishes in Review leaves the Library's selection and scroll position alone.
+  const scroller = page.locator('#libScroll');
+  await page.locator('label.lr-sel:has([data-action=selectRow])').nth(2).click();
+  await scroller.evaluate((el) => { el.scrollTop = 300; });
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  assert.ok(before > 0, 'the Library must be scrollable');
+  const readDepth = () => page.locator('.an-chip .an-text').textContent();
+  await page.locator('#navReview').click();
+  const atReturn = await readDepth();
+  const depthAt = Number(/\d+/.exec(atReturn ?? '')?.[0]);
+  await page.waitForFunction(
+    (depth) => Number(/\d+/.exec(document.querySelector('.an-chip .an-text')?.textContent ?? '')?.[0]) > depth + 2,
+    depthAt,
+  );
+  await page.locator('[data-nav-route=library]').click();
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.lb-all b')[0]?.textContent), '1', 'selection lost after a pass');
+  assert.ok(Math.abs(await scroller.evaluate((el) => el.scrollTop) - before) <= 2, 'Library scroll jumped after a pass');
+
   assert.deepEqual(errors, []);
   console.log('timed & continuous analysis smoke passed');
 } catch (error) {

@@ -269,8 +269,8 @@ export class Shell {
           this.continuousActive = running;
           engineWorkChanged();
         }
-        if (status.passCompleted) {
-          this.library.reload();
+        if (status.passCompleted && status.gameId) {
+          this.library.updateAnalysisInPlace(status.gameId, status.currentDepth, status.targetMs);
           this.insights.invalidate();
         }
       });
@@ -435,10 +435,12 @@ export class Shell {
     const shell = this.shellEl();
     shell.dataset['route'] = route.name;
     for (const [name, el] of this.views) el.hidden = name !== route.name;
-    this.review.setActive(route.name === 'review');
     if (route.name === 'review') {
       this.review.open(route.gameId, route.ply, route.spoilerFree);
+      this.review.setActive(true);
       this.checklist.noteReviewOpened();
+    } else {
+      this.review.setActive(false);
     }
     this.library.setActive(route.name === 'library', route);
     this.player.setActive(route.name === 'player' ? route : null);

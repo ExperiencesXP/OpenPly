@@ -190,7 +190,7 @@ export class Controller {
   private unpartial: (() => void) | null = null;
   private uncontinuous: (() => void) | null = null;
   private reviewActive = false;
-  private lastReviewGameSent: string | null = null;
+  private lastReviewGameSent: string | null | undefined = undefined;
   private seedInFlight: { gameId: string; token: number } | null = null;
   private seedQueued: { gameId: string; token: number } | null = null;
   private pendingSeed: { token: number; gameId: string; seed: ReviewSeed } | null = null;
@@ -532,6 +532,7 @@ export class Controller {
       decisionJournal: null,
       reviewProgress: null,
     });
+    this.syncReviewGame();
     this.requestReviewSeed(id, token);
     try {
       const [bundle, storedProgress] = await Promise.all([
@@ -631,6 +632,7 @@ export class Controller {
       changed: { plies: [], stamp: 0 },
       reviewProgress: progress,
     });
+    this.syncReviewGame();
     void this.loadPersonal(id, bundle);
     // A link to a move (a principle violation, a key move) opens the step-through on that ply.
     if (this.openPly != null) {
@@ -868,6 +870,7 @@ export class Controller {
       deeperOpen: this.s.deeperPinned,
       changed: { plies: [], stamp: 0 },
     });
+    this.syncReviewGame();
     if (this.pendingSeed && this.pendingSeed.token === this.loadToken && this.pendingSeed.gameId === id) {
       const pending = this.pendingSeed;
       this.pendingSeed = null;
@@ -1252,7 +1255,11 @@ export class Controller {
 
   private syncReviewGame(): void {
     if (typeof this.source.setReviewGame !== 'function') return;
-    const id = this.reviewActive && this.s.gameId && !isReplayHidden(this.s) ? this.s.gameId : null;
+    const bundle = this.s.bundle;
+    const id =
+      this.reviewActive && this.s.gameId && bundle && hasEngineAnalysis(bundle) && !isReplayHidden(this.s)
+        ? this.s.gameId
+        : null;
     if (id === this.lastReviewGameSent) return;
     this.lastReviewGameSent = id;
     void this.source.setReviewGame(id).catch(() => {});
@@ -1359,6 +1366,7 @@ export class Controller {
             bundle: next,
             pending: !hasEngineAnalysis(prev) && hasEngineAnalysis(next) ? null : this.s.pending,
           });
+          this.syncReviewGame();
           continue;
         }
         const changed = changedPlies(prev.analysis, next.analysis);
@@ -1380,6 +1388,7 @@ export class Controller {
           }
         }
         this.store.set({ bundle: next, gradeChanges, changed: { plies: changed, stamp: Date.now() } });
+        this.syncReviewGame();
       } catch (e) {
         if (token === this.loadToken) this.toast(tr('reviewAction.couldNotRefresh', { error: errorText(e) }));
       }

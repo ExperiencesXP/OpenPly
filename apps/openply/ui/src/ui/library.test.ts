@@ -211,6 +211,8 @@ describe('Library initial page loading order', () => {
       error: null,
       nodes: new Map(),
       sigs: new Map(),
+      details: new Map(),
+      stale: new Set(),
       els: { scroll: { scrollTop: 0 } },
       focusIndex: 0,
       selected: new Set(),
@@ -270,5 +272,36 @@ describe('Library initial page loading order', () => {
     expect(onUnfilteredCount).toHaveBeenCalledWith(1);
     expect(countLibrary).not.toHaveBeenCalled();
     expect(listLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates a row in place after a continuous deepening pass without reloading or dropping selection', async () => {
+    const listLibrary = vi.fn(async () => [
+      { id: 'game-1', title: 'A vs B', analysed: true, analysis_depth: 18, analysis_search_ms: 2000 },
+      { id: 'game-2', title: 'C vs D', analysed: true, analysis_depth: 12, analysis_search_ms: 500 },
+    ]);
+    const countLibrary = vi.fn(async () => 2);
+    const view = makeView(listLibrary, countLibrary);
+    await view.load(true);
+    view.selected.add('game-2');
+    view.active = true;
+    view.els.scroll.scrollTop = 340;
+
+    view.updateAnalysisInPlace('game-1', 20, 4000);
+
+    expect(listLibrary).toHaveBeenCalledTimes(1);
+    expect(view.items[0]).toMatchObject({
+      id: 'game-1',
+      analysed: true,
+      analysis_depth: 20,
+      analysis_search_ms: 4000,
+    });
+    expect(view.viewRows[0]).toMatchObject({
+      id: 'game-1',
+      analysed: true,
+      analysis_depth: 20,
+      analysis_search_ms: 4000,
+    });
+    expect(view.selected.has('game-2')).toBe(true);
+    expect(view.els.scroll.scrollTop).toBe(340);
   });
 });
