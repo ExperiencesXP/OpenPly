@@ -549,6 +549,16 @@ impl Archive {
     /// positions, the decision-journal entries and the training results. Any id a game is known under is accepted; ids
     /// that match no game are skipped. Returns how many were deleted.
     pub fn delete_games(&self, ids: &[GameId]) -> Result<usize> {
+        self.delete_games_with(ids, true)
+    }
+
+    /// Like [`Archive::delete_games`], but keeps no record of the ids, so a later sync may bring
+    /// the games back: linking a removed account again downloads its games like the first time.
+    pub fn delete_games_for_unlink(&self, ids: &[GameId]) -> Result<usize> {
+        self.delete_games_with(ids, false)
+    }
+
+    fn delete_games_with(&self, ids: &[GameId], block_reimport: bool) -> Result<usize> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut deleted = 0;
         for id in ids {
@@ -566,14 +576,16 @@ impl Archive {
                 }
                 _ => primary.0.clone(),
             };
-            tx.execute(
-                "INSERT OR IGNORE INTO deleted_game_ids (id, game_id)
-                 SELECT ?1, ?2
-                 UNION ALL
-                 SELECT alt_id, game_id FROM game_alt_ids
-                 WHERE game_id = ?2 AND (?1 = ?2 OR alt_id != ?2)",
-                rusqlite::params![deleted_primary, primary.as_str()],
-            )?;
+            if block_reimport {
+                tx.execute(
+                    "INSERT OR IGNORE INTO deleted_game_ids (id, game_id)
+                     SELECT ?1, ?2
+                     UNION ALL
+                     SELECT alt_id, game_id FROM game_alt_ids
+                     WHERE game_id = ?2 AND (?1 = ?2 OR alt_id != ?2)",
+                    rusqlite::params![deleted_primary, primary.as_str()],
+                )?;
+            }
             tx.execute(
                 "DELETE FROM review_progress WHERE game_id = ?1",
                 [primary.as_str()],

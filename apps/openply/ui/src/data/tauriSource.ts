@@ -4,6 +4,8 @@ import { listen } from '@tauri-apps/api/event';
 import type { LibraryFilters } from '../logic/library';
 import type {
   Account,
+  AccountGameCounts,
+  RemoveGames,
   AccountPlatform,
   AnalysisPartialEvent,
   AnalysisProgress,
@@ -441,8 +443,12 @@ export class TauriSource implements AppSource {
     await call<void>('set_account_auto_sync', { platform, username, minutes });
   }
 
-  async removeAccount(platform: string, username: string): Promise<void> {
-    await call<void>('remove_account', { platform, username });
+  accountGameCounts(platform: string, username: string): Promise<AccountGameCounts> {
+    return call<AccountGameCounts>('account_game_counts', { platform, username });
+  }
+
+  removeAccount(platform: string, username: string, games: RemoveGames): Promise<string[]> {
+    return call<string[]>('remove_account', { platform, username, games });
   }
 
   getInsights(filter: InsightsFilterWire, onProgress?: (done: number, total: number) => void): Promise<InsightsReport> {

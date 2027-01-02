@@ -409,6 +409,7 @@ pub fn run() {
             ipc::set_account_auto_sync,
             ipc::add_account,
             ipc::set_account_owner,
+            ipc::account_game_counts,
             ipc::remove_account,
             ipc::request_analysis,
             ipc::prioritise_analysis,

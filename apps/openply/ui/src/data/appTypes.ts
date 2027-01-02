@@ -258,6 +258,16 @@ export type UciOptionSpec =
   | { kind: 'check'; name: string; default: boolean; affects_eval: boolean }
   | { kind: 'combo'; name: string; default: string; vars: string[]; affects_eval: boolean };
 
+export interface AccountGameCounts {
+  /** Games no other linked account played. */
+  own: number;
+  /** Games against another linked account. */
+  shared: number;
+}
+
+/** Which games leave the library with an account: none, its own, or also those shared with another linked account. */
+export type RemoveGames = 'none' | 'own' | 'all';
+
 export interface EngineStatus {
   configured_unavailable?: boolean;
   path: string | null;
@@ -593,7 +603,10 @@ export interface AppSource extends ReviewSource {
   setAccountOwner(platform: AccountPlatform, username: string, isOwner: boolean): Promise<void>;
   /** Override which side is marked as the user for one game (null clears back to linked accounts). */
   setGameOwnerOverride?(id: string, side: OwnerSide | null): Promise<OwnerSide>;
-  removeAccount(platform: string, username: string): Promise<void>;
+  /** How many library games the account played: alone, and against another linked account. */
+  accountGameCounts(platform: string, username: string): Promise<AccountGameCounts>;
+  /** Unlink an account; resolves to the ids of the games removed with it. */
+  removeAccount(platform: string, username: string, games: RemoveGames): Promise<string[]>;
   syncAccount(platform: AccountPlatform, username: string): Promise<SyncOutcome>;
   watchedPgnStatus?(): Promise<WatchedPgnStatus>;
   setWatchedPgnFolder?(folder: string | null): Promise<WatchedPgnStatus>;

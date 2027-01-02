@@ -1,4 +1,6 @@
-import type { Account, AccountPlatform, AppSource, SyncOutcome, SyncProgress, Unsubscribe } from '../data/appTypes';
+import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/decisionJournal';
+import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
+import type { Account, AccountGameCounts, AccountPlatform, AppSource, RemoveGames, SyncOutcome, SyncProgress, Unsubscribe } from '../data/appTypes';
 import { localizeError } from '../i18n/errors';
 import { AUTO_SYNC_TICK_MS, isAutoSyncDue } from '../logic/autoSync';
 
@@ -34,6 +36,8 @@ export class AccountsModel {
   onGamesChanged: (() => void) | null = null;
   /** Called when linked-owner identity changes and owner-derived queries must rerun. */
   onOwnershipChanged: (() => void) | null = null;
+  /** Games left the library together with their account. */
+  onGamesRemoved: ((ids: string[]) => void) | null = null;
 
   /** Last automatic attempt per account key, so a failing sync is retried an interval later. */
   private readonly autoAttempts = new Map<string, number>();
@@ -44,7 +48,7 @@ export class AccountsModel {
   private disposed = false;
 
   constructor(
-    private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'setAccountOwner' | 'setAccountAutoSync' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>,
+    private readonly source: Pick<AppSource, 'listAccounts' | 'addAccount' | 'setAccountOwner' | 'setAccountAutoSync' | 'accountGameCounts' | 'removeAccount' | 'syncAccount' | 'onSyncProgress'>,
     private readonly opts: { autoSync?: boolean; now?: () => number } = {},
   ) {
     void this.source.onSyncProgress((progress) => this.onProgress(progress)).then((off) => {
@@ -165,14 +169,26 @@ export class AccountsModel {
     this.onOwnershipChanged?.();
   }
 
-  async remove(platform: string, username: string): Promise<void> {
-    await this.source.removeAccount(platform, username);
+  gameCounts(platform: string, username: string): Promise<AccountGameCounts> {
+    return this.source.accountGameCounts(platform, username);
+  }
+
+  /** Unlink an account, with the games the user chose. Returns how many games went with it. */
+  async remove(platform: string, username: string, games: RemoveGames = 'none'): Promise<number> {
+    // A save still on its way could reach the archive after the delete and bring notes back.
+    if (games !== 'none') await Promise.all([flushReviewBookmarks(), flushDecisionJournal()]);
+    const removed = await this.source.removeAccount(platform, username, games);
+    if (removed.length > 0) {
+      await Promise.all([forgetReviewBookmarksOfGames(removed), forgetDecisionEntriesOfGames(removed)]);
+    }
     const results = { ...this.state.results };
     delete results[accountKey(platform, username)];
     this.autoAttempts.delete(accountKey(platform, username));
     this.set({ results });
     await this.refresh();
     this.onOwnershipChanged?.();
+    if (removed.length > 0) this.onGamesRemoved?.(removed);
+    return removed.length;
   }
 
   get syncableAccounts(): (Account & { platform: AccountPlatform })[] {

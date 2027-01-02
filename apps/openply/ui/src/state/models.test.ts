@@ -24,8 +24,10 @@ function fakeAccounts() {
       setAccountAutoSync: vi.fn(async (platform: string, username: string, minutes: number | null) => {
         list = list.map((a) => (a.platform === platform && a.username.toLowerCase() === username.toLowerCase() ? { ...a, auto_sync_minutes: minutes } : a));
       }),
+      accountGameCounts: vi.fn(async () => ({ own: 0, shared: 0 })),
       removeAccount: vi.fn(async (platform: string, username: string) => {
         list = list.filter((a) => !(a.platform === platform && a.username === username));
+        return [];
       }),
       syncAccount: vi.fn(async () => outcome),
       onSyncProgress: vi.fn(async (handler: (progress: SyncProgress) => void) => {

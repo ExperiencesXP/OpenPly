@@ -34,8 +34,8 @@ pub use analysis::{BatchReport, PositionValidation};
 pub use engine::{EngineComparison, EngineComparisonSide, EngineReport};
 pub use grading::{GradingStatus, KEY_GRADING_NOTICE_SEEN, RegradeReport};
 pub use import_sync::{
-    AUTO_SYNC_MAX_MINUTES, AUTO_SYNC_MIN_MINUTES, AccountView, ImportOutcome, KEY_AUTO_SYNC,
-    StoreCounts, SyncOutcome, SyncProgress,
+    AUTO_SYNC_MAX_MINUTES, AUTO_SYNC_MIN_MINUTES, AccountGameCounts, AccountView, ImportOutcome,
+    KEY_AUTO_SYNC, RemoveGames, StoreCounts, SyncOutcome, SyncProgress,
 };
 pub use library::{EditablePgn, GameListItem, PgnEditOutcome};
 pub use link_host::{

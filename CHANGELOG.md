@@ -10,6 +10,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - **Play the best move with Space:** On the Analysis board, Space plays the engine's top move. Pressed while the
   engine is still working, it plays the move as soon as there is one.
+- **Choose what happens to an account's games:** Removing a linked account now asks whether its games should leave
+  the library too: keep them all, remove only the games none of your other linked accounts played, or remove every
+  game it appears in. Linking the account again can download the games only it played.
 
 ### Changed
 - **Evaluation bar on the left:** The bar now starts on the left of the board at every window size. If you already

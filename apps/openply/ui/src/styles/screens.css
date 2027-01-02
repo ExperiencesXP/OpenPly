@@ -315,11 +315,6 @@
 .acct-owner {
   white-space: nowrap;
 }
-.acct-confirm {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  margin-right: var(--sp-1);
-}
 .acct-prog {
   display: flex;
   flex-direction: column;

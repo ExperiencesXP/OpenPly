@@ -228,7 +228,7 @@ The authoritative list is `generate_handler!` in `src/lib.rs`. By area:
 - **Library, import & sync:** `list_games`, `count_games`, `get_game`, `get_analysis`,
   `set_favourite`, `set_game_owner_override`, `get_editable_pgn`, `save_game_pgn`, `import_pgn`,
   `import_pgn_url`, `sync_account`, `watched_pgn_status`, `set_watched_pgn_folder`, `pick_watched_pgn_folder`, `list_accounts`,
-  `add_account`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
+  `add_account`, `account_game_counts`, `remove_account`, `set_account_auto_sync`, `set_account_owner`,
   `export_annotated_pgn`, `pick_pgn_export_path`, `export_library_pgn`,
   `cancel_library_pgn_export`, `list_library_tags`, `edit_library_tag`, `set_library_favourites`,
   `delete_library_games`, `list_library_collections`, `save_library_collection`

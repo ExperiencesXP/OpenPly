@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use openply_core::archive::{
-    AccountSyncCheckpoint, Archive, ImportMode, UpsertOutcome, UpsertResult,
+    AccountGames, AccountSyncCheckpoint, Archive, ImportMode, UpsertOutcome, UpsertResult,
 };
-use openply_core::{Game, LinkedAccount, Platform, Result as CoreResult};
+use openply_core::{Game, GameId, LinkedAccount, Platform, Result as CoreResult};
 use openply_import::ImportError;
 use openply_import::chesscom::ChessComClient;
 use openply_import::lichess::LichessClient;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Backend, lock};
 use crate::error::AppError;
@@ -25,6 +25,24 @@ pub struct SyncProgress {
     /// Games the platform returned so far.
     pub fetched: usize,
     pub inserted: usize,
+}
+
+/// Library games a linked account played: alone, and against another linked account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AccountGameCounts {
+    pub own: usize,
+    pub shared: usize,
+}
+
+/// Which games leave the library with an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoveGames {
+    None,
+    /// Games no other linked account played.
+    Own,
+    /// Those and the games against other linked accounts.
+    All,
 }
 
 /// What `import_pgn` did, per game.
@@ -359,7 +377,42 @@ impl Backend {
         Ok(())
     }
 
-    pub fn remove_account(&self, platform: Platform, username: &str) -> Result<(), AppError> {
+    /// How many games in the library removing this account could take along.
+    pub fn account_game_counts(
+        &self,
+        platform: Platform,
+        username: &str,
+    ) -> Result<AccountGameCounts, AppError> {
+        let games = lock(&self.archive).account_games(platform, username.trim())?;
+        Ok(AccountGameCounts {
+            own: games.own.len(),
+            shared: games.shared.len(),
+        })
+    }
+
+    /// Unlink an account and remove the games the user chose. Returns the removed games' ids.
+    /// The games go first: if that fails the account is still there to try again.
+    pub fn remove_account(
+        &self,
+        platform: Platform,
+        username: &str,
+        remove: RemoveGames,
+    ) -> Result<Vec<GameId>, AppError> {
+        let games = match remove {
+            RemoveGames::None => AccountGames::default(),
+            RemoveGames::Own | RemoveGames::All => {
+                lock(&self.archive).account_games(platform, username.trim())?
+            }
+        };
+        let mut removed = games.own;
+        self.cancel_analysis_batch(&removed);
+        self.delete_games_by(&removed, Archive::delete_games_for_unlink)?;
+        if remove == RemoveGames::All {
+            // The other account stays linked; its next sync must not bring these back.
+            self.cancel_analysis_batch(&games.shared);
+            self.delete_with_insights(&games.shared)?;
+            removed.extend(games.shared);
+        }
         let archive = lock(&self.archive);
         archive.remove_account(platform, username.trim())?;
         // A re-linked account starts with auto-sync off, like any new link.
@@ -372,7 +425,7 @@ impl Backend {
                 .map_err(|error| AppError::Settings(error.to_string()))?;
             archive.set_setting(KEY_AUTO_SYNC, &value)?;
         }
-        Ok(())
+        Ok(removed)
     }
 
     fn finish_account_sync(
@@ -649,7 +702,9 @@ mod tests {
             account
         );
         assert_eq!(backend.list_accounts().unwrap(), [account]);
-        backend.remove_account(Platform::Lichess, "ALICE").unwrap();
+        backend
+            .remove_account(Platform::Lichess, "ALICE", RemoveGames::None)
+            .unwrap();
         assert!(backend.list_accounts().unwrap().is_empty());
     }
 
@@ -671,7 +726,7 @@ mod tests {
             Err(AppError::Invalid(_))
         ));
         backend
-            .remove_account(Platform::ChessCom, "example_player")
+            .remove_account(Platform::ChessCom, "example_player", RemoveGames::None)
             .unwrap();
         assert!(backend.list_accounts().unwrap().is_empty());
     }
@@ -719,13 +774,96 @@ mod tests {
         backend
             .set_account_auto_sync(Platform::Lichess, "Bob", Some(15))
             .unwrap();
-        backend.remove_account(Platform::Lichess, "Bob").unwrap();
+        backend
+            .remove_account(Platform::Lichess, "Bob", RemoveGames::None)
+            .unwrap();
         backend.add_account(Platform::Lichess, "Bob").unwrap();
         assert_eq!(
             interval(&backend, "Bob"),
             None,
             "a re-link starts with auto-sync off"
         );
+    }
+
+    /// Alice and Bob are both linked: one game between them, one each against a stranger.
+    fn two_linked_accounts() -> (tempfile::TempDir, Backend, Vec<Game>) {
+        let (dir, backend) = backend();
+        for name in ["Alice", "Bob"] {
+            backend.add_account(Platform::ChessCom, name).unwrap();
+        }
+        let (fixture, _) = testing::analysed_fixture();
+        let games: Vec<Game> = [
+            ("1", "alice", "Bob"),
+            ("2", "Alice", "Stranger"),
+            ("3", "Stranger", "Bob"),
+        ]
+        .into_iter()
+        .map(|(number, white, black)| {
+            let mut game = fixture.clone();
+            game.id = GameId(format!("chesscom:live-{number}"));
+            game.alternate_ids = Vec::new();
+            game.platform = Platform::ChessCom;
+            game.external_id = Some(number.into());
+            game.url = None;
+            game.started_at = Some(1_700_000_000_000 + number.parse::<i64>().unwrap() * 86_400_000);
+            game.white.name = white.into();
+            game.black.name = black.into();
+            game
+        })
+        .collect();
+        assert_eq!(backend.store_games(&games).inserted, 3);
+        (dir, backend, games)
+    }
+
+    fn stored(backend: &Backend, games: &[Game]) -> Vec<bool> {
+        let archive = lock(&backend.archive);
+        games
+            .iter()
+            .map(|game| archive.get_game(&game.id).unwrap().is_some())
+            .collect()
+    }
+
+    #[test]
+    fn removing_an_account_takes_only_the_chosen_games() {
+        for (remove, left) in [
+            (RemoveGames::None, [true, true, true]),
+            (RemoveGames::Own, [true, false, true]),
+            (RemoveGames::All, [false, false, true]),
+        ] {
+            let (_dir, backend, games) = two_linked_accounts();
+            let counts = backend
+                .account_game_counts(Platform::ChessCom, "ALICE")
+                .unwrap();
+            assert_eq!(counts, AccountGameCounts { own: 1, shared: 1 });
+            assert_eq!(
+                backend
+                    .account_game_counts(Platform::Lichess, "Alice")
+                    .unwrap(),
+                AccountGameCounts { own: 0, shared: 0 },
+                "the same name on another site is someone else"
+            );
+            let removed = backend
+                .remove_account(Platform::ChessCom, "alice", remove)
+                .unwrap();
+            assert_eq!(stored(&backend, &games), left, "{remove:?}");
+            assert_eq!(removed.len(), left.iter().filter(|kept| !**kept).count());
+            assert!(
+                backend
+                    .account(Platform::ChessCom, "Alice")
+                    .unwrap()
+                    .is_none()
+            );
+
+            // Linking again brings back its own games; one shared with Bob stays deleted, or
+            // Bob's next sync would undo the removal.
+            backend.store_games(&games);
+            let shared_back = remove != RemoveGames::All;
+            assert_eq!(
+                stored(&backend, &games),
+                [shared_back, true, true],
+                "{remove:?}"
+            );
+        }
     }
 
     #[test]
