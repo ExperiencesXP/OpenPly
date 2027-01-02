@@ -1,4 +1,9 @@
-import { readAnalysisBadges, writeAnalysisBadges } from '../data/analysisPrefs';
+import {
+  readAnalysisBadges,
+  readAnalysisOnlineExplorer,
+  writeAnalysisBadges,
+  writeAnalysisOnlineExplorer,
+} from '../data/analysisPrefs';
 import { deeperHtml, missedHtml } from './coachParts';
 import { analysisColumns } from '../logic/layout';
 import { bindLabels, label } from '../i18n/labels';
@@ -120,6 +125,7 @@ export class AnalysisView {
   private tree = new AnalysisTree();
   private board!: AnalysisBoard;
   private explorer!: OpeningExplorer;
+  private onlineExplorer = readAnalysisOnlineExplorer();
   private openingPanel: AnalysisOpeningPanel | null = null;
   private readonly openingTracker: AnalysisOpeningTracker;
   private readonly openingTranslator: OpeningTranslator;
@@ -885,6 +891,12 @@ export class AnalysisView {
         case 'explorerDatabase':
           this.explorer.setDatabase(action.dataset['database'] as 'masters' | 'lichess');
           return;
+        case 'explorerOnline':
+        case 'explorerOffline':
+          this.onlineExplorer = action.dataset['action'] === 'explorerOnline';
+          writeAnalysisOnlineExplorer(this.onlineExplorer);
+          this.render(false);
+          return;
         case 'saveExplorerToken':
           void this.explorer.saveExplorerToken(this.host.querySelector<HTMLInputElement>('#explorerToken')?.value ?? '');
           return;
@@ -1545,7 +1557,7 @@ export class AnalysisView {
     this.stabilityPanel?.refresh();
     this.paintChat();
     void this.hearCoach();
-    this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
+    this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, online: this.onlineExplorer, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
   }
 
   private whiteScore(ev: NodeEval | undefined): Score | null {
