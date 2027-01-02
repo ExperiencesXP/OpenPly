@@ -62,6 +62,9 @@ try {
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await page.getByText('Deepening to depth 18').first().waitFor();
+    // The engine light follows the work and goes green after the last game.
+    await page.locator('#navEngine[data-health=busy]').waitFor({ state: 'attached' });
+    await page.locator('#navEngine[data-health=ready]').waitFor({ state: 'attached', timeout: 60_000 });
     assert.equal(await menu.count(), 0);
     assert.deepEqual(errors, []);
     await page.close();

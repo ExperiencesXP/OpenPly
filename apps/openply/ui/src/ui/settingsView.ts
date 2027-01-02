@@ -47,6 +47,8 @@ interface Deps {
   source: AppSource;
   installHtml(layout: InstallerLayout): string;
   engineChanged(): void;
+  /** Whether the engine is searching right now. */
+  engineSearching(): boolean;
   ctl: Controller;
   accounts: AccountsModel;
   live: LiveModel;
@@ -407,7 +409,7 @@ export class SettingsView {
   private engineHtml(): string {
     const e = this.engine;
     const s = this.deps.ctl.store.state.settings;
-    const health = engineHealth(e);
+    const health = engineHealth(e, this.deps.engineSearching());
     const depths = s.engine_depths ?? DEFAULT_DEPTHS;
     const maxThreads = Math.max(1, e?.max_threads ?? Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
     const defaultThreads = Math.min(2, maxThreads);
@@ -604,6 +606,11 @@ export class SettingsView {
       this.deps.source.pickSyzygyFolder?.bind(this.deps.source),
       () => { this.engineMsg = { ok: false, text: tr('settings.folderPickerFailed') }; },
     );
+  }
+
+  /** The engine started or finished work: its card follows. */
+  engineWorkChanged(): void {
+    this.scheduleEngineRefresh();
   }
 
   private scheduleEngineRefresh(): void {

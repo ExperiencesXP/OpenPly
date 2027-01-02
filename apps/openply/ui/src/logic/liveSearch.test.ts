@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReviewSource } from '../data/source';
 import type { PositionEvaluation } from '../data/types';
-import { LiveSearch } from './liveSearch';
+import { LiveSearch, liveSearchRunning, onLiveSearch } from './liveSearch';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -41,4 +41,22 @@ it('follows the board, ignores stale replies even after undo, and stops on exit'
   live.stop();
   expect(requests[2]!.signal.aborted).toBe(true);
   expect(live.running).toBe(false);
+});
+
+it('tells the engine light when a search starts, ends by itself, or is stopped', async () => {
+  let finish = () => {};
+  const source = {
+    analyseInfinite: () => new Promise<void>((resolve) => { finish = resolve; }),
+  } as unknown as ReviewSource;
+  const seen: boolean[] = [];
+  const off = onLiveSearch(() => seen.push(liveSearchRunning()));
+  const live = new LiveSearch();
+  live.follow(source, 'A', () => {});
+  finish();
+  await vi.waitFor(() => expect(live.running).toBe(false));
+  live.follow(source, 'B', () => {});
+  live.stop();
+  live.stop();
+  off();
+  expect(seen).toEqual([true, false, true, false]);
 });

@@ -82,7 +82,8 @@ export function previewEngineStatus(
   return {
     path: configured ?? 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe',
     name: configured ? 'Stockfish (configured)' : 'Stockfish 19 (preview, not running)',
-    running: runningId != null,
+    // Like the real engine: the process stays up between games.
+    running: true,
     candidates: [
       { path: 'C:\\Chess\\stockfish\\stockfish-windows-x86-64-universal.exe', name: 'Stockfish 19' },
       { path: 'C:\\Program Files\\Lichess\\stockfish.exe', name: 'Stockfish 18' },
