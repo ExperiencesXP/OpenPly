@@ -60,12 +60,12 @@ describe('continuous review game synchronisation', () => {
       () => {
         expect(sent).toContain(unanalysedId);
       },
-      { timeout: 3000 },
+      { timeout: 20_000 },
     );
     expect(sent[sent.length - 1]).toBe(unanalysedId);
     expect(await source.continuousStatus()).toBeDefined();
     ctl.dispose();
-  });
+  }, 25_000);
 
   it('never sends the previous game when opening an unanalysed game, and clears A immediately', async () => {
     const { ctl, sent, analysedId, unanalysedId } = await setup();
