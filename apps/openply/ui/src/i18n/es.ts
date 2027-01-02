@@ -615,6 +615,8 @@ export const es = {
 
   'about.title': "Acerca de",
   'about.open': "Abrir",
+  'about.discord': "Comunidad",
+  'about.discordHint': "Haz preguntas, comparte partidas y entérate de las nuevas versiones.",
   'about.report': "Informar de un problema",
   'about.reportHint': "Abre la lista de problemas conocidos en GitHub, donde puedes añadir el tuyo.",
   'about.source': "Código fuente",
