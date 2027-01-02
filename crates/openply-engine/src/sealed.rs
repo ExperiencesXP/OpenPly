@@ -44,6 +44,7 @@
 //!             nodes: None,
 //!         }],
 //!         source: None,
+//!         search_ms: None,
 //!     },
 //! );
 //!
@@ -321,6 +322,7 @@ mod tests {
                 nodes: Some(1),
             }],
             source: None,
+            search_ms: None,
         }
     }
 

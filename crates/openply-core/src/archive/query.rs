@@ -9,8 +9,8 @@ use super::games::{OwnerResult, OwnerSide};
 use super::review::ReviewStatus;
 use super::schema::index_exists;
 use super::{
-    ACCURACY_SQL, Archive, BEST_ANALYSIS_ORDER_A2, ORIGIN_SQL, OWNER_SIDE_SQL, enum_from_text,
-    enum_text,
+    ACCURACY_SQL, Archive, BEST_ANALYSIS_ORDER_A2, ORIGIN_SQL, OWNER_SIDE_SQL, SEARCH_MS_SQL,
+    enum_from_text, enum_text,
 };
 use crate::{
     AccuracyReport, Color, GameId, GameOrigin, GameResult, Opening, Platform, Player, Result, Speed,
@@ -110,6 +110,9 @@ pub struct GameSummary {
     /// Accuracy (default method) of the user's side, or white's when unknown, if analysed.
     pub accuracy: Option<f64>,
     pub analysis_depth: Option<u16>,
+    /// Guaranteed timed search budget (ms) of the best stored analysis when timed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis_search_ms: Option<u64>,
     /// User's review progress state, distinct from engine analysis coverage.
     #[serde(default)]
     pub review_status: ReviewStatus,
@@ -145,8 +148,8 @@ impl Archive {
         let mut listed = Vec::new();
         self.for_each_listed(query, ", g.revision, an.revision", |row| {
             let revision = GameRevision {
-                game: row.get(25)?,
-                analysis: row.get(26)?,
+                game: row.get(26)?,
+                analysis: row.get(27)?,
             };
             listed.push((read_summary(row)?, revision));
             Ok(())
@@ -168,6 +171,7 @@ impl Archive {
         };
         let origin_index = hint("idx_games_origin")?;
         let summary_index = hint("idx_analyses_summary")?;
+        let search_ms_index = hint("idx_analyses_search_ms")?;
         // For paged queries whose sort does not read `analyses`, select the page's rowids first
         // from `games` (using the compact covering index in sort order when possible) before
         // fetching full rows and joining `analyses`/`review_progress`/`origin`. Full-view loads
@@ -195,7 +199,10 @@ impl Archive {
                         (SELECT {ORIGIN_SQL} FROM games og {origin_index}
                          WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
                         {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
-                        an.depth{revisions}
+                        an.depth,
+                        (SELECT {SEARCH_MS_SQL} FROM analyses as2 {search_ms_index}
+                         WHERE as2.game_id = an.game_id AND as2.profile_id = an.profile_id
+                           AND {SEARCH_MS_SQL} IS NOT NULL){revisions}
                  FROM page
                  JOIN games g ON g.rowid = page.rid
                  LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
@@ -215,7 +222,10 @@ impl Archive {
                         (SELECT {ORIGIN_SQL} FROM games og {origin_index}
                          WHERE og.id = g.id AND {ORIGIN_SQL} IS NOT NULL),
                         {ACCURACY_SQL}, {OWNER_SIDE_SQL}, rp.status, rp.examined_plies, rp.key_moments_total,
-                        an.depth{revisions}
+                        an.depth,
+                        (SELECT {SEARCH_MS_SQL} FROM analyses as2 {search_ms_index}
+                         WHERE as2.game_id = an.game_id AND as2.profile_id = an.profile_id
+                           AND {SEARCH_MS_SQL} IS NOT NULL){revisions}
                  FROM games g
                  LEFT JOIN analyses an {summary_index} ON an.game_id = g.id AND an.profile_id = (
                      SELECT a2.profile_id FROM analyses a2
@@ -623,6 +633,7 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
     let examined_plies_raw: Option<String> = row.get(22)?;
     let key_moments_total: Option<i64> = row.get(23)?;
     let analysis_depth: Option<u16> = row.get(24)?;
+    let analysis_search_ms: Option<i64> = row.get(25)?;
 
     let owner_side: OwnerSide = enum_from_text(&owner_side)?;
     let user_color = match owner_side {
@@ -684,6 +695,9 @@ fn read_summary(row: &rusqlite::Row<'_>) -> Result<GameSummary> {
         favourite: favourite != 0,
         accuracy,
         analysis_depth: report.and(analysis_depth),
+        analysis_search_ms: report
+            .and(analysis_search_ms)
+            .and_then(|ms| u64::try_from(ms).ok()),
         review_status,
         review_examined_count,
         review_total_count,

@@ -86,6 +86,8 @@ pub(super) const BEST_ANALYSIS_ORDER_A2: &str =
 /// one unreadable row from failing the index, and with it the archive.
 pub(super) const ACCURACY_SQL: &str =
     "CASE WHEN json_valid(an.json) THEN json_extract(an.json, '$.accuracy') END";
+pub(super) const SEARCH_MS_SQL: &str =
+    "CASE WHEN json_valid(as2.json) THEN json_extract(as2.json, '$.search_ms') END";
 pub(super) const RULES_VERSION_SQL: &str = "CASE WHEN json_valid(an.json) \
     THEN COALESCE(json_extract(an.json, '$.grading.rules_version'), '') END";
 pub(super) const ORIGIN_SQL: &str =

@@ -135,6 +135,7 @@ pub fn analysis(
         },
         status,
         depth,
+        search_ms: None,
         plies: Vec::new(),
         accuracy: AccuracyReport {
             method: AccuracyMethod::Lichess,
@@ -185,6 +186,7 @@ pub fn evals(game_id: &str, profile_id: &str, depth: u16) -> GameEvals {
             depth,
             lines: Vec::new(),
             source: None,
+            search_ms: None,
         }],
     }
 }
@@ -213,6 +215,7 @@ pub fn game_evals(game: &Game, profile_id: &str, depth: u16) -> GameEvals {
                     nodes: None,
                 }],
                 source: None,
+                search_ms: None,
             })
             .collect(),
     }

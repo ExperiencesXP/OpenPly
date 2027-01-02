@@ -284,6 +284,7 @@ async fn analyse_game_reuses_deep_enough_seeds() {
             depth: 30,
             lines: Vec::new(),
             source: None,
+            search_ms: None,
         })
         .collect();
 

@@ -25,6 +25,9 @@ use crate::EngineError;
 use crate::Result;
 use crate::board::{self, TerminalOutcome};
 use crate::process::{Engine, EngineHandle, SearchLimit};
+use crate::timed::{
+    eval_is_better_or_equal, merge_eval_preserving_depth, satisfies_limit, satisfies_limit_eval,
+};
 
 pub use crate::board::position_cache_key;
 
@@ -265,7 +268,8 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     emit_position(&progress, pass_index, &mut completed, total);
                     continue;
                 }
-                if already_deep_enough(pass.limit, current[index].as_ref()) {
+                if already_deep_enough(pass.limit, current[index].as_ref(), meta[index].legal_moves)
+                {
                     emit_position(&progress, pass_index, &mut completed, total);
                     continue;
                 }
@@ -292,6 +296,11 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     &mut cancel,
                 )
                 .await?;
+                let eval = merge_eval_preserving_depth(
+                    current[index].as_ref(),
+                    eval,
+                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 emit_eval(&progress, pass_index, index, eval.clone());
@@ -310,7 +319,8 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     emit_position(&progress, pass_index, &mut completed, total);
                     continue;
                 }
-                if already_deep_enough(pass.limit, current[index].as_ref()) {
+                if already_deep_enough(pass.limit, current[index].as_ref(), meta[index].legal_moves)
+                {
                     emit_position(&progress, pass_index, &mut completed, total);
                     continue;
                 }
@@ -320,8 +330,10 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     emit_position(&progress, pass_index, &mut completed, total);
                     continue;
                 }
-                if matches!(pass.limit, SearchLimit::Depth(_))
-                    && index + 1 < total
+                if matches!(
+                    pass.limit,
+                    SearchLimit::Depth(_) | SearchLimit::TimeWithMinDepth { .. }
+                ) && index + 1 < total
                     && meta[index].legal_moves == 1
                 {
                     forced.push(index);
@@ -358,6 +370,11 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                     &mut cancel,
                 )
                 .await?;
+                let eval = merge_eval_preserving_depth(
+                    current[index].as_ref(),
+                    eval,
+                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 emit_eval(&progress, pass_index, index, eval.clone());
@@ -385,6 +402,11 @@ pub async fn analyse_game_with_config<E: GameEngine>(
                         &mut cancel,
                     )
                     .await?;
+                    let eval = merge_eval_preserving_depth(
+                        current[index].as_ref(),
+                        eval,
+                        usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                    );
                     searched.push(index);
                     remember_eval(&mut known, &meta[index].cache_key, &eval);
                     emit_eval(&progress, pass_index, index, eval.clone());
@@ -564,7 +586,7 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
             }
-            if already_deep_enough(pass.limit, current[index].as_ref()) {
+            if already_deep_enough(pass.limit, current[index].as_ref(), meta[index].legal_moves) {
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
             }
@@ -574,8 +596,10 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                 emit_position_atomic(&progress, pass_index, &completed, total);
                 continue;
             }
-            if matches!(pass.limit, SearchLimit::Depth(_))
-                && index + 1 < total
+            if matches!(
+                pass.limit,
+                SearchLimit::Depth(_) | SearchLimit::TimeWithMinDepth { .. }
+            ) && index + 1 < total
                 && meta[index].legal_moves == 1
             {
                 forced.push(index);
@@ -602,6 +626,11 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                     &mut cancel,
                 )
                 .await?;
+                let eval = merge_eval_preserving_depth(
+                    current[index].as_ref(),
+                    eval,
+                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                );
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 emit_eval(&progress, pass_index, index, eval.clone());
                 current[index] = Some(eval);
@@ -735,6 +764,11 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
 
             let searched = std::mem::take(&mut *results.lock().unwrap_or_else(|e| e.into_inner()));
             for (index, eval) in searched {
+                let eval = merge_eval_preserving_depth(
+                    current[index].as_ref(),
+                    eval,
+                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                );
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 current[index] = Some(eval);
             }
@@ -769,6 +803,11 @@ pub async fn analyse_game_parallel_with_config<E: GameEngine + 'static>(
                     &mut cancel,
                 )
                 .await?;
+                let eval = merge_eval_preserving_depth(
+                    current[index].as_ref(),
+                    eval,
+                    usize::from(pass.multipv.max(1)).min(meta[index].legal_moves.max(1)),
+                );
                 searched.push(index);
                 remember_eval(&mut known, &meta[index].cache_key, &eval);
                 emit_eval(&progress, pass_index, index, eval.clone());
@@ -876,8 +915,10 @@ fn derive_forced_eval(
     index: usize,
     limit: SearchLimit,
 ) -> Option<PositionEval> {
-    let SearchLimit::Depth(target_depth) = limit else {
-        return None;
+    let (target_depth, timed_ms) = match limit {
+        SearchLimit::Depth(target_depth) => (target_depth, None),
+        SearchLimit::TimeWithMinDepth { ms, min_depth } => (min_depth, Some(ms)),
+        _ => return None,
     };
     if index + 1 >= meta.len() || meta[index].legal_moves != 1 {
         return None;
@@ -901,10 +942,11 @@ fn derive_forced_eval(
                 nodes: None,
             }],
             source: Some(Backend::Desktop),
+            search_ms: timed_ms,
         });
     }
     let child = current[index + 1].as_ref()?;
-    if child.depth < target_depth {
+    if !satisfies_limit(limit, child, child_meta.legal_moves, 1, false) {
         return None;
     }
     let best = child.best()?;
@@ -913,6 +955,10 @@ fn derive_forced_eval(
     let mut pv = Vec::with_capacity(best.pv.len() + 1);
     pv.push(played_uci.clone());
     pv.extend(best.pv.iter().cloned());
+    let search_ms = match (child.search_ms, timed_ms) {
+        (Some(c), Some(m)) => Some(c.max(m)),
+        (c, m) => c.or(m),
+    };
     Some(PositionEval {
         fen: meta[index].fen.clone(),
         depth,
@@ -924,6 +970,7 @@ fn derive_forced_eval(
             nodes: None,
         }],
         source: child.source.or(Some(Backend::Desktop)),
+        search_ms,
     })
 }
 
@@ -933,13 +980,18 @@ fn terminal_eval(fen: &str, _outcome: TerminalOutcome) -> PositionEval {
         depth: 0,
         lines: Vec::new(),
         source: Some(Backend::Desktop),
+        search_ms: None,
     }
 }
 
-fn already_deep_enough(limit: SearchLimit, existing: Option<&PositionEval>) -> bool {
-    match (limit, existing) {
-        (SearchLimit::Depth(depth), Some(eval)) => eval.depth >= depth,
-        _ => false,
+fn already_deep_enough(
+    limit: SearchLimit,
+    existing: Option<&PositionEval>,
+    legal_moves: usize,
+) -> bool {
+    match existing {
+        Some(eval) => satisfies_limit(limit, eval, legal_moves, 1, false),
+        None => false,
     }
 }
 
@@ -949,15 +1001,8 @@ fn reuse_known(
     limit: SearchLimit,
     multipv: u16,
 ) -> Option<PositionEval> {
-    let SearchLimit::Depth(depth) = limit else {
-        return None;
-    };
     let existing = known.get(&meta.cache_key)?;
-    if existing.depth < depth {
-        return None;
-    }
-    let needed_lines = usize::from(multipv.max(1)).min(meta.legal_moves);
-    if existing.lines.len() < needed_lines || (meta.legal_moves > 0 && existing.lines.is_empty()) {
+    if !satisfies_limit(limit, existing, meta.legal_moves, multipv, true) {
         return None;
     }
     let mut eval = existing.clone();
@@ -971,10 +1016,7 @@ fn remember_eval(known: &mut HashMap<String, PositionEval>, cache_key: &str, eva
     }
     let replace = match known.get(cache_key) {
         None => true,
-        Some(existing) => {
-            eval.depth > existing.depth
-                || (eval.depth == existing.depth && eval.lines.len() >= existing.lines.len())
-        }
+        Some(existing) => eval_is_better_or_equal(eval, existing),
     };
     if replace {
         known.insert(cache_key.to_string(), eval.clone());
@@ -1068,7 +1110,7 @@ pub fn first_missing_pass(positions: &[String], passes: &[Pass], seed: &[Positio
         by_key
             .entry(key)
             .and_modify(|existing| {
-                if eval.depth >= existing.depth {
+                if eval_is_better_or_equal(eval, existing) {
                     *existing = eval;
                 }
             })
@@ -1076,16 +1118,19 @@ pub fn first_missing_pass(positions: &[String], passes: &[Pass], seed: &[Positio
     }
     let last = positions.len().saturating_sub(1);
     for (pass_index, pass) in passes.iter().enumerate() {
-        let SearchLimit::Depth(limit) = pass.limit else {
+        if !matches!(
+            pass.limit,
+            SearchLimit::Depth(_) | SearchLimit::TimeWithMinDepth { .. }
+        ) {
             return pass_index;
-        };
+        }
         let covered = positions.iter().enumerate().all(|(index, fen)| {
             let canonical = canonical_key(fen);
             let matched = exact
                 .get(&canonical)
                 .or_else(|| by_key.get(&board::position_cache_key_from_canonical(&canonical)));
             match matched {
-                Some(eval) if eval.depth >= limit => true,
+                Some(eval) if satisfies_limit_eval(pass.limit, eval) => true,
                 Some(eval) => index == last && eval.lines.is_empty(),
                 None => board::parse(&canonical)
                     .ok()
@@ -1110,6 +1155,26 @@ pub async fn recheck_positions<E: GameEngine>(
     fens: &[String],
     depth: u16,
     multipv: u16,
+    cancel: watch::Receiver<bool>,
+    on_done: impl FnMut(usize),
+) -> Result<Vec<PositionEval>> {
+    recheck_positions_limit(
+        engine,
+        fens,
+        SearchLimit::Depth(depth),
+        multipv,
+        cancel,
+        on_done,
+    )
+    .await
+}
+
+/// Like [`recheck_positions`], with an explicit [`SearchLimit`] (depth or timed).
+pub async fn recheck_positions_limit<E: GameEngine>(
+    engine: &mut E,
+    fens: &[String],
+    limit: SearchLimit,
+    multipv: u16,
     mut cancel: watch::Receiver<bool>,
     mut on_done: impl FnMut(usize),
 ) -> Result<Vec<PositionEval>> {
@@ -1119,8 +1184,7 @@ pub async fn recheck_positions<E: GameEngine>(
             return Err(EngineError::Cancelled);
         }
         engine.new_game().await?;
-        let eval =
-            search_with_retry(engine, fen, SearchLimit::Depth(depth), multipv, &mut cancel).await?;
+        let eval = search_with_retry(engine, fen, limit, multipv, &mut cancel).await?;
         out.push(eval);
         on_done(index);
     }
@@ -1130,9 +1194,29 @@ pub async fn recheck_positions<E: GameEngine>(
 /// Run independent cold searches on the game's existing worker budget. Refill the
 /// first free slot and restore input order before handing results to the grader.
 pub async fn recheck_positions_parallel<E: GameEngine + 'static>(
-    mut engines: Vec<E>,
+    engines: Vec<E>,
     fens: &[String],
     depth: u16,
+    multipv: u16,
+    cancel: watch::Receiver<bool>,
+    on_done: impl FnMut(usize),
+) -> Result<Vec<PositionEval>> {
+    recheck_positions_parallel_limit(
+        engines,
+        fens,
+        SearchLimit::Depth(depth),
+        multipv,
+        cancel,
+        on_done,
+    )
+    .await
+}
+
+/// Like [`recheck_positions_parallel`], with an explicit [`SearchLimit`] (depth or timed).
+pub async fn recheck_positions_parallel_limit<E: GameEngine + 'static>(
+    mut engines: Vec<E>,
+    fens: &[String],
+    limit: SearchLimit,
     multipv: u16,
     cancel: watch::Receiver<bool>,
     mut on_done: impl FnMut(usize),
@@ -1144,7 +1228,8 @@ pub async fn recheck_positions_parallel<E: GameEngine + 'static>(
         return Err(EngineError::NotFound("no recheck worker".into()));
     }
     if engines.len() == 1 {
-        return recheck_positions(&mut engines[0], fens, depth, multipv, cancel, on_done).await;
+        return recheck_positions_limit(&mut engines[0], fens, limit, multipv, cancel, on_done)
+            .await;
     }
 
     let mut pending = fens.iter().enumerate();
@@ -1165,14 +1250,8 @@ pub async fn recheck_positions_parallel<E: GameEngine + 'static>(
             let mut cancelled = cancel.clone();
             running.spawn(async move {
                 engine.new_game().await?;
-                let eval = search_with_retry(
-                    &mut engine,
-                    &fen,
-                    SearchLimit::Depth(depth),
-                    multipv,
-                    &mut cancelled,
-                )
-                .await?;
+                let eval =
+                    search_with_retry(&mut engine, &fen, limit, multipv, &mut cancelled).await?;
                 Ok((engine, index, eval))
             });
         }
@@ -1340,6 +1419,7 @@ fn collect_evals(positions: &[String], current: &[Option<PositionEval>]) -> Vec<
                 depth: 0,
                 lines: Vec::new(),
                 source: None,
+                search_ms: None,
             })
         })
         .collect()
@@ -1498,6 +1578,7 @@ mod tests {
                 depth: 12,
                 lines: Vec::new(),
                 source: None,
+                search_ms: None,
             }),
             None,
         ];
@@ -1525,6 +1606,7 @@ mod tests {
                 Vec::new()
             },
             source: None,
+            search_ms: None,
         }
     }
 
@@ -1686,6 +1768,7 @@ mod tests {
             let score_cp = self.score_cp;
             let depth = match limit {
                 SearchLimit::Depth(d) => d,
+                SearchLimit::TimeWithMinDepth { min_depth, .. } => min_depth.saturating_add(4),
                 _ => 12,
             };
             Box::pin(async move {
@@ -1717,6 +1800,10 @@ mod tests {
                     depth,
                     lines,
                     source: Some(Backend::Desktop),
+                    search_ms: match limit {
+                        SearchLimit::TimeWithMinDepth { ms, .. } => Some(ms),
+                        _ => None,
+                    },
                 })
             })
         }
@@ -2463,6 +2550,166 @@ mod tests {
             active.load(Ordering::SeqCst),
             0,
             "sibling worker task stayed detached and held its lease"
+        );
+    }
+
+    #[tokio::test]
+    async fn timed_mode_second_run_does_no_search_and_longer_rung_searches() {
+        let game = game_with(&[("e4", "e2e4"), ("e5", "e7e5")], START_FEN);
+        let fens = game_positions(&game).unwrap();
+        let fast = Pass {
+            limit: SearchLimit::TimeWithMinDepth {
+                ms: 500,
+                min_depth: 12,
+            },
+            multipv: 2,
+        };
+        let deep = Pass {
+            limit: SearchLimit::TimeWithMinDepth {
+                ms: 2_000,
+                min_depth: 12,
+            },
+            multipv: 3,
+        };
+
+        // First run at fast (500 ms).
+        let mut engine = CountingEngine::new(0, 20);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let first = analyse_game_with(
+            &mut engine,
+            &profile(),
+            &game,
+            std::slice::from_ref(&fast),
+            &[],
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(engine.calls.lock().unwrap().len(), 3);
+        assert!(first.positions.iter().all(|p| p.search_ms == Some(500)));
+
+        // Second run at the same target: `first_missing_pass` reports all covered, and running
+        // `analyse_game_with` searches zero positions.
+        assert_eq!(
+            first_missing_pass(&fens, std::slice::from_ref(&fast), &first.positions),
+            1
+        );
+        let mut second_engine = CountingEngine::new(0, 20);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        analyse_game_with(
+            &mut second_engine,
+            &profile(),
+            &game,
+            std::slice::from_ref(&fast),
+            &first.positions,
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(second_engine.calls.lock().unwrap().len(), 0);
+
+        // Deepening to a longer rung (2000 ms) skips fast (pass 0) and searches deep (pass 1).
+        let ladder = [fast, deep];
+        assert_eq!(first_missing_pass(&fens, &ladder, &first.positions), 1);
+        let mut deeper_engine = CountingEngine::new(0, 20);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let deepened = analyse_game_with(
+            &mut deeper_engine,
+            &profile(),
+            &game,
+            &ladder[1..],
+            &first.positions,
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(deeper_engine.calls.lock().unwrap().len(), 3);
+        assert!(
+            deepened
+                .positions
+                .iter()
+                .all(|p| p.search_ms == Some(2_000))
+        );
+        assert_eq!(first_missing_pass(&fens, &ladder, &deepened.positions), 2);
+    }
+
+    #[tokio::test]
+    async fn timed_mode_derives_forced_moves_and_reuses_duplicates_and_deep_seeds() {
+        // Position with a forced recapture (only one legal move for White: Kxg1) followed by
+        // a normal position.
+        let forced_fen = "7k/8/8/8/8/8/4r3/6qK w - - 0 1";
+        let game = game_with(&[("Kxg1", "h1g1"), ("Kg7", "h8g7")], forced_fen);
+        let pass = Pass {
+            limit: SearchLimit::TimeWithMinDepth {
+                ms: 1_000,
+                min_depth: 12,
+            },
+            multipv: 2,
+        };
+        let mut engine = CountingEngine::new(0, 20);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let evals = analyse_game_with(
+            &mut engine,
+            &profile(),
+            &game,
+            std::slice::from_ref(&pass),
+            &[],
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+        // Ply 0 (forced Kxa1) must be derived from ply 1, not searched!
+        let searched_fens = engine.calls.lock().unwrap().clone();
+        assert!(!searched_fens.contains(&forced_fen.to_string()));
+        assert_eq!(evals.positions[0].search_ms, Some(1_000));
+        assert_eq!(evals.positions[0].depth, evals.positions[1].depth + 1);
+
+        // Mode switch: a depth-24 seed preserved when a shorter timed search returns depth 16,
+        // and a depth-35 cloud seed is skipped outright in Time mode.
+        let normal_game = game_with(&[("e4", "e2e4")], START_FEN);
+        let fens = game_positions(&normal_game).unwrap();
+        let mut seed_d24 = eval_at(&fens[1], 24, true);
+        seed_d24.lines.push(openply_core::Line {
+            uci: "e7e5".into(),
+            score: openply_core::Score::Cp(5),
+            pv: vec!["e7e5".into()],
+            depth: 24,
+            nodes: None,
+        });
+        let seed = vec![
+            eval_at(&fens[0], 35, true), // deeper than TIMED_SUFFICIENT_DEPTH -> skipped
+            seed_d24, // depth-mode 24 (multipv 2) -> searched, depth 24 preserved
+        ];
+        let mut engine = CountingEngine::new(0, 20);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let switched = analyse_game_with(
+            &mut engine,
+            &profile(),
+            &normal_game,
+            std::slice::from_ref(&pass),
+            &seed,
+            tx,
+            cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(engine.calls.lock().unwrap().as_slice(), &[fens[1].clone()]);
+        assert_eq!(switched.positions[0].depth, 35);
+        assert_eq!(switched.positions[1].depth, 24);
+        assert_eq!(switched.positions[1].search_ms, Some(1_000));
+        // Now both positions satisfy the 1000 ms timed pass.
+        assert_eq!(
+            first_missing_pass(&fens, std::slice::from_ref(&pass), &switched.positions),
+            1
         );
     }
 }

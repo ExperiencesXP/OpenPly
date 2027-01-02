@@ -15,6 +15,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout};
 
 use crate::options::{EngineCapabilities, combine_weights_hash, resolve_engine_options};
+use crate::timed::{EXHAUSTED_DEPTH, all_lines_at_depth, time_ceiling};
 use crate::uci::{EngineMessage, InfoLine};
 use crate::{EngineError, Result, board, uci};
 
@@ -54,6 +55,12 @@ pub struct EngineIdentity {
 pub enum SearchLimit {
     Depth(u16),
     MoveTimeMs(u64),
+    /// Search for at least `ms` milliseconds AND until all requested MultiPV lines have reached
+    /// `min_depth`, bounded by a hard safety ceiling so a slow position still completes.
+    TimeWithMinDepth {
+        ms: u64,
+        min_depth: u16,
+    },
     Nodes(u64),
 }
 
@@ -369,6 +376,7 @@ impl Engine {
                         depth,
                         lines,
                         source: Some(openply_core::Backend::Desktop),
+                        search_ms: None,
                     }) {
                         return Ok(());
                     }
@@ -396,7 +404,14 @@ impl Engine {
                 depth: 0,
                 lines: Vec::new(),
                 source: Some(openply_core::Backend::Desktop),
+                search_ms: None,
             });
+        }
+        if let SearchLimit::TimeWithMinDepth { ms, min_depth } = limit {
+            let legal_moves = board::legal_move_count(&position);
+            return self
+                .analyse_timed(fen, ms, min_depth, multipv, legal_moves, time_ceiling(ms))
+                .await;
         }
         let multipv = multipv.max(1);
         self.ensure_in_sync()?;
@@ -453,6 +468,121 @@ impl Engine {
             depth,
             lines,
             source: Some(openply_core::Backend::Desktop),
+            search_ms: None,
+        })
+    }
+
+    /// Timed search with a minimum depth across all requested MultiPV lines and a hard safety
+    /// ceiling. Sends UCI `stop` without setting `self.stopping` (which is reserved for user
+    /// cancellation) and always drains to `bestmove` so no late answer leaks into the next search.
+    async fn analyse_timed(
+        &mut self,
+        fen: &str,
+        ms: u64,
+        min_depth: u16,
+        multipv: u16,
+        legal_moves: usize,
+        ceiling: Duration,
+    ) -> Result<PositionEval> {
+        let multipv = multipv.max(1);
+        let needed_lines = usize::from(multipv).min(legal_moves).max(1);
+        let target_ms = ms.max(1);
+        let ceiling_ms = ceiling.as_millis().min(u128::from(u64::MAX)) as u64;
+        self.ensure_in_sync()?;
+
+        self.stopping.store(false, Ordering::SeqCst);
+        self.restore_full_strength()?;
+        self.set_multipv(multipv)?;
+        self.send(format!("position fen {}", fen.trim()))?;
+        self.send("go infinite")?;
+
+        let started = Instant::now();
+        let target_at = started + Duration::from_millis(target_ms);
+        let ceiling_at = started + ceiling;
+        let mut best: Vec<Option<Line>> = vec![None; usize::from(multipv)];
+        let mut bestmove = None;
+        let mut time_stopped = false;
+        let mut ceiling_hit = false;
+        let mut drain_deadline = ceiling_at;
+
+        while bestmove.is_none() {
+            let now = Instant::now();
+            let min_reached = all_lines_at_depth(&best, needed_lines, min_depth);
+            let exhausted = all_lines_at_depth(&best, needed_lines, EXHAUSTED_DEPTH);
+            if !time_stopped
+                && ((min_reached && now >= target_at) || exhausted || now >= ceiling_at)
+            {
+                ceiling_hit = !min_reached && !exhausted && now >= ceiling_at;
+                time_stopped = true;
+                self.send("stop")?;
+                drain_deadline = Instant::now() + QUIT_GRACE;
+            }
+
+            let wait = if time_stopped {
+                drain_deadline.saturating_duration_since(Instant::now())
+            } else if min_reached {
+                target_at.saturating_duration_since(Instant::now())
+            } else {
+                ceiling_at.saturating_duration_since(Instant::now())
+            };
+
+            if wait.is_zero() {
+                if time_stopped {
+                    self.poison("engine did not answer `stop` after a timed search; it was killed");
+                    return Err(EngineError::Timeout(ceiling_ms));
+                }
+                continue;
+            }
+
+            match self.recv_timeout(wait).await {
+                Ok(EngineMessage::Info(info)) => {
+                    record_line(&mut best, info);
+                }
+                Ok(EngineMessage::BestMove { uci, .. }) => bestmove = Some(uci),
+                Ok(_) => {}
+                Err(EngineError::Timeout(_)) => {
+                    if time_stopped {
+                        self.poison(
+                            "engine did not answer `stop` after a timed search; it was killed",
+                        );
+                        return Err(EngineError::Timeout(ceiling_ms));
+                    }
+                    // Either `target_at` or `ceiling_at` expired; the next iteration sends `stop`.
+                }
+                Err(error) => return Err(error),
+            }
+        }
+
+        if self.stopping.swap(false, Ordering::SeqCst) {
+            return Err(EngineError::Cancelled);
+        }
+
+        let lines: Vec<Line> = best.into_iter().flatten().collect();
+        if lines.is_empty() && ceiling_hit {
+            return Err(EngineError::Timeout(ceiling_ms));
+        }
+        let depth = if lines.len() >= needed_lines {
+            lines
+                .iter()
+                .take(needed_lines)
+                .map(|l| l.depth)
+                .min()
+                .unwrap_or(0)
+        } else {
+            lines.iter().map(|l| l.depth).min().unwrap_or(0)
+        };
+        let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        let recorded_ms = if ceiling_hit {
+            elapsed_ms.max(ceiling_ms)
+        } else {
+            elapsed_ms.max(target_ms)
+        };
+        Ok(PositionEval {
+            fen: fen.to_string(),
+            depth,
+            lines,
+            source: Some(openply_core::Backend::Desktop),
+            search_ms: Some(recorded_ms),
         })
     }
 
@@ -748,6 +878,7 @@ fn go_command(limit: SearchLimit) -> String {
     match limit {
         SearchLimit::Depth(depth) => format!("go depth {}", depth.max(1)),
         SearchLimit::MoveTimeMs(ms) => format!("go movetime {}", ms.max(1)),
+        SearchLimit::TimeWithMinDepth { .. } => "go infinite".to_string(),
         SearchLimit::Nodes(nodes) => format!("go nodes {}", nodes.max(1)),
     }
 }
@@ -756,6 +887,7 @@ fn go_command(limit: SearchLimit) -> String {
 fn search_timeout(limit: SearchLimit) -> Duration {
     match limit {
         SearchLimit::MoveTimeMs(ms) => Duration::from_millis(ms) + Duration::from_secs(60),
+        SearchLimit::TimeWithMinDepth { ms, .. } => time_ceiling(ms) + QUIT_GRACE,
         _ => SEARCH_GRACE,
     }
 }
@@ -1720,5 +1852,254 @@ pub(crate) mod tests {
             .await;
         assert!(matches!(hung, Err(EngineError::Timeout(_))), "{hung:?}");
         assert!(engine.is_poisoned());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_search_stops_only_after_both_time_and_all_multipv_min_depth() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "go infinite" {}
+            // Line 1 hits depth 12 at 100 ms, line 2 only hits depth 10 at 100 ms.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 12 multipv 1 score cp 20 pv e2e4",
+                )))
+                .unwrap();
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 10 multipv 2 score cp 15 pv d2d4",
+                )))
+                .unwrap();
+            // Even past the 500 ms time target, we must wait for line 2 to reach depth 12.
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert!(
+                commands.try_recv().is_err(),
+                "must not send stop before all MultiPV lines reach min_depth"
+            );
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 12 multipv 2 score cp 16 pv d2d4",
+                )))
+                .unwrap();
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "e2e4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+
+        let start = Instant::now();
+        let eval = engine
+            .analyse(
+                openply_core::START_FEN,
+                SearchLimit::TimeWithMinDepth {
+                    ms: 500,
+                    min_depth: 12,
+                },
+                2,
+            )
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), Duration::from_millis(700));
+        assert_eq!(eval.depth, 12);
+        assert_eq!(eval.lines.len(), 2);
+        assert_eq!(eval.search_ms, Some(700));
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_search_waits_for_full_time_when_min_depth_arrives_early() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "go infinite" {}
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 12 multipv 1 score cp 20 pv e2e4",
+                )))
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 16 multipv 1 score cp 25 pv e2e4",
+                )))
+                .unwrap();
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "e2e4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+
+        let start = Instant::now();
+        let eval = engine
+            .analyse(
+                openply_core::START_FEN,
+                SearchLimit::TimeWithMinDepth {
+                    ms: 500,
+                    min_depth: 12,
+                },
+                1,
+            )
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), Duration::from_millis(500));
+        assert_eq!(eval.depth, 16);
+        assert_eq!(eval.search_ms, Some(500));
+        script.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_search_ceiling_returns_best_completed_result_without_failing() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "go infinite" {}
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 9 multipv 1 score cp 12 pv e2e4",
+                )))
+                .unwrap();
+            // Never reaches min_depth 12; wait for ceiling stop.
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "e2e4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+
+        let start = Instant::now();
+        let eval = engine
+            .analyse(
+                openply_core::START_FEN,
+                SearchLimit::TimeWithMinDepth {
+                    ms: 500,
+                    min_depth: 12,
+                },
+                1,
+            )
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), time_ceiling(500));
+        assert_eq!(eval.depth, 9);
+        assert_eq!(eval.lines.len(), 1);
+        assert_eq!(eval.search_ms, Some(time_ceiling(500).as_millis() as u64));
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_search_distinguishes_user_cancel_from_time_stop_and_drains_bestmove() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let handle = engine.handle();
+        let script = tokio::spawn(async move {
+            // Search 1: user cancels at 100 ms.
+            while commands.recv().await.unwrap() != "go infinite" {}
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            handle.stop();
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 8 multipv 1 score cp 5 pv a2a3",
+                )))
+                .unwrap();
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "a2a3".into(),
+                    ponder: None,
+                })
+                .unwrap();
+
+            // Search 2: finishes normally on time, must not see Search 1's bestmove.
+            while commands.recv().await.unwrap() != "go infinite" {}
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 14 multipv 1 score cp 30 pv d2d4",
+                )))
+                .unwrap();
+            assert_eq!(commands.recv().await.as_deref(), Some("stop"));
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "d2d4".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+
+        let cancelled = engine
+            .analyse(
+                openply_core::START_FEN,
+                SearchLimit::TimeWithMinDepth {
+                    ms: 500,
+                    min_depth: 12,
+                },
+                1,
+            )
+            .await;
+        assert!(matches!(cancelled, Err(EngineError::Cancelled)));
+
+        let second = engine
+            .analyse(
+                openply_core::START_FEN,
+                SearchLimit::TimeWithMinDepth {
+                    ms: 500,
+                    min_depth: 12,
+                },
+                1,
+            )
+            .await
+            .unwrap();
+        assert_eq!(second.depth, 14);
+        assert_eq!(second.lines[0].uci, "d2d4");
+        assert_eq!(second.search_ms, Some(500));
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timed_search_handles_early_bestmove_on_mate_position_normally() {
+        let (mut engine, mut commands, responses) = channel_engine();
+        let script = tokio::spawn(async move {
+            while commands.recv().await.unwrap() != "go infinite" {}
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            responses
+                .send(EngineMessage::Info(info(
+                    "info depth 5 multipv 1 score mate 1 pv h5f7",
+                )))
+                .unwrap();
+            // Engine finishes early on its own without waiting for `stop`.
+            responses
+                .send(EngineMessage::BestMove {
+                    uci: "h5f7".into(),
+                    ponder: None,
+                })
+                .unwrap();
+        });
+
+        let start = Instant::now();
+        let eval = engine
+            .analyse(
+                "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+                SearchLimit::TimeWithMinDepth {
+                    ms: 2_000,
+                    min_depth: 12,
+                },
+                3,
+            )
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), Duration::from_millis(20));
+        assert_eq!(eval.lines[0].score, Score::Mate(1));
+        assert_eq!(eval.search_ms, Some(2_000));
+        assert!(!engine.is_poisoned());
+        script.await.unwrap();
     }
 }

@@ -19,6 +19,7 @@ pub mod managed;
 pub mod options;
 pub mod process;
 pub mod sealed;
+pub mod timed;
 pub mod trust;
 pub mod uci;
 

@@ -6,15 +6,19 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use openply_analysis::recheck::{BOUNDARY_RECHECK_EXTRA_DEPTH, recheck_indices};
+use openply_analysis::recheck::recheck_indices_where;
 use openply_analysis::{grade_context, grade_game};
 use openply_core::{Game, GameEvals, PositionEval};
 use openply_engine::analyze::{
-    GameEngine, Pass, Progress, SearchFuture, analyse_game_parallel, recheck_positions_parallel,
+    GameEngine, Pass, Progress, SearchFuture, analyse_game_parallel,
+    recheck_positions_parallel_limit,
 };
 use openply_engine::budget::{HASH_MB, max_threads, pool_layout, profile_for, resolve_threads};
 use openply_engine::discover::discover_filtered;
 use openply_engine::process::{Engine, EngineConfig, SearchLimit};
+use openply_engine::timed::{
+    boundary_recheck_limit, merge_eval_preserving_depth, satisfies_limit_eval,
+};
 use openply_engine::trust::check_path;
 use openply_engine::{EngineError, Result as EngineResult};
 use tokio::sync::{Mutex, mpsc, watch};
@@ -182,10 +186,9 @@ async fn search(
         }
     };
 
-    let SearchLimit::Depth(depth) = pass.limit else {
+    let Some(recheck_limit) = boundary_recheck_limit(pass.limit) else {
         return Ok(evals);
     };
-    let depth = depth + BOUNDARY_RECHECK_EXTRA_DEPTH;
     let context = grade_context(game);
     let Ok(graded) = grade_game(
         game,
@@ -196,16 +199,18 @@ async fn search(
     ) else {
         return Ok(evals); // The caller grades again and reports why it fails.
     };
-    let indices = recheck_indices(&graded, &evals, depth, false);
+    let indices = recheck_indices_where(&graded, &evals, false, |eval| {
+        !satisfies_limit_eval(recheck_limit, eval)
+    });
     let fens: Vec<String> = indices
         .iter()
         .map(|&index| evals.positions[index].fen.clone())
         .collect();
     let total = positions + fens.len();
-    let deeper = recheck_positions_parallel(
+    let deeper = recheck_positions_parallel_limit(
         workers.handles(),
         &fens,
-        depth,
+        recheck_limit,
         pass.multipv,
         cancel,
         |done| report(positions + done + 1, total),
@@ -215,7 +220,11 @@ async fn search(
         Ok(deeper) => {
             for (index, mut eval) in indices.into_iter().zip(deeper) {
                 eval.fen = evals.positions[index].fen.clone();
-                evals.positions[index] = eval;
+                evals.positions[index] = merge_eval_preserving_depth(
+                    Some(&evals.positions[index]),
+                    eval,
+                    usize::from(pass.multipv),
+                );
             }
         }
         Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),

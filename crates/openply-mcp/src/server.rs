@@ -9,7 +9,7 @@ use openply_coach::{CoachDetail, CoachLanguage, CoachPersona, CoachVoice};
 use openply_core::archive::{GameQuery, pgn_is_local_only};
 use openply_core::{Color, Game, GameAnalysis, Platform, START_FEN};
 use openply_engine::analyze::Pass;
-use openply_engine::ladder::{AnalysisDepth, ladder};
+use openply_engine::ladder::{AnalysisDepth, ladder_for};
 use openply_engine::process::SearchLimit;
 use openply_import::pgn::parse_finished_game;
 use rmcp::handler::server::tool::{schema_for_input, schema_for_output};
@@ -488,9 +488,14 @@ fn pass(search: &Search, preferences: &Preferences) -> Result<Pass, String> {
             limit: SearchLimit::Depth(depth),
             multipv: if depth <= 12 { 2 } else { 3 },
         }),
-        (None, preset) => ladder(preferences.depths, preset.unwrap_or(AnalysisDepth::Fast))
-            .pop()
-            .ok_or_else(|| "this preset has no analysis pass".to_string()),
+        (None, preset) => ladder_for(
+            preferences.limit_mode,
+            preferences.depths,
+            preferences.time_limits,
+            preset.unwrap_or(AnalysisDepth::Fast),
+        )
+        .pop()
+        .ok_or_else(|| "this preset has no analysis pass".to_string()),
     }
 }
 

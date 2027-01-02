@@ -161,6 +161,7 @@ pub fn real_analysis(game: &Game, mine: &[PlyFacts], accuracy: f64) -> GameAnaly
         },
         status: AnalysisStatus::Complete,
         depth: 12,
+        search_ms: None,
         plies,
         accuracy: report(AccuracyMethod::Lichess),
         alt_accuracy: report(AccuracyMethod::ChessComStyle),

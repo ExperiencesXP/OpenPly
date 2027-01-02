@@ -214,6 +214,7 @@ impl Scenario {
             },
             status: AnalysisStatus::Complete,
             depth: 18,
+            search_ms: None,
             plies,
             accuracy: report,
             alt_accuracy: AccuracyReport {

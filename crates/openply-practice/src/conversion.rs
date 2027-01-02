@@ -308,6 +308,7 @@ mod tests {
             },
             status: AnalysisStatus::Complete,
             depth: 12,
+            search_ms: None,
             plies: vec![
                 // Ply 3: only +2.5 thrown -> excluded (< +3.0).
                 ply_analysis(

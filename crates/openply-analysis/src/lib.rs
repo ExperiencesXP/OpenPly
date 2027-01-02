@@ -382,6 +382,7 @@ pub fn grade_available_plies(
         depth: 0,
         lines: Vec::new(),
         source: None,
+        search_ms: None,
     };
 
     let mut pending_slots: Vec<Option<PendingPly>> = Vec::with_capacity(game.moves.len());
@@ -995,6 +996,7 @@ pub fn grade_game_observed(
     let accuracy = accuracy::accuracy_report(&plies, &white_pov, phase_starts, headline);
     let alt_accuracy = accuracy::accuracy_report(&plies, &white_pov, phase_starts, alternative);
     let (depth, status) = depth_and_status(evals);
+    let search_ms = openply_core::evals_search_ms(&evals.positions);
     let ratings = rating::estimate_game_ratings(&plies, context.white_rating, context.black_rating);
 
     Ok(GameAnalysis {
@@ -1003,6 +1005,7 @@ pub fn grade_game_observed(
         grading: context.clone(),
         status,
         depth,
+        search_ms,
         plies,
         accuracy,
         alt_accuracy,
@@ -1744,6 +1747,7 @@ mod tests {
                     depth,
                     lines,
                     source: None,
+                    search_ms: None,
                 })
                 .collect(),
         }
@@ -2976,12 +2980,14 @@ mod tests {
                 depth: 20,
                 lines: vec![line("e2e4", 20, &["e2e4"], 20)],
                 source: None,
+                search_ms: None,
             }),
             Some(PositionEval {
                 fen: String::new(),
                 depth: 20,
                 lines: vec![line("e7e5", -20, &["e7e5"], 20)],
                 source: None,
+                search_ms: None,
             }),
             // Hole at index 2 (non-terminal empty lines -> skip plies 2 and 3)
             Some(PositionEval {
@@ -2989,6 +2995,7 @@ mod tests {
                 depth: 0,
                 lines: Vec::new(),
                 source: None,
+                search_ms: None,
             }),
             // Hole at index 3 (None -> skip plies 3 and 4)
             None,
@@ -2997,18 +3004,21 @@ mod tests {
                 depth: 20,
                 lines: vec![line("f1b5", 30, &["f1b5"], 20)],
                 source: None,
+                search_ms: None,
             }),
             Some(PositionEval {
                 fen: String::new(),
                 depth: 20,
                 lines: vec![line("a7a6", -30, &["a7a6"], 20)],
                 source: None,
+                search_ms: None,
             }),
             Some(PositionEval {
                 fen: String::new(),
                 depth: 20,
                 lines: vec![line("b5a4", 35, &["b5a4"], 20)],
                 source: None,
+                search_ms: None,
             }),
         ];
 
@@ -3033,6 +3043,7 @@ mod tests {
             depth: 20,
             lines: vec![line("b8c6", -20, &["b8c6"], 20)],
             source: None,
+            search_ms: None,
         });
         positions[4].as_mut().unwrap().lines = vec![line("f1b5", 150, &["f1b5"], 20)];
         let gap = grade_available_plies(&g, &positions, &context(), &options(), 0).unwrap();
@@ -3057,6 +3068,7 @@ mod tests {
                 depth: 20,
                 lines: vec![line("d8h4", 0, &["d8h4"], 20)],
                 source: None,
+                search_ms: None,
             }),
             None,
         ];
@@ -3076,6 +3088,7 @@ mod tests {
                 depth: 20,
                 lines: vec![line("f1f7", 0, &["f1f7"], 20)],
                 source: None,
+                search_ms: None,
             }),
             None,
         ];

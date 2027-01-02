@@ -8,8 +8,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use super::accounts::merge_account_variants;
 use super::query::folded_opening_sql;
 use super::{
-    ACCURACY_SQL, BOOK_VERSION_SQL, ORIGIN_SQL, RULES_VERSION_SQL, enum_text, provenance, training,
-    unique,
+    ACCURACY_SQL, BOOK_VERSION_SQL, ORIGIN_SQL, RULES_VERSION_SQL, SEARCH_MS_SQL, enum_text,
+    provenance, training, unique,
 };
 use crate::ids::content_ids_for_game;
 use crate::timecontrol::clock_differences;
@@ -430,11 +430,15 @@ pub(super) fn migrate(conn: &Connection) -> Result<()> {
 pub(super) fn ensure_summary_indexes(conn: &Connection) -> Result<()> {
     let accuracy = ACCURACY_SQL.replace("an.", "");
     let rules_version = RULES_VERSION_SQL.replace("an.", "");
+    let search_ms = SEARCH_MS_SQL.replace("as2.", "");
     let origin = ORIGIN_SQL.replace("og.", "");
     if table_exists(conn, "analyses")? {
         conn.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS idx_analyses_summary ON analyses(
-                 game_id, status, depth, profile_id, {accuracy}, {rules_version});"
+                 game_id, status, depth, profile_id, {accuracy}, {rules_version});
+             CREATE INDEX IF NOT EXISTS idx_analyses_search_ms ON analyses(
+                 game_id, profile_id, {search_ms})
+             WHERE {search_ms} IS NOT NULL;"
         ))?;
     }
     if table_exists(conn, "games")? {

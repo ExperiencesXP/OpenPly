@@ -43,6 +43,7 @@ pub fn evals(game: &Game) -> GameEvals {
                     depth: 0,
                     lines: Vec::new(),
                     source: None,
+                    search_ms: None,
                 };
             };
             // Before 4. Qxe5+ the queen should go home.
@@ -65,6 +66,7 @@ pub fn evals(game: &Game) -> GameEvals {
                 depth: 12,
                 lines: vec![line],
                 source: None,
+                search_ms: None,
             }
         })
         .collect();

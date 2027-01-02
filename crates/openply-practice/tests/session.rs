@@ -29,6 +29,7 @@ fn fixture() -> (PracticeGameInput, Vec<PositionEval>) {
         .enumerate()
         .map(|(index, fen)| PositionEval {
             source: None,
+            search_ms: None,
             fen: fen.clone(),
             depth: 12,
             lines: if index + 1 == fens.len() {
