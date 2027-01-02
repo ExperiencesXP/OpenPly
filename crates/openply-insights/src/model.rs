@@ -27,6 +27,12 @@ pub struct InsightsFilter {
     pub since_ms: Option<i64>,
     /// Inclusive end of a calendar month or year, in Unix milliseconds.
     pub until_ms: Option<i64>,
+    /// The first and last day of a calendar period as midnight UTC, for games of which only the
+    /// date is known (see `GameQuery::date_only_from`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_only_from: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_only_to: Option<i64>,
     /// Minutes WEST of UTC (JavaScript's `getTimezoneOffset()`), so time-of-day splits use the
     /// player's clock. Defaults to UTC.
     pub tz_offset_min: Option<i32>,

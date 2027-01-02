@@ -27,6 +27,7 @@ import {
   viewKind,
   wireFilter,
 } from './insightsModel';
+import { inPeriod } from './insightsTime';
 
 const NOW = 1_800_000_000_000;
 
@@ -97,6 +98,18 @@ describe('wireFilter', () => {
     expect(w.color).toBe('b');
     expect(w.since_ms).toBe(NOW - 90 * 86_400_000);
     expect(w.tz_offset_min).toBe(300);
+  });
+
+  it('keeps the first and last day of a calendar period for games with only a date', () => {
+    const march = wireFilter({ ...DEFAULT_INSIGHTS_FILTERS, period: 'month-2024-3' }, NOW);
+    expect(march).toMatchObject({ date_only_from: Date.UTC(2024, 2, 1), date_only_to: Date.UTC(2024, 2, 31) });
+    expect(wireFilter({ ...DEFAULT_INSIGHTS_FILTERS, period: 'year-2024' }, NOW))
+      .toMatchObject({ date_only_from: Date.UTC(2024, 0, 1), date_only_to: Date.UTC(2024, 11, 31) });
+    // West of UTC the local month starts after midnight UTC of its first day.
+    const west = { ...march, since_ms: Date.UTC(2024, 2, 1, 5), until_ms: Date.UTC(2024, 3, 1, 4) - 1 };
+    expect(inPeriod(Date.UTC(2024, 2, 1), west)).toBe(true);
+    expect(inPeriod(Date.UTC(2024, 3, 1), west)).toBe(false);
+    expect(inPeriod(Date.UTC(2024, 2, 1, 4), west)).toBe(false);
   });
 
   it('offers the past day as the shortest period, filtering to the last 24 hours', () => {
@@ -316,6 +329,11 @@ describe('games behind a chart', () => {
       return [id, game(id, { started_at: Date.UTC(2026, month, 5, 4, 30) })];
     })) as unknown as InsightsReport['games'];
     expect(splitGames({ games: seasonal, filter }, 'hour', 'morning')).toEqual(['6']);
+  });
+
+  it('gives a game with only a date no time of day', () => {
+    const games = { a: game('a', { started_at: Date.UTC(2026, 0, 5) }), b: game('b', { started_at: Date.UTC(2026, 0, 5, 1) }) } as unknown as InsightsReport['games'];
+    expect(splitGames({ games, filter: {} }, 'hour', 'night')).toEqual(['b']);
   });
 
   it('uses the offset the report was counted with for the time of day', () => {

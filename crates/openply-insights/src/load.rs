@@ -88,6 +88,8 @@ pub fn query_for(filter: &InsightsFilter) -> GameQuery {
         exclude_tag: Some("practice".to_string()),
         started_after: filter.since_ms,
         started_before: filter.until_ms,
+        date_only_from: filter.date_only_from,
+        date_only_to: filter.date_only_to,
         ..GameQuery::default()
     }
 }

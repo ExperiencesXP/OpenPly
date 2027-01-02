@@ -70,7 +70,8 @@ fn rows(ctx: &Ctx<'_>) -> Vec<Row> {
             .or_insert_with(|| (p.into(), format!("on {p}"), vec![]))
             .2
             .push(i);
-        if let Some(t) = g.started_at {
+        // Midnight UTC means that only the date is known, so the game has no time of day.
+        if let Some(t) = g.started_at.filter(|t| t % 86_400_000 != 0) {
             let tz = match changes.partition_point(|&(start, _)| start <= t) {
                 0 => ctx.filter.tz_offset_min.unwrap_or(0),
                 n => changes[n - 1].1,
