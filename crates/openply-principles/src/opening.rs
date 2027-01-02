@@ -9,8 +9,8 @@ use shakmaty::san::SanPlus;
 use shakmaty::{CastlingSide, Color, File, Position, Role, Square};
 
 use crate::board::{
-    CENTRE, centre_control, centre_pawns, file_letter, is_home_square, no_own_pawn, pieces,
-    relative_rank, role_name, threatened, undeveloped,
+    CENTRE, centre_control, centre_covered, centre_pawns, file_letter, is_home_square, no_own_pawn,
+    pieces, relative_rank, role_name, threatened, undeveloped,
 };
 use crate::replay::Step;
 use crate::text::{pieces_on, squares, violation, with_best};
@@ -177,8 +177,10 @@ pub(crate) fn centre(steps: &[Step<'_>], side: Color) -> Outcome {
         } else {
             format!("their pawns hold {}", squares(&their_pawns))
         };
+        let covered = centre_covered(s.after.board(), side);
+        let their_covered = centre_covered(s.after.board(), side.other());
         let explanation = format!(
-            "{} moves {from}-{} away from the centre: you aim at {after} centre squares, they aim at {theirs}; {holders}, and none of your pawns stands on d4, e4, d5 or e5.",
+            "{} moves {from}-{} away from the centre: you cover {covered} of the four centre squares, they cover {their_covered}; {holders}, and none of your pawns stands on d4, e4, d5 or e5.",
             s.label(),
             s.mv.to()
         );

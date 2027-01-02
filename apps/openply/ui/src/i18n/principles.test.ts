@@ -62,7 +62,7 @@ it('covers every title, explanation, advice, label and rule in openply-principle
         '{} Move a different piece only when something forces it.',
         '{} The engine preferred {}.',
         'Develop the {} on {} first.',
-        '{} moves {}-{} away from the centre: you aim at {} centre squares, they aim at {}; {}, and none of your pawns stands on d4, e4, d5 or e5.',
+        '{} moves {}-{} away from the centre: you cover {} of the four centre squares, they cover {}; {}, and none of your pawns stands on d4, e4, d5 or e5.',
       ].includes(text),
   );
   for (const sentence of sentences) expect(templates.has(sentence), sentence).toBe(true);
@@ -79,8 +79,8 @@ const samples: [english: string, german: string][] = [
     'Entwickle zuerst Springer auf b1. Zieh eine andere Figur nur, wenn etwas dich zwingt. Die Engine bevorzugte Nf3.',
   ],
   [
-    '5. a4 moves a2-a4 away from the centre: you aim at 1 centre squares, they aim at 4; their pawns hold d5 and e5, and none of your pawns stands on d4, e4, d5 or e5.',
-    '5. a4 zieht a2-a4 weg vom Zentrum: du zielst auf 1 Zentrumsfelder, der Gegner auf 4; seine Bauern besetzen d5 und e5 und keiner deiner Bauern steht auf d4, e4, d5 oder e5.',
+    '5. a4 moves a2-a4 away from the centre: you cover 1 of the four centre squares, they cover 4; their pawns hold d5 and e5, and none of your pawns stands on d4, e4, d5 or e5.',
+    '5. a4 zieht a2-a4 weg vom Zentrum: du deckst 1 der vier Zentrumsfelder ab, der Gegner 4; seine Bauern besetzen d5 und e5 und keiner deiner Bauern steht auf d4, e4, d5 oder e5.',
   ],
   [
     '6. Kf1 leaves the king on e1 although O-O or O-O-O was legal, at least two minor pieces are out and you have no pawn left on the e-file.',
