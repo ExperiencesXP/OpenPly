@@ -29,7 +29,7 @@ import {
 import { retryEligible, type AnalysisDepth, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { exploreAt, exploreIndex, exploreSteps, hasExploreLine } from '../logic/exploreLine';
 import { writeVariationLines } from '../data/reviewPrefs';
-import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, terminalScore, type BranchFeedback } from '../logic/branch';
+import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, terminalScore, type BranchFeedback, type BranchFeedbackInput } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { replySamples } from '../logic/risky';
@@ -1111,22 +1111,24 @@ export class Controller {
       const position = bundle.positions[ply - 1];
       if (!move || !position) return;
       const input = { game, ply, uci: move.uci, san: move.san, fenBefore: position.fen_before, before, after };
-      const local = makeBranchFeedback(input);
-      if (!local.analysis) continue;
       const think = move.think_ms ?? null;
-      this.store.set({
-        cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis: { ...local.analysis, think_ms: think }, note: local.note, confirmed: false } },
-      });
       const grade = this.source.gradeBranchMove;
-      if (!grade) continue;
+      if (!grade) {
+        const local = makeBranchFeedback(input);
+        if (!local.analysis) continue;
+        this.store.set({
+          cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis: { ...local.analysis, think_ms: think }, note: local.note, confirmed: false } },
+        });
+        continue;
+      }
       try {
         const result = await grade.call(this.source, input);
         if (!isCurrent()) return;
         if (this.s.cloudGrades[ply]?.confirmed) continue;
-        const analysis = { ...result.analysis, ply, color: local.analysis.color, san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
+        const analysis = { ...result.analysis, ply, color: turnOf(position.fen_before), san: move.san, uci: move.uci, think_ms: result.analysis.think_ms ?? think };
         this.store.set({ cloudGrades: { ...this.s.cloudGrades, [ply]: { analysis, note: result.note, confirmed: true } } });
       } catch {
-        // Keep the provisional grade; the first local pass replaces it anyway.
+        // No grade rather than a guess; the first local pass brings one.
       }
     }
   }
@@ -1965,7 +1967,7 @@ export class Controller {
       ?? this.cachedBranchEval(fen)
       ?? (terminalScore(fen) ? { fen, depth: 0, lines: [] } : null);
     const feedback: BranchFeedback = mainline?.feedback ?? (beforeEval && evaluation
-      ? makeBranchFeedback({
+      ? this.branchFeedback({
           game: this.s.bundle!.game,
           ply: ex.from + ex.history.length,
           uci,
@@ -1996,8 +1998,8 @@ export class Controller {
     if (!beforeEval) missing.push(fenBefore);
     if (!evaluation) missing.push(fen);
     if (missing.length) this.queueBranchAnalysis(...missing);
-    // A cached or mainline evaluation gets provisional feedback immediately; the backend then
-    // replaces it with the exact mainline grade (brilliants included).
+    // With both evaluations at hand the backend can grade the move at once, like a mainline move
+    // (brilliants included).
     if (beforeEval && evaluation && !mainline) {
       void this.refineBranchFeedback(fen, uci, r.move.san, fenBefore, beforeEval, evaluation, ex.from + ex.history.length);
     }
@@ -2196,7 +2198,7 @@ export class Controller {
     const last = ex?.history.at(-1);
     const previous = ex?.history.at(-2);
     if (!ex || !last || ex.fen !== fen || last.fen !== fen || !last.feedback || !this.s.bundle) return;
-    const feedback = makeBranchFeedback({
+    const feedback = this.branchFeedback({
       game: this.s.bundle.game,
       ply: ex.from + ex.history.length - 1,
       uci: last.feedback.uci,
@@ -2224,7 +2226,20 @@ export class Controller {
     );
   }
 
-  /** Replace provisional branch feedback with the backend's mainline grade, if available. */
+  /** The backend grades branch moves, so its answer is waited for. Without one a local estimate stands. */
+  private branchFeedback(input: BranchFeedbackInput): BranchFeedback {
+    const local = makeBranchFeedback(input);
+    if (!this.source.gradeBranchMove || !local.analysis) return local;
+    return {
+      ...local,
+      status: 'analysing',
+      analysis: null,
+      note: null,
+      message: tr('reviewAction.analysingBranch', { depth: BRANCH_DEPTH }),
+    };
+  }
+
+  /** Give branch feedback the backend's mainline grade, if available. */
   private async refineBranchFeedback(
     fen: string,
     uci: string,
@@ -2268,8 +2283,10 @@ export class Controller {
       this.store.set({
         explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
       });
-    } catch {
-      // Keep the provisional local grade when the backend cannot grade this branch.
+    } catch (e) {
+      const last = this.s.explore?.history.at(-1);
+      if (token === this.loadToken && last?.feedback?.status === 'analysing'
+        && last.feedback.uci === uci && last.feedback.fenBefore === fenBefore) this.failBranchAnalysis(fen, errorText(e));
     }
   }
 

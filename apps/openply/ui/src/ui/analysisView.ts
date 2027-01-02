@@ -138,6 +138,8 @@ export class AnalysisView {
   private badges = readAnalysisBadges();
   /** The desktop coach's own grades. They replace the quick local ones, and stay until a newer one is in. */
   private readonly graded = new Map<string, Grade>();
+  /** Moves the backend could not grade, by node id, with the evaluations it was asked about. */
+  private readonly ungraded = new Map<string, { key: string; error: string }>();
   private gradingNode: AnalysisNode | null = null;
   private engineOn = true;
   /** Space was pressed here before the engine had an answer: its first move is played when it arrives. */
@@ -1425,10 +1427,11 @@ export class AnalysisView {
   private forgetGrades(): void {
     this.grades.clear();
     this.graded.clear();
+    this.ungraded.clear();
     this.coachHtml = '';
   }
 
-  /** One at a time: the move on the board first, then the others whose quick grade is on screen. */
+  /** One at a time: the move on the board first, then the others still without a grade. */
   private async askForGrade(node: AnalysisNode, input: BranchGradeInput, key: string): Promise<void> {
     const ask = this.deps.source.gradeBranchMove?.bind(this.deps.source);
     if (!ask || this.gradingNode) return;
@@ -1439,21 +1442,25 @@ export class AnalysisView {
     try {
       const result = await ask({ ...input, game: gameId ? { ...input.game, id: gameId } : input.game });
       grade = { analysis: { ...result.analysis, ply: node.ply, think_ms: null, pressure: null }, note: result.note && { ...result.note, time: [] }, key };
-    } catch {
-      // Keep an earlier backend grade over the quick local estimate. Asked again once a deeper search lands.
-      grade = this.graded.get(node.id) ?? this.grades.get(node.id) ?? null;
+    } catch (e) {
+      // Keep an earlier backend grade. Asked again once a deeper search lands.
+      grade = this.graded.get(node.id) ?? null;
       if (grade) grade = { ...grade, key };
+      else if (tree === this.tree) this.ungraded.set(node.id, { key, error: localizeError(e) });
     }
     this.gradingNode = null;
     if (tree !== this.tree) {
       if (this.active && this.built && this.reviewMode) this.renderCoach();
       return;
     }
-    if (grade) this.graded.set(node.id, grade);
+    if (grade) {
+      this.graded.set(node.id, grade);
+      this.ungraded.delete(node.id);
+    }
     if (!this.active || !this.built || !this.reviewMode) return;
     this.renderCoach();
     this.patchMovesForFen(node.fen);
-    // On to the next move of the line that only has its quick grade.
+    // On to the next move of the line that has no grade yet.
     for (const other of this.tree.line()) {
       if (this.gradingNode) break;
       this.grade(other);
@@ -1482,9 +1489,12 @@ export class AnalysisView {
       after: after.evaluation,
     };
     if (!before.evaluation.lines.length || (!after.evaluation.lines.length && !terminal)) return null;
-    void this.askForGrade(node, input, key);
-    // A newer search changes little: the grade on screen stays until its successor is ready.
-    if (own) return own;
+    if (this.deps.source.gradeBranchMove) {
+      if (this.ungraded.get(node.id)?.key !== key) void this.askForGrade(node, input, key);
+      // A newer search changes little: the grade on screen stays until its successor is ready.
+      return own ?? null;
+    }
+    // Without a backend to grade the move, a local estimate stands.
     if (hit?.key === key) return hit;
     const feedback = makeBranchFeedback(input);
     if (!feedback.analysis) return null;
@@ -1646,7 +1656,7 @@ export class AnalysisView {
     el.hidden = !this.reviewMode;
     if (!this.reviewMode) return;
     const grade = this.grade(node);
-    if (this.hold('anCoach', !!node.parent && !grade && (this.settling(node.fen) || this.settling(node.parent.fen)))) return;
+    if (this.hold('anCoach', !!node.parent && !grade && (this.settling(node.fen) || this.settling(node.parent.fen) || !!this.gradingNode))) return;
     delete el.dataset['cls'];
     if (!node.parent) {
       const html = `<p class="an-muted">${tr('boardView.analysis.playOrStepToAMove')}</p>`;
@@ -1657,7 +1667,11 @@ export class AnalysisView {
       return;
     }
     if (!grade) {
-      const html = `<p class="an-muted">${tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) })}</p>`;
+      const failed = this.ungraded.get(node.id);
+      const text = failed
+        ? tr('reviewAction.branchUnavailable', { error: escapeHtml(failed.error) })
+        : tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) });
+      const html = `<p class="an-muted">${text}</p>`;
       if (html !== this.coachHtml || !el.firstElementChild) {
         this.coachHtml = html;
         el.innerHTML = html;

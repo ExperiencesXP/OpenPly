@@ -599,6 +599,37 @@ describe('Controller navigation scheduling', () => {
     );
   });
 
+  it('shows no grade of its own while the backend has not answered, nor when it cannot', async () => {
+    store.set({ ply: 0 });
+    await Promise.resolve();
+    let refuse!: (error: Error) => void;
+    source.gradeBranchMove = vi.fn(() => new Promise((_resolve, reject) => { refuse = reject; })) as never;
+    ctl.exploreMove('d2d4');
+    expect(store.state.explore?.feedback).toMatchObject({ status: 'analysing', analysis: null, note: null });
+    expect(displayedScore(store.state)).not.toBeNull();
+    refuse(new Error('no engine'));
+    await vi.waitFor(() => expect(store.state.explore?.feedback?.status).toBe('unavailable'));
+    expect(store.state.explore?.feedback?.analysis).toBeNull();
+    expect(displayedScore(store.state)).not.toBeNull();
+  });
+
+  it('leaves an opening move from the cloud ungraded until the backend grades it', async () => {
+    const game = bundle.game;
+    const ungraded = unanalysedBundle(game);
+    source.reviewCloudEval = vi.fn(async (_id: string, ply: number) => {
+      if (ply > 1) return null;
+      const uci = game.moves[ply]!.uci;
+      return { fen: ungraded.positions[ply]!.fen_before, depth: 40, lines: [{ uci, pv: [uci], depth: 40, nodes: null, score: { kind: 'cp' as const, value: 20 } }] };
+    });
+    let answer!: (grade: unknown) => void;
+    source.gradeBranchMove = vi.fn(() => new Promise((resolve) => { answer = resolve; })) as never;
+    store.set({ gameId: game.id, bundle: ungraded, ply: 0, screen: 'review', settings: { ...store.state.settings, cloud_evals: true } });
+    await vi.waitFor(() => expect(source.gradeBranchMove).toHaveBeenCalledTimes(1));
+    expect(store.state.cloudGrades).toEqual({});
+    answer({ analysis: { ...bundle.analysis.plies[0]!, class: 'book' }, note: bundle.coach[0]! });
+    await vi.waitFor(() => expect(store.state.cloudGrades[1]).toMatchObject({ confirmed: true, analysis: { class: 'book' } }));
+  });
+
   it('uses the exact mainline grade and coach when the tried move matches it', async () => {
     store.set({ ply: 0 });
     await Promise.resolve();
