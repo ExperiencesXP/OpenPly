@@ -127,6 +127,10 @@ export class AnalysisView {
   private orientation: Color = 'w';
   private reviewMode = false;
   private engineOn = true;
+  /** Space was pressed here before the engine had an answer: its first move is played when it arrives. */
+  private bestMoveFen: string | null = null;
+  /** Focus was last moved with Tab, not the mouse. (:focus-visible also matches a clicked button once a key goes down.) */
+  private tabbed = false;
   private localOnly = false;
   private infinite = false;
   private readonly live = new LiveSearch();
@@ -416,6 +420,8 @@ export class AnalysisView {
         if (had !== Boolean(field.value)) this.commentRev++;
       }
     });
+    document.addEventListener('pointerdown', () => { this.tabbed = false; }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Tab') this.tabbed = true; }, true);
     document.addEventListener('keydown', (e) => {
       if (this.active && !e.defaultPrevented) this.onKey(e);
     });
@@ -811,7 +817,16 @@ export class AnalysisView {
     this.render();
   }
 
+  /** Play the first engine line's move, as the engine card shows it. */
+  private playBestMove(): void {
+    const fen = this.tree.current.fen;
+    const best = this.displayedEval(fen)?.evaluation.lines[0]?.uci;
+    this.bestMoveFen = !best && this.settling(fen) ? fen : null;
+    if (best) this.play(best);
+  }
+
   private onClick(e: Event): void {
+    this.bestMoveFen = null;
     const target = e.target as HTMLElement;
     const node = target.closest<HTMLElement>('[data-node]');
     if (node) {
@@ -998,6 +1013,16 @@ export class AnalysisView {
       return;
     }
     const tag = target.tagName;
+    if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !target.closest('dialog, .eng-pop')) {
+      // A control reached by keyboard keeps Space for itself; one that was only clicked does not.
+      const control = target.closest('button, a, summary, [role="button"], input[type="checkbox"]');
+      if (control ? !this.tabbed : !/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !target.isContentEditable) {
+        e.preventDefault();
+        if (!e.repeat) this.playBestMove();
+        return;
+      }
+    }
+    this.bestMoveFen = null;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
     if (target.closest('dialog, .eng-pop')) return;
     const moves: Record<string, () => boolean | void> = {
@@ -1365,6 +1390,12 @@ export class AnalysisView {
   private setEval(fen: string, result: NodeEval): void {
     this.evals.set(fen, result);
     this.evalRevs.set(fen, ++this.evalSeq);
+    if (this.bestMoveFen === fen) {
+      // After the caller has painted this result.
+      queueMicrotask(() => {
+        if (this.active && this.bestMoveFen === fen && this.tree.current.fen === fen) this.playBestMove();
+      });
+    }
   }
 
   private grade(node: AnalysisNode): Grade | null {

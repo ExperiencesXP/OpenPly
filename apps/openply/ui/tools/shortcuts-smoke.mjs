@@ -240,7 +240,7 @@ async function analysisHelp() {
   const groups = await headings(page);
   assert.deepEqual(groups, ['Analysis', 'On any board', 'Board editor and images', 'Coach chat', 'Line study', 'Everywhere']);
   const text = await modalText(page);
-  for (const row of ['Paste a PGN, FEN or board image', 'Paste a board screenshot', 'Close the board editor', 'Go to the start or end of the line', 'Move between games on a chart']) {
+  for (const row of ['Play the engine’s top move', 'Paste a PGN, FEN or board image', 'Paste a board screenshot', 'Close the board editor', 'Go to the start or end of the line', 'Move between games on a chart']) {
     if (row === 'Move between games on a chart') continue;
     assert.ok(text.includes(row), `analysis row: ${row}`);
   }
@@ -254,10 +254,37 @@ async function analysisHelp() {
   await page.keyboard.press('Shift+F');
   assert.equal(await orientation(), first, 'upper-case F flips the Analysis board too');
 
-  // Notes keep their ?.
+  // Space plays the top engine move, also when it is pressed before the engine has answered.
+  const at = () => page.evaluate(() => { const v = window.openply.analysis; return { ply: v.tree.current.ply, uci: v.tree.current.uci, best: v.displayedEval(v.tree.current.fen)?.evaluation.lines[0]?.uci }; });
+  const ready = () => page.waitForFunction(() => { const v = window.openply.analysis; return !!v.displayedEval(v.tree.current.fen)?.evaluation.lines[0]; });
+  await ready();
+  const { best } = await at();
+  await page.keyboard.press('Space');
+  assert.deepEqual([(await at()).ply, (await at()).uci], [1, best], 'Space plays the top engine move');
+  await page.evaluate(() => { const v = window.openply.analysis; v.tree.back(); v.evals.clear(); v.render(); });
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.openply.analysis.tree.current.ply === 1);
+  // A move clicked in the list does not keep Space; a button reached with Tab does.
+  // (1.e4, as the preview only has engine answers for the sample games' positions.)
+  await page.evaluate(() => { const v = window.openply.analysis; v.tree.back(); v.play('e2e4'); });
+  await page.locator('.an-move', { hasText: 'e4' }).first().click();
+  await ready();
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.openply.analysis.tree.current.ply === 2);
+  await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible')));
+  await page.evaluate(() => document.querySelector('[data-an="flip"]').focus());
+  const before = await orientation();
+  await page.keyboard.press('Space');
+  assert.notEqual(await orientation(), before, 'a button reached by keyboard keeps Space');
+  assert.equal((await at()).ply, 2);
+  await page.keyboard.press('Space');
+
+  // Notes keep their ? and their spaces.
   await page.locator('#anStudyComment').focus();
-  await page.keyboard.type('?');
-  assert.equal(await page.locator('#anStudyComment').inputValue(), '?');
+  await page.keyboard.type('a ?');
+  assert.equal(await page.locator('#anStudyComment').inputValue(), 'a ?');
+  assert.equal((await at()).ply, 2);
   assert.equal(await page.locator('.modal-shortcuts').count(), 0, '? in a note does not open help');
   await page.locator('#anStudyComment').fill('');
 

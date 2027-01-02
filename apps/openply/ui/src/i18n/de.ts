@@ -2559,6 +2559,7 @@ export const de = {
   'shortcuts.lineStudy.close': "Variantenstudie schließen",
   'shortcuts.analysis.previousNextMove': "Zum vorherigen oder nächsten Zug gehen",
   'shortcuts.analysis.firstLastMove': "Zum Anfang oder Ende der Linie gehen",
+  'shortcuts.analysis.playBest': "Den besten Zug der Engine spielen",
   'shortcuts.analysis.flipBoard': "Brett drehen",
   'shortcuts.analysis.paste': "PGN, FEN oder Brettbild einfügen",
   'shortcuts.boardEditor.pasteImage': "Screenshot des Bretts einfügen",
