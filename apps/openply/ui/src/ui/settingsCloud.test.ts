@@ -54,5 +54,6 @@ describe('cloud evaluations settings', () => {
     const html = cloudSection({ ...DEFAULT_SETTINGS, cloud_import_evals: true });
     expect(switchState(html, 'cloud_evals')).toBe('false');
     expect(switchState(html, 'cloud_import_evals')).toBe('true');
+    expect(html).not.toContain('Nothing about your games leaves this computer');
   });
 });
