@@ -576,6 +576,16 @@ pub(crate) const WHY_MATERIAL: &[&str] = &[
     "the {piece} on {sq} does not survive {san2}.",
 ];
 
+/// [`WHY_MATERIAL`] for a pawn that has just promoted: the new piece is on {sq}, but never moved there.
+pub(crate) const WHY_PROMOTED_TAKEN: &[&str] = &[
+    "this loses the {piece} on {sq} to {san2}.",
+    "the {piece} on {sq} can be taken by {san2}.",
+    "{san2} now takes the {piece} on {sq}.",
+    "the {piece} is not safe on {sq}: {san2} wins it.",
+    "{o} {o:win|wins} the {piece} on {sq} with {san2}.",
+    "the {piece} on {sq} does not survive {san2}.",
+];
+
 /// A Miss that also lets the opponent win something: {san2} takes the {piece} on {sq}.
 pub(crate) const WHY_MISSED_CAPTURE: &[&str] = &[
     "this allows {san2}, taking the {piece} on {sq}.",
