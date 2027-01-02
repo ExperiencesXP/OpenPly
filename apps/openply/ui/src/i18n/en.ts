@@ -4092,6 +4092,8 @@ export const en = {
   'updateSettings.openplyV': "OpenPly v{version}{titleSuffix}",
   'updateSettings.pickARemoteBranch': "Pick a remote branch ({length})…",
   'updateSettings.portableBuild': "Portable build",
+  'updateSettings.portableUpdate': "{tag} is available. This is a portable copy, which cannot update itself. Download the new version from the releases page and use it instead of this one. Your games and settings stay.",
+  'updateSettings.openReleasesPage': "Open releases page",
   'updateSettings.previousUpdate': "previous update",
   'updateSettings.readingInstalledVersion': "Reading installed version…",
   'updateSettings.readyToInstall': "Ready to install",

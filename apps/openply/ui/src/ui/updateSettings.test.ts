@@ -161,6 +161,13 @@ describe('updateSettings', () => {
     const newer = updaterSection(settings({ update_mode: 'releases' }), baseState({ status }));
     expect(newer).toContain('Download v0.2.0');
     expect(newer).not.toContain('data-action="installUpdate"');
+
+    // No installer updates a portable copy: it gets a link to the releases instead.
+    status.build.install_kind = 'portable';
+    const portable = updaterSection(settings({ update_mode: 'releases' }), baseState({ status }));
+    expect(portable).toContain('v0.2.0 is available. This is a portable copy');
+    expect(portable).toContain('href="https://github.com/ExperiencesXP/OpenPly/releases" target="_blank"');
+    expect(portable).not.toContain('data-action="startUpdate"');
   });
 
   it('explains unavailable installers without offering a download', () => {

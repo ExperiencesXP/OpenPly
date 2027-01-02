@@ -4092,6 +4092,8 @@ export const de = {
   'updateSettings.openplyV': "OpenPly v{version}{titleSuffix}",
   'updateSettings.pickARemoteBranch': "Remote-Branch wählen ({length})…",
   'updateSettings.portableBuild': "Portable Version",
+  'updateSettings.portableUpdate': "{tag} ist verfügbar. Dies ist eine portable Version, die sich nicht selbst aktualisieren kann. Lade die neue Version von der Release-Seite herunter und verwende sie statt dieser. Deine Partien und Einstellungen bleiben erhalten.",
+  'updateSettings.openReleasesPage': "Release-Seite öffnen",
   'updateSettings.previousUpdate': "voriges Update",
   'updateSettings.readingInstalledVersion': "Installierte Version wird gelesen…",
   'updateSettings.readyToInstall': "Installationsbereit",

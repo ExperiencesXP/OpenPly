@@ -7,6 +7,7 @@ import type {
   UpdaterStatus,
 } from '../data/appTypes';
 import type { ReviewSettings, UpdateMode } from '../data/types';
+import { OWN_PAGES } from './aboutSection';
 import { escapeHtml as esc, icons } from './icons';
 import { formatDateTime, formatDecimal, formatMediumDate, t as tr } from '../i18n';
 
@@ -186,7 +187,12 @@ function prereqsHtml(prereqs: BranchPrerequisites | null): string {
   return `<p class="set-msg is-warn" role="alert">${icons.warn(15)}<span>${tr('updateSettings.missingBuildTools')} <code>${esc(missing)}</code>${tr('updateSettings.installThemAndRestartOpenPly')}</span></p>`;
 }
 
-function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, branch: string): string {
+/** An installer does not update a portable copy, so the new version has to be downloaded by hand. */
+function needsManualDownload(status: UpdaterStatus | null, check: UpdateCheckResult | null): boolean {
+  return status?.build.install_kind === 'portable' && check?.mode === 'releases' && check.status === 'update_available';
+}
+
+function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, branch: string, manual: boolean): string {
   if (!checkMatchesSelection(check, mode, branch) || !check) return '';
   if (check.status === 'no_releases') {
     return `<div class="set-msg upd-msg" role="status">${icons.info(15)}<div class="upd-msg-body">
@@ -223,7 +229,7 @@ function checkSummaryHtml(check: UpdateCheckResult | null, mode: UpdateMode, bra
   }
   const notes = check.release?.body?.trim();
   return `<div class="set-msg ${cls} upd-msg" role="status">${icon}<div class="upd-msg-body">
-    <span>${esc(check.summary)}</span>
+    <span>${manual ? tr('updateSettings.portableUpdate', { tag: esc(check.release?.tag ?? '') }) : esc(check.summary)}</span>
     ${details.map((line) => `<span class="upd-sub">${esc(line)}</span>`).join('')}
     ${notes ? `<details><summary>${tr('updateSettings.releaseNotes')}</summary><div class="upd-sub">${esc(notes).replace(/\r?\n/g, '<br>')}</div></details>` : ''}
   </div></div>`;
@@ -339,7 +345,9 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
     primaryBtn = `<button class="chip-btn" type="button" data-action="installUpdate" data-primary>${icons.download(14)}<span>${tr('updateSettings.installAmpCloseOpenPly')}</span></button>`;
   } else if (!active) {
     if (mode === 'releases') {
-      if (matchedCheck?.status === 'update_available' && matchedCheck.release?.asset_url) {
+      if (needsManualDownload(status, matchedCheck)) {
+        primaryBtn = `<a class="chip-btn" href="${OWN_PAGES.releases}" target="_blank" rel="noopener noreferrer" data-primary>${icons.download(14)}<span>${tr('updateSettings.openReleasesPage')}</span></a>`;
+      } else if (matchedCheck?.status === 'update_available' && matchedCheck.release?.asset_url) {
         primaryBtn = `<button class="chip-btn" type="button" data-action="startUpdate" data-primary>${icons.download(14)}<span>${tr('updateSettings.download', { tag: esc(matchedCheck.release.tag) })}</span></button>`;
       }
     } else {
@@ -380,7 +388,7 @@ export function updaterSection(settings: ReviewSettings, view: UpdateSectionStat
     ${branchControls}
     ${matchedCheck?.hidden_prerelease && !prereleases ? `<p class="set-hint pad" role="status">${tr('updateSettings.hiddenPrerelease', { tag: esc(matchedCheck.hidden_prerelease) })}</p>` : ''}
     ${matchedCheck ? `<p class="set-hint pad">${tr('updateSettings.lastChecked', { value: esc(formatDateTime(matchedCheck.checked_at_ms)) })}</p>` : ''}
-    ${!active && jobPhase !== 'ready_to_install' ? checkSummaryHtml(check, mode, branch) : ''}
+    ${!active && jobPhase !== 'ready_to_install' ? checkSummaryHtml(check, mode, branch, needsManualDownload(status, check)) : ''}
     ${!job && status?.job.phase === 'ready_to_install' ? `<p class="set-hint pad">${tr('updateSettings.aDifferentInstallerIsReady', { value: esc(status.job.target_label ?? tr('updateSettings.previousUpdate')) })}</p>` : ''}
     ${jobHtml(job)}
     ${errHtml}
