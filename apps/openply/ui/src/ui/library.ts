@@ -123,6 +123,8 @@ export class LibraryView {
   private error: string | null = null;
   private version = 0;
   private details = new Map<string, Detail>();
+  /** Games whose stored analysis changed since the list was read: their accuracy is read again. */
+  private stale = new Set<string>();
   private wanted: string[] = [];
   private inflight = new Set<string>();
   private active = false;
@@ -1056,6 +1058,7 @@ export class LibraryView {
   }
 
   private needsDetail(row: LibraryRow): boolean {
+    if (this.stale.has(row.id)) return true;
     const d = this.details.get(row.id);
     if (d && (!row.analysed || d.analysis_depth !== undefined)) return false;
     if (row.white && row.black && row.time_control_raw !== undefined && row.favourite !== undefined && (!row.analysed || row.analysis_depth !== undefined)) return false;
@@ -1068,6 +1071,8 @@ export class LibraryView {
       this.inflight.add(id);
       void this.fetchDetail(id).finally(() => {
         this.inflight.delete(id);
+        // Another pass was stored while this one was being read.
+        if (this.stale.has(id)) this.wanted.push(id);
         this.pump();
       });
     }
@@ -1075,6 +1080,7 @@ export class LibraryView {
 
   private async fetchDetail(id: string): Promise<void> {
     const row = this.items.find((r) => r.id === id);
+    this.stale.delete(id);
     if (!row) return;
     const version = this.version;
     try {
@@ -1089,6 +1095,9 @@ export class LibraryView {
       const method = this.deps.getAccuracyMethod();
       const report = an ? accuracyReportFor(an, method) : null;
       const acc = report ? (side === 'b' ? report.black.overall : report.white.overall) : null;
+      // The list's own figure is from before this analysis: replace it in place.
+      const i = this.items.findIndex((r) => r.id === id);
+      if (an && i >= 0) this.items[i] = { ...(this.items[i] as LibraryRow), accuracy: acc };
       this.details.set(id, {
         white: g?.white,
         black: g?.black,
@@ -1128,6 +1137,7 @@ export class LibraryView {
     if (isPassDone(p)) {
       this.items[i] = { ...row, analysed: true, analysis_depth: p.depth };
       this.details.delete(row.id);
+      this.stale.add(row.id);
     }
     if (p.status === 'failed' || p.status === 'cancelled') this.deps.live.forget(p.gameId);
     this.sigs.delete(row.id);
