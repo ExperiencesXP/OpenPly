@@ -1,10 +1,11 @@
 //! Opt-in Lichess Syzygy access and exact endgame move judging.
 //!
 //! Network policy follows <https://lichess.org/api>: one request at a time, an identifying
-//! User-Agent, and a sixty-second backoff after HTTP 429. The endpoint and backoff are injectable
+//! User-Agent, and no request for at least sixty seconds after HTTP 429. Callers never wait for that
+//! pause: they get an error and go on without the tablebase. The endpoint and backoff are injectable
 //! so the normal test suite uses loopback fixtures and never accesses the network.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -67,8 +68,9 @@ pub struct TablebaseClient {
     http: reqwest::Client,
     endpoint: String,
     backoff: Duration,
-    /// Lichess explicitly permits only one request at a time. The guard covers retries too.
-    in_flight: Mutex<()>,
+    /// Lichess explicitly permits only one request at a time. Holds the end of the pause it asked
+    /// for with its last HTTP 429.
+    paused_until: Mutex<Option<Instant>>,
 }
 
 impl TablebaseClient {
@@ -82,13 +84,16 @@ impl TablebaseClient {
     ) -> Result<TablebaseClient, PracticeError> {
         let http = reqwest::Client::builder()
             .user_agent(TABLEBASE_USER_AGENT)
+            // A hung request would hold up every later one.
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
             .build()
             .map_err(|error| PracticeError::Tablebase(error.to_string()))?;
         Ok(TablebaseClient {
             http,
             endpoint: endpoint.into(),
             backoff,
-            in_flight: Mutex::new(()),
+            paused_until: Mutex::new(None),
         })
     }
 
@@ -99,34 +104,38 @@ impl TablebaseClient {
         let mut endpoint = reqwest::Url::parse(&self.endpoint)
             .map_err(|error| PracticeError::Tablebase(error.to_string()))?;
         endpoint.query_pairs_mut().append_pair("fen", fen);
-        let _guard = self.in_flight.lock().await;
-        let mut last_error = String::new();
-        for attempt in 0..3 {
-            let response = self
-                .http
-                .get(endpoint.clone())
-                .send()
-                .await
-                .map_err(|error| PracticeError::Tablebase(error.to_string()))?;
-            let status = response.status();
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                last_error = "Lichess tablebase rate limit (HTTP 429)".to_string();
-                if attempt < 2 {
-                    tokio::time::sleep(self.backoff).await;
-                    continue;
-                }
-            }
-            if !status.is_success() {
-                return Err(PracticeError::Tablebase(format!(
-                    "Lichess tablebase returned HTTP {status}"
-                )));
-            }
-            return response
-                .json::<TablebaseResponse>()
-                .await
-                .map_err(|error| PracticeError::Tablebase(error.to_string()));
+        let limited =
+            || PracticeError::Tablebase("Lichess tablebase rate limit (HTTP 429)".to_string());
+        let mut paused_until = self.paused_until.lock().await;
+        if paused_until.is_some_and(|until| Instant::now() < until) {
+            return Err(limited());
         }
-        Err(PracticeError::Tablebase(last_error))
+        let response = self
+            .http
+            .get(endpoint)
+            .send()
+            .await
+            .map_err(|error| PracticeError::Tablebase(error.to_string()))?;
+        let status = response.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            let asked = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+                .map(Duration::from_secs)
+                .unwrap_or_default();
+            *paused_until = Instant::now().checked_add(asked.max(self.backoff));
+            return Err(limited());
+        }
+        if !status.is_success() {
+            return Err(PracticeError::Tablebase(format!(
+                "Lichess tablebase returned HTTP {status}"
+            )));
+        }
+        response
+            .json::<TablebaseResponse>()
+            .await
+            .map_err(|error| PracticeError::Tablebase(error.to_string()))
     }
 }
 

@@ -287,8 +287,13 @@ pub struct OpeningExplorerClient {
     request_gate: tokio::sync::Mutex<()>,
     cache: std::sync::Mutex<HashMap<(ExplorerDatabase, String), RemoteExplorer>>,
     last_request: std::sync::Mutex<Option<Instant>>,
+    /// Nothing is sent before this moment, after Lichess answered 429 to the retry as well.
+    paused_until: std::sync::Mutex<Option<Instant>>,
     min_interval: Duration,
 }
+
+/// How long to send nothing after a 429 that names no time.
+const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(60);
 
 impl Default for OpeningExplorerClient {
     fn default() -> Self {
@@ -312,6 +317,7 @@ impl OpeningExplorerClient {
             request_gate: tokio::sync::Mutex::new(()),
             cache: std::sync::Mutex::new(HashMap::new()),
             last_request: std::sync::Mutex::new(None),
+            paused_until: std::sync::Mutex::new(None),
             min_interval: Duration::from_secs(3),
         }
     }
@@ -359,6 +365,14 @@ impl OpeningExplorerClient {
         if let Some(cached) = self.cached(&key) {
             return Ok(cached);
         }
+        let limited = || {
+            AppError::Explorer(
+                "Lichess asked for a longer retry delay; try again later".to_string(),
+            )
+        };
+        if self.is_paused() {
+            return Err(limited());
+        }
         self.pace().await;
         let mut retried = false;
         loop {
@@ -387,12 +401,11 @@ impl OpeningExplorerClient {
                 .await
                 .map_err(|error| AppError::Explorer(error.to_string()))?;
             let status = response.status();
-            if status.as_u16() == 429 && !retried {
-                let wait = retry_after(&response).unwrap_or(Duration::from_secs(60));
-                if wait > Duration::from_secs(60) {
-                    return Err(AppError::Explorer(
-                        "Lichess asked for a longer retry delay; try again later".to_string(),
-                    ));
+            if status.as_u16() == 429 {
+                let wait = retry_after(&response).unwrap_or(RATE_LIMIT_PAUSE);
+                if retried || wait > RATE_LIMIT_PAUSE {
+                    self.pause_for(wait.max(RATE_LIMIT_PAUSE));
+                    return Err(limited());
                 }
                 retried = true;
                 tokio::time::sleep(wait).await;
@@ -446,6 +459,20 @@ impl OpeningExplorerClient {
                 explorer.cached = true;
                 explorer
             })
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    fn pause_for(&self, pause: Duration) {
+        *self
+            .paused_until
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Instant::now().checked_add(pause);
     }
 
     async fn pace(&self) {

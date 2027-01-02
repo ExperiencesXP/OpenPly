@@ -59,7 +59,8 @@ fn contents(path: &Path) -> Contents {
 
 /// Opening an archive notes here which one-time repairs it has had.
 const REPAIR_MARKERS: &str = "'maintenance.invented_think_times_cleared', \
-     'maintenance.misfiled_chesscom_games_separated'";
+     'maintenance.misfiled_chesscom_games_separated', \
+     'maintenance.uuid_named_chesscom_games_separated'";
 
 /// The column the first start adds to a table 0.2.0 already had. [`contents`] leaves it out, so the
 /// columns 0.2.0 wrote are still compared one by one; [`upgrade_and_compare`] checks its values.

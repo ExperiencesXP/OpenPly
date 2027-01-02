@@ -11,7 +11,7 @@ use super::{
     ACCURACY_SQL, BOOK_VERSION_SQL, ORIGIN_SQL, RULES_VERSION_SQL, SEARCH_MS_SQL, enum_text,
     provenance, training, unique,
 };
-use crate::ids::content_ids_for_game;
+use crate::ids::{chesscom_uuid_link, content_ids_for_game};
 use crate::timecontrol::clock_differences;
 use crate::{CoreError, Game, GameAnalysis, Platform, Result};
 
@@ -696,6 +696,123 @@ pub(super) fn separate_misfiled_chesscom_games(conn: &Connection) -> Result<()> 
     tx.execute(
         "INSERT INTO settings (key, value) VALUES (?1, 'true')",
         [CHESSCOM_GAMES_SEPARATED],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+const UUID_NAMED_GAMES_SEPARATED: &str = "maintenance.uuid_named_chesscom_games_separated";
+
+/// [`separate_misfiled_chesscom_games`] knows a wrong number by the real one beside it. A game
+/// imported from a PGN has no real one: the digits its uuid starts with became its own id, and the
+/// games whose uuids start alike were filed as copies of it. Forget what belongs to those, once,
+/// and let the next sync bring them back. Nothing is deleted: the game keeps its id, and with it its
+/// analysis and notes.
+pub(super) fn separate_uuid_named_chesscom_games(conn: &Connection) -> Result<()> {
+    for table in ["settings", "games", "deleted_game_ids"] {
+        if !table_exists(conn, table)? {
+            return Ok(());
+        }
+    }
+    let done = |conn: &Connection| -> Result<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+            [UUID_NAMED_GAMES_SEPARATED],
+            |row| row.get(0),
+        )?)
+    };
+    if done(conn)? {
+        return Ok(());
+    }
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    if done(&tx)? {
+        return Ok(());
+    }
+    let linked: Vec<(String, String, String)> = tx
+        .prepare(
+            "SELECT id, url, game_json FROM games
+             WHERE url LIKE '%chess.com%/game/%-%-%-%-%'",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut separated = 0;
+    for (id, url, json) in linked {
+        let Some((uuid, Some(old_id))) = chesscom_uuid_link(&url) else {
+            continue;
+        };
+        let Ok(mut game) = serde_json::from_str::<Game>(&json) else {
+            continue;
+        };
+        if id != old_id && !game.alternate_ids.contains(&old_id) {
+            continue;
+        }
+        // The first content id is the one the game was stored with. It differs from today's when
+        // the PGN has another date or was edited here.
+        let first = game
+            .alternate_ids
+            .iter()
+            .find(|alias| alias.starts_with("pgn:"))
+            .cloned();
+        let own: Vec<String> = unique(
+            first
+                .into_iter()
+                .chain(content_ids_for_game(&game))
+                .chain([format!("chesscom:{uuid}")]),
+        )
+        .into_iter()
+        .filter(|alias| *alias != id)
+        .collect();
+        let foreign: Vec<String> = std::mem::replace(&mut game.alternate_ids, own)
+            .into_iter()
+            .filter(|alias| !game.alternate_ids.contains(alias))
+            .collect();
+        if foreign.is_empty() {
+            continue;
+        }
+        tx.execute(
+            "UPDATE games SET game_json = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&game)?, id],
+        )?;
+        tx.execute("DELETE FROM game_alt_ids WHERE game_id = ?1", [&id])?;
+        for alias in &game.alternate_ids {
+            tx.execute(
+                "INSERT OR IGNORE INTO game_alt_ids (alt_id, game_id) VALUES (?1, ?2)",
+                [alias, &id],
+            )?;
+        }
+        // These keep the id they were given, which has to lead to this game as before.
+        for alias in &foreign {
+            for table in ["review_bookmarks", "review_progress", "decision_journal"] {
+                tx.execute(
+                    &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
+                    [&id, alias],
+                )?;
+            }
+        }
+        separated += usize::from(foreign.iter().any(|alias| *alias != old_id));
+    }
+    // Of a deleted game only the ids are left, in the order it got them: first its own content ids,
+    // with and without the date. Later ones came from other games, which are not deleted. No uuid
+    // starts with more than eight digits.
+    separated += tx.execute(
+        "DELETE FROM deleted_game_ids WHERE id IN (
+             SELECT id FROM (
+                 SELECT id, ROW_NUMBER() OVER (PARTITION BY game_id ORDER BY rowid) AS position
+                 FROM deleted_game_ids
+                 WHERE id GLOB 'pgn:*' AND game_id GLOB 'chesscom:[0-9]*'
+                   AND substr(game_id, 10) NOT GLOB '*[^0-9]*' AND length(game_id) <= 17
+             ) WHERE position > 2)",
+        [],
+    )?;
+    if separated > 0 {
+        tx.execute(
+            "UPDATE accounts SET sync_checkpoint = NULL WHERE platform = ?1",
+            [enum_text(&Platform::ChessCom)?],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, 'true')",
+        [UUID_NAMED_GAMES_SEPARATED],
     )?;
     tx.commit()?;
     Ok(())

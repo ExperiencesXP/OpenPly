@@ -11,6 +11,7 @@ export const OWN_PAGES = {
   discord: 'https://openply.app/discord',
   source: 'https://github.com/ExperiencesXP/OpenPly',
   report: 'https://github.com/ExperiencesXP/OpenPly/issues',
+  releases: 'https://github.com/ExperiencesXP/OpenPly/releases',
 } as const;
 
 export function aboutSection(): string {

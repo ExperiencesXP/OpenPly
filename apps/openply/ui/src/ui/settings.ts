@@ -289,7 +289,7 @@ export function cloudSection(st: ReviewSettings): string {
   const notes: string[] = [];
   if (lichessOn || cdbOn) notes.push(tr('settings.cloudPrivacy', { value: lichessOn ? tr('settings.toLichessOrg') : '', value2: lichessOn && cdbOn ? tr('settings.and') : '', value3: cdbOn ? tr('settings.toChessdbCn') : '' }));
   if (wikiOn) notes.push(tr('settings.wikibooksPrivacy'));
-  if (!notes.length) notes.push(tr('settings.offNothingAboutYourGames'));
+  if (!notes.length && st.cloud_import_evals !== true) notes.push(tr('settings.offNothingAboutYourGames'));
   return `<section>
     <h3>${tr('settings.cloudEvaluations')}</h3>
     <p class="set-hint pad">${tr('settings.lichessAndChessdbCnKeep')}</p>

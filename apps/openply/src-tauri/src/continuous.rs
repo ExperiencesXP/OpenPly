@@ -21,6 +21,7 @@ use openply_core::{Game, GameEvals, GameId, PositionEval, evals_search_ms};
 use openply_engine::EngineError;
 use openply_engine::analyze::{AnalysisOrderConfig, Pass, PassOrder, Progress};
 use openply_engine::ladder::{AnalysisLimitMode, MAX_TIME_MS};
+use openply_engine::options::eval_fingerprint_of;
 use openply_engine::process::SearchLimit;
 use openply_engine::timed::{merge_eval_preserving_depth, time_ceiling};
 use serde::{Deserialize, Serialize};
@@ -261,6 +262,8 @@ pub struct ContinuousContext {
 #[derive(Default)]
 struct Unfinished {
     engine: Option<PathBuf>,
+    /// Fingerprint of the evaluation-affecting options the positions were searched with.
+    options: String,
     games: HashMap<String, HashMap<usize, PositionEval>>,
 }
 
@@ -268,10 +271,11 @@ struct Unfinished {
 const UNFINISHED_GAMES: usize = 16;
 
 impl Unfinished {
-    /// Results of another engine must not be mixed in.
-    fn use_engine(&mut self, engine: Option<&PathBuf>) {
-        if self.engine.as_ref() != engine {
+    /// Results of another engine, or of other engine options, must not be mixed in.
+    fn use_engine(&mut self, engine: Option<&PathBuf>, options: &str) {
+        if self.engine.as_ref() != engine || self.options != options {
             self.engine = engine.cloned();
+            self.options = options.to_string();
             self.games.clear();
         }
     }
@@ -307,6 +311,20 @@ impl Unfinished {
             })
             .collect()
     }
+}
+
+/// The positions of `stored` without their results, for a pass that has to search all of them.
+fn without_results(stored: &[PositionEval]) -> Vec<PositionEval> {
+    stored
+        .iter()
+        .map(|eval| PositionEval {
+            fen: eval.fen.clone(),
+            depth: 0,
+            lines: Vec::new(),
+            source: None,
+            search_ms: None,
+        })
+        .collect()
 }
 
 /// True when a finished pass got the game further. A position that cannot reach the next depth
@@ -414,8 +432,9 @@ pub async fn run(ctx: ContinuousContext) {
 
     // Track (game_id, control generation, queue activity, engine choice sequence) we cannot deepen
     // further (missing, unanalysed, max depth, stuck, or engine error) so we sleep cleanly without
-    // spinning, yet wake at once on queue completion, PGN edits, settings or engine changes.
-    let mut settled_for: Option<(String, u64, u64, u64)> = None;
+    // spinning, yet wake at once on queue completion, PGN edits, settings or engine changes. The
+    // status it settled with is shown again after yielding.
+    let mut settled_for: Option<((String, u64, u64, u64), ContinuousStatus)> = None;
     let mut unfinished = Unfinished::default();
 
     loop {
@@ -486,7 +505,8 @@ pub async fn run(ctx: ContinuousContext) {
         }
 
         let settle_key = (game_id.clone(), ctrl.generation, queue_activity, chosen_seq);
-        if settled_for.as_ref() == Some(&settle_key) {
+        if let Some((_, status)) = settled_for.as_ref().filter(|(key, _)| *key == settle_key) {
+            ctx.deepener.publish(&ctx.events, status.clone());
             wait_for_change(
                 &mut control_rx,
                 &mut queue_rx,
@@ -503,7 +523,7 @@ pub async fn run(ctx: ContinuousContext) {
         let Some((game, evals)) = loaded else {
             ctx.deepener
                 .publish(&ctx.events, ContinuousStatus::idle(Some(game_id), 0, 0));
-            settled_for = Some(settle_key);
+            settled_for = Some((settle_key, ctx.deepener.status()));
             continue;
         };
 
@@ -515,7 +535,7 @@ pub async fn run(ctx: ContinuousContext) {
                 &ctx.events,
                 ContinuousStatus::max_reached(game_id, current_depth, search_ms, total),
             );
-            settled_for = Some(settle_key);
+            settled_for = Some((settle_key, ctx.deepener.status()));
             continue;
         };
 
@@ -550,8 +570,20 @@ pub async fn run(ctx: ContinuousContext) {
         );
 
         let engine_path = ctx.engine.chosen();
-        unfinished.use_engine(engine_path.as_ref());
-        let seed = unfinished.seed(&game_id, &evals.positions);
+        // As in the queue, only the options count: results made with others are not mixed in, and an
+        // engine update keeps them.
+        let profile_key = ctx.runner.profile_key(engine_path.as_deref()).await;
+        let stored_options = eval_fingerprint_of(&evals.profile.weights_hash);
+        let options = profile_key
+            .as_deref()
+            .map_or(stored_options, eval_fingerprint_of);
+        let stored_matches = options == stored_options;
+        unfinished.use_engine(engine_path.as_ref(), options);
+        let seed = if stored_matches {
+            unfinished.seed(&game_id, &evals.positions)
+        } else {
+            unfinished.seed(&game_id, &without_results(&evals.positions))
+        };
         let passes = [next_pass.clone()];
         let request = AnalyseRequest {
             game: &game,
@@ -637,7 +669,8 @@ pub async fn run(ctx: ContinuousContext) {
                     Ok(true) => {
                         unfinished.games.remove(&game_id);
                         let reached_max = new_depth >= CONTINUOUS_MAX_DEPTH;
-                        let stuck = !made_progress(&evals.positions, &new_evals.positions);
+                        let stuck = stored_matches
+                            && !made_progress(&evals.positions, &new_evals.positions);
                         ctx.deepener.publish(
                             &ctx.events,
                             ContinuousStatus {
@@ -656,7 +689,7 @@ pub async fn run(ctx: ContinuousContext) {
                             },
                         );
                         if reached_max || stuck {
-                            settled_for = Some(settle_key);
+                            settled_for = Some((settle_key, ctx.deepener.status()));
                         }
                     }
                     Ok(false) => {
@@ -665,7 +698,7 @@ pub async fn run(ctx: ContinuousContext) {
                             &ctx.events,
                             ContinuousStatus::idle(Some(game_id), current_depth, total),
                         );
-                        settled_for = Some(settle_key);
+                        settled_for = Some((settle_key, ctx.deepener.status()));
                     }
                     Err(error) => {
                         tracing::warn!(game = %game_id, %error, "continuous deepening could not store pass");
@@ -673,7 +706,7 @@ pub async fn run(ctx: ContinuousContext) {
                             &ctx.events,
                             ContinuousStatus::idle(Some(game_id), current_depth, total),
                         );
-                        settled_for = Some(settle_key);
+                        settled_for = Some((settle_key, ctx.deepener.status()));
                     }
                 }
             }
@@ -702,7 +735,7 @@ pub async fn run(ctx: ContinuousContext) {
                     &ctx.events,
                     ContinuousStatus::idle(Some(game_id), current_depth, total),
                 );
-                settled_for = Some(settle_key);
+                settled_for = Some((settle_key, ctx.deepener.status()));
             }
         }
     }
@@ -1034,7 +1067,7 @@ mod tests {
         shallower.depth = 2;
         let first = PathBuf::from("first");
         let mut unfinished = Unfinished::default();
-        unfinished.use_engine(Some(&first));
+        unfinished.use_engine(Some(&first), "");
         unfinished.keep("a", HashMap::from([(0, deeper), (1, shallower)]));
 
         let seed = unfinished.seed("a", &evals.positions);
@@ -1043,7 +1076,14 @@ mod tests {
         assert_eq!(seed[1].depth, evals.positions[1].depth, "never shallower");
         assert_eq!(unfinished.seed("b", &evals.positions), evals.positions);
 
-        unfinished.use_engine(Some(&PathBuf::from("second")));
+        unfinished.use_engine(Some(&first), "");
+        assert_eq!(unfinished.seed("a", &evals.positions)[0].depth, 26);
+        unfinished.use_engine(Some(&first), "other-options");
+        assert_eq!(unfinished.seed("a", &evals.positions), evals.positions);
+
+        let again = HashMap::from([(0, seed[0].clone())]);
+        unfinished.keep("a", again);
+        unfinished.use_engine(Some(&PathBuf::from("second")), "other-options");
         assert_eq!(unfinished.seed("a", &evals.positions), evals.positions);
     }
 
@@ -1428,5 +1468,145 @@ mod tests {
 
         deepener.close();
         handle.await.unwrap();
+    }
+
+    /// Answers with fixed options and depth and remembers which seeds it was given.
+    struct SeedRunner {
+        options: &'static str,
+        depth: Option<u16>,
+        seeds: Mutex<Vec<Vec<PositionEval>>>,
+    }
+
+    impl Runner for SeedRunner {
+        fn profile_key<'a>(
+            &'a self,
+            _engine_path: Option<&'a std::path::Path>,
+        ) -> BoxFuture<'a, Option<String>> {
+            Box::pin(async move { Some(profile_cache_key(&self.profile())) })
+        }
+
+        fn analyse<'a>(
+            &'a self,
+            request: AnalyseRequest<'a>,
+            _progress: mpsc::UnboundedSender<Progress>,
+            _cancel: watch::Receiver<bool>,
+        ) -> BoxFuture<'a, Result<GameEvals, EngineError>> {
+            Box::pin(async move {
+                lock(&self.seeds).push(request.seed.to_vec());
+                let depth = self
+                    .depth
+                    .unwrap_or_else(|| pass_target_depth(&request.passes[0]));
+                let (_, mut evals) = testing::analysed_fixture();
+                evals.game_id = request.game.id.clone();
+                evals.profile = self.profile();
+                for eval in evals.positions.iter_mut().filter(|e| !e.lines.is_empty()) {
+                    eval.depth = depth;
+                    for line in &mut eval.lines {
+                        line.depth = depth;
+                    }
+                }
+                Ok(evals)
+            })
+        }
+    }
+
+    impl SeedRunner {
+        fn profile(&self) -> openply_core::EngineProfile {
+            let mut profile = testing::profile();
+            profile.weights_hash.push_str(self.options);
+            profile
+        }
+    }
+
+    struct Running {
+        _dir: tempfile::TempDir,
+        deepener: Arc<ContinuousDeepener>,
+        runner: Arc<SeedRunner>,
+        live: watch::Sender<Option<Arc<u32>>>,
+        handle: tokio::task::JoinHandle<()>,
+        _queue: Arc<AnalysisQueue>,
+    }
+
+    impl Running {
+        fn start(options: &'static str, depth: Option<u16>) -> Running {
+            let (dir, archive, game, _analysis) = testing::archive_with_analysis();
+            let sink = Arc::new(RecordingSink::default());
+            let (queue, _jobs, queue_state) = AnalysisQueue::new(sink.clone());
+            let queue = Arc::new(queue);
+            let runner = Arc::new(SeedRunner {
+                options,
+                depth,
+                seeds: Mutex::default(),
+            });
+            let deepener = ContinuousDeepener::new(true);
+            let (live, live_rx) = watch::channel(None);
+            deepener.set_open_game(Some(game.id.0.clone()));
+            let handle = tokio::spawn(run(ContinuousContext {
+                deepener: deepener.clone(),
+                archive: Arc::new(Mutex::new(archive)),
+                runner: runner.clone(),
+                events: sink,
+                settings: Arc::new(FixedSettings(Mutex::new(Settings::default()))),
+                queue_state,
+                engine: Arc::new(EngineState::new()),
+                local_cache: queue.local_cache(),
+                live_search: live_rx,
+            }));
+            Running {
+                _dir: dir,
+                deepener,
+                runner,
+                live,
+                handle,
+                _queue: queue,
+            }
+        }
+
+        async fn until(&self, phase: ContinuousPhase) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.deepener.status().phase != phase {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{phase:?}, still {:?}", self.deepener.status()));
+        }
+
+        async fn stop(self) {
+            self.deepener.close();
+            self.handle.await.unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_finished_game_says_so_again_after_a_live_search() {
+        let running = Running::start("", Some(CONTINUOUS_MAX_DEPTH));
+        running.until(ContinuousPhase::MaxReached).await;
+        let finished = running.deepener.status();
+        running.live.send_replace(Some(Arc::new(1)));
+        running.until(ContinuousPhase::Yielded).await;
+        running.live.send_replace(None);
+        running.until(ContinuousPhase::MaxReached).await;
+        assert_eq!(running.deepener.status(), finished);
+        assert_eq!(
+            lock(&running.runner.seeds).len(),
+            1,
+            "nothing searched again"
+        );
+        running.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn results_of_other_engine_options_are_searched_again_instead_of_mixed_in() {
+        for (options, kept) in [("+opts:syzygy", false), ("", true)] {
+            let running = Running::start(options, None);
+            running.until(ContinuousPhase::MaxReached).await;
+            let seeds = lock(&running.runner.seeds).clone();
+            assert!(seeds.len() > 1);
+            let searched = |seed: &[PositionEval]| seed.iter().any(|eval| !eval.lines.is_empty());
+            assert_eq!(searched(&seeds[0]), kept, "{options}");
+            assert!(searched(&seeds[1]), "its own results are built on");
+            running.stop().await;
+        }
     }
 }

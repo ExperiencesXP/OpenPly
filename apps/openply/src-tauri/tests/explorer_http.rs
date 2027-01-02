@@ -124,3 +124,21 @@ async fn a_429_backs_off_and_retries_once() {
         "one delayed retry, not a fast retry loop"
     );
 }
+
+#[tokio::test]
+async fn a_rate_limit_that_lasts_stops_further_requests() {
+    for (retry_after, sent) in [("0", 2), ("600", 1)] {
+        let server =
+            Server::start(move |_| Response::status(429).header("Retry-After", retry_after)).await;
+        let client = client(&server);
+        for fen in [START_FEN, AFTER_E4, START_FEN] {
+            assert!(
+                client
+                    .lookup(ExplorerDatabase::Masters, fen, None)
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(server.targets().len(), sent, "Retry-After: {retry_after}");
+    }
+}

@@ -37,7 +37,7 @@ pub use training::{TrainingBaseline, TrainingResult, TrainingSection, TrainingTo
 
 use schema::{
     clear_invented_think_times, ensure_summary_indexes, migrate, separate_misfiled_chesscom_games,
-    table_exists,
+    separate_uuid_named_chesscom_games, table_exists,
 };
 
 use crate::{CoreError, Result};
@@ -186,6 +186,7 @@ impl Archive {
         // Tidying up: when it cannot run now, the next start tries again.
         let _ = clear_invented_think_times(&conn);
         let _ = separate_misfiled_chesscom_games(&conn);
+        let _ = separate_uuid_named_chesscom_games(&conn);
         Ok(Archive { conn })
     }
 

@@ -293,8 +293,9 @@ impl Backend {
     }
 
     /// Turn automatic syncing of a linked account on (every `minutes`) or off (`None`). The
-    /// interval is stored in the archive's settings, so it survives restarts and travels with
-    /// the archive; the UI runs the schedule, each run being an ordinary incremental sync.
+    /// interval is stored in the archive's settings, so it survives restarts; restoring a
+    /// backup only keeps it where the account already syncs by itself. The UI runs the schedule,
+    /// each run being an ordinary incremental sync.
     pub fn set_account_auto_sync(
         &self,
         platform: Platform,

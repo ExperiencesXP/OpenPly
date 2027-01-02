@@ -77,7 +77,7 @@ async fn fetches_the_standard_endpoint_with_the_fen_and_identifying_user_agent()
 }
 
 #[tokio::test]
-async fn a_429_backs_off_before_one_sequential_retry() {
+async fn a_429_pauses_requests_without_making_anyone_wait() {
     let (url, requests, server) = fixture_server(vec![
         (429, "{\"error\":\"slow down\"}".to_string()),
         (
@@ -85,13 +85,30 @@ async fn a_429_backs_off_before_one_sequential_retry() {
             include_str!("../fixtures/tablebase-kr.json").to_string(),
         ),
     ]);
-    let client = TablebaseClient::new(url, Duration::from_millis(25)).unwrap();
-    let started = Instant::now();
-    let hit = client.fetch("fen").await.unwrap();
-    assert_eq!(hit.category, "win");
-    assert!(started.elapsed() >= Duration::from_millis(20));
+    let client = TablebaseClient::new(url, Duration::from_millis(600)).unwrap();
+    for _ in 0..3 {
+        let asked = Instant::now();
+        assert!(client.fetch("fen").await.is_err());
+        assert!(asked.elapsed() < Duration::from_millis(500));
+    }
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        1,
+        "nothing is sent meanwhile"
+    );
+    tokio::time::sleep(Duration::from_millis(650)).await;
+    assert_eq!(client.fetch("fen").await.unwrap().category, "win");
     server.join().unwrap();
     assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_is_given_up() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/standard", silent.local_addr().unwrap());
+    let client = TablebaseClient::new(url, Duration::ZERO).unwrap();
+    let answer = tokio::time::timeout(Duration::from_secs(20), client.fetch("fen")).await;
+    assert!(answer.expect("the request times out").is_err());
 }
 
 #[tokio::test]

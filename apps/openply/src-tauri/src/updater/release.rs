@@ -619,12 +619,18 @@ impl AppUpdater {
             .trim()
             .trim_start_matches(['v', 'V'])
             .to_string();
-        let (asset, checksum) = select_release_asset(
-            &release.assets,
-            &self.build.target_os,
-            &self.build.target_arch,
-            self.build.install_kind,
-        );
+        // An installer would leave a portable copy as it is and add a second OpenPly beside it.
+        let portable = self.build.install_kind == InstallKind::Portable;
+        let (asset, checksum) = if portable {
+            (None, None)
+        } else {
+            select_release_asset(
+                &release.assets,
+                &self.build.target_os,
+                &self.build.target_arch,
+                self.build.install_kind,
+            )
+        };
         let use_api_asset_url = token.is_some();
         let checksum_is_single_file =
             checksum.is_some_and(|c| c.name.to_ascii_lowercase().ends_with(".sha256"));
@@ -692,6 +698,14 @@ impl AppUpdater {
             (
                 CheckStatus::UpToDate,
                 format!("Up to date with the latest release ({}).", release.tag_name),
+            )
+        } else if portable {
+            (
+                CheckStatus::UpdateAvailable,
+                format!(
+                    "OpenPly {} is available (installed: v{}). This is a portable copy, which cannot update itself: download the new version from the releases page.",
+                    release.tag_name, self.build.version
+                ),
             )
         } else if release_info.asset_url.is_none() {
             (
@@ -794,6 +808,9 @@ impl AppUpdater {
             CheckStatus::AssetUnavailable | CheckStatus::UpToDate => {
                 return Err(AppError::Update(check.summary));
             }
+            CheckStatus::UpdateAvailable if self.build.install_kind == InstallKind::Portable => {
+                return Err(AppError::Update(check.summary));
+            }
             CheckStatus::UpdateAvailable => check
                 .release
                 .ok_or_else(|| AppError::Update("release metadata missing".to_string()))?,
@@ -892,7 +909,11 @@ impl AppUpdater {
         };
 
         let staged_dir = self.staged_dir();
-        tokio::fs::create_dir_all(&staged_dir).await?;
+        let not_saved =
+            |error: std::io::Error| AppError::Update(format!("could not save the update: {error}"));
+        tokio::fs::create_dir_all(&staged_dir)
+            .await
+            .map_err(not_saved)?;
         let target_path = staged_dir.join(&safe_name);
 
         self.mutate_and_emit(|inner| {
@@ -930,7 +951,9 @@ impl AppUpdater {
 
         // The temporary path cleans up on every early return, including a broken
         // response stream or a disk write failure. Close the handle before cleanup.
-        let (file, partial_path) = tempfile::NamedTempFile::new_in(&staged_dir)?.into_parts();
+        let (file, partial_path) = tempfile::NamedTempFile::new_in(&staged_dir)
+            .map_err(not_saved)?
+            .into_parts();
         let mut file = tokio::fs::File::from_std(file);
         let mut hasher = Sha256::new();
         let mut downloaded = 0_u64;
@@ -941,7 +964,7 @@ impl AppUpdater {
             .map_err(|e| AppError::Update(format!("installer download interrupted: {e}")))?
         {
             hasher.update(&chunk);
-            file.write_all(&chunk).await?;
+            file.write_all(&chunk).await.map_err(not_saved)?;
             downloaded += chunk.len() as u64;
             if last_tick.elapsed() >= LOG_EMIT_INTERVAL {
                 last_tick = Instant::now();
@@ -950,7 +973,7 @@ impl AppUpdater {
                 });
             }
         }
-        file.flush().await?;
+        file.flush().await.map_err(not_saved)?;
         drop(file);
 
         if downloaded == 0 {
@@ -974,7 +997,7 @@ impl AppUpdater {
 
         partial_path
             .persist(&target_path)
-            .map_err(|error| error.error)?;
+            .map_err(|error| not_saved(error.error))?;
         clear_older_staged_files(&staged_dir, &target_path).await;
 
         let kind = install_kind_from_asset_name(&safe_name, self.build.install_kind);
@@ -2054,6 +2077,54 @@ i+14fKKZfAHkVJYYtUR4F0teMlCx1jsuOsP843vYlOMgUjksjMWAX39jDdzmr82eyNRQCUwjx8r5kFz6
                 .unwrap_err();
             assert!(!dir.path().join("staged").exists(), "{tag}: {err}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_portable_copy_is_sent_to_the_releases_page_and_runs_no_installer() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = b"installer".to_vec();
+        let manifest = format!("{}  OpenPly_x64-setup.exe\n", hex(&Sha256::digest(&bytes)));
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_x64-setup.exe", bytes),
+                ("SHA256SUMS.txt", manifest.into_bytes()),
+            ],
+            4,
+        );
+        let mut updater = release_updater(dir.path(), base);
+        updater.build.install_kind = InstallKind::Portable;
+        let check = updater.check_releases(&Settings::default()).await.unwrap();
+        assert_eq!(check.status, CheckStatus::UpdateAvailable);
+        assert!(check.summary.contains("portable copy"));
+        assert_eq!(check.release.unwrap().asset_url, None);
+        let err = updater
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("portable copy"), "{err}");
+        assert!(!dir.path().join("staged").exists());
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_cannot_be_written_is_an_update_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("staged"), b"a file in the way").unwrap();
+        let bytes = b"installer".to_vec();
+        let manifest = format!("{}  OpenPly_x64-setup.exe\n", hex(&Sha256::digest(&bytes)));
+        let base = release_fixture(
+            "v0.2.0",
+            &[
+                ("OpenPly_x64-setup.exe", bytes),
+                ("SHA256SUMS.txt", manifest.into_bytes()),
+            ],
+            3,
+        );
+        let err = release_updater(dir.path(), base)
+            .run_release_update(&Settings::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AppError::Update(_)), "{err:?}");
     }
 
     #[test]

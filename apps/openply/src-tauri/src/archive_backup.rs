@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::commands::KEY_AUTO_SYNC;
 use crate::error::AppError;
 use crate::settings::{self, Settings};
 
@@ -309,6 +310,19 @@ const MACHINE_SETTINGS: &[SettingField] = &[
         field: "coach_ai_base_url",
         key: settings::KEY_COACH_AI_BASE_URL,
     },
+];
+
+/// Preferences that make OpenPly contact another computer, or analyse during a game, while they are
+/// on. Restoring them never turns one on that is off on this computer.
+const CONSENT_SWITCHES: &[&str] = &[
+    settings::KEY_SEALED_LIVE,
+    settings::KEY_CLOUD_EVALS,
+    settings::KEY_CDB_EVALS,
+    settings::KEY_CLOUD_IMPORT_EVALS,
+    settings::KEY_OPENING_WIKIBOOKS,
+    settings::KEY_UPDATE_CHECK_ON_STARTUP,
+    settings::KEY_COACH_AI_REWRITE_NOTES,
+    settings::KEY_COACH_AI_TRANSLATE_OPENINGS,
 ];
 
 /// Secrets live in the system keychain and never enter a backup or its preference block.
@@ -1013,23 +1027,98 @@ fn write_restored_web_preferences(archive: &Path, web: &Map<String, Value>) {
     }
 }
 
-/// Analysis during games needs the Fair Play acknowledgement given on this computer. A backup cannot
-/// bring it along, so it only stays on where it is on now.
-fn keep_live_analysis_acknowledged(
+/// Online features that are on in an archive but are no row of [`Settings`]: they travel with every
+/// backup, with or without preferences.
+#[derive(Debug, Default)]
+struct OnlineFeatures {
+    /// Linked accounts that sync by themselves, as stored under [`KEY_AUTO_SYNC`].
+    auto_sync: BTreeMap<String, u32>,
+    tablebase: bool,
+}
+
+const TABLEBASE_ON: &str = "SELECT EXISTS (SELECT 1 FROM practice_settings WHERE key = 'tablebase.enabled' AND value = 'true')";
+
+impl OnlineFeatures {
+    /// What cannot be read counts as off.
+    fn read(conn: &Connection) -> OnlineFeatures {
+        let auto_sync: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![KEY_AUTO_SYNC],
+                |row| row.get(0),
+            )
+            .ok();
+        OnlineFeatures {
+            auto_sync: auto_sync
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_default(),
+            // An archive without the practice tables never had it on.
+            tablebase: conn
+                .query_row(TABLEBASE_ON, [], |row| row.get(0))
+                .unwrap_or(false),
+        }
+    }
+
+    fn of_archive(archive: &Path) -> OnlineFeatures {
+        if !archive.is_file() {
+            return OnlineFeatures::default();
+        }
+        Connection::open(archive)
+            .map(|conn| OnlineFeatures::read(&conn))
+            .unwrap_or_default()
+    }
+}
+
+/// Going online, and analysis during games with its Fair Play acknowledgement, is agreed to on each
+/// computer. A backup cannot bring that along: what is off here stays off.
+fn keep_consent(
     conn: &Connection,
     current: &BTreeMap<String, String>,
+    online: &OnlineFeatures,
 ) -> Result<(), AppError> {
-    let on = current
-        .get(settings::KEY_SEALED_LIVE)
-        .is_some_and(|value| value.trim() == "true");
-    if on {
-        return Ok(());
+    for key in CONSENT_SWITCHES {
+        if current.get(*key).is_none_or(|value| value.trim() != "true") {
+            conn.execute(
+                "DELETE FROM settings WHERE key = ?1 AND value <> 'false'",
+                params![key],
+            )
+            .map_err(sql_error)?;
+        }
     }
+
+    // The Coach AI may stay off, or stay the one chosen here.
+    let provider = settings::KEY_COACH_AI_PROVIDER;
+    let off = serde_json::to_string(&settings::CoachAiProvider::Off)
+        .map_err(|error| AppError::Settings(error.to_string()))?;
+    let here = current.get(provider).unwrap_or(&off);
     conn.execute(
-        "DELETE FROM settings WHERE key = ?1 AND value <> 'false'",
-        params![settings::KEY_SEALED_LIVE],
+        "UPDATE settings SET value = ?2 WHERE key = ?1 AND value NOT IN (?2, ?3)",
+        params![provider, here, off],
     )
     .map_err(sql_error)?;
+
+    let restored = OnlineFeatures::read(conn);
+    let auto_sync: BTreeMap<String, u32> = restored
+        .auto_sync
+        .into_iter()
+        .filter(|(account, _)| online.auto_sync.contains_key(account))
+        .collect();
+    conn.execute(
+        "UPDATE settings SET value = ?2 WHERE key = ?1",
+        params![
+            KEY_AUTO_SYNC,
+            serde_json::to_string(&auto_sync)
+                .map_err(|error| AppError::Settings(error.to_string()))?
+        ],
+    )
+    .map_err(sql_error)?;
+    if restored.tablebase && !online.tablebase {
+        conn.execute(
+            "DELETE FROM practice_settings WHERE key = 'tablebase.enabled'",
+            [],
+        )
+        .map_err(sql_error)?;
+    }
     Ok(())
 }
 
@@ -1047,6 +1136,7 @@ struct PreparedPreferences {
 fn prepare_preferences(
     staged: &Path,
     current: &BTreeMap<String, String>,
+    online: &OnlineFeatures,
     use_backup_preferences: bool,
 ) -> Result<PreparedPreferences, AppError> {
     let mut conn = Connection::open(staged).map_err(sql_error)?;
@@ -1080,7 +1170,7 @@ fn prepare_preferences(
             }
         }
     };
-    keep_live_analysis_acknowledged(&tx, current)?;
+    keep_consent(&tx, current, online)?;
     tx.commit().map_err(sql_error)?;
     Ok(prepared)
 }
@@ -1095,7 +1185,8 @@ fn apply(
     let use_backup_preferences = read_restore_choice(archive).unwrap_or(false);
     // Refuse a file that is no archive before writing to it.
     backup::inspect_backup(staged).map_err(backup_error)?;
-    let prepared = prepare_preferences(staged, &current, use_backup_preferences)?;
+    let online = OnlineFeatures::of_archive(archive);
+    let prepared = prepare_preferences(staged, &current, &online, use_backup_preferences)?;
     if archive.is_file() {
         *safety_copy = Some(backup::copy_before_restore(archive, now_ms).map_err(backup_error)?);
     }
@@ -1693,7 +1784,6 @@ mod tests {
         assert_eq!(restored.theme, settings::ThemeName::Light);
         assert_eq!(restored.arrows, settings::ArrowMode::Off);
         assert!(!restored.show_class_on_board);
-        assert_eq!(restored.update_check_on_startup, Some(true));
         // Machine paths, server addresses and secrets stay those of this computer.
         assert_eq!(
             restored.engine_path.as_deref(),
@@ -1951,6 +2041,75 @@ mod tests {
                 on_here,
                 "legacy {legacy}, on here {on_here}"
             );
+        }
+    }
+
+    #[test]
+    fn a_restore_turns_on_nothing_online_that_is_off_here() {
+        use settings::CoachAiProvider;
+        let online = |on: bool| Settings {
+            cloud_evals: Some(on),
+            cloud_cdb_evals: Some(on),
+            cloud_import_evals: Some(on),
+            opening_wikibooks: Some(on),
+            update_check_on_startup: Some(on),
+            coach_ai_rewrite_notes: Some(on),
+            coach_ai_translate_openings: Some(on),
+            coach_ai_provider: Some(if on {
+                CoachAiProvider::Openai
+            } else {
+                CoachAiProvider::Off
+            }),
+            theme: if on {
+                settings::ThemeName::Light
+            } else {
+                settings::ThemeName::Dark
+            },
+            ..Settings::default()
+        };
+        let set_up = |path: &Path, on: bool| {
+            let archive = Archive::open(path).unwrap();
+            online(on).save(&archive).unwrap();
+            let map = if on {
+                json!({"chesscom:example": 60})
+            } else {
+                json!({})
+            };
+            archive.set_setting(KEY_AUTO_SYNC, &map).unwrap();
+            drop(archive);
+            let practice = openply_practice::store::PracticeStore::open(path).unwrap();
+            practice.set_tablebase_enabled(on).unwrap();
+        };
+        // A backup with preferences that are used, one whose preferences are not, and an old one.
+        for (legacy, use_preferences) in [(false, true), (false, false), (true, false)] {
+            for on_here in [false, true] {
+                let case = format!("legacy {legacy}, used {use_preferences}, on here {on_here}");
+                let dir = tempfile::tempdir().unwrap();
+                let archive = dir.path().join("openply.sqlite");
+                let backup = dir.path().join("backup.sqlite");
+                if legacy {
+                    set_up(&backup, true);
+                } else {
+                    set_up(&archive, true);
+                    write_backup_with(&archive, &backup, true, None).unwrap();
+                }
+                set_up(&archive, on_here);
+                stage_restore(&archive, &backup).unwrap();
+                if !legacy {
+                    set_restore_preferences(&archive, use_preferences).unwrap();
+                }
+                assert!(apply_staged_restore(&archive, 1).unwrap().ok, "{case}");
+
+                let restored = Settings::load(&Archive::open(&archive).unwrap());
+                let mut expected = online(on_here);
+                if legacy || use_preferences {
+                    expected.theme = settings::ThemeName::Light;
+                }
+                assert_eq!(restored, expected, "{case}");
+                let features = OnlineFeatures::of_archive(&archive);
+                assert_eq!(!features.auto_sync.is_empty(), on_here, "{case}");
+                assert_eq!(features.tablebase, on_here, "{case}");
+            }
         }
     }
 

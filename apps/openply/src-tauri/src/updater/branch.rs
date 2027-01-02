@@ -71,7 +71,8 @@ pub fn validate_build_dir(dir: &Path, default_dir: &Path) -> Result<(), AppError
             "the build folder is a git repository OpenPly did not create; choose an empty folder or use the default".to_string(),
         ));
     }
-    let mut entries = std::fs::read_dir(dir)?;
+    let mut entries = std::fs::read_dir(dir)
+        .map_err(|error| AppError::Invalid(format!("the build folder cannot be read: {error}")))?;
     if entries.next().is_some() {
         return Err(AppError::Invalid(
             "build folder is not empty and is not an OpenPly git checkout; choose an empty folder or use the default".to_string(),
