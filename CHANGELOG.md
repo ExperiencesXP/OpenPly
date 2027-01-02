@@ -29,6 +29,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **Engine light:** The light in the sidebar and in Settings stayed orange and said "analysing" after the last game
+  was done. It now turns green as soon as the engine has nothing left to analyse.
 - **Capital letters in coach notes:** Sentences in the coach card, such as "The engine continues...", now start with
   a capital letter. Exported notes and read-aloud text use the same wording.
 - **Move list starts at the top:** Starting a review could show the move list still scrolled down from the last

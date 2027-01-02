@@ -2,6 +2,7 @@ import { localizeError } from '../i18n/errors';
 import { connectTrainingResults } from '../data/trainingResults';
 import type { AppSource, DeepLinkEvent, EngineStatus, Unsubscribe, UpdaterStatus } from '../data/appTypes';
 import { baseName, engineHealth, type EngineHealth } from '../logic/engine';
+import { liveSearchRunning, onLiveSearch } from '../logic/liveSearch';
 import { formatRoute, parseRoute, routeFromDeepLink, withoutReplayFlag, type Route, type RouteName } from '../logic/router';
 import { documentLanguage, formatNumber, onLocaleChange, t, tn, type MessageKey } from '../i18n';
 import { AccountsModel } from '../state/accounts';
@@ -225,6 +226,7 @@ export class Shell {
     this.settings = new SettingsView(this.view('settings'), {
       installHtml: (layout) => this.installer.html(layout),
       engineChanged: () => void this.refreshEngine(),
+      engineSearching: () => this.engineSearching(),
       source,
       ctl: this.review.ctl,
       accounts: this.accounts,
@@ -247,7 +249,12 @@ export class Shell {
     this.live.on(() => this.scheduleEngine());
     this.queue.subscribe(() => this.updateQueueBadge());
     this.accounts.subscribe((state) => this.checklist.setAccounts(state));
-    this.queue.subscribe(() => this.renderEngineButton());
+    const engineWorkChanged = (): void => {
+      this.renderEngineButton();
+      this.settings.engineWorkChanged();
+    };
+    this.queue.subscribe(engineWorkChanged);
+    onLiveSearch(engineWorkChanged);
     this.bindNav();
     const { ctl, store } = this.review;
     store.subscribe((state, prev) => {
@@ -596,10 +603,14 @@ export class Shell {
     this.renderEngineButton();
   }
 
-  /** Busy or ready, as the engine and the analysis queue say. */
+  /** Whether the engine has work now: a game of the queue, or a board searched without a depth limit. */
+  private engineSearching(): boolean {
+    const games = this.queue.snapshot ? (this.queue.view()?.searching ?? 0) > 0 : this.engine?.active != null;
+    return games || liveSearchRunning();
+  }
+
   private engineHealth(): EngineHealth {
-    const view = this.queue.view();
-    return engineHealth(this.engine, view !== null && view.paused && view.searching === 0);
+    return engineHealth(this.engine, this.engineSearching());
   }
 
   private renderEngineButton(): void {
@@ -608,7 +619,7 @@ export class Shell {
     const health = this.engineHealth();
     b.dataset['health'] = health;
     const engineName = this.engine?.name ?? t('engine.fallbackName');
-    const queued = this.engine?.queued ?? 0;
+    const queued = this.queue.snapshot?.queuedCount ?? this.engine?.queued ?? 0;
     const text =
       health === 'missing'
         ? t('engine.missing')

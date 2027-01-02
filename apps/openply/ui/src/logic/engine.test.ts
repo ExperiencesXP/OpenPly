@@ -34,10 +34,10 @@ describe('engine health', () => {
     expect(engineHealth(null)).toBe('missing');
     expect(engineHealth(status({ path: null, candidates: [] }))).toBe('missing');
     expect(engineHealth(status())).toBe('ready');
-    expect(engineHealth(status({ running: true }))).toBe('busy');
-    expect(engineHealth(status({ active: 'chesscom:1' }))).toBe('busy');
-    // The process stays up while a paused queue searches nothing.
-    expect(engineHealth(status({ running: true, active: 'chesscom:1' }), true)).toBe('ready');
+    expect(engineHealth(status({ running: true }), true)).toBe('busy');
+    // The process stays up after the last game, and while a paused queue searches nothing.
+    expect(engineHealth(status({ running: true }))).toBe('ready');
+    expect(engineHealth(status({ running: true, active: 'chesscom:1' }), false)).toBe('ready');
     expect(engineHealth(null, true)).toBe('missing');
   });
 
