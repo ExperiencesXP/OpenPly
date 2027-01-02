@@ -17,6 +17,7 @@ import type {
   BatchReport,
   BranchGrade,
   BranchGradeInput,
+  ContinuousStatus,
   DeepLinkEvent,
   EditablePgn,
   EngineStatus,
@@ -1047,6 +1048,18 @@ export class TauriSource implements AppSource {
 
   async onAnalysisQueue(handler: (snapshot: QueueSnapshot) => void): Promise<Unsubscribe> {
     return listen<QueueSnapshot>('analysis-queue', (event) => handler(event.payload));
+  }
+
+  async setReviewGame(id: string | null): Promise<void> {
+    await call<void>('set_review_game', { id });
+  }
+
+  continuousStatus(): Promise<ContinuousStatus> {
+    return call<ContinuousStatus>('continuous_status');
+  }
+
+  async onContinuousAnalysis(handler: (status: ContinuousStatus) => void): Promise<Unsubscribe> {
+    return listen<ContinuousStatus>('continuous-analysis', (event) => handler(event.payload));
   }
 
   watchedPgnStatus(): Promise<WatchedPgnStatus> {

@@ -2,6 +2,13 @@ import { formatPercentValue, t as tr } from '../i18n';
 import { ARROW_STYLES, BOARD_THEMES, PIECE_SETS, DEFAULT_PAUSE_TYPES, PAUSE_TYPES, MOVE_CLASSES, type PauseType, type ArrowMode, type ArrowStyle, type MoveClass, type ReviewSettings } from '../data/types';
 import { handleVoiceAction, voiceSection, type FullVoiceMenu } from './voiceSettings';
 import { ladderDepths } from '../logic/queue';
+import {
+  effectiveLimitMode,
+  effectiveTimeLimits,
+  formatSeconds,
+  isTimeMode,
+  msToSecondsInput,
+} from '../logic/timedAnalysis';
 import { coachPersonaPicker } from './coach';
 import type { Controller } from '../state/actions';
 import type { AppState } from '../state/store';
@@ -180,19 +187,63 @@ export function boardCoachSection(st: ReviewSettings, group = 'screen'): string 
 
 export { handleVoiceChange, handleVoiceInput, voiceSection } from './voiceSettings';
 
-export function analysisSection(st: ReviewSettings, opts: { recompute: boolean }): string {
+export function analysisSection(
+  st: ReviewSettings,
+  opts: { recompute: boolean; timeLimitsForm?: boolean; analysisMsg?: { ok: boolean; text: string } | null },
+): string {
   const recompute = opts.recompute
     ? `<div class="set-row"><div class="set-text"><span class="set-label">${tr('settings.recomputeAnalysis')}</span><span class="set-hint">${tr('settings.recomputeHelp')}</span></div>
         <button class="chip-btn" data-action="recompute">${icons.retry(14)}<span>${tr('settings.recompute')}</span></button></div>`
     : '';
+  const norm: ReviewSettings = {
+    ...st,
+    analysis_limit_mode: effectiveLimitMode(st),
+    infinite_review: st.infinite_review === true,
+  };
+  const timeMode = isTimeMode(norm);
   const [fast, deep, maximum] = ladderDepths(st.engine_depths);
+  const limits = effectiveTimeLimits(st.engine_time_limits);
+  const fastTime = formatSeconds(limits.fast_ms);
+  const deepTime = formatSeconds(limits.deep_ms);
+  const maxTime = formatSeconds(limits.maximum_ms);
+  const budgetOptions = timeMode
+    ? [
+        { value: 'fast', label: tr('timedAnalysis.fastTime', { time: fastTime }), title: tr('timedAnalysis.fastTimeTitle', { time: fastTime }) },
+        { value: 'deep', label: tr('timedAnalysis.deepTime', { time: deepTime }), title: tr('timedAnalysis.deepTimeTitle', { time: deepTime }) },
+        { value: 'maximum', label: tr('timedAnalysis.maximumTime', { time: maxTime }), title: tr('timedAnalysis.maximumTimeTitle', { time: maxTime }) },
+      ]
+    : [
+        { value: 'fast', label: tr('settings.fast', { fast }), title: tr('settings.oneQuickPassToDepth', { fast }) },
+        { value: 'deep', label: tr('settings.deep', { deep }), title: tr('settings.deepHelp', { deep }) },
+        { value: 'maximum', label: tr('settings.maximum', { maximum }), title: tr('settings.maximumHelp', { maximum }) },
+      ];
+  const timeLimitsHtml = timeMode && opts.timeLimitsForm
+    ? `<div class="set-row is-stack"><div class="set-text"><span class="set-label">${tr('timedAnalysis.timePerPositionTitle')}</span><span class="set-hint">${tr('timedAnalysis.timePerPositionHelp')}</span></div>
+        <form class="inline-form depths" data-form="timeLimits">
+          <label class="field num"><span>${tr('timedAnalysis.fastSecondsLabel')}</span><input name="fast_s" inputmode="decimal" value="${msToSecondsInput(limits.fast_ms)}" aria-label="${tr('timedAnalysis.fastSecondsLabel')}" /></label>
+          <label class="field num"><span>${tr('timedAnalysis.deepSecondsLabel')}</span><input name="deep_s" inputmode="decimal" value="${msToSecondsInput(limits.deep_ms)}" aria-label="${tr('timedAnalysis.deepSecondsLabel')}" /></label>
+          <label class="field num"><span>${tr('timedAnalysis.maximumSecondsLabel')}</span><input name="maximum_s" inputmode="decimal" value="${msToSecondsInput(limits.maximum_ms)}" aria-label="${tr('timedAnalysis.maximumSecondsLabel')}" /></label>
+          <label class="field num"><span>${tr('timedAnalysis.minDepthLabel')}</span><input name="min_depth" inputmode="numeric" value="${limits.min_depth}" aria-label="${tr('timedAnalysis.minDepthLabel')}" /></label>
+          <button class="chip-btn" type="submit" data-primary>${tr('timedAnalysis.saveTimeLimits')}</button><button class="chip-btn" type="button" data-action="resetTimeLimits" ${st.engine_time_limits ? '' : 'disabled'}>${tr('settings.reset')}</button>
+        </form></div>`
+    : '';
+  const analysisMsgHtml = opts.analysisMsg
+    ? `<p class="set-msg ${opts.analysisMsg.ok ? 'is-ok' : 'is-warn'}" role="${opts.analysisMsg.ok ? 'status' : 'alert'}">${opts.analysisMsg.ok ? icons.check(15) : icons.warn(15)}<span>${escapeHtml(opts.analysisMsg.text)}</span></p>`
+    : '';
   return `<section>
     <h3>${tr('nav.analysis')}</h3>
-    ${row(tr('settings.depth'), seg(st, 'analysis_depth', [
-      { value: 'fast', label: tr('settings.fast', { fast }), title: tr('settings.oneQuickPassToDepth', { fast }) },
-      { value: 'deep', label: tr('settings.deep', { deep }), title: tr('settings.deepHelp', { deep }) },
-      { value: 'maximum', label: tr('settings.maximum', { maximum }), title: tr('settings.maximumHelp', { maximum }) },
-    ], tr('settings.analysisDepth')), tr('settings.howDeepTheEngineGoes'))}
+    ${row(tr('timedAnalysis.limitBy'), seg(norm, 'analysis_limit_mode', [
+      { value: 'depth', label: tr('timedAnalysis.modeDepth') },
+      { value: 'time', label: tr('timedAnalysis.modeTime') },
+    ], tr('timedAnalysis.limitBy')), tr('timedAnalysis.limitByHelp'))}
+    ${row(
+      timeMode ? tr('timedAnalysis.presetLabel') : tr('settings.depth'),
+      seg(norm, 'analysis_depth', budgetOptions, timeMode ? tr('timedAnalysis.presetLabel') : tr('settings.analysisDepth')),
+      timeMode ? tr('timedAnalysis.presetHelpTime') : tr('settings.howDeepTheEngineGoes'),
+    )}
+    ${timeLimitsHtml}
+    ${analysisMsgHtml}
+    ${toggle(norm, 'infinite_review', tr('continuous.settingLabel'), tr('continuous.settingHelp'))}
     ${recompute}
     ${row(tr('settings.accuracyMethod'), seg(st, 'accuracy_method', [
       { value: 'lichess', label: tr('settings.lichessDefault') },

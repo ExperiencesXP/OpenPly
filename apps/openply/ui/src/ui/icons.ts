@@ -110,6 +110,7 @@ export const icons = {
   more: (s = 18) => S('<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>', s),
   swords: (s = 18) => S('<path d="M14.5 4.5 19.5 4.5 19.5 9.5 9.5 19.5 4.5 14.5zM4.5 4.5l5 5M14.5 14.5l5 5"/>', s),
   tablebase: (s = 18) => S('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>', s),
+  infinity: (s = 16) => S('<path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"/>', s),
   /** The app's king, in the version for small sizes (written by src-tauri/tools/make_icon.py). */
   logo: (s = 24) => logoSvg.trim().replace('<svg ', `<svg class="icon logo" width="${s}" height="${s}" aria-hidden="true" `),
 };

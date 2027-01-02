@@ -1,6 +1,15 @@
 import type { AnalysisProgress, LibraryRow, QueueEntry, QueueSnapshot } from '../data/appTypes';
 import type { AnalysisDepth, EngineDepths } from '../data/types';
 import { DEFAULT_DEPTHS } from './engine';
+import {
+  deepenChoices,
+  formatSeconds,
+  isTimeMode,
+  storedSatisfiesTarget,
+  targetTimeMs,
+  type DeepenChoice,
+  type LimitSettings,
+} from './timedAnalysis';
 
 /**
  * Pure logic for batch analysis: which games a batch action covers, how deep a request goes, and
@@ -57,14 +66,48 @@ export function batchDeepenOptions(
     .map((option) => ({ ...option, ids: rows.filter((row) => row.analysis_depth! < option.depth).map((row) => row.id) }));
 }
 
-/** A game an "analyse" action would still do something for at the chosen depth. */
+/** Mode-aware variant of `batchDeepenOptions`, supporting both Depth and Time per position modes. */
+export function batchDeepenChoices(
+  view: readonly BatchRow[],
+  selected: ReadonlySet<string>,
+  settings?: LimitSettings | null,
+): (DeepenChoice & { ids: string[] })[] {
+  const rows = view.filter((row) => selected.has(row.id) && row.analysed && row.analysis_depth != null);
+  if (rows.length === 0) return [];
+  if (!isTimeMode(settings)) {
+    return batchDeepenOptions(view, selected, settings?.engine_depths).map((o) => ({
+      target: o.target,
+      mode: 'depth' as const,
+      depth: o.depth,
+      ids: o.ids,
+    }));
+  }
+  const byTarget = new Map<AnalysisDepth, { choice: DeepenChoice; ids: string[] }>();
+  for (const row of rows) {
+    for (const choice of deepenChoices(row.analysis_depth, row.analysis_search_ms, settings)) {
+      const existing = byTarget.get(choice.target);
+      if (existing) existing.ids.push(row.id);
+      else byTarget.set(choice.target, { choice, ids: [row.id] });
+    }
+  }
+  return (['deep', 'maximum'] as const)
+    .map((target) => byTarget.get(target))
+    .filter((entry): entry is { choice: DeepenChoice; ids: string[] } => entry != null)
+    .map(({ choice, ids }) => ({ ...choice, ids }));
+}
+
+/** A game an "analyse" action would still do something for at the chosen target. */
 export function needsAnalysis(
-  row: Pick<LibraryRow, 'analysed' | 'analysis_depth'>,
+  row: Pick<LibraryRow, 'analysed' | 'analysis_depth' | 'analysis_search_ms'>,
   target: AnalysisDepth,
   depths?: EngineDepths | null,
+  settings?: LimitSettings | null,
 ): boolean {
   if (!row.analysed) return true;
-  return row.analysis_depth != null && row.analysis_depth < targetDepth(target, depths);
+  if (settings && isTimeMode(settings)) {
+    return !storedSatisfiesTarget(row.analysis_depth, row.analysis_search_ms, target, settings);
+  }
+  return row.analysis_depth != null && row.analysis_depth < targetDepth(target, depths ?? settings?.engine_depths);
 }
 
 /* ------------------------------------------------------------------- selection */
@@ -90,10 +133,11 @@ export interface BatchRow {
   id: string;
   analysed: boolean;
   analysis_depth?: number | null;
+  analysis_search_ms?: number | null;
 }
 
 export interface BatchFacts {
-  /** Selected games that are not analysed at all, or below the chosen depth. */
+  /** Selected games that are not analysed at all, or below the chosen target. */
   analyse: string[];
   /** Every game in the view that is not analysed at all. */
   unanalysed: string[];
@@ -105,13 +149,13 @@ export function batchFacts(
   selected: ReadonlySet<string>,
   target: AnalysisDepth,
   depths?: EngineDepths | null,
+  settings?: LimitSettings | null,
 ): BatchFacts {
-  const wantDepth = targetDepth(target, depths);
   const facts: BatchFacts = { analyse: [], unanalysed: [] };
   for (const row of view) {
     if (!row.analysed) facts.unanalysed.push(row.id);
     if (!selected.has(row.id)) continue;
-    if (!row.analysed || (row.analysis_depth != null && row.analysis_depth < wantDepth)) facts.analyse.push(row.id);
+    if (needsAnalysis(row, target, depths, settings)) facts.analyse.push(row.id);
   }
   return facts;
 }
@@ -123,36 +167,41 @@ type Live = ReadonlyMap<string, AnalysisProgress>;
 /** Positions assumed for a game whose size the backend did not say. */
 const DEFAULT_POSITIONS = 80;
 
-function msFor(snapshot: QueueSnapshot, rung: number): number | null {
+function msFor(snapshot: QueueSnapshot, rung: number, settings?: LimitSettings | null): number | null {
   const ms = snapshot.msPerPosition[rung];
-  return typeof ms === 'number' && ms > 0 ? ms : null;
+  if (typeof ms === 'number' && ms > 0) return ms;
+  if (settings && isTimeMode(settings)) {
+    const target = LADDER[rung];
+    if (target) return targetTimeMs(target, settings.engine_time_limits);
+  }
+  return null;
 }
 
 /** Time a game still needs: `fromRung..=last` over `positions` positions. Null when a rung is untimed. */
-function rungsCost(snapshot: QueueSnapshot, from: number, last: number, positions: number): number | null {
+function rungsCost(snapshot: QueueSnapshot, from: number, last: number, positions: number, settings?: LimitSettings | null): number | null {
   let total = 0;
   for (let rung = from; rung <= last; rung++) {
-    const ms = msFor(snapshot, rung);
+    const ms = msFor(snapshot, rung, settings);
     if (ms == null) return null;
     total += ms * positions;
   }
   return total;
 }
 
-function entryCost(snapshot: QueueSnapshot, entry: QueueEntry): number | null {
-  return rungsCost(snapshot, entry.firstRung, rungOf(entry.target), entry.positions || DEFAULT_POSITIONS);
+function entryCost(snapshot: QueueSnapshot, entry: QueueEntry, settings?: LimitSettings | null): number | null {
+  return rungsCost(snapshot, entry.firstRung, rungOf(entry.target), entry.positions || DEFAULT_POSITIONS, settings);
 }
 
 /** Time the game being analysed still needs, from the live event of its pass. */
-function activeCost(snapshot: QueueSnapshot, entry: QueueEntry, live: Live): number | null {
+function activeCost(snapshot: QueueSnapshot, entry: QueueEntry, live: Live, settings?: LimitSettings | null): number | null {
   const last = rungOf(entry.target);
   const p = live.get(entry.id);
-  if (!p || p.status === 'queued' || p.total <= 0) return entryCost(snapshot, entry);
+  if (!p || p.status === 'queued' || p.total <= 0) return entryCost(snapshot, entry, settings);
   const rung = Math.min(Math.max(p.pass, entry.firstRung), last);
   const done = p.index != null ? p.index + 1 : p.status === 'running' ? 0 : p.total;
-  const here = msFor(snapshot, rung);
+  const here = msFor(snapshot, rung, settings);
   if (here == null) return null;
-  const rest = rung < last ? rungsCost(snapshot, rung + 1, last, p.total) : 0;
+  const rest = rung < last ? rungsCost(snapshot, rung + 1, last, p.total, settings) : 0;
   if (rest == null) return null;
   return here * Math.max(0, p.total - done) + rest;
 }
@@ -169,16 +218,16 @@ export function heldByPause(snapshot: QueueSnapshot | null | undefined, id: stri
 }
 
 /** Milliseconds the whole queue still needs; null while any needed rung has not been timed yet. */
-export function etaMs(snapshot: QueueSnapshot, live: Live): number | null {
+export function etaMs(snapshot: QueueSnapshot, live: Live, settings?: LimitSettings | null): number | null {
   const active = activeEntries(snapshot);
   let total = 0;
   for (const entry of active) {
-    const cost = activeCost(snapshot, entry, live);
+    const cost = activeCost(snapshot, entry, live, settings);
     if (cost == null) return null;
     total += cost;
   }
   for (const entry of snapshot.queued) {
-    const cost = entryCost(snapshot, entry);
+    const cost = entryCost(snapshot, entry, settings);
     if (cost == null) return null;
     total += cost;
   }
@@ -235,7 +284,7 @@ export interface QueueView {
  * What the queue panel shows. `finished` is how many games ended since the queue was last idle.
  * Null when there is nothing to show.
  */
-export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: number): QueueView | null {
+export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: number, settings?: LimitSettings | null): QueueView | null {
   if (!snapshot) return null;
   const active = activeEntries(snapshot);
   if (active.length === 0 && snapshot.queuedCount === 0) return null;
@@ -246,11 +295,18 @@ export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: 
   // While the queue is paused, only the games let through are searched.
   const searched = active.filter((entry) => !heldByPause(snapshot, entry.id));
   const shown = searched.length > 0 ? searched : active;
+  const budgetLabel = (p: AnalysisProgress | undefined): string => {
+    if (!p) return '';
+    if (p.searchMs != null && p.searchMs > 0) {
+      return p.depth ? `${formatSeconds(p.searchMs)} · d${p.depth}` : formatSeconds(p.searchMs);
+    }
+    return p.depth ? `depth ${p.depth}` : '';
+  };
   let detail = '';
   if (shown.length > 1) {
     const first = shown[0]!;
     const p = live.get(first.id);
-    detail = [`${shown.length} in parallel`, p?.depth ? `depth ${p.depth}` : ''].filter(Boolean).join(' · ');
+    detail = [`${shown.length} in parallel`, budgetLabel(p)].filter(Boolean).join(' · ');
   } else if (shown.length === 1) {
     const first = shown[0]!;
     const p = live.get(first.id);
@@ -259,7 +315,7 @@ export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: 
       const rungs = Math.max(1, last - first.firstRung + 1);
       const pass = Math.min(rungs, Math.max(1, p.pass - first.firstRung + 1));
       const pct = p.index != null && p.total > 0 ? Math.round(((p.index + 1) / p.total) * 100) : null;
-      detail = [`pass ${pass} of ${rungs}`, p.depth ? `depth ${p.depth}` : '', pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
+      detail = [`pass ${pass} of ${rungs}`, budgetLabel(p), pct != null ? `${pct}%` : ''].filter(Boolean).join(' · ');
     }
   }
   return {
@@ -270,7 +326,7 @@ export function queueView(snapshot: QueueSnapshot | null, live: Live, finished: 
     searching: searched.length,
     current: searched.length === 1 ? searched[0]!.id : null,
     fraction: total > 0 ? Math.min(1, (finished + share) / total) : 0,
-    etaMs: etaMs(snapshot, live),
+    etaMs: etaMs(snapshot, live, settings),
     detail,
   };
 }

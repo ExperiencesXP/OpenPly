@@ -129,6 +129,7 @@ export class MoveList {
   private body: HTMLElement;
   private current = -1;
   private lastPly = -1;
+  private lastGameId = '';
   private entry = new ReviewEntry();
   private stamp = 0;
 
@@ -167,7 +168,10 @@ export class MoveList {
         this.key = key;
         this.spoilerPly = s.ply;
       } else {
+        const preserveScroll = this.lastGameId === s.gameId && this.lastGameId !== '';
+        const savedScrollTop = preserveScroll ? this.body.scrollTop : 0;
         this.key = key;
+        this.lastGameId = s.gameId;
         this.spoilerBaseKey = spoiler ? baseKey : '';
         this.spoilerPly = spoiler ? s.ply : -1;
         this.current = -1;
@@ -184,6 +188,7 @@ export class MoveList {
               `<div class="ml-row" role="listitem"><span class="ml-n">${r.num}.</span>${cell(s, r.w, stops)}${cell(s, r.b, stops)}</div>`,
           )
           .join('');
+        if (preserveScroll) this.body.scrollTop = savedScrollTop;
       }
     }
     if (s.changed.stamp !== this.stamp) {
@@ -199,9 +204,9 @@ export class MoveList {
     this.current = ply;
     this.lastPly = ply;
     const btn = markCurrentMove(this.body, ply);
-    if (btn) this.scrollTo(btn, entered ? 'instant' : scrollBehavior());
+    if (btn && (moved || entered)) this.scrollTo(btn, entered ? 'instant' : scrollBehavior());
     // The start position has no move to scroll to.
-    else if (moved && !entered) this.body.scrollTo({ top: 0, behavior: scrollBehavior() });
+    else if (!btn && moved && !entered) this.body.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   /** Back on the screen after being hidden, when nothing could scroll. */
@@ -228,6 +233,8 @@ export class MoveStrip {
   private spoilerPly = -1;
   private track: HTMLElement;
   private current = -1;
+  private lastPly = -1;
+  private lastGameId = '';
   private entry = new ReviewEntry();
   private stamp = 0;
 
@@ -270,7 +277,10 @@ export class MoveStrip {
         this.key = key;
         this.spoilerPly = s.ply;
       } else {
+        const preserveScroll = this.lastGameId === s.gameId && this.lastGameId !== '';
+        const savedScrollLeft = preserveScroll ? this.track.scrollLeft : 0;
         this.key = key;
+        this.lastGameId = s.gameId;
         this.spoilerBaseKey = spoiler ? baseKey : '';
         this.spoilerPly = spoiler ? s.ply : -1;
         this.current = -1;
@@ -279,6 +289,7 @@ export class MoveStrip {
         this.track.nextElementSibling?.setAttribute('aria-label', t('reviewMoves.nextMove'));
         const plies = spoiler ? displayPlies(s).filter((p) => p.ply <= s.ply) : displayPlies(s);
         this.track.innerHTML = plies.map((p) => this.renderChip(s, p, spoiler, engine)).join('');
+        if (preserveScroll) this.track.scrollLeft = savedScrollLeft;
       }
     }
     if (s.changed.stamp !== this.stamp) {
@@ -286,13 +297,16 @@ export class MoveStrip {
       for (const p of s.changed.plies) this.track.querySelector(`[data-ply="${p}"] .badge`)?.classList.add('is-regraded');
     }
     const ply = s.retry && s.retry.status !== 'solved' ? s.retry.ply : s.ply;
-    if (!this.entry.enters(s) && ply === this.current) return;
+    const entered = this.entry.enters(s);
+    if (!entered && ply === this.current) return;
+    const moved = ply !== this.lastPly;
     this.current = ply;
+    this.lastPly = ply;
     const chip = markCurrentMove(this.track, ply);
-    if (chip) {
+    if (chip && (moved || entered)) {
       const left = chip.offsetLeft - this.track.offsetLeft - this.track.clientWidth / 2 + chip.offsetWidth / 2;
       this.track.scrollTo({ left: Math.max(0, left), behavior: scrollBehavior() });
-    } else this.track.scrollTo({ left: 0, behavior: scrollBehavior() });
+    } else if (!chip && (moved || entered)) this.track.scrollTo({ left: 0, behavior: scrollBehavior() });
   }
 
   /** Back on the screen after being hidden, when nothing could scroll. */

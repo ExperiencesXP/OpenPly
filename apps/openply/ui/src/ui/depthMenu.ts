@@ -7,11 +7,11 @@ let close: ((refocus: boolean) => void) | null = null;
  * Let the user pick how deep to go. One option needs no menu and is picked right away. The menu
  * sits on the page itself, so the clipped top bar and the recycled Library rows cannot cut it off.
  */
-export function chooseDepth(
+export function chooseDepth<T extends DeepenOption>(
   anchor: HTMLElement,
-  options: readonly DeepenOption[],
-  label: (option: DeepenOption) => string,
-  pick: (option: DeepenOption) => void,
+  options: readonly T[],
+  label: (option: T) => string,
+  pick: (option: T) => void,
 ): void {
   const wasOpen = close != null && anchor.getAttribute('aria-expanded') === 'true';
   close?.(false);

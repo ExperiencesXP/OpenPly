@@ -92,5 +92,8 @@ describe('accessible names contain the visible text (WCAG 2.5.3)', () => {
     expect(text['boardView.reviewApp.deepenTheAnalysisToDepth']).toContain(
       `${text['boardView.reviewApp.deepen']} ${text['boardView.reviewApp.to']}`,
     );
+    expect(text['timedAnalysis.deepenTooltipTime']).toContain(
+      `${text['boardView.reviewApp.deepen']} ${text['boardView.reviewApp.to']}`,
+    );
   });
 });
