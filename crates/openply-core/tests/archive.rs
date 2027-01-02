@@ -4166,3 +4166,159 @@ fn timed_evals_and_analyses_stay_consistent_across_option_changes_and_equal_dept
     assert_eq!(row.analysis_depth, Some(16));
     assert_eq!(row.analysis_search_ms, Some(8_000));
 }
+
+/// Versions up to 0.3.0-4 gave a game pasted with a uuid link the digits the uuid starts with as
+/// its own id, and filed every later game whose uuid starts alike as a copy of it.
+#[test]
+fn games_filed_under_a_uuid_number_come_back_with_the_next_sync() {
+    use openply_core::archive::{AccountSyncCheckpoint, ImportMode};
+    use openply_core::ids::content_ids_for_game;
+    use openply_core::{Game, LinkedAccount, Platform};
+    let named = |id: &str, white: &str| {
+        let mut game = game(id);
+        game.white.name = white.into();
+        game
+    };
+    let uuid = |first: &str| format!("{first}-0000-11f2-8000-000000000001");
+    let account = LinkedAccount {
+        platform: Platform::ChessCom,
+        username: "example".into(),
+        synced_until: None,
+        last_sync_at: None,
+        enabled: true,
+        is_owner: true,
+    };
+    let checkpoint = AccountSyncCheckpoint {
+        through_ms: 5,
+        ..AccountSyncCheckpoint::default()
+    };
+    // With and without the marker of the earlier repair, which could not see these games.
+    for earlier_repair_ran in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.sqlite");
+        let berta = named("chesscom:190000000002", "Berta");
+        let dora = named("chesscom:190000000004", "Dora");
+        let mut anna = named("chesscom:1", "Anna");
+        anna.url = Some(format!(
+            "https://www.chess.com/game/live/{}",
+            uuid("1c000000")
+        ));
+        anna.alternate_ids = [content_ids_for_game(&anna), content_ids_for_game(&berta)].concat();
+        let mut clara = named("chesscom:2", "Clara");
+        clara.alternate_ids = [content_ids_for_game(&clara), content_ids_for_game(&dora)].concat();
+        let pasted = {
+            let archive = Archive::open(&path).unwrap();
+            archive.upsert_game(&anna).unwrap();
+            archive.upsert_game(&clara).unwrap();
+            archive
+                .put_analysis(&analysis(
+                    "chesscom:1",
+                    AnalysisStatus::Complete,
+                    18,
+                    None,
+                    None,
+                ))
+                .unwrap();
+            archive
+                .delete_games(std::slice::from_ref(&clara.id))
+                .unwrap();
+            archive
+                .save_account_sync(&account, false, None, &checkpoint)
+                .unwrap();
+            archive.get_game(&anna.id).unwrap().unwrap()
+        };
+        let forget = |like: &str| {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute("DELETE FROM settings WHERE key LIKE ?1", [like])
+                .unwrap();
+            conn
+        };
+        forget("maintenance.uuid%");
+        if !earlier_repair_ran {
+            forget("maintenance.%");
+        }
+        // A note can carry an id that led to the game only through the misfiled copy.
+        forget("-")
+            .execute(
+                "INSERT INTO review_bookmarks
+                     (game_id, ply, sort_order, position, game, note, updated_at)
+                 VALUES (?1, 1, 0, '{}', '{}', 'my note', 1)",
+                [&content_ids_for_game(&berta)[0]],
+            )
+            .unwrap();
+
+        // The sync knows every game by its real number, and links it by uuid besides.
+        let synced = |game: &Game, number: &str, first: &str| {
+            let mut game = game.clone();
+            game.id = GameId(format!("chesscom:{number}"));
+            game.url = Some(format!("https://www.chess.com/game/live/{number}"));
+            game.alternate_ids = content_ids_for_game(&game);
+            game.alternate_ids.push(format!("chesscom:{}", uuid(first)));
+            game
+        };
+        let month = [
+            synced(&anna, "190000000001", "1c000000"),
+            synced(&berta, "190000000002", "1d000000"),
+            synced(&clara, "190000000003", "2c000000"),
+            synced(&dora, "190000000004", "2d000000"),
+        ];
+        let names = |archive: &Archive| {
+            let mut names: Vec<String> = archive
+                .list_games(&GameQuery::default())
+                .unwrap()
+                .into_iter()
+                .map(|summary| summary.white.name)
+                .collect();
+            names.sort();
+            names
+        };
+        for run in 0..3 {
+            let archive = Archive::open(&path).unwrap();
+            assert_eq!(
+                archive.account_sync_checkpoint(&account).unwrap(),
+                None,
+                "run {run}: every month is read again"
+            );
+            if run == 0 {
+                assert_eq!(names(&archive), ["Anna"]);
+                let kept = archive.get_game(&anna.id).unwrap().unwrap();
+                assert_eq!((&kept.pgn, &kept.moves), (&pasted.pgn, &pasted.moves));
+            }
+            for game in &month {
+                archive.import_game(game, ImportMode::Automatic).unwrap();
+            }
+            assert_eq!(
+                names(&archive),
+                ["Anna", "Berta", "Dora"],
+                "run {run}: Clara was deleted by the user"
+            );
+            assert_eq!(
+                archive.resolve_id("chesscom:190000000001").unwrap(),
+                Some(anna.id.clone()),
+                "the pasted game is the one on the server, not a second one"
+            );
+            assert!(archive.get_analysis(&anna.id, None).unwrap().is_some());
+            let noted: (String, String) = forget("-")
+                .query_row("SELECT game_id, note FROM review_bookmarks", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(noted, ("chesscom:1".into(), "my note".into()));
+            archive
+                .save_account_sync(&account, true, None, &checkpoint)
+                .unwrap();
+            drop(archive);
+            let archive = Archive::open(&path).unwrap();
+            assert_eq!(
+                archive.account_sync_checkpoint(&account).unwrap(),
+                Some(checkpoint.clone()),
+                "the repair runs once"
+            );
+            drop(archive);
+            // Running it again by force changes nothing but the next sync.
+            forget("maintenance.%")
+                .execute("UPDATE accounts SET sync_checkpoint = NULL", [])
+                .unwrap();
+        }
+    }
+}

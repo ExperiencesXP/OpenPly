@@ -6,9 +6,23 @@ use rusqlite::OptionalExtension;
 use super::Archive;
 use super::games::start_fen;
 use super::unique;
-use crate::ids::{ChessComGameKind, chesscom_typed_id, chesscom_typed_link, content_ids_for_game};
+use crate::ids::{
+    ChessComGameKind, chesscom_typed_id, chesscom_typed_link, chesscom_uuid_link,
+    content_ids_for_game,
+};
 use crate::timecontrol::{clock_differences, speed_for_platform, think_times};
 use crate::{Game, GameId, GameResult, Platform, Result, Speed, SpeedOrigin};
+
+/// Whether `deleted` is only the digits this game's uuid starts with, the id a version up to 0.3.0-4
+/// gave such a game.
+fn is_start_of_uuid(game: &Game, deleted: &str) -> bool {
+    game.alternate_ids.iter().any(|alias| {
+        alias.len() == "chesscom:".len() + 36
+            && alias
+                .strip_prefix(deleted)
+                .is_some_and(|rest| !rest.starts_with(|next: char| next.is_ascii_digit()))
+    })
+}
 
 impl Archive {
     /// Resolve any known id (primary or alternate) to the stored primary id.
@@ -106,6 +120,22 @@ impl Archive {
         ))
     }
 
+    /// Whether a version up to 0.3.0-4 took the primary id from the digits its uuid starts with.
+    fn is_named_after_uuid(&self, primary: &GameId) -> Result<bool> {
+        if !primary.as_str().starts_with("chesscom:") {
+            return Ok(false);
+        }
+        let url: Option<String> = self
+            .conn
+            .prepare_cached("SELECT url FROM games WHERE id = ?1")?
+            .query_row([primary.as_str()], |row| row.get(0))
+            .optional()?
+            .flatten();
+        Ok(url
+            .and_then(|url| chesscom_uuid_link(&url))
+            .is_some_and(|(_, old_id)| old_id.as_deref() == Some(primary.as_str())))
+    }
+
     fn is_other_chesscom_kind(
         &self,
         incoming_kind: Option<ChessComGameKind>,
@@ -146,7 +176,8 @@ impl Archive {
             if let Some(deleted) = lookup
                 .query_row([id], |row| row.get(0).map(GameId))
                 .optional()?
-                && !is_other_server_game(game, deleted.as_str(), &[])
+                && (is_start_of_uuid(game, deleted.as_str())
+                    || !is_other_server_game(game, deleted.as_str(), &[]))
             {
                 return Ok(Some(deleted));
             }
@@ -196,15 +227,19 @@ impl Archive {
                 return Ok(Some(id));
             }
             // Two games with the same players, moves and result share a content id, but a server
-            // never gives two ids to one game.
-            let aliases = match server_game(id.as_str()) {
-                Some(_) => Vec::new(),
-                None => self
-                    .load_game(&id)?
-                    .map(|stored| stored.alternate_ids)
-                    .unwrap_or_default(),
+            // never gives two ids to one game. An id made from a uuid's first digits is no server id.
+            let server_id = match server_game(id.as_str()) {
+                Some(_) if !self.is_named_after_uuid(&id)? => id.as_str(),
+                _ => "",
             };
-            if !is_other_server_game(game, id.as_str(), &aliases) {
+            let aliases = if server_id.is_empty() {
+                self.load_game(&id)?
+                    .map(|stored| stored.alternate_ids)
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            if !is_other_server_game(game, server_id, &aliases) {
                 return Ok(Some(id));
             }
         }

@@ -44,6 +44,10 @@ pub enum ChessComGameKind {
 /// such a uuid starts with are no game number.
 static CHESSCOM_GAME_PATH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)/game/(live|daily)/(\d+)(?:/|$)").expect("valid regex"));
+static CHESSCOM_UUID_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)/game/(?:live|daily)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:/|$)")
+        .expect("valid regex")
+});
 static NUMERIC_SEGMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"/(\d{4,})/?$").expect("valid regex"));
 static LICHESS_GAME_PATH: LazyLock<Regex> =
@@ -128,6 +132,19 @@ pub fn chesscom_typed_link(url: &str) -> Option<(ChessComGameKind, String)> {
         ChessComGameKind::Live
     };
     Some((kind, caps[2].to_string()))
+}
+
+/// For a Chess.com link that names its game by uuid: the uuid, and the id versions up to 0.3.0-4
+/// gave such a game, which is the digits the uuid starts with (`None` when it starts with a letter).
+pub(crate) fn chesscom_uuid_link(url: &str) -> Option<(String, Option<String>)> {
+    let (host, path) = split_url(url.trim())?;
+    if host != "chess.com" && !host.ends_with(".chess.com") {
+        return None;
+    }
+    let uuid = CHESSCOM_UUID_PATH.captures(&path)?[1].to_lowercase();
+    let digits = uuid.bytes().take_while(u8::is_ascii_digit).count();
+    let old_id = (digits > 0).then(|| format!("chesscom:{}", &uuid[..digits]));
+    Some((uuid, old_id))
 }
 
 /// Parses a numeric Chess.com game id into `(explicit_kind, digits)`:
