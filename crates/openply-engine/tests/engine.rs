@@ -465,3 +465,31 @@ async fn game_186615125778_completes_without_losing_bestmove() {
     assert_eq!(evals.positions.len(), GAME_186615125778.len() + 1);
     assert!(evals.positions.last().unwrap().lines.is_empty());
 }
+
+#[tokio::test]
+async fn timed_search_keeps_its_budget_reaches_the_minimum_depth_and_leaves_a_clean_engine() {
+    let Some(mut engine) = engine().await else {
+        return;
+    };
+    let limit = SearchLimit::TimeWithMinDepth {
+        ms: 400,
+        min_depth: 10,
+    };
+    // A quiet start, a forced mate and a position with one legal move.
+    for fen in [START_FEN, MATE_IN_ONE, "7k/8/8/8/8/8/5q2/7K w - - 0 1"] {
+        let started = std::time::Instant::now();
+        let eval = engine.analyse(fen, limit, 3).await.expect("timed search");
+        let spent = started.elapsed();
+        println!("{fen}: depth {} in {spent:?}", eval.depth);
+        assert!(!eval.lines.is_empty(), "{fen}");
+        assert!(eval.depth >= 10, "{fen}: depth {}", eval.depth);
+        assert!(eval.search_ms >= Some(400), "{fen}: {:?}", eval.search_ms);
+        assert!(spent < Duration::from_secs(10), "{fen}: took {spent:?}");
+    }
+    // The stopped searches must not leak an answer into the next one.
+    let after = engine
+        .analyse(MATE_IN_ONE, SearchLimit::Depth(8), 1)
+        .await
+        .expect("search after timed searches");
+    assert_eq!(after.best().expect("a best move").score, Score::Mate(1));
+}
