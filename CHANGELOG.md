@@ -56,6 +56,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Removing an account during a sync:** OpenPly now asks you to wait until the sync has finished, so the games you
   remove no longer come back.
 - **Restoring a backup:** A backup can no longer turn on analysis during games. That still needs the Fair Play warning.
+- **Backups and online features:** Restoring a backup no longer turns on online features that are off on this computer.
+- **Missing Chess.com games:** Games hidden behind a pasted game with a similar link come back with the next sync.
+- **Edited games:** Importing a game again after you edited its PGN no longer adds a second copy.
+- **Keep deepening:** It no longer stays paused on a finished game, repeats a search that ends early, or reuses results
+  made with other engine settings.
+- **Portable copies:** The updater now sends a portable copy to the releases page instead of running an installer.
+- **Endgame tablebase:** When Lichess is slow or asks for a pause, OpenPly goes on without the tablebase instead of waiting.
+- **Opening explorer:** It now stops asking for a while when Lichess reports too many requests.
+- **Large PGN files:** A comment that is never closed no longer swallows the games after it.
+- **Clearer privacy texts:** Settings no longer says nothing is sent while Lichess's own analysis is imported, and the
+  tablebase switch names every place it applies to.
 - **Updating a .deb installation:** The update now says that you install the downloaded package yourself.
 - **Accuracy in the library:** A game's accuracy now appears as soon as its analysis is done, and updates when you
   deepen it, instead of after the next restart.
