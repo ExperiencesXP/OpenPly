@@ -430,8 +430,18 @@ function noteFor(
   const reCapturesMoved = lostPieceAnswer && reply!.move.to === toSq;
   const swingPawns = (Math.abs(p.score_before.value - p.score_after.value) / 100).toFixed(1);
 
-  if (cls === 'blunder' || cls === 'mistake' || cls === 'inaccuracy' || cls === 'miss') {
-    if (cls === 'miss') {
+  const isCheckmate = played?.chess.isCheckmate() ?? false;
+  const isStalemate = played?.chess.isStalemate() ?? false;
+  const isDeadDraw = played?.chess.isInsufficientMaterial() ?? false;
+
+  if (isCheckmate) {
+    why.push(t('Checkmate.'));
+  } else if (cls === 'blunder' || cls === 'mistake' || cls === 'inaccuracy' || cls === 'miss') {
+    if (isStalemate) {
+      why.push(t('This is stalemate. The king is not in check and there are no legal moves, so the game is drawn.'));
+    } else if (isDeadDraw) {
+      why.push(t('The game is drawn by insufficient material. Neither side can checkmate.'));
+    } else if (cls === 'miss') {
       const prev = prevAn ? prevAn.san : 'the last move';
       why.push(
         ...pick(
@@ -503,6 +513,10 @@ function noteFor(
       if (ifBest) better.push(t(`; ${m.poss} score would have been `), ev(ifBest, mover));
       better.push(t('.'));
     }
+  } else if (isStalemate) {
+    why.push(t('This is stalemate. The king is not in check and there are no legal moves, so the game is drawn.'));
+  } else if (isDeadDraw) {
+    why.push(t('The game is drawn by insufficient material. Neither side can checkmate.'));
   } else if (idea && cls !== 'book' && cls !== 'brilliant') {
     why.push(...idea.why);
   } else if (cls === 'brilliant') {

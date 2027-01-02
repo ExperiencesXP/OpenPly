@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { legalMoveCount, moveUci } from '../data/chessutil';
 import { buildCoachNotes } from '../data/coachGen';
+import { t as tr } from '../i18n';
 import { documentLanguage } from '../i18n/locale';
 import type {
   CoachNote,
@@ -29,7 +30,22 @@ export interface BranchFeedback {
 }
 
 function negate(score: Score): Score {
-  return { kind: score.kind, value: -score.value };
+  return { kind: score.kind, value: 0 - score.value };
+}
+
+/**
+ * Side-to-move score for a finished position with no engine lines (checkmate, stalemate, or
+ * insufficient mating material), matching `terminal_score` in `crates/openply-analysis`.
+ */
+export function terminalScore(fen: string): Score | null {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isCheckmate()) return { kind: 'mate', value: -1 };
+    if (chess.isStalemate() || chess.isInsufficientMaterial()) return { kind: 'cp', value: 0 };
+  } catch {
+    // Invalid FEN.
+  }
+  return null;
 }
 
 function fromPlyLines(fen: string, depth: number, lines: PlyPosition['lines']): PositionEvaluation {
@@ -122,8 +138,23 @@ export interface BranchFeedbackInput {
 /** Grade a branch move only from actual cached/backend evaluations on both sides of the move. */
 export function makeBranchFeedback(input: BranchFeedbackInput): BranchFeedback {
   const best = input.before?.lines[0];
-  const after = input.after.lines[0];
-  if (!best || !after) {
+  let boardAfter: Chess | null = null;
+  try {
+    boardAfter = new Chess(input.after.fen);
+  } catch {
+    boardAfter = null;
+  }
+  const isCheckmate = boardAfter?.isCheckmate() ?? false;
+  const isStalemate = boardAfter?.isStalemate() ?? false;
+  const isDeadDraw = boardAfter?.isInsufficientMaterial() ?? false;
+  // Checkmate and stalemate are scored from the board (matches Rust `position_score`); dead draws
+  // fall back to 0.0 when the engine returns no lines.
+  const afterScore: Score | null = isCheckmate
+    ? { kind: 'mate', value: -1 }
+    : isStalemate
+      ? { kind: 'cp', value: 0 }
+      : input.after.lines[0]?.score ?? (isDeadDraw ? { kind: 'cp', value: 0 } : null);
+  if (!best || !afterScore) {
     return {
       uci: input.uci,
       san: input.san,
@@ -131,14 +162,14 @@ export function makeBranchFeedback(input: BranchFeedbackInput): BranchFeedback {
       status: 'ready',
       analysis: null,
       note: null,
-      message: 'The new position has an engine evaluation, but this move cannot be classified until both sides of the move have been analysed.',
+      message: tr('reviewAction.branchNeedsBothSides'),
     };
   }
 
-  const scoreAfter = negate(after.score);
+  const scoreAfter = negate(afterScore);
   const epBefore = scoreToEp(best.score);
   const epAfter = scoreToEp(scoreAfter);
-  const loss = Math.max(0, epBefore - epAfter);
+  const loss = isCheckmate ? 0 : Math.max(0, epBefore - epAfter);
   const position = plyPosition(input.fenBefore, input.after, input.before!);
   const analysis: PlyAnalysis = {
     ply: input.ply,
@@ -151,7 +182,7 @@ export function makeBranchFeedback(input: BranchFeedbackInput): BranchFeedback {
     ep_before: epBefore,
     ep_after: epAfter,
     ep_loss: loss,
-    class: classForLoss(loss, position.legal_moves),
+    class: isCheckmate ? (position.legal_moves === 1 ? 'forced' : 'best') : classForLoss(loss, position.legal_moves),
     overridden_band: null,
     turning_point: false,
     best_uci: best.uci || null,

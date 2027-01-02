@@ -15,7 +15,7 @@ import { OpeningTranslator, translationTarget } from '../logic/openingTranslator
 import { AnalysisTree, normaliseFen, START_FEN, treeFromText, type AnalysisNode } from '../logic/analysisTree';
 import { restoreStudyTree, snapshotStudyTree, type AnalysisStudy, type StudySourceGame, type StudyTree } from '../logic/analysisStudy';
 import { LiveSearch } from '../logic/liveSearch';
-import { makeBranchFeedback } from '../logic/branch';
+import { makeBranchFeedback, terminalScore } from '../logic/branch';
 import { isTextEntry } from '../logic/keyboard';
 import { hasPgnTags, isForTheBoard, ownSide, readPastedText, type PastedGame } from '../logic/pastedGame';
 import { formatScore, toWhitePov, whiteWinPct } from '../logic/evalmath';
@@ -1428,8 +1428,8 @@ export class AnalysisView {
       const result = await ask({ ...input, game: gameId ? { ...input.game, id: gameId } : input.game });
       grade = { analysis: { ...result.analysis, ply: node.ply, think_ms: null, pressure: null }, note: result.note && { ...result.note, time: [] }, key };
     } catch {
-      // The quick local grade stands. It is asked again once a deeper search gives a new one.
-      grade = this.grades.get(node.id) ?? null;
+      // Keep an earlier backend grade over the quick local estimate. Asked again once a deeper search lands.
+      grade = this.graded.get(node.id) ?? this.grades.get(node.id) ?? null;
       if (grade) grade = { ...grade, key };
     }
     this.gradingNode = null;
@@ -1451,7 +1451,8 @@ export class AnalysisView {
   private grade(node: AnalysisNode): Grade | null {
     if (!node.parent) return null;
     const before = this.evals.get(node.parent.fen);
-    const after = this.evals.get(node.fen);
+    const terminal = terminalScore(node.fen);
+    const after = this.evals.get(node.fen) ?? (terminal ? { evaluation: { fen: node.fen, depth: 0, lines: [] }, source: 'local' as const } : undefined);
     if (!before || !after) return null;
     const beforeRev = this.evalRevs.get(node.parent.fen) ?? 0;
     const afterRev = this.evalRevs.get(node.fen) ?? 0;
@@ -1468,7 +1469,7 @@ export class AnalysisView {
       before: before.evaluation,
       after: after.evaluation,
     };
-    if (!before.evaluation.lines.length || !after.evaluation.lines.length) return null;
+    if (!before.evaluation.lines.length || (!after.evaluation.lines.length && !terminal)) return null;
     void this.askForGrade(node, input, key);
     // A newer search changes little: the grade on screen stays until its successor is ready.
     if (own) return own;
@@ -1548,7 +1549,12 @@ export class AnalysisView {
     this.explorer.update({ fen: node.fen, gameId: this.sourceGame?.gameId ?? null, open: !this.localOnly, tokenSaved: !!this.settings().lichess_explorer_token?.trim() });
   }
 
-  private whiteScore(ev: NodeEval | undefined): Score | null {
+  private whiteScore(ev: NodeEval | undefined, fen?: string): Score | null {
+    const targetFen = ev?.evaluation.fen ?? fen;
+    const terminal = targetFen ? terminalScore(targetFen) : null;
+    if (terminal && (!ev?.evaluation.lines[0] || terminal.kind === 'mate')) {
+      return toWhitePov(terminal, targetFen!.split(' ')[1] === 'b' ? 'b' : 'w');
+    }
     const line = ev?.evaluation.lines[0];
     if (!ev || !line) return null;
     return toWhitePov(line.score, ev.evaluation.fen.split(' ')[1] === 'b' ? 'b' : 'w');
@@ -1556,7 +1562,7 @@ export class AnalysisView {
 
   private renderEvalBar(ev: NodeEval | undefined): void {
     const bar = this.$('anEvalbar');
-    const score = this.whiteScore(ev);
+    const score = this.whiteScore(ev, this.tree.current.fen);
     const pct = score ? whiteWinPct(score) : 50;
     bar.dataset['flip'] = String(this.orientation === 'b');
     if (this.hold('anEvalbar', !ev && this.settling(this.tree.current.fen))) return;
@@ -1579,7 +1585,8 @@ export class AnalysisView {
       return;
     }
     if (ev) this.painted.anEngineCard = this.tree;
-    const score = this.whiteScore(ev);
+    const score = this.whiteScore(ev, node.fen);
+    const terminal = terminalScore(node.fen);
     const depth = ev && ev.source !== 'tablebase' && ev.evaluation.depth > 0 ? ` ${tr('boardView.analysis.depth', { value: ev.evaluation.depth })}` : '';
     const chip = ev ? `<span class="an-src is-${ev.source}">${SOURCE_LABEL[ev.source]}${depth}</span>` : '';
     const lines = ev
@@ -1601,7 +1608,7 @@ export class AnalysisView {
           : !ev && !this.engineOn && !this.settings().cloud_evals
             ? tr('boardView.analysis.turnOnTheEngineOrCloud')
             : '';
-    const canDeeper = !this.infinite && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
+    const canDeeper = !this.infinite && !terminal && !!this.deps.source.analysePosition && !busy && !(ev?.source === 'local' && ev.evaluation.depth >= DEEP_DEPTH) && ev?.source !== 'tablebase';
     const html = `<header class="an-card-head"><h2>${score ? `<span class="an-big">${formatScore(score)}</span>` : tr('summary.evaluation')}</h2>${chip}${canDeeper ? `<button class="chip-btn" data-an="deeper" title="${tr('boardView.analysis.analyseWithTheLocalEngineTo', { value: DEEP_DEPTH })}">${icons.deepen(14)}<span>${tr('boardView.analysis.deeper')}</span></button>` : ''}</header><ol class="an-lines">${lines}</ol><div class="an-engine-foot">${lines ? `<button class="chip-btn" data-study-lines>${tr('boardView.analysis.previewLines')}</button>` : ''}<p class="an-muted an-engine-status">${status}</p></div>`;
     if (html === this.lastEngineHtml) return;
     this.lastEngineHtml = html;
@@ -1630,11 +1637,19 @@ export class AnalysisView {
     if (this.hold('anCoach', !!node.parent && !grade && (this.settling(node.fen) || this.settling(node.parent.fen)))) return;
     delete el.dataset['cls'];
     if (!node.parent) {
-      el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.playOrStepToAMove')}</p>`;
+      const html = `<p class="an-muted">${tr('boardView.analysis.playOrStepToAMove')}</p>`;
+      if (html !== this.coachHtml || !el.firstElementChild) {
+        this.coachHtml = html;
+        el.innerHTML = html;
+      }
       return;
     }
     if (!grade) {
-      el.innerHTML = `<p class="an-muted">${tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) })}</p>`;
+      const html = `<p class="an-muted">${tr('boardView.analysis.gradingBothPositionsNeedAnEvaluation', { value: escapeHtml(node.san) })}</p>`;
+      if (html !== this.coachHtml || !el.firstElementChild) {
+        this.coachHtml = html;
+        el.innerHTML = html;
+      }
       return;
     }
     const s = this.settings();
@@ -1645,7 +1660,8 @@ export class AnalysisView {
     if (note?.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s)}</p>`);
     if (note?.missed?.length && p.best_class === 'great') parts.push(missedHtml(s, note));
     if (note?.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s)}</p>`);
-    const best = p.best_uci && p.best_uci !== p.uci && node.parent ? playUci(node.parent.fen, p.best_uci)?.move.san : null;
+    // Another mate is no better than the one played.
+    const best = !node.san.endsWith('#') && p.best_uci && p.best_uci !== p.uci && node.parent ? playUci(node.parent.fen, p.best_uci)?.move.san : null;
     if (best && !note?.better.length) parts.push(`<p class="better">${tr('boardView.analysis.bestWas', { value: escapeHtml(best) })}</p>`);
     if (note?.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s)}</p>`);
     if (note?.deeper.length) parts.push(deeperHtml(s, p, note));
