@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { ArchiveExplorer, RemoteExplorer } from '../data/appTypes';
-import { renderOpeningExplorer } from './openingExplorer';
+import { describe, expect, it, vi } from 'vitest';
+import type { AppSource, ArchiveExplorer, RemoteExplorer } from '../data/appTypes';
+import { OpeningExplorer, renderOpeningExplorer } from './openingExplorer';
 
 const LOCAL: ArchiveExplorer = {
   fen: 'fen',
@@ -56,6 +56,29 @@ describe('the opening explorer', () => {
     expect(html).toContain('Book continuations');
     expect(html).toContain('data-action="playOpeningMove" data-uci="f3d4"');
     expect(html).toContain('>Nxd4</button>');
+  });
+
+  it('sends no position to Lichess where it shows by itself until the user turned that on', async () => {
+    const source = {
+      archiveOpeningExplorer: vi.fn(async () => LOCAL),
+      openingExplorer: vi.fn(async () => REMOTE),
+    };
+    const host = { innerHTML: '', firstElementChild: null } as unknown as HTMLElement;
+    const explorer = new OpeningExplorer(host, source as unknown as AppSource, async () => true);
+    explorer.update({ fen: 'a', open: true, tokenSaved: false, online: false });
+    explorer.setDatabase('lichess');
+    await vi.waitFor(() => expect(host.innerHTML).toContain('data-uci="d2d4"'));
+    expect(source.openingExplorer).not.toHaveBeenCalled();
+    expect(host.innerHTML).toContain('data-action="explorerOnline"');
+
+    explorer.update({ fen: 'a', open: true, tokenSaved: false, online: true });
+    await vi.waitFor(() => expect(host.innerHTML).toContain('data-uci="e2e4"'));
+    expect(source.openingExplorer).toHaveBeenCalledWith('lichess', 'a', null);
+    expect(host.innerHTML).toContain('data-action="explorerOffline"');
+
+    explorer.update({ fen: 'b', open: true, tokenSaved: false, online: false });
+    await vi.waitFor(() => expect(host.innerHTML).toContain('data-action="explorerOnline"'));
+    expect(source.openingExplorer).toHaveBeenCalledTimes(1);
   });
 
   it('puts Lichess database access behind a token setting without leaking a saved token', () => {

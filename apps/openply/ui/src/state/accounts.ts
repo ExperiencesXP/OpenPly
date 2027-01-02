@@ -1,6 +1,7 @@
 import { flushDecisionJournal, forgetDecisionEntriesOfGames } from '../data/decisionJournal';
 import { flushReviewBookmarks, forgetReviewBookmarksOfGames } from '../data/reviewBookmarks';
 import type { Account, AccountGameCounts, AccountPlatform, AppSource, RemoveGames, SyncOutcome, SyncProgress, Unsubscribe } from '../data/appTypes';
+import { t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
 import { AUTO_SYNC_TICK_MS, isAutoSyncDue } from '../logic/autoSync';
 
@@ -44,6 +45,8 @@ export class AccountsModel {
   private autoTimer: ReturnType<typeof setInterval> | null = null;
   private autoRun: Promise<void> | null = null;
   private autoStarted = false;
+  /** Accounts being removed: a sync now would store their games again. */
+  private readonly removing = new Set<string>();
   private unlisten: Unsubscribe | null = null;
   private disposed = false;
 
@@ -175,15 +178,28 @@ export class AccountsModel {
 
   /** Unlink an account, with the games the user chose. Returns how many games went with it. */
   async remove(platform: string, username: string, games: RemoveGames = 'none'): Promise<number> {
-    // A save still on its way could reach the archive after the delete and bring notes back.
-    if (games !== 'none') await Promise.all([flushReviewBookmarks(), flushDecisionJournal()]);
-    const removed = await this.source.removeAccount(platform, username, games);
+    const key = accountKey(platform, username);
+    // A running sync would put the removed games back, without their account.
+    if (this.isSyncing(platform, username)) throw new Error(tr('accounts.removal.syncing', { username }));
+    this.removing.add(key);
+    let removed: string[];
+    try {
+      // A save still on its way could reach the archive after the delete and bring notes back.
+      if (games !== 'none') await Promise.all([flushReviewBookmarks(), flushDecisionJournal()]);
+      removed = await this.source.removeAccount(platform, username, games);
+    } catch (error) {
+      // Some of the games may be gone already; the lists must not go on showing them.
+      if (games !== 'none') this.onGamesChanged?.();
+      throw error;
+    } finally {
+      this.removing.delete(key);
+    }
     if (removed.length > 0) {
       await Promise.all([forgetReviewBookmarksOfGames(removed), forgetDecisionEntriesOfGames(removed)]);
     }
     const results = { ...this.state.results };
-    delete results[accountKey(platform, username)];
-    this.autoAttempts.delete(accountKey(platform, username));
+    delete results[key];
+    this.autoAttempts.delete(key);
     this.set({ results });
     await this.refresh();
     this.onOwnershipChanged?.();
@@ -223,8 +239,8 @@ export class AccountsModel {
   }
 
   async sync(platform: AccountPlatform, username: string, auto = false): Promise<SyncOutcome | null> {
-    if (this.isSyncing(platform, username)) return null;
     const key = accountKey(platform, username);
+    if (this.isSyncing(platform, username) || this.removing.has(key)) return null;
     const results = { ...this.state.results };
     delete results[key];
     this.set({ syncing: [...this.state.syncing, { platform, username, startedAt: Date.now(), fetched: 0, inserted: 0, ...(auto ? { auto } : {}) }], results });

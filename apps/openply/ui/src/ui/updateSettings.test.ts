@@ -269,6 +269,16 @@ describe('updateSettings', () => {
     expect(html).toContain('Ready to install');
     expect(html).toContain('data-action="installUpdate" data-primary');
     expect(html).toContain('OpenPly_0.2.0_x64-setup.exe');
+    expect(html).toContain('the installer can apply the update');
+  });
+
+  it('says that a .deb package is installed by hand', () => {
+    const status = baseStatus({
+      job: { ...baseStatus({}).job, phase: 'ready_to_install', mode: 'releases', installer_path: '/tmp/openply.deb', installer_kind: 'deb' },
+    });
+    const html = updaterSection(settings(), baseState({ status }));
+    expect(html).toContain('open the folder with the package');
+    expect(html).not.toContain('the installer can apply the update');
   });
 
   it('only offers the staged installer for the selected source and branch', () => {

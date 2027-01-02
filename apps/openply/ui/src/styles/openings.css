@@ -414,6 +414,13 @@
   margin-bottom: 0;
   font-size: var(--fs-2xs);
 }
+.ox-online-off {
+  padding: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: inherit;
+  text-decoration: underline;
+}
 .ox-token {
   padding: var(--sp-2) 4px;
 }
