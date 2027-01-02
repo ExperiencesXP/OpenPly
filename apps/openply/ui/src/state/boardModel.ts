@@ -157,8 +157,9 @@ export function boardModel(s: AppState): BoardModel {
   // Explore and review branches: legal moves for the side to move, with branch feedback.
   if (s.explore) {
     const turn = turnOf(s.explore.fen);
-    const p = s.explore.feedback?.analysis ?? null;
-    const note = s.explore.feedback?.note ?? null;
+    const hidden = isSpoilerHidden(s);
+    const p = hidden ? null : (s.explore.feedback?.analysis ?? null);
+    const note = hidden ? null : (s.explore.feedback?.note ?? null);
     const shapes: DrawShape[] = [];
     if (p && (s.settings.arrows === 'coach' || s.settings.arrows === 'both') && note) {
       shapes.push(...note.arrows.map(toShape));

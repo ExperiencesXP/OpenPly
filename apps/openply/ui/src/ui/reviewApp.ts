@@ -3,7 +3,7 @@ import { bindLabels, label } from '../i18n/labels';
 import { speedLabel } from '../logic/library';
 import type { AppSource } from '../data/appTypes';
 import type { ExplorerDatabase } from '../data/appTypes';
-import { isKeyClass, MOVE_CLASSES } from '../data/types';
+import { isKeyClass, MOVE_CLASSES, type Opening } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
 import { exploreSteps, hasExploreLine } from '../logic/exploreLine';
 import { variationEvaluation, variationLinesHtml } from './variationDock';
@@ -168,6 +168,8 @@ export class ReviewApp {
   private summary!: SummaryView;
   private openingHeader!: OpeningHeader;
   private openingExplorer!: OpeningExplorer;
+  private exploreOpenings = new Map<string, Opening | null>();
+  private exploreOpeningKey = '';
   private pinnedBoard!: PinnedBoardView;
   private exportDialog!: ExportPgnDialog;
   private lastTop = '';
@@ -430,14 +432,8 @@ export class ReviewApp {
     this.renderPendingBar(s);
     this.renderToast(s);
     if (s.bundle) {
-      const headerPly = s.explore ? s.explore.from + s.explore.history.length - 1 : s.ply;
       const explorerOpen = s.screen === 'review' && !s.guess && !s.variation && s.expanded['openingExplorer'] === true;
-      this.openingHeader.update({
-        history: s.bundle.openings,
-        ply: headerPly,
-        explorerOpen,
-        origin: s.bundle.game.origin ?? null,
-      });
+      this.syncOpeningHeader(s, explorerOpen);
       this.openingExplorer.update({
         fen: s.explore?.fen ?? fenAtPly(s, s.ply),
         gameId: s.bundle.game.id,
@@ -445,6 +441,7 @@ export class ReviewApp {
         tokenSaved: !!s.settings.lichess_explorer_token?.trim(),
       });
     } else {
+      this.exploreOpeningKey = '';
       this.openingHeader.clear();
       this.openingExplorer.update({ fen: '', open: false, tokenSaved: false });
     }
@@ -491,6 +488,51 @@ export class ReviewApp {
       this.$('controls').innerHTML = controls;
     }
     this.renderSettings(s);
+  }
+
+  private syncOpeningHeader(s: AppState, explorerOpen: boolean): void {
+    const bundle = s.bundle;
+    if (!bundle) return;
+    if (!s.explore) {
+      this.exploreOpeningKey = '';
+      this.openingHeader.update({
+        history: bundle.openings,
+        ply: s.ply,
+        explorerOpen,
+        origin: bundle.game.origin ?? null,
+      });
+      return;
+    }
+    const branchFens = s.explore.history.slice(1).map((step) => step.fen);
+    const missing = [...new Set(branchFens.filter((fen) => !this.exploreOpenings.has(fen)))];
+    if (missing.length && this.source.lookupOpenings) {
+      const key = missing.join('\n');
+      if (this.exploreOpeningKey !== key) {
+        this.exploreOpeningKey = key;
+        void this.source.lookupOpenings(missing).then((results) => {
+          for (let i = 0; i < missing.length; i += 1) {
+            this.exploreOpenings.set(missing[i]!, results[i] ?? null);
+          }
+          if (this.exploreOpeningKey === key) this.exploreOpeningKey = '';
+          const cur = this.store.state;
+          if (cur.bundle && cur.explore) {
+            const open = cur.screen === 'review' && !cur.guess && !cur.variation && cur.expanded['openingExplorer'] === true;
+            this.syncOpeningHeader(cur, open);
+          }
+        }).catch(() => {
+          if (this.exploreOpeningKey === key) this.exploreOpeningKey = '';
+        });
+      }
+    }
+    const prefix = Array.from({ length: s.explore.from + 1 }, (_, i) => bundle.openings?.[i] ?? null);
+    const branch = branchFens.map((fen) => this.exploreOpenings.get(fen) ?? null);
+    const history = [...prefix, ...branch];
+    this.openingHeader.update({
+      history,
+      ply: history.length - 1,
+      explorerOpen,
+      origin: bundle.game.origin ?? null,
+    });
   }
 
   private renderTools(s: AppState): void {

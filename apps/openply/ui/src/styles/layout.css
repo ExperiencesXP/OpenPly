@@ -217,12 +217,7 @@
 }
 .app[data-layout='rail'] .coach {
   flex: none;
-  /* A move that broke a principle grows the card by the room the principle card needs, so the
-     coach's own words keep theirs; the move list below gives the space back. */
-  height: calc(var(--coach-h) + var(--pr-extra, 0px));
-}
-.app[data-layout='rail'] .coach:has(.pr-card) {
-  --pr-extra: 148px;
+  height: var(--coach-h);
 }
 .app[data-layout='rail'] .coach:has(.ge-card) {
   height: auto;
@@ -238,11 +233,11 @@
   min-height: 0;
 }
 /* Short side-by-side windows: the list keeps its heading and one row, and the coach card (which
-   scrolls) gives up the height. Cards that grow for a principle keep their own sizing. */
+   scrolls) gives up the height. */
 .app[data-layout='rail'][data-tall='no'] .moves {
   min-height: 72px;
 }
-.app[data-layout='rail'][data-tall='no'] .coach:not(:has(.pr-card, .ge-card)) {
+.app[data-layout='rail'][data-tall='no'] .coach:not(:has(.ge-card)) {
   flex: 0 1 auto;
   min-height: min(190px, var(--coach-h));
 }

@@ -820,23 +820,23 @@
 .app[data-moves-col='yes'][data-screen='review'] #coach .coach-head {
   height: 54px;
 }
-/* The lesson scrolls with the text here: no box of its own, and its sentences run on. */
-.coach-body:has(+ .ge-dock) .pr-card {
+/* The lesson scrolls with the text inside the card: no box of its own, and its sentences run on. */
+.coach-body .pr-card {
   margin: 8px 0;
   max-height: none;
   border-width: 0 0 0 3px;
   border-radius: 0 6px 6px 0;
 }
-.coach-body:has(+ .ge-dock) .pr-card .pr-card-item {
+.coach-body .pr-card .pr-card-item {
   padding: 5px 10px 6px;
 }
-.coach-body:has(+ .ge-dock) .pr-card .pr-card-body {
+.coach-body .pr-card .pr-card-body {
   margin-top: 1px;
 }
-.coach-body:has(+ .ge-dock) .pr-card .pr-card-why::after {
+.coach-body .pr-card .pr-card-why::after {
   content: ' ';
 }
-.coach-body:has(+ .ge-dock) .pr-card .pr-card-body p + p {
+.coach-body .pr-card .pr-card-body p + p {
   display: inline;
 }
 /* A conversation in the card takes the room. */
@@ -1602,9 +1602,16 @@
   padding: 4px 12px;
   font-size: var(--fs-xs);
 }
-.coach-body > .variation-dock {
+.coach-body .variation-dock {
   border-top: 0;
   padding: 0;
+}
+.app[data-layout='stack'] .vd-row,
+.app[data-layout='stack'] .vd-lines li {
+  height: 24px;
+}
+.app[data-layout='stack'] .vd-row button {
+  padding: 1px 5px;
 }
 .coach-actions [data-action='toggleVariationLines'][aria-pressed='true'] {
   color: var(--primary-text);
