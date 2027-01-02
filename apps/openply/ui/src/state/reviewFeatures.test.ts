@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Chess } from 'chess.js';
+import { exploreSteps } from '../logic/exploreLine';
 import type { ThreatReport } from '../data/appTypes';
 import { PreviewSource } from '../data/previewSource';
 import { readReviewBookmarks } from '../data/reviewBookmarks';
@@ -57,6 +59,105 @@ describe('Review 10 features end-to-end through Controller', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  const explored = async () => {
+    const made = await setupController();
+    const { source, store, ctl } = made;
+    source.analysePosition = vi.fn(async (fen: string, depth: number) => {
+      const lines = new Chess(fen).moves({ verbose: true }).slice(0, 3).map((m, i) => (
+        { uci: m.lan, score: { kind: 'cp' as const, value: 20 - i }, pv: [m.lan], depth, nodes: null }));
+      return { fen, depth, lines };
+    });
+    await gotoFlush(ctl, 0);
+    const sans = () => exploreSteps(store.state.explore!).slice(1).map((step) => step.feedback?.san);
+    return { ...made, sans, settle: () => new Promise((r) => setTimeout(r, 40)) };
+  };
+
+  it('steps through an explored variation with the arrow keys and keeps its moves', async () => {
+    const { store, ctl, sans } = await explored();
+    for (const uci of ['d2d4', 'd7d5', 'c2c4', 'e7e6']) ctl.exploreMove(uci);
+    ctl.handleKey('prev');
+    ctl.handleKey('prev');
+    expect(store.state.explore?.history).toHaveLength(3);
+    expect(sans()).toEqual(['d4', 'd5', 'c4', 'e6']);
+    expect(activeFen(store.state)).toBe(store.state.explore?.history[2]?.fen);
+    ctl.handleKey('first');
+    ctl.handleKey('prev');
+    expect(store.state.explore?.history, 'the line stays at its start').toHaveLength(1);
+    ctl.handleKey('last');
+    ctl.handleKey('next');
+    expect(store.state.explore?.history).toHaveLength(5);
+
+    // Playing the same move again goes on; another one takes its place from there.
+    ctl.exploreStep(2);
+    ctl.exploreMove('c2c4');
+    expect(sans()).toEqual(['d4', 'd5', 'c4', 'e6']);
+    ctl.exploreStep(2);
+    ctl.exploreMove('g1f3');
+    expect(sans()).toEqual(['d4', 'd5', 'Nf3']);
+    expect(store.state.ply).toBe(0);
+    ctl.exitExplore();
+    expect(store.state.explore).toBeNull();
+  });
+
+  it('grades a move that was left before its search was done once the board is back on it', async () => {
+    const { store, ctl, settle } = await explored();
+    for (const uci of ['a2a3', 'h7h6', 'h2h3']) ctl.exploreMove(uci);
+    await settle();
+    expect(store.state.explore?.history[2]?.feedback?.graded).toBeFalsy();
+    for (const i of [0, 1, 2, 3]) {
+      ctl.exploreStep(i);
+      await settle();
+    }
+    expect(exploreSteps(store.state.explore!).slice(1).map((step) => step.feedback?.graded)).toEqual([true, true, true]);
+  });
+
+  it('shows the whole coach note of an explored move', async () => {
+    const { store, ctl, settle } = await explored();
+    ctl.exploreMove('d2d4');
+    await settle();
+    const ex = store.state.explore!;
+    const words = (text: string) => [{ kind: 'text' as const, text }];
+    const feedback = { ...ex.feedback!, note: { ...ex.feedback!.note!, aside: words('ASIDE'), deeper: [words('DEEPER')] } };
+    const shown = (moves: number, deeperOpen: boolean) => renderCoach({
+      ...store.state, deeperOpen, layout: { ...store.state.layout, moves }, explore: { ...ex, feedback },
+    }).html;
+    expect(shown(300, false)).toContain('ASIDE');
+    expect(shown(300, false)).toContain('DEEPER');
+    expect(shown(0, false)).toContain('data-action="deeper"');
+    expect(shown(0, false)).not.toContain('DEEPER');
+    expect(shown(0, true)).toContain('DEEPER');
+  });
+
+  it('shows two engine lines for an explored position only when asked, and remembers it', async () => {
+    const { source, store, ctl, settle } = await explored();
+    ctl.exploreMove('d2d4');
+    await settle();
+    expect(renderCoach(store.state).html).not.toContain('vd-lines');
+    ctl.toggleVariationLines();
+    await settle();
+    expect(source.analysePosition).toHaveBeenLastCalledWith(store.state.explore?.fen, 16);
+    expect(renderCoach(store.state).html.match(/<li><b>/g)).toHaveLength(2);
+    expect(initialState(1280, 800).variationLines.on).toBe(true);
+    ctl.exploreLine([store.state.variationLines.evaluation!.lines[1]!.uci]);
+    await settle();
+    expect(store.state.explore?.history).toHaveLength(3);
+    expect(store.state.variationLines.evaluation?.fen).toBe(store.state.explore?.fen);
+    ctl.toggleVariationLines();
+    expect(initialState(1280, 800).variationLines.on).toBe(false);
+  });
+
+  it('goes on exploring from the shown line instead of dropping it', async () => {
+    const { store, ctl } = await explored();
+    await gotoFlush(ctl, 9);
+    ctl.show();
+    const line = store.state.variation!;
+    store.set({ variation: { ...line, idx: 2 } });
+    ctl.startExplore();
+    expect(store.state.explore?.fen).toBe(line.fens[2]);
+    expect(store.state.explore?.history).toHaveLength(3);
+    expect(store.state.explore?.from).toBe(9);
   });
 
   it('1. Compare candidate moves steps each continuation independently from the same position', async () => {

@@ -1,3 +1,5 @@
+import { hasExploreLine } from '../logic/exploreLine';
+import { renderVariationDock } from './variationDock';
 import { t as tr, tn } from '../i18n';
 import { richNote } from './richNote';
 import { practicePlan, practicePrompt, retryFeedback } from '../logic/practicePlan';
@@ -172,6 +174,22 @@ function avatar(s: AppState): string {
 
 function collapseBtn(s: AppState): string {
   return `<button class="icon-btn coach-collapse" data-action="coachCollapse" aria-expanded="${!s.coachCollapsed}" aria-label="${s.coachCollapsed ? tr('coach.expandCoach') : tr('coach.collapseCoach')}">${s.coachCollapsed ? icons.chevronDown(18) : icons.chevronUp(18)}</button>`;
+}
+
+function missedHtml(s: AppState, note: CoachNote): string {
+  const label = classLabel(s.settings, 'great');
+  return `<p class="missed is-great">${classBadge('great', 18, label)}<span>${spansToHtml(note.missed ?? [], 'great', s.settings)}</span></p>`;
+}
+
+function deeperHtml(s: AppState, p: PlyAnalysis, note: CoachNote): string {
+  return `<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`;
+}
+
+/** The button that opens the details, and the pin that keeps them open. */
+function moreRow(s: AppState): string {
+  const pinLabel = s.deeperPinned ? tr('coach.unpinDetails') : tr('coach.pinMoreOpenBetweenMoves');
+  return `<span class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? tr('coach.less') : tr('coach.more')}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`
+    + `<button class="more-pin${s.deeperPinned ? ' is-pinned' : ''}" data-action="deeperPin" aria-pressed="${s.deeperPinned}" aria-label="${pinLabel}" title="${pinLabel}">${icons.pin(13)}</button></span>`;
 }
 
 interface CoachFooter {
@@ -483,17 +501,24 @@ export function renderCoach(
     // Pin board already lives in the top bar (and narrow top-bar More menu) with Pin/Unpin state.
     const main = footBtn('exitExplore', icons.back(14), tr('coach.backToReview'), { primary: true })
       + iconBtn('exploreUndo', icons.prev(14), tr('coach.undo'), { extra: ex.history.length <= 1 ? 'disabled' : '' })
-      + (ex.history.length > 1 ? iconBtn('saveExploreBranch', icons.gitBranch(14), tr('coach.saveBranch')) : '');
-    const key = `explore|${ex.history.length}|${f?.status ?? 'root'}|${f?.analysis?.class ?? 'none'}|${f?.message ?? ''}`;
+      + iconBtn('toggleVariationLines', icons.cpu(14), tr('coach.engineLines'), { extra: `aria-pressed="${s.variationLines.on}"` })
+      + (hasExploreLine(ex) ? iconBtn('saveExploreBranch', icons.gitBranch(14), tr('coach.saveBranch')) : '');
+    // A card without room for a fixed strip has it above the text, where it scrolls along.
+    const strip = renderVariationDock(s);
+    const dock = s.layout.moves > 0 ? strip : '';
+    const top = dock ? '' : strip;
+    const key = `explore|${ex.history.length}:${f?.uci ?? ''}|${f?.status ?? 'root'}|${f?.analysis?.class ?? 'none'}|${f?.message ?? ''}`;
     if (!f) {
       return shell(
         s,
         'explore',
         `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.explore')}</h2>`,
-        `<p>${tr('coach.freeBoardFromThisPosition')} <kbd>Esc</kbd> ${tr('coach.returnsToTheReview')}</p>`,
+        `${top}<p>${tr('coach.freeBoardFromThisPosition')} <kbd>Esc</kbd> ${tr('coach.returnsToTheReview')}</p>`,
         { main, askMenu: combinedAsk },
         '',
         key,
+        '',
+        dock,
       );
     }
     const tag = `<p class="variation-label"><span class="tag">${tr('coach.branchMainlineUnchanged')}</span></p>`;
@@ -502,10 +527,12 @@ export function renderCoach(
         s,
         'explore',
         `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.branch', { san: escapeHtml(f.san) })}</h2>`,
-        `${tag}<p${f.status === 'unavailable' ? ' class="is-wrong"' : ''}>${escapeHtml(f.message ?? '')}</p>`,
+        `${top}${tag}<p${f.status === 'unavailable' ? ' class="is-wrong"' : ''}>${escapeHtml(f.message ?? '')}</p>`,
         { main, askMenu: combinedAsk },
         evalChip(s),
         key,
+        '',
+        dock,
       );
     }
     const p = f.analysis;
@@ -513,13 +540,18 @@ export function renderCoach(
     const head = p && note
       ? `${classBadge(p.class, 24, classLabel(s.settings, p.class))}<h2>${spansToHtml(note.headline, p.class, s.settings)}</h2>`
       : `<span class="mode-ico">${icons.explore(20)}</span><h2>${tr('coach.branch', { san: escapeHtml(f.san) })}</h2>`;
-    const parts = [tag];
+    const parts = [top, tag];
     if (f.message) parts.push(`<p>${escapeHtml(f.message)}</p>`);
     if (p && note) {
       if (note.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
+      if (note.missed?.length && p.best_class === 'great') parts.push(missedHtml(s, note));
       if (note.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
+      if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
+      const roomy = s.layout.moves > 0;
+      if (note.deeper.length && !roomy) parts.push(`<div class="coach-disclosures">${moreRow(s)}</div>`);
+      if (note.deeper.length && (roomy || s.deeperOpen)) parts.push(deeperHtml(s, p, note));
     }
-    return shell(s, p?.class ?? 'explore', head, parts.join(''), { main, askMenu: combinedAsk }, evalChip(s), key);
+    return shell(s, p?.class ?? 'explore', head, parts.join(''), { main, askMenu: combinedAsk }, evalChip(s), key, '', dock);
   }
 
   const p = plyAnalysis(s);
@@ -618,10 +650,7 @@ function renderNote(
   if (rich.body) parts.push(rich.body);
   if (note.why.length && !rich.body) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s.settings)}</p>`);
   if (!rich.body && note.missed?.length && p.best_class === 'great') {
-    const label = classLabel(s.settings, 'great');
-    parts.push(
-      `<p class="missed is-great">${classBadge('great', 18, label)}<span>${spansToHtml(note.missed, 'great', s.settings)}</span></p>`,
-    );
+    parts.push(missedHtml(s, note));
   }
   if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (rich.footer) parts.push(rich.footer);
@@ -669,18 +698,14 @@ function renderNote(
   // Share one compact row between More/Pin and Why this grade? so utility links don't stack.
   const disclosures: string[] = [];
   if (note.deeper.length && !roomy) {
-    const pinLabel = s.deeperPinned ? tr('coach.unpinDetails') : tr('coach.pinMoreOpenBetweenMoves');
-    disclosures.push(
-      `<span class="more-row"><button class="more-btn" data-action="deeper" aria-expanded="${s.deeperOpen}">${s.deeperOpen ? tr('coach.less') : tr('coach.more')}${s.deeperOpen ? icons.chevronUp(14) : icons.chevronDown(14)}</button>`
-      + `<button class="more-pin${s.deeperPinned ? ' is-pinned' : ''}" data-action="deeperPin" aria-pressed="${s.deeperPinned}" aria-label="${pinLabel}" title="${pinLabel}">${icons.pin(13)}</button></span>`,
-    );
+    disclosures.push(moreRow(s));
   }
   if (!roomy) {
     disclosures.push(explainBtn);
     parts.push(`<div class="coach-disclosures">${disclosures.join('')}</div>`);
   }
   if (note.deeper.length && deeperShown) {
-    parts.push(`<ul class="deeper">${note.deeper.map((row) => `<li>${spansToHtml(row, p.class, s.settings)}</li>`).join('')}</ul>`);
+    parts.push(deeperHtml(s, p, note));
   }
   if (!roomy && gradeExplainShown(s)) {
     parts.push(renderGradeExplainCard(s));
@@ -1083,6 +1108,9 @@ export class CoachCard {
     } else if (kept) {
       this.el.querySelector<HTMLElement>(`.coach-body ${kept}`)?.focus({ preventScroll: true });
     }
+    const step = this.el.querySelector<HTMLElement>('.vd-moves [aria-current]');
+    // Sideways only: the row keeps the current move in view and nothing else scrolls.
+    if (step?.parentElement) step.parentElement.scrollLeft = step.offsetLeft - step.parentElement.clientWidth / 2;
     const nb = this.el.querySelector('.coach-body');
     if (nb) nb.scrollTop = scroll;
     if (regraded) this.el.querySelector('.coach-head .badge')?.classList.add('is-regraded');
