@@ -126,8 +126,13 @@ try {
   await practise();
   assert.deepEqual(await marked(), [[start]]);
 
-  // An ordinary board records nothing and names its source game to the explorer.
+  // An ordinary board records nothing and names its source game to the explorer, but only once the
+  // user has chosen to look positions up online.
   await page.goto(board('public'));
+  const online = page.locator('#anExplorer [data-action=explorerOnline]');
+  await online.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.explored), [], 'no position is sent unasked');
+  await online.click();
   await page.waitForFunction(() => window.explored.includes('public'));
   await practise();
   assert.equal((await marked()).length, 1);

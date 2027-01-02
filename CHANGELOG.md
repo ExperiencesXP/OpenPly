@@ -51,6 +51,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **Positions stay on your computer until you ask:** The Analysis board no longer looks positions up in Lichess's
+  opening database by itself. A button in the opening explorer turns that on, and OpenPly remembers your choice.
+- **Removing an account during a sync:** OpenPly now asks you to wait until the sync has finished, so the games you
+  remove no longer come back.
+- **Restoring a backup:** A backup can no longer turn on analysis during games. That still needs the Fair Play warning.
+- **Updating a .deb installation:** The update now says that you install the downloaded package yourself.
 - **Accuracy in the library:** A game's accuracy now appears as soon as its analysis is done, and updates when you
   deepen it, instead of after the next restart.
 - **Engine light:** The light in the sidebar and in Settings stayed orange and said "analysing" after the last game

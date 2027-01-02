@@ -24,6 +24,8 @@ export interface OpeningExplorerRenderState {
   /** These still belong to the position before, until their own answer arrives. */
   heldLocal?: boolean;
   heldRemote?: boolean;
+  /** Whether positions may go to Lichess by themselves; undefined where the panel is only open on request. */
+  online?: boolean;
 }
 
 const pct = (value: number, total: number): string => total > 0 ? formatPercentValue(Math.round((value / total) * 100)) : '–';
@@ -68,6 +70,9 @@ function ownSection(state: OpeningExplorerRenderState): string {
 }
 
 function remoteSection(state: OpeningExplorerRenderState): string {
+  if (state.online === false) {
+    return `<div class="ox-token"><p>${tr('boardView.openingExplorer.onlineOffer')}</p><button class="chip-btn" data-action="explorerOnline">${tr('boardView.openingExplorer.onlineTurnOn')}</button></div>`;
+  }
   if (state.remoteError) return `<p class="ox-message" role="alert">${escapeHtml(state.remoteError)}</p>`;
   if (state.remote?.requires_token) {
     return `<div class="ox-token"><p>${tr('boardView.openingExplorer.theLichessDatabaseRequiresAnOAuth')}</p><div class="ox-token-row"><label><span class="ox-token-label">${tr('boardView.openingExplorer.lichessOAuthToken')}</span><input id="explorerToken" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSaved ? tr('boardView.openingExplorer.tokenSaved') : tr('boardView.openingExplorer.lichessOAuthToken')}"></label><button class="chip-btn" data-action="saveExplorerToken">${tr('updateSettings.saveToken')}</button></div><small>${tr('boardView.openingExplorer.storedOnlyOnThisComputerAnd')}</small></div>`;
@@ -81,7 +86,7 @@ function remoteSection(state: OpeningExplorerRenderState): string {
 /** Pure markup for the explorer panel; the class below owns only its request lifecycle. */
 export function renderOpeningExplorer(state: OpeningExplorerRenderState): string {
   const tab = (database: ExplorerDatabase, label: string) => `<button class="ox-tab" data-action="explorerDatabase" data-database="${database}" aria-pressed="${state.database === database}">${label}</button>`;
-  return `<section class="opening-explorer" aria-label="${tr('boardView.openingExplorer.openingExplorer')}"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="${tr('boardView.openingExplorer.explorerDatabase')}">${tab('masters', tr('boardView.openingExplorer.masters'))}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="${tr('boardView.openingExplorer.lichessOpeningExplorerAPI')}">${tr('boardView.openingExplorer.lichessData')}</a></header>${state.loading ? `<span class="ox-loading" role="status">${tr('boardView.openingExplorer.updating')}</span>` : ''}${bookSection(state.local, state.heldLocal)}<div class="ox-columns"><section${heldAttributes(state.heldLocal)}><h3>${tr('boardView.opening.yourGames')}</h3>${ownSection(state)}</section><section${heldAttributes(state.heldRemote)}><h3>${state.database === 'masters' ? tr('boardView.openingExplorer.mastersDatabase') : tr('boardView.openingExplorer.lichessDatabase')}</h3>${remoteSection(state)}</section></div><p class="ox-hint">${tr('boardView.openingExplorer.selectAMoveToPlayIt')}</p></section>`;
+  return `<section class="opening-explorer" aria-label="${tr('boardView.openingExplorer.openingExplorer')}"><header class="ox-head"><div class="ox-tabs" role="group" aria-label="${tr('boardView.openingExplorer.explorerDatabase')}">${tab('masters', tr('boardView.openingExplorer.masters'))}${tab('lichess', 'Lichess')}</div><a class="ox-source" href="https://lichess.org/api#tag/Opening-Explorer" target="_blank" rel="noreferrer" title="${tr('boardView.openingExplorer.lichessOpeningExplorerAPI')}">${tr('boardView.openingExplorer.lichessData')}</a></header>${state.loading ? `<span class="ox-loading" role="status">${tr('boardView.openingExplorer.updating')}</span>` : ''}${bookSection(state.local, state.heldLocal)}<div class="ox-columns"><section${heldAttributes(state.heldLocal)}><h3>${tr('boardView.opening.yourGames')}</h3>${ownSection(state)}</section><section${heldAttributes(state.heldRemote)}><h3>${state.database === 'masters' ? tr('boardView.openingExplorer.mastersDatabase') : tr('boardView.openingExplorer.lichessDatabase')}</h3>${remoteSection(state)}</section></div><p class="ox-hint">${tr('boardView.openingExplorer.selectAMoveToPlayIt')}${state.online ? ` <button class="ox-online-off" data-action="explorerOffline">${tr('boardView.openingExplorer.onlineTurnOff')}</button>` : ''}</p></section>`;
 }
 
 interface Update {
@@ -91,6 +96,8 @@ interface Update {
   database?: ExplorerDatabase;
   /** The archived game on screen, if any; `null` when the position has no game behind it. */
   gameId?: string | null;
+  /** Set where the panel shows by itself: nothing is sent to Lichess until the user turned it on. */
+  online?: boolean;
 }
 
 export class OpeningExplorer {
@@ -108,6 +115,7 @@ export class OpeningExplorer {
   private loading = false;
   private heldLocal = false;
   private heldRemote = false;
+  private online: boolean | undefined;
 
   constructor(
     private readonly host: HTMLElement,
@@ -119,7 +127,8 @@ export class OpeningExplorer {
   update(input: Update): void {
     const database = input.database ?? this.database;
     const gameId = input.gameId === undefined ? this.gameId : input.gameId;
-    const key = `${input.fen}|${input.open}|${database}|${input.tokenSaved}|${gameId ?? ''}`;
+    const online = input.online === undefined ? this.online : input.online;
+    const key = `${input.fen}|${input.open}|${database}|${input.tokenSaved}|${gameId ?? ''}|${online ?? ''}`;
     this.tokenSaved = input.tokenSaved;
     const sameGame = gameId === this.gameId;
     const sameDatabase = database === this.database;
@@ -129,6 +138,7 @@ export class OpeningExplorer {
     this.gameId = gameId;
     this.open = input.open;
     this.database = database;
+    this.online = online;
     if (!this.open) {
       this.version += 1;
       this.host.innerHTML = '';
@@ -138,7 +148,7 @@ export class OpeningExplorer {
     }
     // Emptying both lists on every move would make the panel jump: keep them until the answers come.
     if (!sameGame) this.local = null;
-    if (!sameGame || !sameDatabase) this.remote = null;
+    if (!sameGame || !sameDatabase || online === false) this.remote = null;
     void this.load();
   }
 
@@ -172,7 +182,7 @@ export class OpeningExplorer {
     this.paint();
     const local = this.source.archiveOpeningExplorer?.(fen)
       ?? Promise.reject(new Error(tr('boardView.openingExplorer.theArchiveExplorerIsUnavailableIn')));
-    const remote = this.source.openingExplorer?.(database, fen, this.gameId)
+    const remote = this.online === false ? Promise.resolve(null) : this.source.openingExplorer?.(database, fen, this.gameId)
       ?? Promise.reject(new Error(tr('boardView.openingExplorer.theRemoteExplorerIsUnavailableIn')));
     void local.then((value) => {
       if (ticket !== this.version) return;
@@ -202,7 +212,7 @@ export class OpeningExplorer {
     if (ticket !== this.version) return;
     this.loading = false;
     if (archive.status === 'fulfilled' && explorer.status === 'fulfilled' &&
-        explorer.value.database === 'lichess' && !explorer.value.requires_token) {
+        explorer.value?.database === 'lichess' && !explorer.value.requires_token) {
       this.onReplies?.(fen, { ...archive.value, cached_lichess: explorer.value });
     }
     this.paint();
@@ -220,6 +230,7 @@ export class OpeningExplorer {
       tokenSaved: this.tokenSaved,
       heldLocal: this.heldLocal,
       heldRemote: this.heldRemote,
+      online: this.online,
     });
     if (scroll) this.host.firstElementChild!.scrollTop = scroll;
   }

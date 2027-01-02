@@ -256,7 +256,7 @@ function jobHtml(job: UpdaterStatus['job'] | null): string {
 
   if (job.phase === 'ready_to_install') {
     return `<div class="set-msg is-ok upd-msg" role="status">${icons.check(15)}<div class="upd-msg-body">
-      <span><strong>${tr('updateSettings.updateReady', { value: job.target_label ? ` (${esc(job.target_label)})` : '' })}</strong> ${tr('updateSettings.installerWarning', { value: job.mode === 'releases' ? tr('update.verified') : '' })}</span>
+      <span><strong>${tr('updateSettings.updateReady', { value: job.target_label ? ` (${esc(job.target_label)})` : '' })}</strong> ${tr(job.installer_kind === 'deb' ? 'updateSettings.debWarning' : 'updateSettings.installerWarning', { value: job.mode === 'releases' ? tr('update.verified') : '' })}</span>
       ${job.installer_path ? `<span class="upd-sub"><code>${esc(job.installer_path)}</code></span>` : ''}
     </div></div>`;
   }
