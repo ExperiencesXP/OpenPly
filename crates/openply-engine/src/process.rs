@@ -572,10 +572,15 @@ impl Engine {
             lines.iter().map(|l| l.depth).min().unwrap_or(0)
         };
         let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+        // An engine that answers on its own before the minimum depth has nothing more to find here.
+        // Recorded like a position that used up its time, or every later request would repeat it.
+        let gave_up =
+            !time_stopped && !lines.is_empty() && !(lines.len() >= needed_lines && depth >= min_depth);
+        let capped = ceiling_hit || gave_up;
         let search_ms = if ms == 0 {
             // A bounded depth pass: only a capped position depends on its time.
-            ceiling_hit.then(|| elapsed_ms.max(ceiling_ms))
-        } else if ceiling_hit {
+            capped.then(|| elapsed_ms.max(ceiling_ms))
+        } else if capped {
             Some(elapsed_ms.max(ceiling_ms))
         } else {
             Some(elapsed_ms.max(target_ms))
@@ -2132,7 +2137,15 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(start.elapsed(), Duration::from_millis(20));
         assert_eq!(eval.lines[0].score, Score::Mate(1));
-        assert_eq!(eval.search_ms, Some(2_000));
+        let limit = SearchLimit::TimeWithMinDepth {
+            ms: 2_000,
+            min_depth: 12,
+        };
+        assert!(
+            crate::timed::satisfies_limit(limit, &eval, 40, 3, false),
+            "not searched again: {:?}",
+            eval.search_ms
+        );
         assert!(!engine.is_poisoned());
         script.await.unwrap();
     }
