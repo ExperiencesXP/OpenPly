@@ -18,7 +18,7 @@ const SECTIONS = {
   conversion: ['practice', async (page) => { await click('[data-tab="conversions"]')(page); await click('[data-action="conversion-challenge"]')(page); }],
   clock: ['clock', async () => {}],
   calculation: ['calculation', async () => {}],
-  premove: ['calculation', click('[data-action="premove"]')],
+  sequence: ['calculation', click('[data-action="move-sequence"]')],
   scored: ['calculation', async (page) => {
     await page.locator('#calcVariationInput').fill('Rxd8 Rxd8 Qe8+ Rxe8 Rxe8#');
     await click('[data-action="submit"]')(page);

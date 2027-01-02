@@ -167,8 +167,8 @@ const trainGroups: Record<string, ShortcutGroup> = {
   ]),
   calculation: trainGroup('calculation', 'training.calculation.calculation', [
     { keys: ['Ctrl/⌘ Enter'], label: 'shortcuts.calculation.submitVariation' },
-    { keys: ['Backspace', 'Z', 'Ctrl/⌘ Z'], label: 'shortcuts.calculation.takeBackPremove' },
-    { keys: ['Esc', 'Right-click'], label: 'shortcuts.calculation.clearPremoves' },
+    { keys: ['Backspace', 'Z', 'Ctrl/⌘ Z'], label: 'shortcuts.calculation.takeBackMove' },
+    { keys: ['Esc'], label: 'shortcuts.calculation.clearSequence' },
     { keys: ['V'], label: 'shortcuts.calculation.peekOriginal' },
   ]),
 };

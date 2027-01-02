@@ -71,6 +71,8 @@ export interface EvaluatedVariationPly extends ParsedVariationPly {
   bestSan?: string | null;
   matchedEngine?: boolean;
   evalSource?: 'engine' | 'reference' | 'heuristic';
+  /** Engine-backed move grade when real evaluations before and after exist; absent otherwise. */
+  moveClass?: MoveClass;
 }
 
 export interface EngineReplayStep {
@@ -86,6 +88,8 @@ export interface EngineReplayStep {
   /** True when the engine chose a stronger/different reply than the user assumed. */
   engineDeviated?: boolean;
   note: string;
+  /** Engine-backed move grade when real evaluations before and after exist; absent otherwise. */
+  moveClass?: MoveClass;
 }
 
 export interface PvReplayStep {
@@ -95,6 +99,8 @@ export interface PvReplayStep {
   uci: string;
   fenBefore: string;
   fenAfter: string;
+  /** Engine-backed move grade when real evaluations before and after exist; absent otherwise. */
+  moveClass?: MoveClass;
 }
 
 export interface CalculationScoreReport {
@@ -114,6 +120,8 @@ export interface CalculationScoreReport {
   maxUserCpLoss: number;
   avgUserEpLoss: number;
   usedExactEngine: boolean;
+  /** Cached real engine evaluations keyed by FEN, for reusing before-evals during playback grading. */
+  evals?: Record<string, PositionEvaluation>;
   plies: EvaluatedVariationPly[];
   engineReplay: EngineReplayStep[];
   enginePvSteps: PvReplayStep[];
@@ -480,6 +488,27 @@ function whiteEvalFromPosition(
   };
 }
 
+function gradeFromEngineEvals(
+  fenBefore: string,
+  fenAfter: string,
+  uci: string,
+  color: Color,
+  beforeEval: PositionEvaluation | null | undefined,
+  afterEval: PositionEvaluation | null | undefined,
+  rating: number | null,
+): MoveClass | undefined {
+  if (!beforeEval || !afterEval) return undefined;
+  const beforeInfo = whiteEvalFromPosition(fenBefore, beforeEval);
+  if (beforeInfo.bestUci === uci) return 'best';
+  const afterInfo = whiteEvalFromPosition(fenAfter, afterEval);
+  return reviewGrade(
+    fromWhitePov(beforeInfo.whiteScore, color),
+    fromWhitePov(afterInfo.whiteScore, color),
+    rating,
+    { fen: fenBefore, uci, bestPv: beforeInfo.bestPv, replyPv: afterInfo.bestPv },
+  );
+}
+
 function uciToSanAt(fen: string, uci: string | null | undefined): string | null {
   if (!uci) return null;
   const chess = new Chess(fen);
@@ -607,6 +636,16 @@ export async function scoreCalculationVariation(
       accuratePlies += 1;
     }
 
+    const moveClass = gradeFromEngineEvals(
+      ply.fenBefore,
+      ply.fenAfter,
+      ply.uci,
+      ply.color,
+      beforeEvalObj,
+      afterEvalObj,
+      drill.rating ?? null,
+    );
+
     currentWhiteScore = evalAfter;
     evaluatedPlies.push({
       ...ply,
@@ -619,6 +658,7 @@ export async function scoreCalculationVariation(
       bestSan,
       matchedEngine,
       evalSource,
+      ...(moveClass ? { moveClass } : {}),
     });
   }
 
@@ -662,7 +702,36 @@ export async function scoreCalculationVariation(
 
   // Build "Replay vs Engine" line:
   // Plays the user's calculated moves against the engine's actual best replies!
-  const engineReplay = await buildEngineReplay(drill, evaluatedPlies, effectivePvSteps, evalPos);
+  const engineReplay = (await buildEngineReplay(drill, evaluatedPlies, effectivePvSteps, evalPos)).map((step) => {
+    const moveClass = gradeFromEngineEvals(
+      step.fenBefore,
+      step.fenAfter,
+      step.uci,
+      step.color,
+      cache.get(step.fenBefore),
+      cache.get(step.fenAfter),
+      drill.rating ?? null,
+    );
+    return moveClass ? { ...step, moveClass } : step;
+  });
+
+  const gradedPvSteps = effectivePvSteps.map((step) => {
+    const moveClass = gradeFromEngineEvals(
+      step.fenBefore,
+      step.fenAfter,
+      step.uci,
+      step.color,
+      cache.get(step.fenBefore),
+      cache.get(step.fenAfter),
+      drill.rating ?? null,
+    );
+    return moveClass ? { ...step, moveClass } : step;
+  });
+
+  const evals: Record<string, PositionEvaluation> = {};
+  for (const [fen, ev] of cache) {
+    if (ev) evals[fen] = ev;
+  }
 
   const summary = buildScoreSummary({
     totalEnteredPlies: validated.totalEnteredPlies,
@@ -691,9 +760,10 @@ export async function scoreCalculationVariation(
     maxUserCpLoss,
     avgUserEpLoss,
     usedExactEngine,
+    evals,
     plies: evaluatedPlies,
     engineReplay,
-    enginePvSteps: effectivePvSteps,
+    enginePvSteps: gradedPvSteps,
     summary,
   };
 }

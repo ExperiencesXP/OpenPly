@@ -6,11 +6,13 @@ import { legalDests } from '../../../data/chessutil';
 import type { Color } from '../../../data/types';
 import { needsPromotion } from '../../../logic/retry';
 import { BoardSounds } from '../../../logic/sounds';
+import type { MoveBadge } from '../../../logic/trainGrades';
+import { BadgeLayer } from '../../boardBadge';
 import { bindPromotionDialog } from '../../dialogFocus';
 import { fitBoard, type BoardFit } from '../../boardFit';
 import { BoardOverlay } from '../../boardOverlay';
 import { boardAnimation } from '../../motion';
-import { premoveBadgeShapes, premoveHighlights, type QueuedPremove } from './premove';
+import { sequenceBadgeShapes, sequenceHighlights, type SequenceMove } from './sequence';
 
 export interface CalculationBoardArrow {
   orig: string;
@@ -25,42 +27,50 @@ export interface CalculationBoardState {
   locked: boolean;
   lastMove?: string | null;
   arrows?: CalculationBoardArrow[];
+  /** Move-grade badge shown on the played piece during post-scoring playback. */
+  badge?: MoveBadge | null;
+  /** Stable key for deduplicating badge pop transitions per step. */
+  badgeKey?: string;
 }
 
-export interface CalculationPremoveState {
+export interface CalculationSequenceState {
   /** The real locked starting position of the drill. */
   startFen: string;
-  /** The planned position after applying all legal queued premoves. */
+  /** The planned position after applying all legal sequence moves. */
   plannedFen: string;
   orientation: Color;
   /** False while scoring is running. */
   active: boolean;
-  premoves: readonly QueuedPremove[];
-  /** True while the user peeks at the original locked position without losing the plan. */
+  moves: readonly SequenceMove[];
+  /** True while the user peeks at the original locked position without losing the sequence. */
   peeking: boolean;
 }
 
 export interface CalculationBoardOptions {
-  premove?: boolean;
-  onPremove?: (uci: string) => void;
-  onCancelPremoves?: () => void;
+  sequence?: boolean;
+  onSequenceMove?: (uci: string) => void;
+  /** Called on pointer/mouse interaction with the board (used to stop automatic playback). */
+  onBoardInput?: () => void;
 }
 
 /**
  * Chessground wrapper for calculation drills.
- * - Standard mode: locked view-only board during calculation, then replay with comparison arrows.
- * - Premove mode: locked drill position where both sides can queue chess.com-style premoves with
- *   no move sounds, no last-move highlight, persistent premove marks/numbers via Chessground's own
- *   `highlight.custom` and `drawable.autoShapes`, promotion chooser, peek, and right-click cancel.
+ * - Standard / replay mode: locked view-only board during calculation (with right-click drawing),
+ *   then smooth replay with comparison arrows, move-grade badges, and right-click drawing.
+ * - Move-sequence mode: locked drill position where both sides can enter a move sequence with
+ *   no move sounds, no last-move highlight, persistent origin/target marks and ordered step numbers
+ *   via Chessground's `highlight.custom` and `drawable.autoShapes`, promotion chooser, peek, and
+ *   full BoardOverlay arrows/marks that survive adding moves, take-backs, peek, and redraws.
  */
 export class CalculationBoard {
   private readonly cg: Api;
-  private readonly overlay: BoardOverlay | null;
+  private readonly overlay: BoardOverlay;
   private readonly sounds: BoardSounds | null;
+  private readonly badge: BadgeLayer | null;
   private readonly fit: BoardFit;
-  private readonly premoveMode: boolean;
-  private readonly onPremove?: (uci: string) => void;
-  private readonly onCancelPremoves?: () => void;
+  private readonly sequenceMode: boolean;
+  private readonly onSequenceMove?: (uci: string) => void;
+  private readonly onBoardInput?: () => void;
   private readonly promoEl: HTMLElement | null;
   private readonly promoDialog: { focus(): void; restore(): void } | null;
   private readonly host: HTMLElement;
@@ -68,18 +78,21 @@ export class CalculationBoard {
   private lastFen = '';
   private active = false;
   private peeking = false;
+  private currentStartFen = '';
   private currentPlannedFen = '';
   private pendingPromotion: { from: string; to: string; color: 'w' | 'b' } | null = null;
 
   constructor(private readonly root: HTMLElement, options: CalculationBoardOptions = {}) {
-    this.premoveMode = Boolean(options.premove);
-    this.onPremove = options.onPremove;
-    this.onCancelPremoves = options.onCancelPremoves;
+    this.sequenceMode = Boolean(options.sequence);
+    this.onSequenceMove = options.onSequenceMove;
+    this.onBoardInput = options.onBoardInput;
+    const signal = this.listeners.signal;
 
-    if (this.premoveMode) {
+    if (this.sequenceMode) {
       root.innerHTML = '<div class="cg-host"></div><div class="puzzle-promo"></div>';
       this.host = root.querySelector<HTMLElement>('.cg-host') as HTMLElement;
       this.promoEl = root.querySelector<HTMLElement>('.puzzle-promo') as HTMLElement;
+      this.badge = null;
       this.cg = Chessground(this.host, {
         coordinates: true,
         coordinatesOnSquares: false,
@@ -100,7 +113,7 @@ export class CalculationBoard {
         drawable: { enabled: false, visible: true, autoShapes: [] },
         disableContextMenu: true,
       });
-      this.overlay = null;
+      this.overlay = new BoardOverlay(this.host, { clearOnLeftClick: false });
       this.sounds = null;
       this.fit = fitBoard(this.cg, root);
 
@@ -108,7 +121,6 @@ export class CalculationBoard {
         if (!this.pendingPromotion) return;
         this.clearPromotion(true, true);
       });
-      const signal = this.listeners.signal;
       this.promoEl.addEventListener('click', (event) => {
         const button = (event.target as HTMLElement).closest<HTMLElement>('[data-puzzle-promo]');
         const pending = this.pendingPromotion;
@@ -123,35 +135,31 @@ export class CalculationBoard {
         this.pendingPromotion = null;
         this.promoEl!.innerHTML = '';
         if (focusInside) this.promoDialog!.restore();
-        this.onPremove?.(`${pending.from}${pending.to}${promotion}`);
+        this.onSequenceMove?.(`${pending.from}${pending.to}${promotion}`);
       }, { signal });
 
-      // Right-click on the board cancels all premoves (chess.com behaviour); if the promotion
-      // chooser is open, right-click cancels only that pending promotion so earlier premoves stay.
-      this.root.addEventListener('contextmenu', (event) => {
+      // Right-clicking an open promotion chooser dismisses only that chooser, keeping the sequence.
+      this.promoEl.addEventListener('contextmenu', (event) => {
         event.preventDefault();
       }, { signal });
-      this.root.addEventListener('mousedown', (event) => {
-        if (event.button !== 2) return;
+      this.promoEl.addEventListener('mousedown', (event) => {
+        if (event.button !== 2 || !this.pendingPromotion) return;
         event.preventDefault();
         event.stopPropagation();
-        if (this.pendingPromotion) {
-          this.clearPromotion(true, true);
-          return;
-        }
-        this.cg.cancelMove();
-        if (this.active && !this.peeking) this.onCancelPremoves?.();
+        this.clearPromotion(true, true);
       }, { capture: true, signal });
     } else {
       root.innerHTML = '<div class="cg-host"></div>';
       this.host = root.querySelector<HTMLElement>('.cg-host') as HTMLElement;
       this.promoEl = null;
       this.promoDialog = null;
+      this.badge = new BadgeLayer();
       this.cg = Chessground(this.host, {
+        events: { insert: ({ container }) => container.appendChild(this.badge!.el) },
         coordinates: true,
         coordinatesOnSquares: false,
         viewOnly: true,
-        animation: boardAnimation(200),
+        animation: boardAnimation(190),
         highlight: { lastMove: false, check: true },
         movable: { free: false, color: undefined, dests: new Map(), showDests: false },
         premovable: { enabled: false },
@@ -163,6 +171,9 @@ export class CalculationBoard {
       this.overlay = new BoardOverlay(this.host);
       this.sounds = new BoardSounds(this.host);
       this.fit = fitBoard(this.cg, root);
+
+      this.host.addEventListener('mousedown', () => this.onBoardInput?.(), { capture: true, signal });
+      this.host.addEventListener('touchstart', () => this.onBoardInput?.(), { capture: true, passive: true, signal });
     }
   }
 
@@ -215,7 +226,7 @@ export class CalculationBoard {
       this.renderPromotion();
       return;
     }
-    this.onPremove?.(`${from}${to}`);
+    this.onSequenceMove?.(`${from}${to}`);
   }
 
   private renderPromotion(): void {
@@ -244,6 +255,7 @@ export class CalculationBoard {
       orientation,
       turnColor: turn,
       viewOnly: true,
+      animation: boardAnimation(190),
       lastMove: state.lastMove ? ([state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] as never) : undefined,
       check: inCheck ? turn : false,
       draggable: { enabled: false },
@@ -254,32 +266,38 @@ export class CalculationBoard {
 
     if (state.fen !== this.lastFen) {
       this.lastFen = state.fen;
-      if (this.overlay) this.overlay.clearUserShapes();
+      this.overlay.clearUserShapes();
     }
-    if (this.overlay) {
-      this.overlay.setOrientation(state.orientation);
-      this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
-      this.overlay.setAutoShapes(
-        (state.arrows ?? []).map((arrow) => ({
-          orig: arrow.orig as never,
-          dest: arrow.dest as never,
-          brush: arrow.brush,
-        })),
-      );
+    this.overlay.setOrientation(state.orientation);
+    this.overlay.setLastMove(state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
+    this.overlay.setAutoShapes(
+      (state.arrows ?? []).map((arrow) => ({
+        orig: arrow.orig as never,
+        dest: arrow.dest as never,
+        brush: arrow.brush,
+      })),
+    );
+    if (this.badge) {
+      const badge = !state.locked && state.badge
+        ? { square: state.badge.uci.slice(2, 4), cls: state.badge.cls }
+        : null;
+      this.badge.show(badge, state.orientation, state.badgeKey ?? state.fen);
     }
     if (this.sounds) {
       this.sounds.show(state.fen, state.lastMove ? [state.lastMove.slice(0, 2), state.lastMove.slice(2, 4)] : null);
     }
     this.root.dataset['locked'] = state.locked ? 'true' : 'false';
-    this.root.dataset['premove'] = 'false';
+    this.root.dataset['sequence'] = 'false';
     this.root.dataset['peeking'] = 'false';
   }
 
-  updatePremove(state: CalculationPremoveState): void {
+  updateSequence(state: CalculationSequenceState): void {
+    const drillChanged = this.currentStartFen !== '' && state.startFen !== this.currentStartFen;
     const peekChanged = state.peeking !== this.peeking;
     const fenChanged = state.plannedFen !== this.currentPlannedFen;
     this.active = state.active;
     this.peeking = state.peeking;
+    this.currentStartFen = state.startFen;
     this.currentPlannedFen = state.plannedFen;
     if (this.pendingPromotion && (fenChanged || !state.active || state.peeking)) {
       this.clearPromotion(false, false);
@@ -313,17 +331,22 @@ export class CalculationBoard {
       highlight: {
         lastMove: false,
         check: true,
-        custom: state.peeking ? new Map() : premoveHighlights(state.premoves),
+        custom: state.peeking ? new Map() : sequenceHighlights(state.moves),
       },
       drawable: {
         enabled: false,
         visible: true,
-        autoShapes: state.peeking ? [] : premoveBadgeShapes(state.premoves),
+        autoShapes: state.peeking ? [] : sequenceBadgeShapes(state.moves),
       },
     });
 
+    if (drillChanged) this.overlay.clearUserShapes();
+    this.overlay.setOrientation(state.orientation);
+    this.overlay.setLastMove(null);
+    this.overlay.setAutoShapes([]);
+
     this.root.dataset['locked'] = 'true';
-    this.root.dataset['premove'] = 'true';
+    this.root.dataset['sequence'] = 'true';
     this.root.dataset['peeking'] = state.peeking ? 'true' : 'false';
   }
 
@@ -335,7 +358,7 @@ export class CalculationBoard {
     this.listeners.abort();
     this.pendingPromotion = null;
     this.fit.dispose();
-    this.overlay?.destroy();
+    this.overlay.destroy();
     this.cg.destroy();
     this.root.innerHTML = '';
   }
