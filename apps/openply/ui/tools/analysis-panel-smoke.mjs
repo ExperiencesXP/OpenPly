@@ -177,6 +177,44 @@ async function pasteGame(base) {
   await context.close();
 }
 
+// Review mode shows the coach's whole note and the grade on the moved piece, which a button hides.
+async function reviewMode(base) {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(30_000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`${base}?games=3#/analysis`);
+  await page.locator('.an-board cg-board').waitFor();
+  const badges = page.locator('[data-an=badges]');
+  assert.equal(await badges.isDisabled(), true, 'Badges belong to Review mode');
+  await page.locator('.an-tools [data-an="load"]').click();
+  await page.locator('#anLoadText').fill(LINE);
+  await page.locator('#anLoad [data-an=loadApply]').first().click();
+  await page.locator('.an-move').nth(15).waitFor();
+  await page.locator('#anReview').evaluate((el) => el.click());
+  const coach = page.locator('#anCoach');
+  const badge = page.locator('#anBoard .board-badge');
+  await page.locator('.an-move').nth(6).click();
+  await badge.waitFor({ state: 'attached' });
+  await coach.locator('.deeper li').first().waitFor({ state: 'attached' });
+  assert.equal(await badges.getAttribute('aria-pressed'), 'true');
+  await page.waitForTimeout(500);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/analysis-review.png` });
+  const top = await page.locator('.an-moves').boundingBox();
+  await page.locator('.an-move').nth(8).click();
+  await badge.waitFor({ state: 'attached' });
+  assert.deepEqual(await page.locator('.an-moves').boundingBox(), top, 'Stepping moves nothing');
+  await badges.click();
+  assert.equal(await badge.count(), 0);
+  assert.ok(await coach.locator('h2').count(), 'The coach stays');
+  await page.reload();
+  await page.locator('.an-board cg-board').waitFor();
+  await page.locator('#anReview').evaluate((el) => el.click());
+  assert.equal(await badges.getAttribute('aria-pressed'), 'false', 'The choice survives a reload');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 // The arrow style changes the arrows of open boards at once, from the keyboard, and is still there after a reload.
 async function arrowStyles(base) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -456,7 +494,7 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
   browser = await launch();
-  await Promise.all([pasteGame(server.resolvedUrls.local[0]), movesColumn(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), positionSearchOnAnalysis(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1920, 1040, true], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
+  await Promise.all([reviewMode(server.resolvedUrls.local[0]), pasteGame(server.resolvedUrls.local[0]), movesColumn(server.resolvedUrls.local[0]), arrowStyles(server.resolvedUrls.local[0]), saveBoardGame(server.resolvedUrls.local[0]), positionSearchOnAnalysis(server.resolvedUrls.local[0]), ...[[1440, 900, false], [1920, 1040, true], [1440, 900, true], [1100, 700, true]].map(async ([width, height, review]) => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));

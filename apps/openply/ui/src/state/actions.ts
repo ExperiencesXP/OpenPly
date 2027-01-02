@@ -27,6 +27,8 @@ import {
   type ReviewProgress,
 } from '../logic/reviewProgress';
 import { retryEligible, type AnalysisDepth, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
+import { exploreAt, exploreIndex, exploreSteps, hasExploreLine } from '../logic/exploreLine';
+import { writeVariationLines } from '../data/reviewPrefs';
 import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
@@ -120,6 +122,8 @@ const VARIATION_MS = 850;
 /** How far into the game the cloud walk looks; the cloud rarely knows positions past this. */
 const CLOUD_OPENING_PLIES = 40;
 const BRANCH_DEPTH = 10;
+/** Depth of the search behind the two engine lines: choosing between moves needs a closer look. */
+const VARIATION_LINES_DEPTH = 16;
 const FOCUS_DEBOUNCE_MS = 120;
 
 function requestFrame(fn: () => void): number {
@@ -200,6 +204,8 @@ export class Controller {
   private branchInFlight = false;
   private branchQueued: { fen: string; generation: number } | null = null;
   private branchCache = new Map<string, PositionEvaluation>();
+  private linesCache = new Map<string, PositionEvaluation>();
+  private linesInFlight = false;
   private threatToken = 0;
   private whyNotToken = 0;
   private coachChatToken = 0;
@@ -221,6 +227,7 @@ export class Controller {
       this.maybeGradeCloudOpening();
       void this.loadTrickySamples();
       this.syncActivePanels();
+      void this.loadVariationLines();
       this.noteGuideStop();
     });
     this.voice.onSilent = (language) => this.toast(tr('voiceSettings.silent', { language: speechLanguageName(language) }));
@@ -1571,17 +1578,21 @@ export class Controller {
   }
 
   next(): void {
+    if (this.stepExplore(1)) return;
     if (this.s.variation?.kind === 'preview') this.stepPreviewLine(1);
     else this.goto(this.navigationPly() + 1);
   }
   prev(): void {
+    if (this.stepExplore(-1)) return;
     if (this.s.variation?.kind === 'preview') this.stepPreviewLine(-1);
     else this.goto(this.navigationPly() - 1);
   }
   first(): void {
+    if (this.stepExplore(-Infinity)) return;
     this.goto(0);
   }
   last(): void {
+    if (this.stepExplore(Infinity)) return;
     this.goto(totalPlies(this.s));
   }
 
@@ -1859,6 +1870,17 @@ export class Controller {
   /* ------------------------------------------------------------------ explore */
 
   startExplore(): void {
+    const shown = this.s.variation;
+    const at = effectivePlyPosition(this.s);
+    if (shown && shown.idx > 0 && at && (shown.fens[0] === at.fen_before || shown.fens[0] === at.fen_after)) {
+      // Go on from the line on the board, with its moves, instead of dropping it.
+      const from = shown.fens[0] === at.fen_after ? this.s.ply : this.s.ply - 1;
+      this.stopAll();
+      this.store.set({ variation: null, retry: null, promotion: null });
+      this.replayUcisInExplore(from, shown.fens[0]!, shown.ucis.slice(0, shown.idx));
+      this.noteExaminedVariation(this.s.ply, 'explore');
+      return;
+    }
     this.cancelPendingNavigation();
     this.cancelBranchAnalysis();
     this.clearVariationTimer();
@@ -1906,6 +1928,7 @@ export class Controller {
         analysis: { ...p, think_ms: null, pressure: null },
         note: { ...note, time: [] },
         message: null,
+        graded: true,
       },
     };
   }
@@ -1917,6 +1940,10 @@ export class Controller {
     if (!ex) return;
     const r = playUci(ex.fen, uci);
     if (!r) return;
+    if (ex.future?.[0]?.feedback?.uci === uci) {
+      this.exploreStep(ex.history.length);
+      return;
+    }
     this.cancelBranchAnalysis();
     const fenBefore = ex.fen;
     const lastMove: [string, string] = [uci.slice(0, 2), uci.slice(2, 4)];
@@ -1949,7 +1976,7 @@ export class Controller {
     const history = [...ex.history, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
     this.store.set({
       promotion: null,
-      explore: { ...ex, fen, lastMove, history, evaluation: evaluation ?? null, feedback },
+      explore: { ...ex, fen, lastMove, history, future: [], evaluation: evaluation ?? null, feedback },
     });
     if (evaluation) this.branchCache.set(fen, evaluation);
     else this.queueBranchAnalysis(fen);
@@ -1960,22 +1987,79 @@ export class Controller {
     }
   }
 
+  /** Put the board on one position of the explored line; the moves after it stay. */
+  exploreStep(index: number): void {
+    const ex = this.s.explore;
+    if (!ex) return;
+    const next = exploreAt(ex, index);
+    if (exploreIndex(next) === exploreIndex(ex)) return;
+    this.cancelPendingNavigation();
+    this.cancelBranchAnalysis();
+    this.store.set({ promotion: null, explore: next });
+    this.finishExploredStep(next);
+  }
+
+  /** Arrow keys while a variation is on the board. False when they belong to the game. */
+  private stepExplore(by: number): boolean {
+    const ex = this.s.explore;
+    if (!ex || !hasExploreLine(ex)) return false;
+    this.exploreStep(exploreIndex(ex) + by);
+    return true;
+  }
+
+  /** A move left before its search or its grade was done gets them when the board is back on it. */
+  private finishExploredStep(ex: ExploreState): void {
+    const step = ex.history.at(-1);
+    const feedback = step?.feedback;
+    if (!step || !feedback || feedback.graded) return;
+    const evaluation = step.evaluation ?? this.branchCache.get(step.fen);
+    if (!evaluation) this.queueBranchAnalysis(step.fen);
+    else if (ex.history.at(-2)?.evaluation) this.completeBranchAnalysis(step.fen, evaluation);
+  }
+
+  /** Play the moves of an engine line from the position on the board. */
+  exploreLine(ucis: readonly string[]): void {
+    for (const uci of ucis) this.exploreMove(uci);
+  }
+
+  toggleVariationLines(): void {
+    const on = !this.s.variationLines.on;
+    writeVariationLines(on);
+    this.store.set({ variationLines: { on, evaluation: null } });
+  }
+
+  /** Search the explored position for its two best lines, one at a time and after the move's grade. */
+  private async loadVariationLines(): Promise<void> {
+    const ex = this.s.explore;
+    if (!this.s.variationLines.on || !ex || this.linesInFlight || this.s.variationLines.evaluation?.fen === ex.fen) return;
+    if (ex.feedback?.status === 'analysing') return;
+    const fen = ex.fen;
+    const known = ex.evaluation && ex.evaluation.depth >= VARIATION_LINES_DEPTH ? ex.evaluation : this.linesCache.get(fen);
+    if (known) {
+      this.store.set({ variationLines: { on: true, evaluation: known } });
+      return;
+    }
+    const analyse = this.source.analysePosition;
+    if (!analyse) return;
+    this.linesInFlight = true;
+    let evaluation: PositionEvaluation;
+    try {
+      evaluation = await analyse.call(this.source, fen, VARIATION_LINES_DEPTH);
+    } catch {
+      // The lines of the move's own search stay. Trying again needs another visit.
+      evaluation = ex.evaluation ?? { fen, depth: 0, lines: [] };
+    }
+    this.linesInFlight = false;
+    if (evaluation.depth > 0) this.linesCache.set(fen, evaluation);
+    if (!this.s.variationLines.on || !this.s.explore) return;
+    if (this.s.explore.fen === fen) this.store.set({ variationLines: { on: true, evaluation: { ...evaluation, fen } } });
+    else void this.loadVariationLines();
+  }
+
   exploreUndo(): void {
     const ex = this.s.explore;
     if (!ex || ex.history.length <= 1) return;
-    this.cancelBranchAnalysis();
-    const history = ex.history.slice(0, -1);
-    const top = history[history.length - 1]!;
-    this.store.set({
-      explore: {
-        ...ex,
-        history,
-        fen: top.fen,
-        lastMove: top.lastMove,
-        evaluation: top.evaluation,
-        feedback: top.feedback,
-      },
-    });
+    this.exploreStep(exploreIndex(ex) - 1);
   }
 
   exitExplore(): void {
@@ -2086,6 +2170,7 @@ export class Controller {
         analysis: result.analysis,
         note: result.note,
         message: null,
+        graded: true,
       };
       this.store.set({
         explore: { ...ex, feedback, history: [...ex.history.slice(0, -1), { ...last, feedback }] },
@@ -3301,18 +3386,19 @@ export class Controller {
     const game = this.s.bundle?.game;
     const grade = this.source.gradeBranchMove?.bind(this.source);
     if (!start || !game || !grade) return;
-    for (const [i, step] of start.history.entries()) {
+    const steps = exploreSteps(start);
+    for (const [i, step] of steps.entries()) {
       const { feedback, evaluation } = step;
       if (!i || !evaluation || feedback?.status !== 'ready') continue;
       const { uci, san, fenBefore } = feedback;
-      const note = await grade({ game, ply: start.from + i, uci, san, fenBefore, before: start.history[i - 1]!.evaluation, after: evaluation })
+      const note = await grade({ game, ply: start.from + i, uci, san, fenBefore, before: steps[i - 1]!.evaluation, after: evaluation })
         .then((result) => result.note, () => feedback.note && { ...feedback.note, why: [], better: [] });
       const ex = this.s.explore;
       // The reader may have gone on or back in the meantime.
-      if (!ex || ex.history[i] !== step) return;
+      if (!ex || exploreSteps(ex)[i] !== step) return;
       const told = { ...step, feedback: { ...feedback, note } };
       this.store.set({
-        explore: { ...ex, ...(ex.feedback === feedback ? { feedback: told.feedback } : {}), history: ex.history.map((h) => (h === step ? told : h)) },
+        explore: { ...ex, ...(ex.feedback === feedback ? { feedback: told.feedback } : {}), history: ex.history.map((h) => (h === step ? told : h)), future: ex.future?.map((h) => (h === step ? told : h)) },
       });
     }
   }

@@ -1,4 +1,5 @@
 import { t as tr } from '../i18n';
+import { hasExploreLine } from '../logic/exploreLine';
 import { nextTarget } from '../logic/nav';
 import { isSpoilerHidden, totalPlies, reviewTargets } from '../state/selectors';
 import type { AppState } from '../state/store';
@@ -24,8 +25,10 @@ export function renderControls(s: AppState): string {
   }
   if (s.guess) return `<div class="ctl-row">${ib('endGuess', icons.back(20), tr('reviewControls.backToGame'))}</div>`;
   const total = totalPlies(s);
-  const atStart = s.ply <= 0;
-  const atEnd = s.ply >= total;
+  // In a variation the buttons step through it, and stop at its ends.
+  const line = s.explore && hasExploreLine(s.explore) ? s.explore : null;
+  const atStart = line ? line.history.length <= 1 : s.ply <= 0;
+  const atEnd = line ? !line.future?.length : s.ply >= total;
   if (isSpoilerHidden(s)) {
     return `<div class="ctl-row">
       ${ib('first', icons.first(20), tr('reviewControls.first'), atStart)}

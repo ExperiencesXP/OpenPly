@@ -1594,3 +1594,65 @@
 .ca-model-add .set-input {
   flex: 1;
 }
+
+/* An explored variation: its moves and the engine's lines, one fixed-height row each. */
+.variation-dock {
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding: 4px 12px;
+  font-size: var(--fs-xs);
+}
+.coach-body > .variation-dock {
+  border-top: 0;
+  padding: 0;
+}
+.coach-actions [data-action='toggleVariationLines'][aria-pressed='true'] {
+  color: var(--primary-text);
+  background: var(--accent-soft);
+}
+.vd-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.vd-row button {
+  flex: none;
+  padding: 3px 5px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.vd-row button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.vd-moves button {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.vd-moves .is-ahead {
+  color: var(--text-muted);
+  font-weight: inherit;
+}
+.vd-moves [aria-current] {
+  background: var(--surface-hover);
+}
+.vd-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vd-lines li {
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+.vd-lines b {
+  flex: none;
+  width: 48px;
+  font-variant-numeric: tabular-nums;
+}

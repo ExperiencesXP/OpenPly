@@ -16,11 +16,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   chip in Game Review) keeps running deeper passes on the game you currently have open whenever the engine is idle.
   It yields immediately to queued analysis, live board search or practice, stops when you leave Review, and refreshes
   grades and accuracy in place without moving the layout or scroll position.
+- **Step through a variation:** When you try your own moves in a Game Review, the arrow keys now step back and forward
+  through them instead of leaving for the game. The moves are listed under the coach: click one to jump to it, or play
+  another move from there. Exploring from a line the board is showing goes on from that line.
+- **Two engine lines while exploring:** A button in the coach card shows the engine's two best lines for the position.
+  Click a move in a line to play up to it. It starts off, and OpenPly remembers your choice.
+- **Full coach notes in variations:** The coach now shows the whole note for moves you try, as it does for the game's.
 - **Play the best move with Space:** On the Analysis board, Space plays the engine's top move. Pressed while the
   engine is still working, it plays the move as soon as there is one.
 - **Choose what happens to an account's games:** Removing a linked account now asks whether its games should leave
   the library too: keep them all, remove only the games none of your other linked accounts played, or remove every
   game it appears in. Linking the account again can download the games only it played.
+- **About OpenPly:** Settings has a new About section with the website, openply.app, and the places to report a problem
+  and read the source code. They open in your browser, and only when you click.
+- **Full coach and grade badges on the Analysis board:** Review mode now has the same coach as Game Review, with its
+  whole note in your language and the same grades, Brilliant moves included. The grade shows on the moved piece, and a
+  star button above the board hides or shows it.
 
 ### Changed
 - **Evaluation bar on the left:** The bar now starts on the left of the board at every window size. If you already

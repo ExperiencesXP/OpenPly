@@ -274,7 +274,7 @@ fn context(
             boundary: None,
         });
     }
-    let game = scene(&eval.fen, moves);
+    let game = board_game(&eval.fen, moves);
     ply::context(
         &game,
         plies.first()?,
@@ -287,7 +287,7 @@ fn context(
 }
 
 /// A game that starts from this position. Its id only picks the phrasing.
-fn scene(fen: &str, moves: Vec<MoveRecord>) -> Game {
+pub fn board_game(fen: &str, moves: Vec<MoveRecord>) -> Game {
     let player = || Player {
         name: String::new(),
         rating: None,

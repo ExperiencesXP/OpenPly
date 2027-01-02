@@ -5,6 +5,8 @@ import type { AppSource } from '../data/appTypes';
 import type { ExplorerDatabase } from '../data/appTypes';
 import { isKeyClass, MOVE_CLASSES } from '../data/types';
 import { describeTimeControl } from '../logic/clock';
+import { exploreSteps, hasExploreLine } from '../logic/exploreLine';
+import { variationEvaluation, variationLinesHtml } from './variationDock';
 import { keyToAction } from '../logic/keyboard';
 import { computeLayout, type LayoutMetrics } from '../logic/layout';
 import { LiveSearch } from '../logic/liveSearch';
@@ -442,6 +444,7 @@ export class ReviewApp {
     this.live.follow(this.source, this.active && this.infinite ? s.explore?.fen ?? null : null, () => {
       this.renderTop(this.store.state);
       this.updateEvalBar(this.store.state);
+      this.updateLiveLines(this.store.state);
     });
     this.renderTop(s);
     this.renderPanel(s);
@@ -487,6 +490,7 @@ export class ReviewApp {
     else if (s.screen === 'summary') this.summary.adopt(this.coachChat.root);
     if (s.screen === 'review') this.coach.update(s, !!this.source.analysePosition, !!this.source.reviewCloudEval, !!this.source.addTrainingPuzzle, inCard ? this.coachChat : null);
     else this.summary.update(s);
+    this.updateLiveLines(s);
     this.coachChat.settle();
     // After the guide and the coach: the list scrolls to the current move in the height they leave.
     if (L.mode === 'rail') this.moveList.update(s);
@@ -603,6 +607,15 @@ export class ReviewApp {
     if (html === this.lastPendingBar) return;
     this.lastPendingBar = html;
     this.$('analysisPending').innerHTML = html;
+  }
+
+  /** While the search without a limit runs, the two engine lines follow it. */
+  private updateLiveLines(s: AppState): void {
+    const evaluation = this.infinite ? this.live.evaluation : null;
+    const list = this.host.querySelector('#coach .vd-lines');
+    if (!list || !evaluation || evaluation.fen !== s.explore?.fen || evaluation.depth < (variationEvaluation(s)?.depth ?? 0)) return;
+    const html = variationLinesHtml(evaluation.fen, evaluation);
+    if (list.innerHTML !== html) list.innerHTML = html;
   }
 
   private updateEvalBar(s: AppState): void {
@@ -1046,11 +1059,14 @@ export class ReviewApp {
         break;
       case 'exitExplore': ctl.exitExplore(); break;
       case 'exploreUndo': ctl.exploreUndo(); break;
+      case 'exploreStep': ctl.exploreStep(Number(d['index'])); break;
+      case 'exploreLine': ctl.exploreLine((d['ucis'] ?? '').split(' ').filter(Boolean)); break;
+      case 'toggleVariationLines': ctl.toggleVariationLines(); break;
       case 'saveExploreBranch': {
         const game = s.bundle?.game;
-        if (!game || !s.explore || s.explore.history.length < 2) break;
+        if (!game || !s.explore || !hasExploreLine(s.explore)) break;
         const suggested = s.explore.feedback?.san ? tr('boardView.reviewApp.after', { value: s.explore.feedback.san }) : tr('boardView.reviewApp.branchFromPly', { value: s.explore.from });
-        const branch = createBranchFromExplore(suggested, s.explore.history);
+        const branch = createBranchFromExplore(suggested, exploreSteps(s.explore));
         if (!branch) break;
         const fromPly = s.explore.from;
         this.bookmarks.open(

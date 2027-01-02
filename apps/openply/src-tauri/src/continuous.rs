@@ -10,16 +10,19 @@
 //! leaves Review, disables the switch, or closes the app, never starts on its own for other games,
 //! never shows a toast or confirmation, and keeps everything each completed pass has stored.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use openply_analysis::{GradeOptions, grade_game};
 use openply_core::archive::Archive;
-use openply_core::{Game, GameEvals, GameId, evals_search_ms};
+use openply_core::{Game, GameEvals, GameId, PositionEval, evals_search_ms};
 use openply_engine::EngineError;
 use openply_engine::analyze::{AnalysisOrderConfig, Pass, PassOrder, Progress};
 use openply_engine::ladder::{AnalysisLimitMode, MAX_TIME_MS};
 use openply_engine::process::SearchLimit;
+use openply_engine::timed::merge_eval_preserving_depth;
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
@@ -171,6 +174,66 @@ pub struct ContinuousContext {
     pub live_search: watch::Receiver<Option<Arc<u32>>>,
 }
 
+/// Positions finished in passes that were interrupted, so the next attempt at the same game goes on
+/// from there. Without this, a user who keeps stepping away would never see a long pass finish.
+#[derive(Default)]
+struct Unfinished {
+    engine: Option<PathBuf>,
+    games: HashMap<String, HashMap<usize, PositionEval>>,
+}
+
+/// Most games whose interrupted work is remembered at once.
+const UNFINISHED_GAMES: usize = 16;
+
+impl Unfinished {
+    /// Results of another engine must not be mixed in.
+    fn use_engine(&mut self, engine: Option<&PathBuf>) {
+        if self.engine.as_ref() != engine {
+            self.engine = engine.cloned();
+            self.games.clear();
+        }
+    }
+
+    fn keep(&mut self, game_id: &str, finished: HashMap<usize, PositionEval>) {
+        if finished.is_empty() {
+            return;
+        }
+        if !self.games.contains_key(game_id) && self.games.len() >= UNFINISHED_GAMES {
+            self.games.clear();
+        }
+        self.games
+            .entry(game_id.to_string())
+            .or_default()
+            .extend(finished);
+    }
+
+    /// `stored`, with every remembered position that is not shallower than the stored one.
+    fn seed(&self, game_id: &str, stored: &[PositionEval]) -> Vec<PositionEval> {
+        let Some(finished) = self.games.get(game_id) else {
+            return stored.to_vec();
+        };
+        stored
+            .iter()
+            .enumerate()
+            .map(|(index, eval)| match finished.get(&index) {
+                Some(done) if done.fen == eval.fen => merge_eval_preserving_depth(
+                    Some(eval),
+                    done.clone(),
+                    usize::from(CONTINUOUS_MULTIPV),
+                ),
+                _ => eval.clone(),
+            })
+            .collect()
+    }
+}
+
+/// True when a finished pass got the game further. A position that cannot reach the next depth
+/// within the longest time would otherwise make the same empty pass run again at once, forever.
+fn made_progress(before: &[PositionEval], after: &[PositionEval]) -> bool {
+    guaranteed_depth(after) > guaranteed_depth(before)
+        || evals_search_ms(after) > evals_search_ms(before)
+}
+
 struct RunningGuard(watch::Sender<bool>);
 
 impl Drop for RunningGuard {
@@ -261,6 +324,7 @@ pub async fn run(ctx: ContinuousContext) {
     // Track a game + generation pair we cannot deepen further (missing, unanalysed, max depth,
     // or engine error) so we sleep cleanly until something changes instead of spinning.
     let mut settled_for: Option<(String, u64)> = None;
+    let mut unfinished = Unfinished::default();
 
     loop {
         control_rx.mark_unchanged();
@@ -369,11 +433,13 @@ pub async fn run(ctx: ContinuousContext) {
         );
 
         let engine_path = ctx.engine.chosen();
+        unfinished.use_engine(engine_path.as_ref());
+        let seed = unfinished.seed(&game_id, &evals.positions);
         let passes = [next_pass.clone()];
         let request = AnalyseRequest {
             game: &game,
             passes: &passes,
-            seed: &evals.positions,
+            seed: &seed,
             engine_path: engine_path.as_deref(),
             max_engines: ctx.runner.concurrency().max(1),
             order: AnalysisOrderConfig {
@@ -389,6 +455,7 @@ pub async fn run(ctx: ContinuousContext) {
         let mut drained = false;
         let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
         let mut searched_indices: Vec<usize> = Vec::new();
+        let mut finished: HashMap<usize, PositionEval> = HashMap::new();
         let outcome = loop {
             tokio::select! {
                 message = progress_rx.recv(), if !drained => match message {
@@ -413,15 +480,21 @@ pub async fn run(ctx: ContinuousContext) {
                     Some(Progress::PassDone { searched, .. }) => {
                         searched_indices = searched;
                     }
-                    Some(Progress::Eval { .. }) => {}
+                    Some(Progress::Eval { index, eval, .. }) => {
+                        finished.insert(index, eval);
+                    }
                     None => drained = true,
                 },
                 result = &mut analyse => break result,
             }
         };
         while let Ok(message) = progress_rx.try_recv() {
-            if let Progress::PassDone { searched, .. } = message {
-                searched_indices = searched;
+            match message {
+                Progress::PassDone { searched, .. } => searched_indices = searched,
+                Progress::Eval { index, eval, .. } => {
+                    finished.insert(index, eval);
+                }
+                Progress::Position { .. } => {}
             }
         }
         watcher.abort();
@@ -444,11 +517,13 @@ pub async fn run(ctx: ContinuousContext) {
                 );
                 match store_continuous_pass(&ctx.archive, &game, &settings, &new_evals).await {
                     Ok(true) => {
+                        unfinished.games.remove(&game_id);
                         let reached_max = new_depth >= CONTINUOUS_MAX_DEPTH;
+                        let stuck = !made_progress(&evals.positions, &new_evals.positions);
                         ctx.deepener.publish(
                             &ctx.events,
                             ContinuousStatus {
-                                active: !reached_max,
+                                active: !reached_max && !stuck,
                                 game_id: Some(game_id.clone()),
                                 depth: new_depth,
                                 index: total,
@@ -458,7 +533,7 @@ pub async fn run(ctx: ContinuousContext) {
                                 pass_completed: true,
                             },
                         );
-                        if reached_max {
+                        if reached_max || stuck {
                             settled_for = Some((game_id, ctrl.generation));
                         }
                     }
@@ -477,6 +552,7 @@ pub async fn run(ctx: ContinuousContext) {
                 }
             }
             Ok(_) | Err(EngineError::Cancelled) => {
+                unfinished.keep(&game_id, finished);
                 ctx.deepener
                     .publish(&ctx.events, ContinuousStatus::default());
             }
@@ -752,6 +828,45 @@ mod tests {
         }
         assert!(next_continuous_pass(&evals, &depth_settings).is_none());
         assert!(next_continuous_pass(&evals, &time_settings).is_none());
+    }
+
+    #[test]
+    fn interrupted_positions_seed_the_next_attempt_of_the_same_game_and_engine() {
+        let (_, evals) = testing::analysed_fixture();
+        let mut deeper = evals.positions[0].clone();
+        deeper.depth = 26;
+        let mut shallower = evals.positions[1].clone();
+        shallower.depth = 2;
+        let first = PathBuf::from("first");
+        let mut unfinished = Unfinished::default();
+        unfinished.use_engine(Some(&first));
+        unfinished.keep("a", HashMap::from([(0, deeper), (1, shallower)]));
+
+        let seed = unfinished.seed("a", &evals.positions);
+        assert_eq!(seed.len(), evals.positions.len());
+        assert_eq!(seed[0].depth, 26);
+        assert_eq!(seed[1].depth, evals.positions[1].depth, "never shallower");
+        assert_eq!(unfinished.seed("b", &evals.positions), evals.positions);
+
+        unfinished.use_engine(Some(&PathBuf::from("second")));
+        assert_eq!(unfinished.seed("a", &evals.positions), evals.positions);
+    }
+
+    #[test]
+    fn a_pass_that_changes_nothing_is_not_progress() {
+        let (_, evals) = testing::analysed_fixture();
+        let before = evals.positions;
+        assert!(!made_progress(&before, &before));
+        let mut longer = before.clone();
+        for eval in &mut longer {
+            eval.search_ms = Some(1_000);
+        }
+        assert!(made_progress(&before, &longer));
+        let mut deeper = before.clone();
+        for eval in &mut deeper {
+            eval.depth += 2;
+        }
+        assert!(made_progress(&before, &deeper));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

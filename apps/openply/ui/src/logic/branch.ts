@@ -24,6 +24,8 @@ export interface BranchFeedback {
   analysis: PlyAnalysis | null;
   note: CoachNote | null;
   message: string | null;
+  /** The grade and note are final, not the quick local estimate. */
+  graded?: boolean;
 }
 
 function negate(score: Score): Score {

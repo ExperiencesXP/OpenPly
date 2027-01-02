@@ -7,7 +7,9 @@ import { legalDests } from '../data/chessutil';
 import type { Color } from '../data/types';
 import { needsPromotion } from '../logic/retry';
 import { bindPromotionDialog } from './dialogFocus';
+import type { BoardModel } from '../state/boardModel';
 import { fitBoard, type BoardFit } from './boardFit';
+import { BadgeLayer } from './boardBadge';
 import { BoardOverlay } from './boardOverlay';
 import { BoardSounds } from '../logic/sounds';
 import { boardAnimation } from './motion';
@@ -16,6 +18,7 @@ import { boardAnimation } from './motion';
 export class AnalysisBoard {
   private cg: Api;
   private overlay: BoardOverlay;
+  private readonly badges = new BadgeLayer();
   private sounds: BoardSounds;
   private fit: BoardFit;
   private fen = '';
@@ -32,6 +35,7 @@ export class AnalysisBoard {
     const host = root.querySelector('.ab-cg') as HTMLElement;
     this.cg = Chessground(host, {
       coordinates: true,
+      events: { insert: ({ container }) => container.appendChild(this.badges.el) },
       animation: boardAnimation(180),
       highlight: { lastMove: false, check: true },
       movable: { free: false, showDests: true, rookCastle: false, events: { after: (from, to) => this.userMove(from, to) } },
@@ -116,6 +120,11 @@ export class AnalysisBoard {
       ...(i ? { modifiers: { lineWidth: 6 } } : {}),
     }));
     this.overlay.setAutoShapes(shapes);
+  }
+
+  /** The grade on the moved piece, or none. */
+  badge(badge: BoardModel['badge']): void {
+    this.badges.show(badge, this.orientation, this.fen);
   }
 
   redraw(): void {

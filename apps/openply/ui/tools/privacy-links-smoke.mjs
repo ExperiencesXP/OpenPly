@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { preview } from 'vite';
 import { launch, saveFailure } from './smoke-browser.mjs';
 
@@ -44,6 +45,17 @@ try {
   await delegated(page.locator('.vm-meta a').first());
   await page.evaluate(() => { location.hash = '#/analysis'; });
   await delegated(page.locator('#anExplorer .ox-source').first());
+  // OpenPly's own pages, which the desktop has on its list of approved links.
+  const approved = await readFile(new URL('../../src-tauri/src/wikibooks.rs', import.meta.url), 'utf8');
+  await page.evaluate(() => { location.hash = '#/settings?section=about'; });
+  const own = page.locator('#set-about a[target=_blank]');
+  await own.first().waitFor();
+  assert.equal(await own.count(), 3);
+  for (const link of await own.all()) {
+    assert.ok(approved.includes(`"${await link.getAttribute('href')}"`), 'the desktop opens this page');
+    await delegated(link);
+  }
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/about.png` });
   console.log('Stockfish checks and external links passed.');
 } catch (error) {
   await saveFailure(browser, error);

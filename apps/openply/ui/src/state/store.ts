@@ -10,6 +10,7 @@ import type {
 import type { ReplySample } from '../logic/risky';
 import type { NavFilter } from '../logic/nav';
 import type { LayoutMetrics } from '../logic/layout';
+import { readVariationLines } from '../data/reviewPrefs';
 import type { BranchFeedback } from '../logic/branch';
 import type { CompareState } from '../logic/compare';
 import type { ThreatViewState } from '../logic/threat';
@@ -94,6 +95,8 @@ export interface ExploreState {
   fen: string;
   lastMove: [string, string] | null;
   history: ExploreStep[];
+  /** Moves stepped back from, still part of the line until another move is played. */
+  future?: ExploreStep[];
   /** Ply of the review the board was branched from. */
   from: number;
   evaluation: PositionEvaluation | null;
@@ -232,6 +235,8 @@ export interface AppState {
   variation: Variation | null;
   retry: RetryState | null;
   explore: ExploreState | null;
+  /** The engine's two best lines beside an explored variation, and the search behind them. */
+  variationLines: { on: boolean; evaluation: PositionEvaluation | null };
   promotion: PendingPromotion | null;
   /** Plies solved by Retry this session: they feed the adjusted accuracy. */
   retried: number[];
@@ -311,6 +316,7 @@ export function initialState(width: number, height: number): AppState {
     variation: null,
     retry: null,
     explore: null,
+    variationLines: { on: readVariationLines(), evaluation: null },
     promotion: null,
     retried: [],
     hover: null,
