@@ -76,7 +76,7 @@ const samples: [english: string, german: string][] = [
   ],
   [
     'Develop the knight on b1 first. Move a different piece only when something forces it. The engine preferred Nf3.',
-    'Entwickle zuerst Springer auf b1. Zieh eine andere Figur nur, wenn etwas dich zwingt. Die Engine bevorzugte Nf3.',
+    'Entwickle zuerst den Springer auf b1. Zieh eine andere Figur nur, wenn etwas dich zwingt. Die Engine bevorzugte Nf3.',
   ],
   [
     '5. a4 moves a2-a4 away from the centre: you aim at 1 centre squares, they aim at 4; their pawns hold d5 and e5, and none of your pawns stands on d4, e4, d5 or e5.',
@@ -88,7 +88,7 @@ const samples: [english: string, german: string][] = [
   ],
   [
     '14. Bxa6 takes the knight on a6 with the bishop from b5, but the exchange on a6 loses 2 points once they recapture.',
-    '14. Bxa6 schlägt Springer auf a6 mit Läufer von b5, doch der Abtausch auf a6 verliert nach dem Zurückschlagen 2 Punkte.',
+    '14. Bxa6 schlägt den Springer auf a6 mit dem Läufer von b5, doch der Abtausch auf a6 verliert nach dem Zurückschlagen 2 Punkte.',
   ],
   [
     '18. Re1 puts the rook on the e-file, where your own pawn on e2 blocks it, although the open d-file was available (Rd1).',

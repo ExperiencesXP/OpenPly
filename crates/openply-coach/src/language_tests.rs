@@ -655,3 +655,31 @@ fn a_mentor_asks_what_you_threaten() {
         "{said:?}"
     );
 }
+
+/// What belongs to "you" is "tu" or "tuyo", never "la partida de ti".
+#[test]
+fn spanish_uses_a_possessive_for_you() {
+    let slots = crate::copy::Slots {
+        mover: crate::actor::Actor::you(),
+        other: crate::actor::Actor::you(),
+        n2: 12,
+        san: Some(("Qh7".into(), "h5h7".into())),
+        san2: Some(("Qh7#".into(), "h5h7".into())),
+        ..Default::default()
+    };
+    for (template, expected) in [
+        (
+            "One move from {o} ends the game: {san2}.",
+            "Una jugada tuya",
+        ),
+        (
+            "Never count {m} out: this was losing after {san} on move {n2}!",
+            "perdida tu partida:",
+        ),
+        ("a gift from {o}, returned unopened.", "un regalo tuyo,"),
+        ("Saving this now takes help from {o}.", "ahora tu ayuda."),
+    ] {
+        let said = crate::prose::say(template, &slots, Vec::new()).plain(crate::CoachLanguage::Es);
+        assert!(said.contains(expected), "{said}");
+    }
+}

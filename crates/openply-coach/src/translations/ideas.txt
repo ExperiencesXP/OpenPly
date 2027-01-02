@@ -561,7 +561,7 @@ es "{r} en {to} es la elección correcta: una dama ahogaría {o:a}."
 de "{r} auf {to} ist die richtige Wahl: Eine Dame würde {o:acc} pattsetzen."
 
 en "with a queen on {to}, {o} would be in stalemate, a draw. The {r} avoids that."
-es "con una dama en {to}, {o} {o:estarías ahogado|estaría en ahogado|estarían en ahogado}, tablas. {r} lo evita."
+es "con una dama en {to}, {o} {o:estarías ahogado|estaría ahogado|estarían ahogadas}, tablas. {r} lo evita."
 de "mit einer Dame auf {to} {o:stündest|stünde} {o} patt, also remis. {r} vermeidet das."
 
 en "a queen would miss the check. Promoting to a {r} on {to} gives check."
@@ -929,7 +929,7 @@ es "dejar {1} le quita un defensor {b:al} de {0}, lo que permite {san}."
 de "der Wegzug von {1} nimmt {b:dem} auf {0} einen Verteidiger, und das erlaubt {san}."
 
 en "the {b} on {0} had the {a} as a defender. With the {a} away from {1}, {san} takes it."
-es "{b} de {0} contaba con la defensa {a:del}. Sin ella desde {1}, {san} gana la pieza."
+es "{b} de {0} contaba con la defensa {a:del}. Con {a:el} lejos de {1}, {san} gana la pieza."
 de "{b} auf {0} war von {a:dem} gedeckt. Steht auf {1} niemand mehr, schlägt {san} zu."
 
 en "the {a} leaves {0}, the square in front of the passed pawn on {1}."
