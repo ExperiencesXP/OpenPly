@@ -2559,6 +2559,7 @@ export const en = {
   'shortcuts.lineStudy.close': "Close the line study",
   'shortcuts.analysis.previousNextMove': "Go to the previous or next move",
   'shortcuts.analysis.firstLastMove': "Go to the start or end of the line",
+  'shortcuts.analysis.playBest': "Play the engine’s top move",
   'shortcuts.analysis.flipBoard': "Flip the board",
   'shortcuts.analysis.paste': "Paste a PGN, FEN or board image",
   'shortcuts.boardEditor.pasteImage': "Paste a board screenshot",

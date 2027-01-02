@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Play the best move with Space:** On the Analysis board, Space plays the engine's top move. Pressed while the
+  engine is still working, it plays the move as soon as there is one.
+
 ### Changed
 - **In-app updates:** Updates will keep working when OpenPly moves to its own GitHub organization,
   alongside the current repository address.

@@ -93,6 +93,7 @@ const analysis: ShortcutGroup = {
   items: [
     { keys: ['←', '→'], label: 'shortcuts.analysis.previousNextMove' },
     { keys: ['↑', '↓', 'Home', 'End'], label: 'shortcuts.analysis.firstLastMove' },
+    { keys: ['Space'], label: 'shortcuts.analysis.playBest' },
     { keys: ['F'], label: 'shortcuts.analysis.flipBoard' },
     { keys: ['Ctrl/⌘ V'], label: 'shortcuts.analysis.paste' },
   ],

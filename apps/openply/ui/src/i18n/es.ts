@@ -2559,6 +2559,7 @@ export const es = {
   'shortcuts.lineStudy.close': "Cerrar el estudio de líneas",
   'shortcuts.analysis.previousNextMove': "Ir a la jugada anterior o siguiente",
   'shortcuts.analysis.firstLastMove': "Ir al inicio o al final de la línea",
+  'shortcuts.analysis.playBest': "Jugar la mejor jugada del motor",
   'shortcuts.analysis.flipBoard': "Girar el tablero",
   'shortcuts.analysis.paste': "Pegar un PGN, FEN o imagen de tablero",
   'shortcuts.boardEditor.pasteImage': "Pegar una captura del tablero",
