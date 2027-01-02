@@ -8,6 +8,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Step through a variation:** When you try your own moves in a Game Review, the arrow keys now step back and forward
+  through them instead of leaving for the game. The moves are listed under the coach: click one to jump to it, or play
+  another move from there. Exploring from a line the board is showing goes on from that line.
+- **Two engine lines while exploring:** A button in the coach card shows the engine's two best lines for the position.
+  Click a move in a line to play up to it. It starts off, and OpenPly remembers your choice.
+- **Full coach notes in variations:** The coach now shows the whole note for moves you try, as it does for the game's.
 - **Play the best move with Space:** On the Analysis board, Space plays the engine's top move. Pressed while the
   engine is still working, it plays the move as soon as there is one.
 - **Choose what happens to an account's games:** Removing a linked account now asks whether its games should leave
