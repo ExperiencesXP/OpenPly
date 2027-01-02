@@ -1391,6 +1391,7 @@ export const de = {
   'boardView.analysis.flipTheBoard': "Brett drehen",
   'boardView.analysis.flipTheBoardToChooseThe': "Drehe das Brett, um die Seite für diese Variante zu wählen",
   'boardView.analysis.fromScreenshotPasteImage': "Aus Bildschirmfoto oder Bild einfügen",
+  'boardView.analysis.gradeBadges': "Bewertungssymbole auf dem Brett",
   'boardView.analysis.gradeTheMovesAndShowThe': "Züge bewerten und Kommentare zur Partie anzeigen",
   'boardView.analysis.gradingBothPositionsNeedAnEvaluation': "{value} wird bewertet… Beide Stellungen benötigen eine Bewertung.",
   'boardView.analysis.infinite': "Unbegrenzt",

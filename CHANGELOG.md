@@ -21,6 +21,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   game it appears in. Linking the account again can download the games only it played.
 - **About OpenPly:** Settings has a new About section with the website, openply.app, and the places to report a problem
   and read the source code. They open in your browser, and only when you click.
+- **Full coach and grade badges on the Analysis board:** Review mode now has the same coach as Game Review, with its
+  whole note in your language and the same grades, Brilliant moves included. The grade shows on the moved piece, and a
+  star button above the board hides or shows it.
 
 ### Changed
 - **Evaluation bar on the left:** The bar now starts on the left of the board at every window size. If you already

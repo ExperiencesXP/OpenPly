@@ -44,6 +44,10 @@ pub struct ReviewSeed {
     pub total_positions: usize,
 }
 
+/// The id the UI gives the Analysis board's own game, which the archive does not hold
+/// (`analysisBoardGame.ts`).
+const ANALYSIS_BOARD_GAME: &str = "analysis-board";
+
 impl Backend {
     pub async fn review_cloud_eval(
         &self,
@@ -249,7 +253,11 @@ impl Backend {
         ply: Option<usize>,
         language: CoachLanguage,
     ) -> Result<BranchGrade, AppError> {
-        let real_game = self.game(game_id)?;
+        let real_game = if game_id == ANALYSIS_BOARD_GAME {
+            openply_coach::board_game(&fen_before, Vec::new())
+        } else {
+            self.game(game_id)?
+        };
         let fens = openply_engine::analyze::game_positions(&real_game).ok();
         let matched_ply = ply.filter(|&p| {
             p >= 1
@@ -989,6 +997,44 @@ mod tests {
         );
         assert!(result.opening.is_none());
         assert!(!result.is_last_book);
+    }
+
+    #[test]
+    fn a_move_on_the_analysis_board_is_graded_without_a_stored_game() {
+        let (_dir, backend) = backend();
+        let eval = |fen: &str, uci: &str, cp: i32| openply_core::PositionEval {
+            lines: vec![openply_core::Line {
+                uci: uci.to_string(),
+                score: openply_core::Score::Cp(cp),
+                pv: vec![uci.to_string()],
+                depth: 18,
+                nodes: None,
+            }],
+            ..serde_json::from_value(serde_json::json!({ "fen": fen, "depth": 18, "lines": [] }))
+                .unwrap()
+        };
+        // 1. e4 e5 2. Ke2, which only costs White time and safety.
+        let fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        let after = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPPKPPP/RNBQ1BNR b kq - 1 2";
+        let grade = |id: &str, language| {
+            backend.grade_branch_move(
+                id,
+                fen.to_string(),
+                "e1e2".to_string(),
+                "Ke2".to_string(),
+                eval(fen, "g1f3", 35),
+                eval(after, "g8f6", 90),
+                Some(3),
+                language,
+            )
+        };
+        let english = grade(ANALYSIS_BOARD_GAME, CoachLanguage::En).unwrap();
+        assert!(english.analysis.ep_loss > 0.0);
+        let note = english.note.expect("the coach explains the move");
+        assert!(!note.why.is_empty() && !note.deeper.is_empty());
+        let german = grade(ANALYSIS_BOARD_GAME, CoachLanguage::De).unwrap();
+        assert_ne!(german.note.unwrap().why, note.why);
+        assert!(grade("no-such-game", CoachLanguage::En).is_err());
     }
 
     #[test]

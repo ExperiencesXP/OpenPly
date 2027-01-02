@@ -1,8 +1,10 @@
+import { readAnalysisBadges, writeAnalysisBadges } from '../data/analysisPrefs';
+import { deeperHtml, missedHtml } from './coachParts';
 import { analysisColumns } from '../logic/layout';
 import { bindLabels, label } from '../i18n/labels';
 import { documentLanguage, onLocaleChange, t as tr } from '../i18n';
 import { localizeError } from '../i18n/errors';
-import type { AppSource, ReviewTablebaseReport } from '../data/appTypes';
+import type { BranchGradeInput, AppSource, ReviewTablebaseReport } from '../data/appTypes';
 import { analysisStudies } from '../data/analysisStudies';
 import { readAnalysisOpeningCollapsed, writeAnalysisOpeningCollapsed } from '../data/analysisPrefs';
 import { Chess } from 'chess.js';
@@ -126,6 +128,11 @@ export class AnalysisView {
   private positionMatches: PositionMatchesPanel | null = null;
   private orientation: Color = 'w';
   private reviewMode = false;
+  private coachHtml = '';
+  private badges = readAnalysisBadges();
+  /** The desktop coach's own grades. They replace the quick local ones, and stay until a newer one is in. */
+  private readonly graded = new Map<string, Grade>();
+  private gradingNode: AnalysisNode | null = null;
   private engineOn = true;
   /** Space was pressed here before the engine had an answer: its first move is played when it arrives. */
   private bestMoveFen: string | null = null;
@@ -208,7 +215,7 @@ export class AnalysisView {
 
   /** Say everything again in the page's language, from the searches the board already has. */
   private async retellCoach(): Promise<void> {
-    this.grades.clear();
+    this.forgetGrades();
     this.movesTreeKey = '';
     this.talks.clear();
     this.talkSearched.clear();
@@ -260,6 +267,7 @@ export class AnalysisView {
             <button class="chip-btn" data-an="image" ${label('boardView.analysis.dropAPNGOrJPEGOr', 'title')} ${label('boardView.analysis.fromScreenshotPasteImage')}></button>
             <button class="icon-btn" data-an="compare" ${label('boardView.analysis.compareEngines', 'aria-label')} ${label('boardView.analysis.compareEngines', 'title')}>${icons.columns(20)}</button>
             <button class="icon-btn" data-an="findGames" aria-pressed="false" aria-controls="anFindGames" ${label('boardView.reviewPanels.findThisPositionInMyGames', 'aria-label')} ${label('boardView.reviewPanels.findThisPositionInMyGames', 'title')}>${icons.search(20)}</button>
+            <button class="icon-btn" data-an="badges" aria-pressed="false" disabled ${label('boardView.analysis.gradeBadges', 'aria-label')} ${label('boardView.analysis.gradeBadges', 'title')}>${icons.star(20)}</button>
             <button class="icon-btn" data-an="flip" ${label('boardView.analysis.flipTheBoard', 'aria-label')} ${label('boardView.analysis.flipTheBoard', 'title')}>${icons.flip(20)}</button>
             <button class="icon-btn" data-an="editBoard" ${label('boardView.analysis.editBoard', 'aria-label')} ${label('boardView.analysis.editBoard', 'title')}>${icons.edit(20)}</button>
             <button class="icon-btn" data-an="copyPgn" ${label('boardView.analysis.copyThePGN', 'aria-label')} ${label('boardView.analysis.copyThePGN', 'title')}>${icons.download(20)}</button>
@@ -534,7 +542,7 @@ export class AnalysisView {
       (this.$('anStudyName') as HTMLInputElement).value = '';
       this.studyStatus('');
     }
-    this.grades.clear();
+    this.forgetGrades();
     this.queue = [];
     this.stabilityPanel?.clear();
     this.stabilityMarks = new Map();
@@ -891,6 +899,10 @@ export class AnalysisView {
       case 'prev': this.tree.back(); break;
       case 'next': this.tree.forward(); break;
       case 'last': this.tree.last(); break;
+      case 'badges':
+        this.badges = !this.badgesOn();
+        writeAnalysisBadges(this.badges);
+        break;
       case 'flip': this.orientation = this.orientation === 'w' ? 'b' : 'w'; break;
       case 'reset': this.reset(new AnalysisTree()); break;
       case 'deeper': this.goDeeper(); break;
@@ -1360,7 +1372,7 @@ export class AnalysisView {
           this.evalRevs.delete(k);
         }
       });
-      this.grades.clear();
+      this.forgetGrades();
       this.evalsResetRev++;
       this.movesTreeKey = '';
       this.render();
@@ -1398,6 +1410,44 @@ export class AnalysisView {
     }
   }
 
+  private forgetGrades(): void {
+    this.grades.clear();
+    this.graded.clear();
+    this.coachHtml = '';
+  }
+
+  /** One at a time: the move on the board first, then the others whose quick grade is on screen. */
+  private async askForGrade(node: AnalysisNode, input: BranchGradeInput, key: string): Promise<void> {
+    const ask = this.deps.source.gradeBranchMove?.bind(this.deps.source);
+    if (!ask || this.gradingNode) return;
+    this.gradingNode = node;
+    const tree = this.tree;
+    const gameId = this.sourceGame?.gameId;
+    let grade: Grade | null = null;
+    try {
+      const result = await ask({ ...input, game: gameId ? { ...input.game, id: gameId } : input.game });
+      grade = { analysis: { ...result.analysis, ply: node.ply, think_ms: null, pressure: null }, note: result.note && { ...result.note, time: [] }, key };
+    } catch {
+      // The quick local grade stands. It is asked again once a deeper search gives a new one.
+      grade = this.grades.get(node.id) ?? null;
+      if (grade) grade = { ...grade, key };
+    }
+    this.gradingNode = null;
+    if (tree !== this.tree) {
+      if (this.active && this.built && this.reviewMode) this.renderCoach();
+      return;
+    }
+    if (grade) this.graded.set(node.id, grade);
+    if (!this.active || !this.built || !this.reviewMode) return;
+    this.renderCoach();
+    this.patchMovesForFen(node.fen);
+    // On to the next move of the line that only has its quick grade.
+    for (const other of this.tree.line()) {
+      if (this.gradingNode) break;
+      this.grade(other);
+    }
+  }
+
   private grade(node: AnalysisNode): Grade | null {
     if (!node.parent) return null;
     const before = this.evals.get(node.parent.fen);
@@ -1406,9 +1456,10 @@ export class AnalysisView {
     const beforeRev = this.evalRevs.get(node.parent.fen) ?? 0;
     const afterRev = this.evalRevs.get(node.fen) ?? 0;
     const key = `${documentLanguage()}|${before.source}${before.evaluation.depth}:${beforeRev}|${after.source}${after.evaluation.depth}:${afterRev}`;
+    const own = this.graded.get(node.id);
+    if (own?.key === key) return own;
     const hit = this.grades.get(node.id);
-    if (hit?.key === key) return hit;
-    const feedback = makeBranchFeedback({
+    const input = {
       game: boardGame(this.tree.root.fen),
       ply: node.ply,
       uci: node.uci,
@@ -1416,7 +1467,13 @@ export class AnalysisView {
       fenBefore: node.parent.fen,
       before: before.evaluation,
       after: after.evaluation,
-    });
+    };
+    if (!before.evaluation.lines.length || !after.evaluation.lines.length) return null;
+    void this.askForGrade(node, input, key);
+    // A newer search changes little: the grade on screen stays until its successor is ready.
+    if (own) return own;
+    if (hit?.key === key) return hit;
+    const feedback = makeBranchFeedback(input);
     if (!feedback.analysis) return null;
     const grade = { analysis: feedback.analysis, note: feedback.note, key };
     this.grades.set(node.id, grade);
@@ -1465,6 +1522,9 @@ export class AnalysisView {
     this.fitColumns();
     (this.$('anReview') as HTMLInputElement).checked = this.reviewMode;
     (this.$('anEngine') as HTMLInputElement).checked = this.engineOn;
+    const badges = this.host.querySelector<HTMLButtonElement>('[data-an="badges"]')!;
+    badges.disabled = !this.reviewMode;
+    badges.setAttribute('aria-pressed', String(this.reviewMode && this.badgesOn()));
     const fenInput = this.$('anFen') as HTMLInputElement;
     if (document.activeElement !== fenInput) fenInput.value = node.fen;
     this.board.set(node.fen, this.orientation, node.uci ? [node.uci.slice(0, 2), node.uci.slice(2, 4)] : null);
@@ -1555,9 +1615,15 @@ export class AnalysisView {
     return `${tablebaseOutcome(report.outcome)}${n != null && report.outcome !== 'draw' ? ` (${report.dtm != null ? 'DTM' : 'DTZ'} ${Math.abs(n)})` : ''}`;
   }
 
+  private badgesOn(): boolean {
+    return this.badges ?? this.settings().show_class_on_board;
+  }
+
   private renderCoach(): void {
     const el = this.$('anCoach');
     const node = this.tree.current;
+    const shown = this.reviewMode && this.badgesOn() ? this.grade(node) : null;
+    this.board.badge(shown ? { square: node.uci.slice(2, 4), cls: shown.analysis.class } : null);
     el.hidden = !this.reviewMode;
     if (!this.reviewMode) return;
     const grade = this.grade(node);
@@ -1577,12 +1643,18 @@ export class AnalysisView {
     const head = note ? spansToHtml(note.headline, p.class, s) : tr('boardView.analysis.is', { value: escapeHtml(p.san), value2: escapeHtml(classLabel(s, p.class).toLowerCase()) });
     const parts: string[] = [];
     if (note?.why.length) parts.push(`<p class="why">${spansToHtml(note.why, p.class, s)}</p>`);
+    if (note?.missed?.length && p.best_class === 'great') parts.push(missedHtml(s, note));
     if (note?.better.length) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s)}</p>`);
     const best = p.best_uci && p.best_uci !== p.uci && node.parent ? playUci(node.parent.fen, p.best_uci)?.move.san : null;
     if (best && !note?.better.length) parts.push(`<p class="better">${tr('boardView.analysis.bestWas', { value: escapeHtml(best) })}</p>`);
+    if (note?.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s)}</p>`);
+    if (note?.deeper.length) parts.push(deeperHtml(s, p, note));
     el.dataset['cls'] = p.class;
     this.painted.anCoach = this.tree;
-    el.innerHTML = `<header class="an-coach-head">${classBadge(p.class, 24, classLabel(s, p.class))}<h2>${head}</h2></header>${parts.join('')}`;
+    const html = `<header class="an-coach-head">${classBadge(p.class, 24, classLabel(s, p.class))}<h2>${head}</h2></header>${parts.join('')}`;
+    if (html === this.coachHtml && el.firstElementChild) return;
+    this.coachHtml = html;
+    el.innerHTML = html;
   }
 
   /** Depth-stability dot for a move button, when the position's verdict is depth-sensitive. */
