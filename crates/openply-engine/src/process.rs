@@ -574,8 +574,9 @@ impl Engine {
         let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         // An engine that answers on its own before the minimum depth has nothing more to find here.
         // Recorded like a position that used up its time, or every later request would repeat it.
-        let gave_up =
-            !time_stopped && !lines.is_empty() && !(lines.len() >= needed_lines && depth >= min_depth);
+        let gave_up = !time_stopped
+            && !lines.is_empty()
+            && !(lines.len() >= needed_lines && depth >= min_depth);
         let capped = ceiling_hit || gave_up;
         let search_ms = if ms == 0 {
             // A bounded depth pass: only a capped position depends on its time.

@@ -669,8 +669,8 @@ pub async fn run(ctx: ContinuousContext) {
                     Ok(true) => {
                         unfinished.games.remove(&game_id);
                         let reached_max = new_depth >= CONTINUOUS_MAX_DEPTH;
-                        let stuck =
-                            stored_matches && !made_progress(&evals.positions, &new_evals.positions);
+                        let stuck = stored_matches
+                            && !made_progress(&evals.positions, &new_evals.positions);
                         ctx.deepener.publish(
                             &ctx.events,
                             ContinuousStatus {
@@ -1588,7 +1588,11 @@ mod tests {
         running.live.send_replace(None);
         running.until(ContinuousPhase::MaxReached).await;
         assert_eq!(running.deepener.status(), finished);
-        assert_eq!(lock(&running.runner.seeds).len(), 1, "nothing searched again");
+        assert_eq!(
+            lock(&running.runner.seeds).len(),
+            1,
+            "nothing searched again"
+        );
         running.stop().await;
     }
 
