@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FixtureSource } from '../data/fixtureSource';
 import { START_FEN } from './analysisTree';
+import { setLanguage } from '../i18n/locale';
 import { candidateMoves, reviewLines, traceLine } from './lineStudy';
 
 describe('line study', () => {
@@ -45,5 +46,21 @@ describe('line study', () => {
     expect(lines[0].steps[1].uci).toBe(next.lines[0].uci);
     expect(reviewLines(p, pos, { ...next, fen_before: START_FEN }, 'd2d4')).toHaveLength(2);
     expect(reviewLines(p, pos, { ...next, fen_before: START_FEN })[0].steps).toHaveLength(1);
+  });
+
+  it('gives each piece the article and case its sentence needs in German and Spanish', () => {
+    const detail = (fen: string, uci: string) => traceLine(fen, [uci])[0]!.detail;
+    const capture = '4k3/8/8/3n4/4P3/8/8/4K3 w - - 0 1';
+    const promotion = '8/P6k/8/8/8/8/8/4K3 w - - 0 1';
+    try {
+      setLanguage('de');
+      expect(detail(capture, 'e4d5')).toBe('Weiß schlägt einen Springer mit dem Bauern auf d5.');
+      expect(detail(promotion, 'a7a8r')).toBe('Weiß zieht den Bauern von a7 nach a8 und wandelt in einen Turm um.');
+      setLanguage('es');
+      expect(detail(capture, 'e4d5')).toBe('Blancas capturan un caballo con el peón en d5.');
+      expect(detail(promotion, 'a7a8r')).toBe('Blancas mueven el peón de a7 a a8 y promocionan a torre.');
+    } finally {
+      setLanguage('auto');
+    }
   });
 });

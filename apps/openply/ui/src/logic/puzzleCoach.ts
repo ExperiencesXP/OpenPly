@@ -13,7 +13,7 @@ export function coachHint(fen: string, uci: string, level: HintLevel): string {
   const piece = tr(`training.piece.${move.piece}`);
   if (level === 'piece') return tr('training.puzzleCoach.lookAtYourOnWhichSquares', { value: piece, value2: move.from });
   if (level === 'move') {
-    const promotion = move.promotion ? ` ${tr('training.puzzleCoach.promoteToA', { value: tr(`training.piece.${move.promotion}`) })}` : '';
+    const promotion = move.promotion ? ` ${tr('training.puzzleCoach.promoteToA', { value: tr(`boardPromo.${({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight' } as const)[move.promotion as 'q' | 'r' | 'b' | 'n']}`) })}` : '';
     return tr('training.puzzleCoach.playTo', { value: move.san, value2: move.from, value3: move.to, value4: promotion });
   }
   if (chess.isCheckmate()) return tr('training.puzzleCoach.youHaveMateInOneWhich');

@@ -20,15 +20,18 @@ export function sideName(color: Color): string {
   return color === 'w' ? tr('summary.white') : tr('summary.black');
 }
 
-function pieceName(piece: string): string {
+/** The piece as the object of a sentence: with the article and case each language needs. */
+function pieceForm(form: 'a' | 'the' | 'with', piece: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'): string {
+  const role = ({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' } as const)[piece];
+  return tr(`pieceForm.${form}.${role}`);
+}
+
+function promotionName(piece: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'): string {
   switch (piece) {
-    case 'p': return tr('principleText.role.pawn');
-    case 'n': return tr('principleText.role.knight');
-    case 'b': return tr('principleText.role.bishop');
-    case 'r': return tr('principleText.role.rook');
-    case 'q': return tr('principleText.role.queen');
-    case 'k': return tr('principleText.role.king');
-    default: return piece;
+    case 'n': return tr('boardPromo.knight');
+    case 'b': return tr('boardPromo.bishop');
+    case 'r': return tr('boardPromo.rook');
+    default: return tr('boardPromo.queen');
   }
 }
 
@@ -50,17 +53,17 @@ export function traceLine(fen: string, moves: readonly string[]): LineStep[] {
     balance += move.color === first ? gain : -gain;
 
     let detail = move.promotion
-      ? tr('lineStudy.movesPiecePromotes', { side, piece: pieceName(move.piece), from: move.from, to: move.to, promotion: pieceName(move.promotion) })
-      : tr('lineStudy.movesPiece', { side, piece: pieceName(move.piece), from: move.from, to: move.to });
+      ? tr('lineStudy.movesPiecePromotes', { side, piece: pieceForm('the', move.piece), from: move.from, to: move.to, promotion: promotionName(move.promotion) })
+      : tr('lineStudy.movesPiece', { side, piece: pieceForm('the', move.piece), from: move.from, to: move.to });
     if (move.isKingsideCastle()) detail = tr('lineStudy.castlesKingside', { side });
     if (move.isQueensideCastle()) detail = tr('lineStudy.castlesQueenside', { side });
     if (move.captured) {
       if (move.isEnPassant()) {
         detail = tr('lineStudy.capturesEnPassant', { side, to: move.to });
       } else if (move.promotion) {
-        detail = tr('lineStudy.takesPiecePromotes', { side, captured: pieceName(move.captured), piece: pieceName(move.piece), to: move.to, promotion: pieceName(move.promotion) });
+        detail = tr('lineStudy.takesPiecePromotes', { side, captured: pieceForm('a', move.captured), piece: pieceForm('with', move.piece), to: move.to, promotion: promotionName(move.promotion) });
       } else {
-        detail = tr('lineStudy.takesPiece', { side, captured: pieceName(move.captured), piece: pieceName(move.piece), to: move.to });
+        detail = tr('lineStudy.takesPiece', { side, captured: pieceForm('a', move.captured), piece: pieceForm('with', move.piece), to: move.to });
       }
     }
     const mate = chess.isCheckmate();
