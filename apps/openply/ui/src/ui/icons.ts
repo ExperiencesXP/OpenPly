@@ -1,3 +1,4 @@
+import logoSvg from '../assets/logo.svg?raw';
 import type { MoveClass } from '../data/types';
 
 /**
@@ -109,6 +110,6 @@ export const icons = {
   more: (s = 18) => S('<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>', s),
   swords: (s = 18) => S('<path d="M14.5 4.5 19.5 4.5 19.5 9.5 9.5 19.5 4.5 14.5zM4.5 4.5l5 5M14.5 14.5l5 5"/>', s),
   tablebase: (s = 18) => S('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 14.5h16M10 4v16"/>', s),
-  logo: (s = 24) =>
-    `<svg class="icon logo" width="${s}" height="${s}" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#81B64C"/><path d="M8 21.5l8-4.5 8 4.5-8 4.5z" fill="#fff" opacity=".55"/><path d="M8 16l8-4.5 8 4.5-8 4.5z" fill="#fff" opacity=".8"/><path d="M8 10.5L16 6l8 4.5-8 4.5z" fill="#fff"/></svg>`,
+  /** The app's king, in the version for small sizes (written by src-tauri/tools/make_icon.py). */
+  logo: (s = 24) => logoSvg.trim().replace('<svg ', `<svg class="icon logo" width="${s}" height="${s}" aria-hidden="true" `),
 };

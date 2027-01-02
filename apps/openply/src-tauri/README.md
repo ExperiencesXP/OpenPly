@@ -21,7 +21,7 @@ apps/openply/src-tauri/
   src/deeplink.rs           openply:// parsing (untrusted input)
   src/updater.rs            in-app updater (GitHub Releases and local branch builds; split under src/updater/)
   src/error.rs              AppError, serialized to one string for the UI
-  tools/make_icon.py        regenerates all desktop icons (PNGs, ICO, ICNS) without external tools
+  tools/make_icon.py        regenerates every icon (desktop, UI logo, extension) without external tools
 ```
 
 ## Running and building

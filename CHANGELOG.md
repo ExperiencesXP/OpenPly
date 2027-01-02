@@ -12,6 +12,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   engine is still working, it plays the move as soon as there is one.
 
 ### Changed
+- **New app icon:** OpenPly's icon is now a white king on a dark green chessboard, in the app, the installers,
+  the taskbar and the browser extension.
 - **Move sequence, arrows, and graded playback in Calculation drills:** The optional board-entry switch in
   Calculation is now called Move sequence and starts off on a fresh setup (any choice you already saved carries
   over). Right-click and right-drag now draw and remove circles and arrows as on the other boards instead of
