@@ -8,6 +8,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **Move sequence, arrows, and graded playback in Calculation drills:** The optional board-entry switch in
+  Calculation is now called Move sequence and starts off on a fresh setup (any choice you already saved carries
+  over). Right-click and right-drag now draw and remove circles and arrows as on the other boards instead of
+  clearing the sequence, and your drawings stay while you add moves, take them back, or peek at the starting
+  position. After you score a line, the board plays your line back move by move on its own with each move's
+  result and grade badge on the piece, with a Move grades switch beside the playback controls (on by default).
 - **In-app updates:** Updates will keep working when OpenPly moves to its own GitHub organization,
   alongside the current repository address.
 - **A steadier Game Review:** In the Wide layout the panels beside the board keep their place and size from move

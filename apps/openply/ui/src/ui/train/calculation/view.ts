@@ -1,5 +1,6 @@
 import { localizeError } from '../../../i18n/errors';
 import { t as tr, tn } from '../../../i18n';
+import type { MoveClass } from '../../../data/types';
 import { addResult, emptyTotals, loadTrainingTotals, recordTraining, type TrainingTotals } from '../../../data/trainingResults';
 import { formatScore } from '../../../logic/evalmath';
 import {
@@ -13,15 +14,25 @@ import {
   type CalculationScoreReport,
   type CalculationSourceKind,
 } from '../../../logic/calculationDrills';
+import { gradeTrainMove, toggleTrainGrades, trainGradesOn, type MoveBadge } from '../../../logic/trainGrades';
 import type { TrainSectionDeps } from '../registry';
+import { classLabel } from '../../format';
+import { classBadge } from '../../icons';
 import { hasOpenDialog, isTypingTarget } from '../../shortcuts';
+import { SOLUTION_START_MS, SOLUTION_STEP_MS } from '../puzzles/solutionPlayback';
 import { esc, scoreTone } from '../shared';
 import { CalculationBoard, type CalculationBoardArrow } from './board';
-import type { QueuedPremove } from './premove';
+import type { SequenceMove } from './sequence';
 
 type SourceFilter = 'all' | CalculationSourceKind;
 type CategoryFilter = 'all' | CalculationCategory;
 type ReplayMode = 'engine_replay' | 'user_line' | 'engine_pv';
+
+interface TrackStep {
+  fenBefore: string;
+  fenAfter: string;
+  uci: string;
+}
 
 function sourceLabel(source: CalculationSourceKind): string {
   if (source === 'game') return tr('training.clock.yourGame');
@@ -38,10 +49,39 @@ function formatPlyPrefix(startFen: string, plyIndex: number): string {
   return absPly % 2 === 0 ? `${moveNum}.` : `${moveNum}...`;
 }
 
-const PREMOVE_KEY = 'openply.calculation.premove';
+export const MOVE_SEQUENCE_KEY = 'openply.calculation.moveSequence';
+export const LEGACY_PREMOVE_KEY = 'openply.calculation.premove';
 
-function readPremove(): boolean {
-  try { return localStorage.getItem(PREMOVE_KEY) === 'on'; } catch { return false; }
+/** Off by default; carries over an explicit choice saved under the old premove key. */
+export function readMoveSequencePreference(): boolean {
+  try {
+    const saved = localStorage.getItem(MOVE_SEQUENCE_KEY);
+    if (saved === 'on' || saved === 'off') return saved === 'on';
+    const legacy = localStorage.getItem(LEGACY_PREMOVE_KEY);
+    if (legacy === 'on' || legacy === 'off') {
+      try {
+        localStorage.setItem(MOVE_SEQUENCE_KEY, legacy);
+        localStorage.removeItem(LEGACY_PREMOVE_KEY);
+      } catch { /* Storage write may be disabled; keep reading the carried-over choice. */ }
+      return legacy === 'on';
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function writeMoveSequencePreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MOVE_SEQUENCE_KEY, enabled ? 'on' : 'off');
+    localStorage.removeItem(LEGACY_PREMOVE_KEY);
+  } catch {
+    /* It holds for this session. */
+  }
+}
+
+function gradeKey(fenBefore: string, uci: string): string {
+  return `${fenBefore}|${uci}`;
 }
 
 /** Moves as numbered text: `12... Bg4 13. h3`. */
@@ -63,17 +103,20 @@ export class CalculationView {
   private scoreVersion = 0;
   private scoring = false;
   private report: CalculationScoreReport | null = null;
-  private replayMode: ReplayMode = 'engine_replay';
+  private replayMode: ReplayMode = 'user_line';
   /** 0 = starting position; k = after the k-th step in the active replay track. */
   private replayIndex = 0;
   private paintKey = '';
   private autoplayTimer: number | null = null;
+  /** Per-report move grades keyed by `${fenBefore}|${uci}`. Never populated before scoring. */
+  private moveGrades = new Map<string, MoveClass | null>();
+  private gradePending = new Set<string>();
   private stats: TrainingTotals = emptyTotals();
   /** What went wrong with the saved results, shown next to the totals. */
   private statsProblem = '';
   private board: CalculationBoard | null = null;
-  /** Optional aid: the board stays locked while both sides queue chess.com-style premoves. */
-  private premove = readPremove();
+  /** Optional aid: enter a move sequence for both sides on the locked board while keeping track of the line. */
+  private moveSequence = readMoveSequencePreference();
   /** True while holding the peek button or key to inspect the original locked position. */
   private peeking = false;
   private announceTimer: number | null = null;
@@ -151,6 +194,21 @@ export class CalculationView {
     this.board = null;
   }
 
+  private clearReportState(): void {
+    this.scoreVersion++;
+    this.scoring = false;
+    this.report = null;
+    this.moveGrades?.clear();
+    this.gradePending?.clear();
+    this.replayMode = 'user_line';
+    this.replayIndex = 0;
+  }
+
+  private gradesEnabled(): boolean {
+    const showInSettings = this.deps.getSettings?.().show_class_on_board ?? true;
+    return showInSettings && trainGradesOn();
+  }
+
   private filteredDrills(): CalculationDrill[] {
     return this.drills.filter((drill) => {
       if (this.sourceFilter !== 'all' && drill.source !== this.sourceFilter) return false;
@@ -170,11 +228,7 @@ export class CalculationView {
     this.activeDrillId = id;
     this.rawInput = '';
     this.peeking = false;
-    this.scoreVersion++;
-    this.scoring = false;
-    this.report = null;
-    this.replayMode = 'engine_replay';
-    this.replayIndex = 0;
+    this.clearReportState();
     this.render();
   }
 
@@ -189,31 +243,71 @@ export class CalculationView {
 
   private stopAutoplay(): void {
     if (this.autoplayTimer !== null) {
-      window.clearInterval(this.autoplayTimer);
+      window.clearTimeout(this.autoplayTimer);
       this.autoplayTimer = null;
     }
+  }
+
+  private startAutoplay(fromStart = false): void {
+    this.stopAutoplay();
+    if (this.disposed || !this.report) return;
+    const maxIndex = this.activeTrackLength();
+    if (maxIndex === 0) return;
+    if (fromStart || this.replayIndex >= maxIndex) {
+      if (this.replayIndex !== 0) {
+        this.replayIndex = 0;
+        this.paintReplayStep();
+      }
+    }
+    if (this.gradesEnabled()) {
+      void this.prefetchTrackGrades(this.replayMode, this.scoreVersion);
+    }
+    const tick = () => {
+      this.autoplayTimer = null;
+      if (this.disposed || !this.report) return;
+      const limit = this.activeTrackLength();
+      if (this.replayIndex >= limit) {
+        this.paintReplayControls();
+        return;
+      }
+      this.replayIndex += 1;
+      this.paintReplayStep();
+      if (this.replayIndex >= limit) {
+        this.paintReplayControls();
+        return;
+      }
+      this.autoplayTimer = window.setTimeout(tick, SOLUTION_STEP_MS);
+    };
+    const firstDelay = this.replayIndex === 0 ? SOLUTION_START_MS : SOLUTION_STEP_MS;
+    this.autoplayTimer = window.setTimeout(tick, firstDelay);
+    this.paintReplayControls();
   }
 
   private toggleAutoplay(): void {
     if (this.autoplayTimer !== null) {
       this.stopAutoplay();
-      this.render();
+      this.paintReplayControls();
       return;
     }
-    const maxIndex = this.activeTrackLength();
-    if (maxIndex === 0) return;
-    if (this.replayIndex >= maxIndex) this.replayIndex = 0;
-    this.autoplayTimer = window.setInterval(() => {
-      const limit = this.activeTrackLength();
-      if (this.replayIndex >= limit) {
-        this.stopAutoplay();
-        this.render();
-        return;
-      }
-      this.replayIndex += 1;
-      this.render();
-    }, 950);
-    this.render();
+    this.startAutoplay(false);
+  }
+
+  private trackSteps(mode: ReplayMode): TrackStep[] {
+    if (!this.report) return [];
+    if (mode === 'engine_replay') {
+      return this.report.engineReplay.map((s) => ({ fenBefore: s.fenBefore, fenAfter: s.fenAfter, uci: s.uci }));
+    }
+    if (mode === 'engine_pv') {
+      return this.report.enginePvSteps.map((s) => ({ fenBefore: s.fenBefore, fenAfter: s.fenAfter, uci: s.uci }));
+    }
+    return this.report.plies
+      .filter((p) => p.legal && p.fenAfter && p.uci)
+      .map((p) => ({ fenBefore: p.fenBefore, fenAfter: p.fenAfter!, uci: p.uci! }));
+  }
+
+  private currentTrackStep(mode: ReplayMode, index: number): TrackStep | null {
+    if (!this.report || index <= 0) return null;
+    return this.trackSteps(mode)[index - 1] ?? null;
   }
 
   private activeTrackLength(): number {
@@ -221,6 +315,53 @@ export class CalculationView {
     if (this.replayMode === 'engine_replay') return this.report.engineReplay.length;
     if (this.replayMode === 'engine_pv') return this.report.enginePvSteps.length;
     return this.report.legalPlies;
+  }
+
+  private seedReportGrades(report: CalculationScoreReport): void {
+    for (const ply of report.plies) {
+      if (ply.legal && ply.uci && ply.moveClass) {
+        this.moveGrades.set(gradeKey(ply.fenBefore, ply.uci), ply.moveClass);
+      }
+    }
+    for (const step of report.engineReplay) {
+      if (step.moveClass) this.moveGrades.set(gradeKey(step.fenBefore, step.uci), step.moveClass);
+    }
+    for (const step of report.enginePvSteps) {
+      if (step.moveClass) this.moveGrades.set(gradeKey(step.fenBefore, step.uci), step.moveClass);
+    }
+  }
+
+  private async ensureStepGrade(fenBefore: string, uci: string, version: number): Promise<void> {
+    if (this.disposed || version !== this.scoreVersion || !this.report) return;
+    const key = gradeKey(fenBefore, uci);
+    if (this.moveGrades.has(key) || this.gradePending.has(key)) return;
+    if (!this.deps.source.practiceCoachMove) return;
+
+    this.gradePending.add(key);
+    try {
+      const beforeEval = this.report.evals?.[fenBefore] ?? null;
+      const cls = await gradeTrainMove(this.deps.source, fenBefore, uci, beforeEval);
+      if (this.disposed || version !== this.scoreVersion || !this.report) return;
+      this.moveGrades.set(key, cls);
+      this.paintRowGrades();
+      const shown = this.currentTrackStep(this.replayMode, this.replayIndex);
+      if (shown && shown.fenBefore === fenBefore && shown.uci === uci) {
+        this.paintReplayStep();
+      }
+    } finally {
+      this.gradePending.delete(key);
+    }
+  }
+
+  private async prefetchTrackGrades(mode: ReplayMode, version: number): Promise<void> {
+    if (!this.deps.source.practiceCoachMove) return;
+    const steps = this.trackSteps(mode);
+    for (const step of steps) {
+      if (this.disposed || version !== this.scoreVersion || !this.report || !this.gradesEnabled()) return;
+      const key = gradeKey(step.fenBefore, step.uci);
+      if (this.moveGrades.has(key)) continue;
+      await this.ensureStepGrade(step.fenBefore, step.uci, version);
+    }
   }
 
   private async submitVariation(): Promise<void> {
@@ -247,7 +388,16 @@ export class CalculationView {
       const report = await scoreCalculationVariation(drill, this.rawInput, evalFn);
       if (!current()) return;
       this.report = report;
-      this.replayMode = report.engineReplay.length > 0 ? 'engine_replay' : 'user_line';
+      if (!this.moveGrades) this.moveGrades = new Map();
+      if (!this.gradePending) this.gradePending = new Set();
+      this.moveGrades.clear();
+      this.gradePending.clear();
+      this.seedReportGrades(report);
+      this.replayMode = report.legalPlies > 0
+        ? 'user_line'
+        : report.engineReplay.length > 0
+          ? 'engine_replay'
+          : 'user_line';
       this.replayIndex = 0;
       const result = calculationResult(drill, report);
       this.stats = addResult(this.stats, result);
@@ -255,21 +405,33 @@ export class CalculationView {
         console.warn('Training results: not saved', error);
         this.paintStats(tr('training.results.notSaved'));
       });
+      this.scoring = false;
+      this.render();
+      this.announce(report.summary);
+      if (this.activeTrackLength() > 0) {
+        this.startAutoplay(true);
+      }
     } catch (error) {
       const msg = localizeError(error);
-      if (current()) this.deps.toast(msg);
-    } finally {
       if (current()) {
         this.scoring = false;
+        this.deps.toast(msg);
         this.render();
       }
     }
+  }
+
+  private badgeForStep(fenBefore: string, uci: string): MoveBadge | null {
+    if (!this.report || !this.gradesEnabled()) return null;
+    const cls = this.moveGrades.get(gradeKey(fenBefore, uci));
+    return cls ? { uci, cls } : null;
   }
 
   private currentBoardView(drill: CalculationDrill): {
     fen: string;
     lastMove: string | null;
     arrows: CalculationBoardArrow[];
+    badge: MoveBadge | null;
     caption: string;
   } {
     if (!this.report || this.replayIndex === 0) {
@@ -277,15 +439,16 @@ export class CalculationView {
         fen: drill.fen,
         lastMove: null,
         arrows: [],
+        badge: null,
         caption: this.report
           ? tr('training.calculation.startPositionStepForwardOrPress')
-          : tr(this.premove ? 'training.calculation.premoveCaption' : 'training.calculation.boardIsLockedCalculateTheFull'),
+          : tr(this.moveSequence ? 'training.calculation.moveSequenceCaption' : 'training.calculation.boardIsLockedCalculateTheFull'),
       };
     }
 
     if (this.replayMode === 'engine_replay') {
       const step = this.report.engineReplay[this.replayIndex - 1];
-      if (!step) return { fen: drill.fen, lastMove: null, arrows: [], caption: '' };
+      if (!step) return { fen: drill.fen, lastMove: null, arrows: [], badge: null, caption: '' };
       const arrows: CalculationBoardArrow[] = [
         {
           orig: step.uci.slice(0, 2),
@@ -297,17 +460,19 @@ export class CalculationView {
         fen: step.fenAfter,
         lastMove: step.uci,
         arrows,
+        badge: this.badgeForStep(step.fenBefore, step.uci),
         caption: step.note,
       };
     }
 
     if (this.replayMode === 'engine_pv') {
       const step = this.report.enginePvSteps[this.replayIndex - 1];
-      if (!step) return { fen: drill.fen, lastMove: null, arrows: [], caption: '' };
+      if (!step) return { fen: drill.fen, lastMove: null, arrows: [], badge: null, caption: '' };
       return {
         fen: step.fenAfter,
         lastMove: step.uci,
         arrows: [{ orig: step.uci.slice(0, 2), dest: step.uci.slice(2, 4), brush: 'green' }],
+        badge: this.badgeForStep(step.fenBefore, step.uci),
         caption: tr('training.calculation.enginePVPly', { value: step.plyIndex + 1, value2: formatPlyPrefix(drill.fen, step.plyIndex), value3: step.san }),
       };
     }
@@ -316,7 +481,7 @@ export class CalculationView {
     const legalPlies = this.report.plies.filter((p) => p.legal);
     const ply = legalPlies[this.replayIndex - 1];
     if (!ply || !ply.fenAfter || !ply.uci) {
-      return { fen: drill.fen, lastMove: null, arrows: [], caption: '' };
+      return { fen: drill.fen, lastMove: null, arrows: [], badge: null, caption: '' };
     }
     const arrows: CalculationBoardArrow[] = [];
     if (ply.bestUci && ply.bestUci !== ply.uci) {
@@ -333,6 +498,7 @@ export class CalculationView {
       fen: ply.fenAfter,
       lastMove: ply.uci,
       arrows,
+      badge: this.badgeForStep(ply.fenBefore, ply.uci),
       caption: tr('training.calculation.yourLinePly', { value: ply.plyIndex + 1, value2: formatPlyPrefix(drill.fen, ply.plyIndex), value3: ply.san ?? ply.rawToken, value4: evalText, value5: lossText }),
     };
   }
@@ -365,6 +531,72 @@ export class CalculationView {
     });
   }
 
+  /** Update board, caption, row selection, and replay controls in place without recreating Chessground. */
+  private paintReplayStep(): void {
+    const drill = this.activeDrill();
+    if (!drill || !this.report || !this.board) return;
+    const step = this.currentTrackStep(this.replayMode, this.replayIndex);
+    if (step && this.gradesEnabled() && !this.moveGrades.has(gradeKey(step.fenBefore, step.uci))) {
+      void this.ensureStepGrade(step.fenBefore, step.uci, this.scoreVersion);
+    }
+    const view = this.currentBoardView(drill);
+    this.board.update({
+      fen: view.fen,
+      orientation: drill.sideToMove,
+      locked: false,
+      lastMove: view.lastMove,
+      arrows: view.arrows,
+      badge: view.badge,
+      badgeKey: `${this.replayMode}|${this.replayIndex}|${view.fen}`,
+    });
+    const caption = this.host.querySelector<HTMLElement>('.calc-replay-caption');
+    if (caption) caption.textContent = view.caption;
+    this.host.querySelectorAll<HTMLButtonElement>('.calc-ply-row').forEach((row) => {
+      const idx = Number(row.dataset['index'] ?? -1);
+      const current = !row.disabled && idx === this.replayIndex;
+      row.setAttribute('aria-current', current ? 'step' : 'false');
+    });
+    this.paintRowGrades();
+    this.paintReplayControls();
+  }
+
+  private paintReplayControls(): void {
+    const maxReplay = this.activeTrackLength();
+    const startBtn = this.host.querySelector<HTMLButtonElement>('[data-action="replay-start"]');
+    if (startBtn) startBtn.disabled = this.replayIndex <= 0;
+    const prevBtn = this.host.querySelector<HTMLButtonElement>('[data-action="replay-prev"]');
+    if (prevBtn) prevBtn.disabled = this.replayIndex <= 0;
+    const toggleBtn = this.host.querySelector<HTMLButtonElement>('[data-action="replay-toggle"]');
+    if (toggleBtn) {
+      toggleBtn.disabled = maxReplay === 0;
+      toggleBtn.textContent = this.autoplayTimer !== null ? tr('engine.pause') : tr('training.puzzles.play');
+    }
+    const nextBtn = this.host.querySelector<HTMLButtonElement>('[data-action="replay-next"]');
+    if (nextBtn) nextBtn.disabled = this.replayIndex >= maxReplay;
+    const endBtn = this.host.querySelector<HTMLButtonElement>('[data-action="replay-end"]');
+    if (endBtn) endBtn.disabled = this.replayIndex >= maxReplay;
+    const gradesBtn = this.host.querySelector<HTMLButtonElement>('[data-action="grades"]');
+    if (gradesBtn) gradesBtn.setAttribute('aria-pressed', String(trainGradesOn()));
+  }
+
+  private rowBadgeHtml(fenBefore: string, uci: string | undefined): string {
+    if (!uci || !this.report || !this.gradesEnabled()) return '';
+    const cls = this.moveGrades.get(gradeKey(fenBefore, uci));
+    if (!cls) return '';
+    const settings = this.deps.getSettings?.() ?? { class_labels: {} };
+    return classBadge(cls, 16, classLabel(settings, cls));
+  }
+
+  private paintRowGrades(): void {
+    if (!this.report) return;
+    this.host.querySelectorAll<HTMLElement>('.calc-ply-row [data-grade-slot]').forEach((slot) => {
+      const fenBefore = slot.dataset['fen'] ?? '';
+      const uci = slot.dataset['uci'] ?? '';
+      const html = this.rowBadgeHtml(fenBefore, uci);
+      if (slot.innerHTML !== html) slot.innerHTML = html;
+    });
+  }
+
   private render(): void {
     this.paintCoach();
     const filtered = this.filteredDrills();
@@ -385,7 +617,6 @@ export class CalculationView {
 
     this.dropBoards();
 
-    // Every replay step repaints the section, so keep the reader's place in the card and its move list.
     const paintKey = `${drill?.id ?? ''}|${this.report ? 'scored' : 'input'}|${this.replayMode}`;
     const scrollers = ['.trainer-panel', '.calc-ply-list'];
     const offsets = paintKey === this.paintKey ? scrollers.map((selector) => this.host.querySelector(selector)?.scrollTop ?? 0) : [];
@@ -397,7 +628,7 @@ export class CalculationView {
           <div>
             <p class="practice-kicker">${tr('training.calculation.deepVISUALIZATION')}</p>
             <h2>${tr('training.calculation.calculationDrills')}</h2>
-            <p>${tr(this.premove ? 'training.calculation.premoveIntro' : 'training.calculation.piecesAreLockedCalculateAnEntire')}</p>
+            <p>${tr(this.moveSequence ? 'training.calculation.moveSequenceIntro' : 'training.calculation.piecesAreLockedCalculateAnEntire')}</p>
           </div>
           <div class="trainer-stats" aria-label="${tr('training.calculation.calculationSessionStats')}">
             ${this.statsHtml()}
@@ -437,7 +668,7 @@ export class CalculationView {
         </div>
 
         ${workspaceHtml}
-        <p class="sr-only" data-role="premove-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p class="sr-only" data-role="sequence-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
     `;
     offsets.forEach((top, index) => {
@@ -447,15 +678,21 @@ export class CalculationView {
 
     if (drill) {
       const boardHost = this.host.querySelector<HTMLElement>('.calc-board');
-      if (boardHost && this.premove && !this.report) {
+      if (boardHost && this.moveSequence && !this.report) {
         this.board = new CalculationBoard(boardHost, {
-          premove: true,
-          onPremove: (uci) => this.onPremove(uci),
-          onCancelPremoves: () => this.cancelAllPremoves(),
+          sequence: true,
+          onSequenceMove: (uci) => this.onSequenceMove(uci),
         });
-        this.paintPremoves(drill);
+        this.paintSequence(drill);
       } else if (boardHost) {
-        this.board = new CalculationBoard(boardHost);
+        this.board = new CalculationBoard(boardHost, {
+          onBoardInput: () => {
+            if (this.autoplayTimer !== null) {
+              this.stopAutoplay();
+              this.paintReplayControls();
+            }
+          },
+        });
         const view = this.currentBoardView(drill);
         this.board.update({
           fen: view.fen,
@@ -463,15 +700,17 @@ export class CalculationView {
           locked: !this.report,
           lastMove: view.lastMove,
           arrows: view.arrows,
+          badge: view.badge,
+          badgeKey: `${this.replayMode}|${this.replayIndex}|${view.fen}`,
         });
       }
     }
   }
 
-  /** The legal prefix of the written line: queued premoves and where they lead. */
-  private playedLine(drill: CalculationDrill): { premoves: QueuedPremove[]; sans: string[]; fen: string } {
+  /** The legal prefix of the written line: entered sequence moves and where they lead. */
+  private playedLine(drill: CalculationDrill): { moves: SequenceMove[]; sans: string[]; fen: string } {
     const legal = validateVariation(drill.fen, this.rawInput).plies.filter((ply) => ply.legal);
-    const premoves: QueuedPremove[] = legal.map((ply, idx) => ({
+    const moves: SequenceMove[] = legal.map((ply, idx) => ({
       step: idx + 1,
       from: ply.uci!.slice(0, 2),
       to: ply.uci!.slice(2, 4),
@@ -479,30 +718,30 @@ export class CalculationView {
       san: ply.san!,
     }));
     const last = legal.at(-1);
-    return { premoves, sans: legal.map((ply) => ply.san!), fen: last?.fenAfter ?? drill.fen };
+    return { moves, sans: legal.map((ply) => ply.san!), fen: last?.fenAfter ?? drill.fen };
   }
 
-  private paintPremoves(drill: CalculationDrill): void {
-    if (!this.premove || this.report || !this.board) return;
-    const { premoves, fen } = this.playedLine(drill);
-    if (premoves.length === 0) this.peeking = false;
-    this.board.updatePremove({
+  private paintSequence(drill: CalculationDrill): void {
+    if (!this.moveSequence || this.report || !this.board) return;
+    const { moves, fen } = this.playedLine(drill);
+    if (moves.length === 0) this.peeking = false;
+    this.board.updateSequence({
       startFen: drill.fen,
       plannedFen: fen,
       orientation: drill.sideToMove,
       active: !this.scoring,
-      premoves,
-      peeking: this.peeking && premoves.length > 0,
+      moves,
+      peeking: this.peeking && moves.length > 0,
     });
     const peekBtn = this.host.querySelector<HTMLButtonElement>('[data-action="peek"]');
     if (peekBtn) {
-      peekBtn.disabled = this.scoring || premoves.length === 0;
-      peekBtn.setAttribute('aria-pressed', String(this.peeking && premoves.length > 0));
+      peekBtn.disabled = this.scoring || moves.length === 0;
+      peekBtn.setAttribute('aria-pressed', String(this.peeking && moves.length > 0));
     }
   }
 
   private announce(message: string): void {
-    const status = this.host.querySelector<HTMLElement>('[data-role="premove-status"]');
+    const status = this.host.querySelector<HTMLElement>('[data-role="sequence-status"]');
     if (!status) return;
     if (this.announceTimer !== null) {
       window.clearTimeout(this.announceTimer);
@@ -522,16 +761,16 @@ export class CalculationView {
   }
 
   private setPeeking(next: boolean): void {
-    if (!this.premove || this.report || this.scoring) next = false;
+    if (!this.moveSequence || this.report || this.scoring) next = false;
     const drill = this.activeDrill();
     if (!drill) return;
-    if (next && this.playedLine(drill).premoves.length === 0) next = false;
+    if (next && this.playedLine(drill).moves.length === 0) next = false;
     if (this.peeking === next) return;
     this.peeking = next;
-    this.paintPremoves(drill);
+    this.paintSequence(drill);
   }
 
-  private onPremove(uci: string): void {
+  private onSequenceMove(uci: string): void {
     const drill = this.activeDrill();
     if (!drill || this.scoring || this.disposed) return;
     this.peeking = false;
@@ -539,38 +778,38 @@ export class CalculationView {
     const { sans } = this.playedLine(drill);
     const next = validateVariation(drill.fen, [...sans, uci].join(' ')).plies.at(-1);
     if (!next?.san) {
-      this.paintPremoves(drill);
+      this.paintSequence(drill);
       return;
     }
     const moves = [...sans, next.san];
     this.writeLine(drill, moves);
-    this.announce(tr('training.calculation.premoveQueued', { step: moves.length, move: next.san }));
+    this.announce(tr('training.calculation.sequenceAdded', { step: moves.length, move: next.san }));
   }
 
-  private takeBackPremove(): void {
+  private takeBackMove(): void {
     const drill = this.activeDrill();
     if (!drill || this.scoring || this.report || this.disposed) return;
     const tokens = parseVariationTokens(this.rawInput);
     if (tokens.length === 0) return;
-    const { premoves } = this.playedLine(drill);
+    const { moves } = this.playedLine(drill);
     const removed = tokens[tokens.length - 1]!;
-    const wasQueuedPremove = tokens.length <= premoves.length;
+    const wasInSequence = tokens.length <= moves.length;
     this.peeking = false;
     this.writeLine(drill, tokens.slice(0, -1));
-    if (wasQueuedPremove) {
-      this.announce(tr('training.calculation.premoveTakenBack', { move: removed }));
+    if (wasInSequence) {
+      this.announce(tr('training.calculation.sequenceTakenBack', { move: removed }));
     }
   }
 
-  private cancelAllPremoves(allowTextOnly = false): void {
+  private clearSequence(allowTextOnly = false): void {
     const drill = this.activeDrill();
     if (!drill || this.scoring || this.report || this.disposed) return;
-    const { premoves } = this.playedLine(drill);
-    if (premoves.length === 0 && (!allowTextOnly || !this.rawInput)) return;
+    const { moves } = this.playedLine(drill);
+    if (moves.length === 0 && (!allowTextOnly || !this.rawInput)) return;
     this.peeking = false;
     this.writeLine(drill, []);
-    if (premoves.length > 0) {
-      this.announce(tr('training.calculation.premovesCancelled'));
+    if (moves.length > 0) {
+      this.announce(tr('training.calculation.sequenceCleared'));
     }
   }
 
@@ -585,16 +824,19 @@ export class CalculationView {
     const view = this.currentBoardView(drill);
     const locked = !this.report;
     const tokens = parseVariationTokens(this.rawInput);
-    const premoveCount = this.premove && locked ? this.playedLine(drill).premoves.length : 0;
+    const sequenceCount = this.moveSequence && locked ? this.playedLine(drill).moves.length : 0;
     const maxReplay = this.activeTrackLength();
 
     const replayBarHtml = this.report
       ? `<div class="calc-replay-bar" role="group" aria-label="${tr('training.calculation.replayControls')}">
-          <button type="button" class="btn chip-btn" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('summary.startPosition')}">|&lt;</button>
-          <button type="button" class="btn chip-btn" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('training.calculation.previousPly')}">&lt;</button>
-          <button type="button" class="btn btn-primary" data-action="replay-toggle" ${maxReplay === 0 ? 'disabled' : ''}>${this.autoplayTimer !== null ? tr('engine.pause') : tr('training.puzzles.play')}</button>
-          <button type="button" class="btn chip-btn" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.calculation.nextPly')}">&gt;</button>
-          <button type="button" class="btn chip-btn" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.puzzles.endOfLine')}">&gt;|</button>
+          <div class="calc-replay-nav">
+            <button type="button" class="btn chip-btn" data-action="replay-start" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('summary.startPosition')}">|&lt;</button>
+            <button type="button" class="btn chip-btn" data-action="replay-prev" ${this.replayIndex <= 0 ? 'disabled' : ''} aria-label="${tr('training.calculation.previousPly')}">&lt;</button>
+            <button type="button" class="btn btn-primary" data-action="replay-toggle" ${maxReplay === 0 ? 'disabled' : ''}>${this.autoplayTimer !== null ? tr('engine.pause') : tr('training.puzzles.play')}</button>
+            <button type="button" class="btn chip-btn" data-action="replay-next" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.calculation.nextPly')}">&gt;</button>
+            <button type="button" class="btn chip-btn" data-action="replay-end" ${this.replayIndex >= maxReplay ? 'disabled' : ''} aria-label="${tr('training.puzzles.endOfLine')}">&gt;|</button>
+          </div>
+          <button type="button" class="chip-btn calc-grades-toggle" data-action="grades" aria-pressed="${trainGradesOn()}">${tr('training.grades.toggle')}</button>
         </div>`
       : '';
 
@@ -622,10 +864,10 @@ export class CalculationView {
                     .join('')
                 : `<span class="calc-engine-note">${tr('training.calculation.includeBothYourMovesAndThe')}</span>`}
           </div>
-          <div class="calc-input-actions" data-premove="${this.premove}">
+          <div class="calc-input-actions" data-sequence="${this.moveSequence}">
             <button type="button" class="btn btn-primary" data-action="submit" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${this.scoring ? tr('training.calculation.scoringWithEngine') : tr('training.calculation.scoreVariation')}</button>
-            ${this.premove ? `<button type="button" class="btn chip-btn" data-action="take-back" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${tr('training.calculation.takeBack')}</button>` : ''}
-            ${this.premove ? `<button type="button" class="btn chip-btn calc-peek" data-action="peek" aria-pressed="${this.peeking}" title="${esc(tr('training.calculation.peekOriginalHelp'))}" ${this.scoring || premoveCount === 0 ? 'disabled' : ''}>${tr('training.calculation.peekOriginal')}</button>` : ''}
+            ${this.moveSequence ? `<button type="button" class="btn chip-btn" data-action="take-back" ${this.scoring || tokens.length === 0 ? 'disabled' : ''}>${tr('training.calculation.takeBack')}</button>` : ''}
+            ${this.moveSequence ? `<button type="button" class="btn chip-btn calc-peek" data-action="peek" aria-pressed="${this.peeking}" title="${esc(tr('training.calculation.peekOriginalHelp'))}" ${this.scoring || sequenceCount === 0 ? 'disabled' : ''}>${tr('training.calculation.peekOriginal')}</button>` : ''}
             <button type="button" class="btn chip-btn" data-action="clear" ${this.scoring || !this.rawInput ? 'disabled' : ''}>${tr('settings.clear')}</button>
           </div>
         </div>`;
@@ -635,12 +877,12 @@ export class CalculationView {
         <div class="trainer-board-col">
           <div class="calc-board-banner">
             <span class="calc-lock-badge" data-locked="${locked}">
-              ${locked ? tr(this.premove ? 'training.calculation.premoveBadge' : 'training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
+              ${locked ? tr(this.moveSequence ? 'training.calculation.moveSequenceBadge' : 'training.calculation.lockedMovingPiecesIsDisabled') : tr('training.calculation.replayUnlockedSteppingThroughVariation')}
             </span>
-            ${locked ? `<button type="button" class="chip-btn calc-premove" data-action="premove" aria-pressed="${this.premove}" title="${esc(tr('training.calculation.premoveHelp'))}" ${this.scoring ? 'disabled' : ''}>${tr('training.calculation.premove')}</button>` : ''}
+            ${locked ? `<button type="button" class="chip-btn calc-sequence" data-action="move-sequence" aria-pressed="${this.moveSequence}" title="${esc(tr('training.calculation.moveSequenceHelp'))}" ${this.scoring ? 'disabled' : ''}>${tr('training.calculation.moveSequence')}</button>` : ''}
             <span class="calc-turn-pill">${drill.sideToMove === 'w' ? tr('training.clock.whiteToMove') : tr('training.clock.blackToMove')}</span>
           </div>
-          <div class="calc-board" data-locked="${locked}" data-premove="${locked && this.premove}"></div>
+          <div class="calc-board" data-locked="${locked}" data-sequence="${locked && this.moveSequence}"></div>
         </div>
 
         <aside class="trainer-panel">
@@ -676,8 +918,8 @@ export class CalculationView {
 
   private reportHtml(drill: CalculationDrill, report: CalculationScoreReport): string {
     const modeTabs: [ReplayMode, string][] = [
-      ['engine_replay', tr('training.calculation.replayVsEngine', { value: report.engineReplay.length })],
       ['user_line', tr('training.calculation.yourLine', { value: report.plies.length })],
+      ['engine_replay', tr('training.calculation.replayVsEngine', { value: report.engineReplay.length })],
       ['engine_pv', tr('training.calculation.engineBest', { value: report.enginePvSteps.length })],
     ];
 
@@ -695,7 +937,7 @@ export class CalculationView {
                       ? tr('training.calculation.engineYouHad', { value: step.userPlannedSan ?? '—' })
                       : tr('engine.fallbackName');
                 return `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${idx + 1}" data-state="${state}" aria-current="${this.replayIndex === idx + 1 ? 'step' : 'false'}">
-                  <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
+                  <span class="calc-ply-san"><span class="calc-ply-grade" data-grade-slot data-fen="${esc(step.fenBefore)}" data-uci="${esc(step.uci)}">${this.rowBadgeHtml(step.fenBefore, step.uci)}</span>${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
                   <span class="calc-ply-detail">${esc(tag)}</span>
                 </button>`;
               })
@@ -707,7 +949,7 @@ export class CalculationView {
           ? report.enginePvSteps
               .map(
                 (step, idx) => `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${idx + 1}" aria-current="${this.replayIndex === idx + 1 ? 'step' : 'false'}">
-                  <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
+                  <span class="calc-ply-san"><span class="calc-ply-grade" data-grade-slot data-fen="${esc(step.fenBefore)}" data-uci="${esc(step.uci)}">${this.rowBadgeHtml(step.fenBefore, step.uci)}</span>${esc(formatPlyPrefix(drill.fen, step.plyIndex))} ${esc(step.san)}</span>
                   <span class="calc-ply-detail">${tr('training.calculation.enginePV')}</span>
                 </button>`,
               )
@@ -718,7 +960,7 @@ export class CalculationView {
       rowsHtml = report.plies
         .map((ply) => {
           if (ply.legal) legalCounter += 1;
-          const jumpIdx = ply.legal ? legalCounter : this.replayIndex;
+          const jumpIdx = ply.legal ? legalCounter : -1;
           const state = !ply.legal ? 'illegal' : ply.accurate === false ? 'deviated' : 'ok';
           const detail = !ply.legal
             ? ply.skippedAfterIllegal
@@ -729,8 +971,11 @@ export class CalculationView {
                 ? tr('class.best')
                 : tr('training.calculation.pawnsMore', { value: ((ply.cpLoss ?? 0) / 100).toFixed(2), value2: ply.bestSan ? ` ${tr('training.calculation.bestMore', { value: ply.bestSan })}` : '' })
               : tr('training.calculation.opponentReply');
+          const slot = ply.legal && ply.uci
+            ? `<span class="calc-ply-grade" data-grade-slot data-fen="${esc(ply.fenBefore)}" data-uci="${esc(ply.uci)}">${this.rowBadgeHtml(ply.fenBefore, ply.uci)}</span>`
+            : '';
           return `<button type="button" class="calc-ply-row" data-action="replay-jump" data-index="${jumpIdx}" data-state="${state}" ${!ply.legal ? 'disabled' : ''} aria-current="${ply.legal && this.replayIndex === jumpIdx ? 'step' : 'false'}">
-            <span class="calc-ply-san">${esc(formatPlyPrefix(drill.fen, ply.plyIndex))} ${esc(ply.san ?? ply.rawToken)}</span>
+            <span class="calc-ply-san">${slot}${esc(formatPlyPrefix(drill.fen, ply.plyIndex))} ${esc(ply.san ?? ply.rawToken)}</span>
             <span class="calc-ply-detail">${esc(detail)}</span>
           </button>`;
         })
@@ -787,22 +1032,18 @@ export class CalculationView {
       case 'source':
         this.sourceFilter = (button.dataset['value'] as SourceFilter) ?? 'all';
         this.peeking = false;
-        this.scoreVersion++;
-        this.scoring = false;
-        this.report = null;
         this.rawInput = '';
         this.stopAutoplay();
+        this.clearReportState();
         this.activeDrillId = this.filteredDrills()[0]?.id ?? null;
         this.render();
         return;
       case 'category':
         this.categoryFilter = (button.dataset['value'] as CategoryFilter) ?? 'all';
         this.peeking = false;
-        this.scoreVersion++;
-        this.scoring = false;
-        this.report = null;
         this.rawInput = '';
         this.stopAutoplay();
+        this.clearReportState();
         this.activeDrillId = this.filteredDrills()[0]?.id ?? null;
         this.render();
         return;
@@ -812,54 +1053,58 @@ export class CalculationView {
       case 'submit':
         await this.submitVariation();
         return;
-      case 'premove':
+      case 'move-sequence':
         this.peeking = false;
-        this.premove = !this.premove;
-        try { localStorage.setItem(PREMOVE_KEY, this.premove ? 'on' : 'off'); } catch { /* It holds for this session. */ }
+        this.moveSequence = !this.moveSequence;
+        writeMoveSequencePreference(this.moveSequence);
         this.render();
-        this.host.querySelector<HTMLElement>('[data-action="premove"]')?.focus({ preventScroll: true });
+        this.host.querySelector<HTMLElement>('[data-action="move-sequence"]')?.focus({ preventScroll: true });
+        return;
+      case 'grades':
+        toggleTrainGrades();
+        this.paintReplayStep();
+        if (this.autoplayTimer !== null && this.gradesEnabled()) {
+          void this.prefetchTrackGrades(this.replayMode, this.scoreVersion);
+        }
         return;
       case 'take-back':
-        this.takeBackPremove();
+        this.takeBackMove();
         return;
       case 'clear':
-        if (this.premove) this.cancelAllPremoves(true);
+        if (this.moveSequence) this.clearSequence(true);
         else if (drill && !this.scoring) this.writeLine(drill, []);
         return;
       case 'retry':
         this.stopAutoplay();
         this.peeking = false;
-        this.scoreVersion++;
-        this.scoring = false;
-        this.report = null;
-        this.replayIndex = 0;
+        this.clearReportState();
         this.render();
         return;
       case 'replay-mode':
         this.stopAutoplay();
-        this.replayMode = (button.dataset['mode'] as ReplayMode) ?? 'engine_replay';
+        this.replayMode = (button.dataset['mode'] as ReplayMode) ?? 'user_line';
         this.replayIndex = 0;
         this.render();
         return;
       case 'replay-start':
         this.stopAutoplay();
         this.replayIndex = 0;
-        this.render();
+        this.paintReplayStep();
         return;
       case 'replay-prev':
         this.stopAutoplay();
         this.replayIndex = Math.max(0, this.replayIndex - 1);
-        this.render();
+        this.paintReplayStep();
         return;
       case 'replay-next':
         this.stopAutoplay();
         this.replayIndex = Math.min(this.activeTrackLength(), this.replayIndex + 1);
-        this.render();
+        this.paintReplayStep();
         return;
       case 'replay-end':
         this.stopAutoplay();
         this.replayIndex = this.activeTrackLength();
-        this.render();
+        this.paintReplayStep();
         return;
       case 'replay-toggle':
         this.toggleAutoplay();
@@ -869,7 +1114,7 @@ export class CalculationView {
         const idx = Number(button.dataset['index'] ?? 0);
         if (Number.isFinite(idx) && idx >= 0 && idx <= this.activeTrackLength()) {
           this.replayIndex = idx;
-          this.render();
+          this.paintReplayStep();
         }
         return;
       }
@@ -899,7 +1144,7 @@ export class CalculationView {
 
   /** Update the token preview, the buttons and the board without losing the text field's focus. */
   private paintInput(drill: CalculationDrill): void {
-    this.paintPremoves(drill);
+    this.paintSequence(drill);
     const tokens = parseVariationTokens(this.rawInput);
     const preview = this.host.querySelector<HTMLElement>('.calc-token-preview');
     if (preview) {
@@ -974,7 +1219,7 @@ export class CalculationView {
   }
 
   private onWindowKeyDown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || !this.premove || this.report || this.scoring) return;
+    if (event.defaultPrevented || !this.moveSequence || this.report || this.scoring) return;
     if (isTypingTarget(event.target)) return;
     if (this.board?.hasPendingPromotion()) return;
     if (typeof document !== 'undefined' && (
@@ -987,7 +1232,7 @@ export class CalculationView {
       || ((key === 'z' || key === 'Z') && !event.altKey && !event.shiftKey)) {
       if (parseVariationTokens(this.rawInput).length === 0) return;
       event.preventDefault();
-      this.takeBackPremove();
+      this.takeBackMove();
       return;
     }
     if (key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
@@ -997,9 +1242,9 @@ export class CalculationView {
         return;
       }
       const drill = this.activeDrill();
-      if (!drill || this.playedLine(drill).premoves.length === 0) return;
+      if (!drill || this.playedLine(drill).moves.length === 0) return;
       event.preventDefault();
-      this.cancelAllPremoves();
+      this.clearSequence();
       return;
     }
     if ((key === 'v' || key === 'V') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {

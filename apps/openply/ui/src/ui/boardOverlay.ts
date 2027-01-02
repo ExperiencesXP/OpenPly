@@ -61,10 +61,16 @@ export function setArrowStyle(value: unknown): void {
  * - Left-click anywhere on the board clears user arrows and tile marks.
  * - In the Lichess style marks are circles, drawn above the pieces with the arrows.
  */
+export interface BoardOverlayOptions {
+  /** Clear user arrows and marks on a plain left-click (default true). */
+  clearOnLeftClick?: boolean;
+}
+
 export class BoardOverlay {
   private readonly marksSvg: SVGSVGElement;
   private readonly arrowsSvg: SVGSVGElement;
   private readonly observer: MutationObserver;
+  private readonly clearOnLeftClick: boolean;
   private orientation: Color = 'w';
   private lastMoveSquares: string[] = [];
   private autoArrows: BoardArrow[] = [];
@@ -74,7 +80,8 @@ export class BoardOverlay {
   private active: ActiveDraw | null = null;
   private renderKey = '';
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(private readonly host: HTMLElement, options: BoardOverlayOptions = {}) {
+    this.clearOnLeftClick = options.clearOnLeftClick ?? true;
     this.marksSvg = svgEl('svg', {
       class: 'op-board-marks',
       viewBox: '0 0 8 8',
@@ -172,7 +179,7 @@ export class BoardOverlay {
       return;
     }
 
-    if (e.button === 0) {
+    if (e.button === 0 && this.clearOnLeftClick) {
       this.clearUserShapes();
     }
   };
