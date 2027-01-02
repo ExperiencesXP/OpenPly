@@ -52,3 +52,10 @@ describe('the order of the narrow layout', () => {
     expect(new Set(column.map((name) => order[name])).size).toBe(column.length);
   });
 });
+
+describe('coach card height stability', () => {
+  it('never grows the rail coach card when a move has a principle lesson', () => {
+    expect(css).not.toContain('--pr-extra');
+    expect(css).not.toContain('.coach:has(.pr-card)');
+  });
+});

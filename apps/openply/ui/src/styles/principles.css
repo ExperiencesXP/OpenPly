@@ -358,10 +358,10 @@
 .pr-card-toggle:hover {
   background: var(--surface-hover);
 }
-/* Portrait: one line until opened, so the coach text keeps its room above the board. */
+/* Portrait: one line until opened, scrolling with the coach text. */
 .app[data-layout='stack'] .pr-card {
-  margin: 0 8px 4px;
-  max-height: 58%;
+  margin: 6px 0;
+  max-height: none;
 }
 .app[data-layout='stack'] .pr-card-body {
   font-size: var(--fs-xs);

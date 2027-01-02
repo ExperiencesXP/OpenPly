@@ -136,22 +136,21 @@ describe('the step-through card', () => {
     expect(renderPrincipleCard([], false)).toBe('');
   });
 
-  it('shows the card at the top of the coach, before its body, only on a ply that has a violation', async () => {
+  it('shows the card inside the coach body, after the coach sentences, only on a ply that has a violation', async () => {
     const bundle = await new FixtureSource().getBundle('game-3');
     const found = allViolations(bundle.principles)[0] as PrincipleViolation;
     expect(found, 'game-3 has a real violation from the Rust engine').toBeTruthy();
     const base = initialState(1440, 900);
     const at = (ply: number, moves = 0) => renderCoach({ ...base, layout: { ...base.layout, moves }, bundle, screen: 'review', ply }).html;
-    const html = at(found.ply);
-    // The wide layout scrolls it with the text, after the coach's main sentences.
+    for (const moves of [0, 300]) {
+      const html = at(found.ply, moves);
+      expect(html).toContain('class="pr-card');
+      expect(html.indexOf('class="pr-card')).toBeGreaterThan(html.indexOf('class="coach-body"'));
+      expect(html.indexOf('class="pr-card')).toBeGreaterThan(html.indexOf('class="better"'));
+      expect(html).toContain(found.title);
+    }
     const wide = at(found.ply, 300);
-    expect(wide.indexOf('class="better"')).toBeGreaterThan(wide.indexOf('class="coach-body"'));
-    expect(wide.indexOf('class="pr-card')).toBeGreaterThan(wide.indexOf('class="better"'));
     expect(wide.indexOf('class="pr-card')).toBeLessThan(wide.indexOf('class="deeper"'));
-    expect(html).toContain('class="pr-card');
-    expect(html.indexOf('class="pr-card')).toBeLessThan(html.indexOf('class="coach-body"'));
-    expect(html.indexOf('class="coach-head"')).toBeLessThan(html.indexOf('class="pr-card'));
-    expect(html).toContain(found.title);
     const quiet = bundle.analysis.plies.find((p) => !violationsAt(bundle.principles, p.ply).length)!;
     expect(at(quiet.ply)).not.toContain('class="pr-card');
   });

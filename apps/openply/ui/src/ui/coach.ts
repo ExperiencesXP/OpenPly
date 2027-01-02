@@ -347,11 +347,15 @@ export function renderCoach(
     const total = s.bundle.game.moves.length;
     const choice = sf.choices[nextPly];
     const pickedCount = Object.keys(sf.choices).length;
-    const status = nextPly > total
-      ? tn('coach.replayComplete', pickedCount)
-      : choice
-        ? tr('coach.yourGuessForPlyStep', { nextPly, chosenSan: choice.chosenSan })
-        : tr('coach.gradesEvaluationAndResultAre', { nextPly });
+    const ex = s.explore;
+    const status = ex && hasExploreLine(ex)
+      ? tr(ex.future?.length ? 'coach.spoilerExploreStep' : 'coach.spoilerExploreReturn')
+      : nextPly > total
+        ? tn('coach.replayComplete', pickedCount)
+        : choice
+          ? tr('coach.yourGuessForPlyStep', { nextPly, chosenSan: choice.chosenSan })
+          : tr('coach.gradesEvaluationAndResultAre', { nextPly });
+    const exKey = ex ? `|ex:${ex.history.length}:${ex.future?.length ?? 0}` : '';
     return shell(
       s,
       'intro',
@@ -364,7 +368,7 @@ export function renderCoach(
         moreMenu: menuBtn('data-action="exitSpoilerFree"', icons.back(15), tr('coach.exit')),
       },
       '',
-      `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}`,
+      `spoiler|${s.ply}|${pickedCount}|${choice?.chosenUci ?? ''}${exKey}`,
     );
   }
   if (s.retry) {
@@ -647,8 +651,8 @@ function renderNote(
   if (note.better.length && !rich.body) parts.push(`<p class="better">${spansToHtml(note.better, p.class, s.settings)}</p>`);
   if (rich.footer) parts.push(rich.footer);
   const principle = renderPrincipleCard(violationsAt(bundle.principles, p.ply), !!s.expanded['principleCard']);
-  // In the roomy card the lesson follows the coach's main sentences and scrolls with them.
-  if (roomy) parts.push(principle);
+  // The lesson follows the coach's main sentences and scrolls with them so the card keeps its height.
+  if (principle) parts.push(principle);
   if (note.aside?.length) parts.push(`<p class="aside">${spansToHtml(note.aside, p.class, s.settings)}</p>`);
 
   const separate = talk === null ? renderSeparateReplies(note, s.settings, openReply) : { askMenu: '', answer: '' };
@@ -782,7 +786,7 @@ function renderNote(
     { main, askMenu, moreMenu: moreParts.join('') },
     chip,
     `note|${p.ply}|${s.personal?.loadedAt ?? ''}|${s.settings.risky_layer ? 'r' : ''}|${deeperShown}|${s.deeperPinned}|${roomy ? 'dock' : ''}${gradeExplainShown(s)}|${gradeChange?.toClass ?? ''}|${p.boundary ? 'b' : ''}|${cloud ? `cloud:${p.class}:${cloud.confirmed}:${cloud.source}` : ''}`,
-    roomy ? '' : principle,
+    '',
     dock,
   );
 }
@@ -1067,7 +1071,22 @@ export class CoachCard {
     this.lastKey = key;
     const body = this.el.querySelector('.coach-body');
     const scroll = body && !noteChanged ? body.scrollTop : 0;
-    const kept = noteChanged ? undefined : ['[data-train]', '[data-rich-note]'].find((part) => this.el.ownerDocument.activeElement?.matches(part));
+    const active = this.el.ownerDocument.activeElement;
+    let restore: string | null = null;
+    if (active instanceof HTMLElement && this.el.contains(active)) {
+      const action = active.dataset['action'];
+      if (action === 'exploreStep' && active.dataset['index'] != null) {
+        restore = `[data-action="exploreStep"][data-index="${active.dataset['index']}"]`;
+      } else if (action === 'exploreUndo' || action === 'toggleVariationLines') {
+        restore = `[data-action="${action}"]`;
+      } else if (action === 'exploreLine') {
+        // The line now starts elsewhere: go on from the move it was played up to.
+        restore = '.vd-moves [aria-current]';
+      } else if (!noteChanged) {
+        const kept = ['[data-train]', '[data-rich-note]'].find((part) => active.matches(part));
+        if (kept) restore = `.coach-body ${kept}`;
+      }
+    }
     // A rewritten note or a deeper grade of the same move must not shut a menu that is being read.
     const menu = noteChanged ? null : this.openMenuId;
     const label = menu ? this.el.ownerDocument.activeElement?.closest('.coach-menu .tm-item')?.textContent : null;
@@ -1097,8 +1116,13 @@ export class CoachCard {
           ?? this.el.querySelector<HTMLElement>('[data-coach-menu="coachMoreMenu"]');
         target?.focus({ preventScroll: true });
       }
-    } else if (kept) {
-      this.el.querySelector<HTMLElement>(`.coach-body ${kept}`)?.focus({ preventScroll: true });
+    } else if (restore) {
+      const target = this.el.querySelector<HTMLElement>(restore);
+      if (target && !(target as HTMLButtonElement).disabled) {
+        target.focus({ preventScroll: true });
+      } else if (restore === '[data-action="exploreUndo"]') {
+        this.el.querySelector<HTMLElement>('.coach-actions button:not(:disabled)')?.focus({ preventScroll: true });
+      }
     }
     const step = this.el.querySelector<HTMLElement>('.vd-moves [aria-current]');
     // Sideways only: the row keeps the current move in view and nothing else scrolls.

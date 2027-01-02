@@ -28,7 +28,7 @@ import {
 import { retryEligible, type AnalysisDepth, type Arrow, type Color, type EvaluationSource, type OwnerSide, type PositionEvaluation, type ReviewBundle, type ReviewSettings, type Span, type VisualButton } from '../data/types';
 import { exploreAt, exploreIndex, exploreSteps, hasExploreLine } from '../logic/exploreLine';
 import { writeVariationLines } from '../data/reviewPrefs';
-import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, type BranchFeedback } from '../logic/branch';
+import { makeBranchFeedback, positionEvaluationAfterLine, positionEvaluationAt, terminalScore, type BranchFeedback } from '../logic/branch';
 import { buildCompareState, jumpCandidate, selectCandidate, stepCandidate } from '../logic/compare';
 import { formatScore, toWhitePov } from '../logic/evalmath';
 import { replySamples } from '../logic/risky';
@@ -198,7 +198,7 @@ export class Controller {
   private navGeneration = 0;
   private branchGeneration = 0;
   private branchInFlight = false;
-  private branchQueued: { fen: string; generation: number } | null = null;
+  private branchQueue: { fen: string; generation: number }[] = [];
   private branchCache = new Map<string, PositionEvaluation>();
   private linesCache = new Map<string, PositionEvaluation>();
   private linesInFlight = false;
@@ -1890,20 +1890,21 @@ export class Controller {
     const fenBefore = ex.fen;
     const lastMove: [string, string] = [uci.slice(0, 2), uci.slice(2, 4)];
     const fen = r.chess.fen();
+    const beforeEval = ex.evaluation ?? this.cachedBranchEval(fenBefore);
     const mainline = this.mainlineBranch(ex, uci);
-    const cachedLine = ex.evaluation?.lines.find((line) => line.uci.toLowerCase() === uci.toLowerCase());
+    const cachedLine = beforeEval?.lines.find((line) => line.uci.toLowerCase() === uci.toLowerCase());
     const evaluation = mainline?.evaluation
-      ?? (cachedLine && ex.evaluation ? positionEvaluationAfterLine(fen, cachedLine, ex.evaluation.depth) : null)
-      ?? this.branchCache.get(fen)
-      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null);
-    const feedback: BranchFeedback = mainline?.feedback ?? (evaluation
+      ?? (cachedLine && beforeEval ? positionEvaluationAfterLine(fen, cachedLine, beforeEval.depth) : null)
+      ?? this.cachedBranchEval(fen)
+      ?? (terminalScore(fen) ? { fen, depth: 0, lines: [] } : null);
+    const feedback: BranchFeedback = mainline?.feedback ?? (beforeEval && evaluation
       ? makeBranchFeedback({
           game: this.s.bundle!.game,
           ply: ex.from + ex.history.length,
           uci,
           san: r.move.san,
           fenBefore,
-          before: ex.evaluation,
+          before: beforeEval,
           after: evaluation,
         })
       : {
@@ -1915,17 +1916,23 @@ export class Controller {
           note: null,
           message: tr('reviewAction.analysingBranch', { depth: BRANCH_DEPTH }),
         });
-    const history = [...ex.history, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
+    const prevHistory = beforeEval && !ex.evaluation && ex.history.length > 0
+      ? [...ex.history.slice(0, -1), { ...ex.history.at(-1)!, evaluation: beforeEval }]
+      : ex.history;
+    const history = [...prevHistory, { fen, lastMove, evaluation: evaluation ?? null, feedback }];
     this.store.set({
       promotion: null,
       explore: { ...ex, fen, lastMove, history, future: [], evaluation: evaluation ?? null, feedback },
     });
     if (evaluation) this.branchCache.set(fen, evaluation);
-    else this.queueBranchAnalysis(fen);
+    const missing: string[] = [];
+    if (!beforeEval) missing.push(fenBefore);
+    if (!evaluation) missing.push(fen);
+    if (missing.length) this.queueBranchAnalysis(...missing);
     // A cached or mainline evaluation gets provisional feedback immediately; the backend then
     // replaces it with the exact mainline grade (brilliants included).
-    if (evaluation && !mainline) {
-      void this.refineBranchFeedback(fen, uci, r.move.san, fenBefore, ex.evaluation, evaluation, ex.from + ex.history.length);
+    if (beforeEval && evaluation && !mainline) {
+      void this.refineBranchFeedback(fen, uci, r.move.san, fenBefore, beforeEval, evaluation, ex.from + ex.history.length);
     }
   }
 
@@ -1945,6 +1952,10 @@ export class Controller {
   private stepExplore(by: number): boolean {
     const ex = this.s.explore;
     if (!ex || !hasExploreLine(ex)) return false;
+    if (isSpoilerHidden(this.s) && by > 0 && !ex.future?.length) {
+      this.exitExplore();
+      return true;
+    }
     this.exploreStep(exploreIndex(ex) + by);
     return true;
   }
@@ -1954,9 +1965,41 @@ export class Controller {
     const step = ex.history.at(-1);
     const feedback = step?.feedback;
     if (!step || !feedback || feedback.graded) return;
-    const evaluation = step.evaluation ?? this.branchCache.get(step.fen);
-    if (!evaluation) this.queueBranchAnalysis(step.fen);
-    else if (ex.history.at(-2)?.evaluation) this.completeBranchAnalysis(step.fen, evaluation);
+    const prev = ex.history.at(-2);
+    const before = prev ? (prev.evaluation ?? this.cachedBranchEval(prev.fen)) : null;
+    const after = step.evaluation ?? this.cachedBranchEval(step.fen)
+      ?? (terminalScore(step.fen) ? { fen: step.fen, depth: 0, lines: [] } : null);
+    let current = ex;
+    if (prev && before && !prev.evaluation) {
+      const history = [...ex.history.slice(0, -2), { ...prev, evaluation: before }, step];
+      current = { ...ex, history };
+      this.store.set({ explore: current });
+    }
+    const missing: string[] = [];
+    if (prev && !before) missing.push(prev.fen);
+    if (!after) missing.push(step.fen);
+    if (missing.length) {
+      if (feedback.status !== 'analysing') {
+        const analysing: BranchFeedback = {
+          ...feedback,
+          status: 'analysing',
+          analysis: null,
+          note: null,
+          message: tr('reviewAction.analysingBranch', { depth: BRANCH_DEPTH }),
+        };
+        const last = current.history.at(-1)!;
+        this.store.set({
+          explore: {
+            ...current,
+            feedback: analysing,
+            history: [...current.history.slice(0, -1), { ...last, feedback: analysing }],
+          },
+        });
+      }
+      this.queueBranchAnalysis(...missing);
+    } else if (after) {
+      this.completeBranchAnalysis(step.fen, after);
+    }
   }
 
   /** Play the moves of an engine line from the position on the board. */
@@ -2009,34 +2052,75 @@ export class Controller {
     this.store.set({ explore: null, promotion: null });
   }
 
-  private cancelBranchAnalysis(): void {
-    this.branchGeneration++;
-    this.branchQueued = null;
+  private cachedBranchEval(fen: string): PositionEvaluation | null {
+    const lines = this.s.variationLines.evaluation;
+    if (lines?.fen === fen && lines.depth > 0) return lines;
+    return this.branchCache.get(fen)
+      ?? this.linesCache.get(fen)
+      ?? (this.s.bundle ? positionEvaluationAt(this.s.bundle, fen) : null);
   }
 
-  /** One request in flight and only the latest FEN queued: branch play cannot create an engine backlog. */
-  private queueBranchAnalysis(fen: string): void {
-    this.branchQueued = { fen, generation: this.branchGeneration };
+  private cancelBranchAnalysis(): void {
+    this.branchGeneration++;
+    this.branchQueue = [];
+  }
+
+  /** One request in flight; at most the parent and current FEN queued so fast play builds no backlog. */
+  private queueBranchAnalysis(...fens: string[]): void {
+    const generation = this.branchGeneration;
+    const seen = new Set<string>();
+    this.branchQueue = fens
+      .filter((fen) => {
+        if (!fen || seen.has(fen)) return false;
+        seen.add(fen);
+        return true;
+      })
+      .map((fen) => ({ fen, generation }));
     void this.pumpBranchAnalysis();
   }
 
   private async pumpBranchAnalysis(): Promise<void> {
     if (this.branchInFlight) return;
-    const job = this.branchQueued;
+    const job = this.branchQueue.shift();
     if (!job) return;
-    this.branchQueued = null;
+    if (job.generation !== this.branchGeneration) {
+      if (this.branchQueue.length) void this.pumpBranchAnalysis();
+      return;
+    }
     this.branchInFlight = true;
     try {
-      const analyse = this.source.analysePosition;
-      if (!analyse) throw new Error(tr('reviewAction.noBackendPositionAnalysis'));
-      const evaluation = await analyse.call(this.source, job.fen, BRANCH_DEPTH);
-      this.branchCache.set(job.fen, evaluation);
-      if (job.generation === this.branchGeneration) this.completeBranchAnalysis(job.fen, evaluation);
+      let evaluation = this.branchCache.get(job.fen);
+      if (!evaluation) {
+        const analyse = this.source.analysePosition;
+        if (!analyse) throw new Error(tr('reviewAction.noBackendPositionAnalysis'));
+        evaluation = await analyse.call(this.source, job.fen, BRANCH_DEPTH);
+        this.branchCache.set(job.fen, evaluation);
+      }
+      if (job.generation === this.branchGeneration) this.applyBranchEvaluation(job.fen, evaluation);
     } catch (e) {
       if (job.generation === this.branchGeneration) this.failBranchAnalysis(job.fen, errorText(e));
     } finally {
       this.branchInFlight = false;
-      if (this.branchQueued) void this.pumpBranchAnalysis();
+      if (this.branchQueue.length) void this.pumpBranchAnalysis();
+    }
+  }
+
+  private applyBranchEvaluation(fen: string, evaluation: PositionEvaluation): void {
+    const ex = this.s.explore;
+    const last = ex?.history.at(-1);
+    const previous = ex?.history.at(-2);
+    if (!ex || !last) return;
+    if (ex.fen === fen && last.fen === fen) {
+      this.completeBranchAnalysis(fen, evaluation);
+      return;
+    }
+    if (previous && previous.fen === fen) {
+      const history = [...ex.history.slice(0, -2), { ...previous, evaluation }, last];
+      this.store.set({ explore: { ...ex, history } });
+      const lastEval = last.evaluation ?? this.cachedBranchEval(last.fen);
+      if (lastEval && last.feedback && !last.feedback.graded) {
+        this.completeBranchAnalysis(last.fen, lastEval);
+      }
     }
   }
 
@@ -2125,7 +2209,17 @@ export class Controller {
   private failBranchAnalysis(fen: string, message: string): void {
     const ex = this.s.explore;
     const last = ex?.history.at(-1);
-    if (!ex || !last?.feedback || ex.fen !== fen || last.fen !== fen) return;
+    const previous = ex?.history.at(-2);
+    if (!ex || !last?.feedback) return;
+    if (previous?.fen === fen) {
+      if (last.evaluation) {
+        this.completeBranchAnalysis(last.fen, last.evaluation);
+        return;
+      }
+      if (this.branchQueue.some((j) => j.fen === last.fen && j.generation === this.branchGeneration)) return;
+    } else if (ex.fen !== fen || last.fen !== fen) {
+      return;
+    }
     const feedback: BranchFeedback = {
       ...last.feedback,
       status: 'unavailable',
