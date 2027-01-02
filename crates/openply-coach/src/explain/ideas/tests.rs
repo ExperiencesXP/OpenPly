@@ -149,7 +149,7 @@ fn chess_features_outrank_generic_activity() {
         (
             "8/k1P5/2K5/8/8/8/8/8 w - - 0 1",
             "c8=Q",
-            "this is stalemate",
+            "This is stalemate",
         ),
     ] {
         let s = why(fen, san);

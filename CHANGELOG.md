@@ -29,6 +29,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bottom of the card. A broken principle now follows the coach's main sentences. The Classic layout is unchanged.
 
 ### Fixed
+- **Capital letters in coach notes:** Sentences in the coach card, such as "The engine continues...", now start with
+  a capital letter. Exported notes and read-aloud text use the same wording.
 - **Move list starts at the top:** Starting a review could show the move list still scrolled down from the last
   game or visit. It now starts at the first move, and going back to the start position scrolls it up too.
 

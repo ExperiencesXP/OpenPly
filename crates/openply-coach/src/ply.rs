@@ -14,7 +14,7 @@ use crate::motifs::{self, Motif};
 use crate::persona::{self, CoachDetail, CoachPersona, CoachVoice};
 use crate::prose::{self, Node, Part, Prose, move_named, number, piece, square_named, text};
 use crate::replies;
-use crate::{Arrow, ArrowColor, CoachNote, VisualAction, VisualButton};
+use crate::{Arrow, ArrowColor, CoachNote, Span, VisualAction, VisualButton};
 
 /// A move played in under this long is "fast".
 const FAST_THINK_MS: u64 = 3_000;
@@ -667,17 +667,43 @@ pub(crate) fn build(
         ply: ctx.ply,
         class: ctx.class,
         headline: header.spans(language),
-        why: why.spans(language),
-        better: better.spans(language),
-        missed: missed.spans(language),
-        time: time.spans(language),
-        aside: aside.spans(language),
-        deeper: deeper.iter().map(|row| row.spans(language)).collect(),
+        why: sentence_start(why.spans(language)),
+        better: sentence_start(better.spans(language)),
+        missed: sentence_start(missed.spans(language)),
+        time: sentence_start(time.spans(language)),
+        aside: sentence_start(aside.spans(language)),
+        deeper: deeper
+            .iter()
+            .map(|row| sentence_start(row.spans(language)))
+            .collect(),
         arrows,
         buttons,
         replies,
         retry_available: ctx.class.retry_eligible() && ctx.has_better_move(),
     }
+}
+
+/// Every part of a note is shown on its own line, so it starts with a capital in every language.
+/// A move or a square keeps the spelling it has on the board, also when it stands in plain text.
+fn sentence_start(mut spans: Vec<Span>) -> Vec<Span> {
+    if let Some(Span::Text { text }) = spans.first_mut()
+        && let Some((at, first)) = text
+            .char_indices()
+            .find(|(_, c)| !matches!(c, '\u{a1}' | '\u{bf}'))
+        && first.is_lowercase()
+        && !starts_with_board_term(&text[at..])
+    {
+        text.replace_range(at..at + first.len_utf8(), &first.to_uppercase().to_string());
+    }
+    spans
+}
+
+/// "e4", "exd5" and "e8=Q" name something on the board.
+fn starts_with_board_term(text: &str) -> bool {
+    matches!(
+        text.as_bytes(),
+        [b'a'..=b'h', b'1'..=b'8', ..] | [b'a'..=b'h', b'x', b'a'..=b'h', b'1'..=b'8', ..]
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1479,6 +1505,23 @@ fn best_line(ctx: &PlyCtx) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_parts_start_with_a_capital_but_keep_board_spelling() {
+        let start = |text: &str| {
+            crate::testkit::plain(&sentence_start(vec![Span::Text { text: text.into() }]))
+        };
+        assert_eq!(
+            start("the engine continues Na4."),
+            "The engine continues Na4."
+        );
+        assert_eq!(start("exchanging helps."), "Exchanging helps.");
+        assert_eq!(start("\u{fc}ber e4."), "\u{dc}ber e4.");
+        assert_eq!(start("\u{a1}casi!"), "\u{a1}Casi!");
+        assert_eq!(start("exd5 wins a pawn."), "exd5 wins a pawn.");
+        assert_eq!(start("e4 is weak."), "e4 is weak.");
+        assert_eq!(start(""), "");
+    }
 
     #[test]
     fn square_helpers_reject_short_and_invalid_input() {

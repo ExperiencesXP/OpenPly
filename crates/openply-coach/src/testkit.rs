@@ -395,11 +395,18 @@ pub(crate) fn plain(text: &(impl Readable + ?Sized)) -> String {
 
 /// Whether `text` states every one of `facts`. A fact is a square, a piece or a word such as
 /// "passed"; `|` separates the ways a wording can put it, so a test pins what a note says and not
-/// how it says it.
+/// how it says it. A fact that opens the text may have its capital letter there.
 pub(crate) fn says(text: &str, facts: &[&str]) -> bool {
+    let opens = |way: &str| {
+        let mut letters = way.chars();
+        letters.next().is_some_and(|first| {
+            text.strip_prefix(first.to_ascii_uppercase())
+                .is_some_and(|rest| rest.starts_with(letters.as_str()))
+        })
+    };
     facts
         .iter()
-        .all(|fact| fact.split('|').any(|way| text.contains(way)))
+        .all(|fact| fact.split('|').any(|way| text.contains(way) || opens(way)))
 }
 
 /// Every answer of a conversation with its depth, parents first.
