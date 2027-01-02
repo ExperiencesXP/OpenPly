@@ -36,14 +36,14 @@ OpenPly is an open-source desktop chess review and training app licensed under *
 - **Interface languages** — Choose English, Spanish, or German in **Settings → Appearance → Language** for the interface, including Library, Import, Game Review, Principles, Analysis, Insights, Train, and Settings, and for the built-in Coach: its move notes, answers, game summary and Analysis talk. No native speaker has reviewed the Spanish and German wording yet. Regional number and date formatting follows your system locale independently. ([Contribute a translation](docs/localization.md))
 
 <p align="center">
-  <img src="docs/images/review.png" alt="OpenPly Game Review showing the board, opening card, coach summary, and evaluation and clock graph" width="760">
+  <img src="docs/images/review.png" alt="OpenPly Game Review of Donald Byrne against Bobby Fischer, 1956, with Fischer's 11...Na4 graded Brilliant, the coach's explanation, the move list and the evaluation graph" width="760">
 </p>
 
 | Insights | Library (dark) | Library (light) |
 | --- | --- | --- |
-| ![Insights overview with score summary, top priority, strength, and focus cards](docs/images/insights.png) | ![Library view in the dark theme showing imported games and analysis depths](docs/images/library-dark.png) | ![Library view in the light theme showing imported games and analysis depths](docs/images/library-light.png) |
+| ![Insights overview for 792 Bobby Fischer games, with the two main things to work on, accuracy, rating and score](docs/images/insights.png) | ![Library in the dark theme showing favourite Fischer games against Spassky, Petrosian, Larsen and Taimanov, with accuracy and analysis depth](docs/images/library-dark.png) | ![The same Library in the light theme](docs/images/library-light.png) |
 
-<sub>Screenshots come from the browser preview (<code>npm --prefix apps/openply/ui run dev</code>), which uses sample data: invented players and results around three real public Lichess games. Local captures stay out of git (<code>apps/openply/ui/screenshots/</code> and <code>*.capture.png</code> are ignored).</sub>
+<sub>The screenshots show the desktop app with 792 real Bobby Fischer games from 1955 to 1972, analysed by the app with Stockfish 19 (most at depth 12, twelve well-known games at depth 18 or 24). Game scores are from <a href="https://www.pgnmentor.com/">PGN Mentor</a>; exact dates, where shown, are from <a href="https://www.olimpbase.org/">OlimpBase</a> and Wikipedia. OpenPly is not connected to or endorsed by any player shown. Local captures stay out of git (<code>apps/openply/ui/screenshots/</code> and <code>*.capture.png</code> are ignored).</sub>
 
 ## Features
 
